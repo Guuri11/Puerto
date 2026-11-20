@@ -668,8 +668,8 @@ fn validate_reference_shape(field: &Field) -> Result<(), String> {
 }
 
 /// The references of entity `pascal`, against the manifest (ADR-0022): each target is another
-/// declared CRUD entity, or the entity itself when optional (Fase 29) — not the auth projects'
-/// `Usuario` (ownership is a later spec).
+/// declared CRUD entity, the entity itself when optional (Fase 29), or the auth projects'
+/// `Usuario` (Fase 30), which `puerto nuevo --auth` wrote and no `[[entidad]]` declares.
 pub fn validate_references(
     pascal: &str,
     fields: &[Field],
@@ -696,10 +696,12 @@ pub fn validate_references(
             continue;
         }
         if config.project.has_auth() && validate_auth_entity_name(target).is_err() {
-            errors.push(format!(
-                "el campo '{name}' referencia {target}: todavía no se generan referencias a las \
-                 entidades de auth"
-            ));
+            if target != USER_ENTITY {
+                errors.push(format!(
+                    "el campo '{name}' referencia {target}, que no es una entidad: en un proyecto \
+                     con auth, la persona es `{name}:ref:{USER_ENTITY}`"
+                ));
+            }
             continue;
         }
         match config.entity.iter().find(|e| e.name == target) {
@@ -786,10 +788,12 @@ pub fn validate_references_before_writing(
 
     let mut errors = validate_references(pascal, fields, config);
     if errors.is_empty() {
+        // `Usuario` is `puerto nuevo --auth`'s, not a scaffold's (Fase 30).
+        let user = config.project.has_auth().then_some(USER_ENTITY);
         for target in fields
             .iter()
             .filter_map(|f| f.references.as_deref())
-            .filter(|t| *t != pascal)
+            .filter(|t| *t != pascal && Some(*t) != user)
         {
             let snake = pascal_to_snake(target);
             let model = base.join(layout::domain_file(&snake, "modelo"));
@@ -901,6 +905,9 @@ pub fn validate_auth_mode(mode: &str) -> Result<(), String> {
 /// Names an auth project already occupies: its `usuario` context with the `Usuario` entity it is
 /// created with, and the APIs of `GET /me` (`ApiMe`) and `/auth/*` (`ApiAuth`).
 const AUTH_RESERVED_MODULE_NAMES: &[&str] = &["usuario", "me", "auth"];
+
+/// The entity of an auth project's `usuario` context: what `ref:Usuario` points at (Fase 30).
+pub const USER_ENTITY: &str = "Usuario";
 
 /// The entity names an auth project cannot scaffold, on top of [`validate_entity_name`].
 pub fn validate_auth_entity_name(pascal: &str) -> Result<(), String> {

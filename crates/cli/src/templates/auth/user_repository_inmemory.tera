@@ -6,7 +6,7 @@ use dominio_usuario::{
     modelo::{Usuario, IdUsuario},
     repositorio::RepositorioUsuario,
 };
-use puerto_nucleo::ErrorRepositorio;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 /// Guarda los usuarios en la memoria del proceso: se pierden cuando el proceso se detiene y se dan
 /// de alta de nuevo en su siguiente petición. Hace las veces de base de datos hasta que la haya
@@ -48,6 +48,21 @@ impl RepositorioUsuario for RepositorioUsuarioEnMemoria {
 
     async fn buscar_por_id(&self, id: IdUsuario) -> Result<Option<Usuario>, ErrorRepositorio> {
         Ok(self.read().get(&id).cloned())
+    }
+
+    async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Usuario>, ErrorRepositorio> {
+        let filas = self.read();
+        let mut usuarios: Vec<&Usuario> = filas.values().collect();
+        // Como `ORDER BY email NULLS LAST, id`: sin email, al final.
+        usuarios.sort_by_key(|usuario| (usuario.email.is_none(), usuario.email.clone(), usuario.id.valor()));
+        let total = usuarios.len() as u64;
+        let elementos = usuarios
+            .into_iter()
+            .skip(pagina.desplazamiento() as usize)
+            .take(pagina.limite() as usize)
+            .cloned()
+            .collect();
+        Ok(Pagina::new(elementos, total, pagina))
     }
 
     async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio> {
@@ -98,6 +113,25 @@ mod tests {
 
         // Comprobar
         assert_eq!(encontrado, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_los_usuarios_por_email_cuando_se_pide_una_pagina() {
+        // Preparar
+        let repositorio = RepositorioUsuarioEnMemoria::new();
+        let sin_email = Usuario::aprovisionar("issuer", "anon", None, None);
+        let bob = Usuario::aprovisionar("issuer", "bob", Some("bob@example.com".into()), None);
+        for usuario in [&sin_email, &bob, &ada()] {
+            repositorio.guardar(usuario).await.expect("guardado");
+        }
+
+        // Actuar
+        let pagina = repositorio.buscar_todos(PeticionPagina::new(Some(2), None)).await.expect("página");
+
+        // Comprobar
+        assert_eq!(pagina.total, 3);
+        let emails: Vec<Option<&str>> = pagina.elementos.iter().map(|u| u.email.as_deref()).collect();
+        assert_eq!(emails, vec![Some("ada@example.com"), Some("bob@example.com")]);
     }
 
     #[tokio::test]

@@ -3,6 +3,9 @@
 use std::sync::Arc;
 
 {% endif -%}
+{% if auth -%}
+use aplicacion_usuario::listar_usuarios::ListarUsuariosImpl;
+{% endif -%}
 {% if local -%}
 use aplicacion_usuario::login::LoginImpl;
 use aplicacion_usuario::logout::LogoutImpl;
@@ -12,6 +15,7 @@ use infra_usuario::repositorio::RepositorioUsuarioPostgres;
 use poem::EndpointExt;
 use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres};
 {% elif auth -%}
+use dominio_usuario::repositorio::RepositorioUsuario;
 use infra_usuario::aprovisionamiento::AutenticadorAprovisionador;
 use infra_usuario::repositorio::RepositorioUsuario{% if user_db %}Postgres{% else %}EnMemoria{% endif %};
 use poem::EndpointExt;
@@ -24,6 +28,7 @@ use poem_openapi::OpenApiService;
 {% if local %}use rest_usuario::auth::rutas::ApiAuth;
 {% endif -%}
 {% if auth %}use rest_usuario::me::rutas::ApiMe;
+use rest_usuario::rutas::ApiUsuario;
 {% endif -%}
 {% for entity in entities -%}
 {% for t in entity.transitions -%}
@@ -61,7 +66,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             hasher: Arc::clone(&hasher),
         }),
         login: Arc::new(LoginImpl {
-            usuarios,
+            usuarios: Arc::clone(&usuarios),
             credenciales,
             hasher,
             sesiones: sesiones.clone(),
@@ -69,6 +74,9 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         logout: Arc::new(LogoutImpl { sesiones }),
     };
     let api_me = ApiMe;
+    let api_usuario = ApiUsuario {
+        listar_usuarios: Arc::new(ListarUsuariosImpl { usuarios }),
+    };
 {% elif auth %}
     // Los tokens del proveedor, y una fila `Usuario` para cada quien llama (ADR-0021 § 3).
     let config_auth = puerto_auth::ConfigOidc::from_env().map_err(|e| e.to_string())?;
@@ -76,12 +84,16 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     let proveedor = puerto_auth::AutenticadorOidc::descubrir(config_auth)
         .await
         .map_err(|e| format!("{e} — ¿está arrancado el proveedor de auth? `make docker-compose/up`"))?;
+    let usuarios: Arc<dyn RepositorioUsuario> = Arc::new({% if user_db %}RepositorioUsuarioPostgres::new(pool.clone()){% else %}RepositorioUsuarioEnMemoria::new(){% endif %});
     let autenticador: Arc<dyn Autenticador> = Arc::new(AutenticadorAprovisionador::new(
         Arc::new(proveedor),
-        Arc::new({% if user_db %}RepositorioUsuarioPostgres::new(pool.clone()){% else %}RepositorioUsuarioEnMemoria::new(){% endif %}),
+        Arc::clone(&usuarios),
         emisor,
     ));
     let api_me = ApiMe;
+    let api_usuario = ApiUsuario {
+        listar_usuarios: Arc::new(ListarUsuariosImpl { usuarios }),
+    };
 {% endif %}
 {%- for entity in entities %}
 {%- if entity.use_cases %}
@@ -128,6 +140,9 @@ mod tests {
     use aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
 {%- endfor %}
 {%- endfor %}
+{%- if auth %}
+    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
+{%- endif %}
 {%- if local %}
     use aplicacion_usuario::login::dobles::MockLogin;
     use aplicacion_usuario::logout::dobles::MockLogout;
@@ -150,6 +165,7 @@ mod tests {
 {%- endfor %}
 {%- if auth %}
         let api_me = ApiMe;
+        let api_usuario = ApiUsuario { listar_usuarios: Arc::new(MockListarUsuarios::new()) };
 {%- endif %}
 {%- if local %}
         let api_auth = ApiAuth {

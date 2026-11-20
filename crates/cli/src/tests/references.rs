@@ -167,15 +167,27 @@ fn should_refuse_a_reference_to_an_entity_without_crud() {
 }
 
 #[test]
-fn should_refuse_a_reference_to_the_user_in_an_auth_project() {
-    let err = validate_pedido_with(
+fn should_validate_a_reference_to_the_user_in_an_auth_project() {
+    // Fase 30: `puerto nuevo --auth` wrote the `usuario` context; it is no `[[entidad]]`.
+    let result = validate_pedido_with(
         "references_validate_user",
         "auth = \"oidc\"",
-        "nombre = \"owner_id\"\ntipo = \"Uuid\"\nreferencia = \"User\"",
+        "nombre = \"responsable_id\"\ntipo = \"Uuid\"\nreferencia = \"Usuario\"",
+    );
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn should_refuse_a_reference_to_me_in_an_auth_project() {
+    let err = validate_pedido_with(
+        "references_validate_me",
+        "auth = \"oidc\"",
+        "nombre = \"me_id\"\ntipo = \"Uuid\"\nreferencia = \"Me\"",
     )
     .unwrap_err();
 
-    assert!(err.contains("'owner_id'") && err.contains("User"), "{err}");
+    assert!(err.contains("'me_id'") && err.contains("Me"), "{err}");
 }
 
 #[test]

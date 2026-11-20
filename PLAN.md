@@ -4215,3 +4215,56 @@ foránea a su tabla y una siembra que no se llama; la web quita la fila editada,
 importa su madre una vez y siembra el destino junto a la fila. Compile matrix: `Cliente` con
 `padre_id:ref:opt:Cliente` y `Pedido` con `origen_id:ref:opt:Pedido` (junto a otra referencia) en
 `references` y `references_db`; `Proveedor` y `Compra`, igual, en `references_events`.
+
+## Fase 30 — Referencias al usuario: `responsable_id:ref:Usuario` (ADR-0022)
+
+**Estado:** hecha. Un agregado apunta a un usuario que no es quien lo crea (el responsable de
+una tarea): `--propietario` (27.18) ya cubre «el usuario que lo crea». Decidido con Sergio el
+2026-11-20:
+
+- **Con OIDC, sin usuario no hay fila.** La fila `Usuario` nace en el primer login: referenciar a
+  quien nunca ha entrado lo rechaza la clave foránea, como cualquier referencia (422
+  `<entidad>.validacion.<campo>_no_encontrado`). En memoria no se comprueba nada.
+- **`GET /usuarios`, con sesión.** El `<select>` necesita la lista: cualquiera con sesión la lee
+  (`auth: BearerAuth`, sin rol), con `id`, `email` y `nombre`. Lo escribe `puerto nuevo --auth`
+  una vez, en el contexto `usuario` (es del proyecto): quien la quiera cerrar le pone un
+  `#[requiere_rol]`.
+
+### `puerto nuevo --auth` (los dos modos)
+
+- `RepositorioUsuario::buscar_todos(pagina) -> Pagina<Usuario>` (puerto, doble, en memoria y
+  Postgres), ordenada por `email` (sin email al final) y después `id`.
+- `aplicacion_usuario::listar_usuarios`: `ListarUsuarios`, `ParamsListarUsuarios { pagina }`,
+  `ListarUsuariosImpl { usuarios }`, `dobles::MockListarUsuarios`. Un proyecto OIDC gana así el
+  crate `aplicacion_usuario`.
+- `rest_usuario::{dto, rutas}`: `ApiUsuario { listar_usuarios }`, `GET /usuarios?limite=&desplazamiento=`
+  → `DtoPaginaUsuario { elementos: [DtoUsuario { id, email, nombre }], total, limite,
+  desplazamiento }`; un fallo, 500 con su código. Tests de rutas: 200, 401, 500.
+- `bootstrap.rs`: un solo `usuarios` (el repositorio) para el autenticador y `listar_usuarios`;
+  `api_usuario` en `servicio_openapi(…)` y en el test de la especificación.
+- `--db`: `infra_usuario::pruebas::siembra::sembrar(pool) -> Usuario` (feature `pruebas`), lo que
+  siembran los tests de Postgres de quien lo referencia.
+
+### `scaffold` con `ref:Usuario` / `ref:opt:Usuario` (proyectos con auth)
+
+- `validar` y `scaffold` lo aceptan; `Me` y `Auth` siguen rechazados. `scaffold` no pide código
+  de `Usuario` (lo escribió `puerto nuevo`). Sin auth, `Usuario` es una entidad cualquiera.
+- Lo demás es lo de la ADR-0022: `IdUsuario` (de `dominio_usuario::modelo`) en el dominio, `Uuid`
+  en las filas y los DTO, `REFERENCES usuarios (id)` + su índice, el filtro `?responsableId=`.
+- `--propietario` no va en una referencia (su tipo es `Uuid`, el de `actor.id_usuario`).
+- Web: la primera pantalla que referencia a un usuario escribe, si falta, `src/pruebas/usuario.ts`
+  (`MadreUsuario.aleatorio`, `coleccionUsuario`): importa `api-falsa.ts` y el esquema, que no hay
+  antes del primer slice. El `<select>` lista la primera página de `/usuarios` etiquetada por su
+  `email` (o su id);
+  la lista y el detalle muestran la etiqueta como texto, sin enlace: no hay página de usuario
+  (`EnlaceReferencia` sin `ruta`). El detalle la busca en esa misma página.
+
+Fuera: un usuario más allá de los primeros `LIMITE_PAGINA_MAXIMO` sale con su id; buscar en el
+`<select>`; `vec:ref:Usuario`.
+
+Escenarios de test: `validar` acepta `ref:Usuario` con auth y rechaza `ref:Me`; `nuevo --auth`
+escribe `listar_usuarios`, `GET /usuarios` y la siembra (`--db`);
+`scaffold` con `responsable_id:ref:Usuario` importa `IdUsuario`, depende de `dominio_usuario`
+(e `infra_usuario` en las siembras), crea la clave foránea a `usuarios`, y la web etiqueta por
+email sin enlace. Compile matrix: `Equipo` con `responsable_id:ref:Usuario` en `references_auth`
+y `references_auth_db`.

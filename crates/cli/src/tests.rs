@@ -78,6 +78,7 @@ mod transitions;
 mod typed_fields;
 mod typed_ids;
 mod use_cases;
+mod user_references;
 mod value_objects;
 mod walkthrough_fixes;
 mod web_blocks;

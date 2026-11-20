@@ -41,10 +41,12 @@ export function VistaDetalle{{ pascal }}({ {{ ident }} }: { {{ ident }}: {{ pasc
 {%- for r in references %}{% if r.camel == f.camel %}
       <dd>
 {%- if r.link_inline %}
-        <EnlaceReferencia ruta="{{ r.ref_path }}" id={{ "{" }}{{ ident }}.{{ r.camel }}} cargar={{ "{" }}{{ r.loader }}} />
+        <EnlaceReferencia {% if r.ref_path %}ruta="{{ r.ref_path }}" {% endif %}id={{ "{" }}{{ ident }}.{{ r.camel }}} cargar={{ "{" }}{{ r.loader }}} />
 {%- else %}
         <EnlaceReferencia
+{%- if r.ref_path %}
           ruta="{{ r.ref_path }}"
+{%- endif %}
           id={{ "{" }}{{ ident }}.{{ r.camel }}}
           cargar={{ "{" }}{{ r.loader }}}
         />

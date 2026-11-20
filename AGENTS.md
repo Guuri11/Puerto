@@ -436,8 +436,9 @@ make format/fix    # cargo fmt --all
   entidad `Usuario` (`contextos/usuario/`, en memoria o en Postgres con consultas comprobadas en
   ejecución, la migración de `usuarios` con `UNIQUE (emisor, sujeto)`),
   `contextos/usuario/infraestructura/src/aprovisionamiento.rs` (el autenticador del proyecto:
-  pregunta al proveedor y busca o crea el usuario, con una caché de 60 s) y `GET /me`
-  (`contextos/usuario/rest/src/me/`). `bootstrap.rs` descubre el proveedor
+  pregunta al proveedor y busca o crea el usuario, con una caché de 60 s), `GET /me`
+  (`contextos/usuario/rest/src/me/`) y `GET /usuarios` (Fase 30: `listar_usuarios`, `ApiUsuario`,
+  para cualquiera con sesión, por email; también con `--auth local`). `bootstrap.rs` descubre el proveedor
   (`puerto_auth::AutenticadorOidc::descubrir`; si está caído, un error de arranque con pista) y da
   a las rutas `.data(Arc<dyn Autenticador>)`. Keycloak 26.8 en `docker-compose.yml` con
   `keycloak/realm.json` (cliente `web`, mapper de audiencia `api`, usuario
@@ -524,7 +525,12 @@ make format/fix    # cargo fmt --all
   select (`mensajes.ts`). `scaffold` rechaza un objetivo que aún no tiene código, y `scaffold` y `validar`,
   una referencia que cierra un ciclo. Una autorreferencia (`padre_id:ref:opt:Categoria`, Fase 29) es
   siempre opcional: ningún crate depende de sí mismo, la clave foránea va a su propia tabla y el
-  `<select>` quita la fila que se edita; todavía no hay `vec:ref:` ni `ref:Usuario`
+  `<select>` quita la fila que se edita. En un proyecto con auth, `responsable_id:ref:Usuario`
+  (Fase 30) apunta a la fila `Usuario`: `scaffold` no pide su código, con OIDC solo existe tras su
+  primer login (si no, la clave foránea da el 422), los tests de Postgres siembran con
+  `infra_usuario::pruebas::siembra::sembrar`, y la web lo etiqueta por su email sin enlace
+  (`EnlaceReferencia` sin `ruta`; `web/src/pruebas/usuario.ts`, con el primer slice que lo
+  referencia). Todavía no hay `vec:ref:`
 - `puerto generar correo <nombre>` (cualquier proyecto, ADR-0020): el contexto `correo`
   (`contextos/correo/{dominio,infraestructura}`, sin aplicación): `dominio_correo::<nombre>`
   (`Correo<Nombre>` + el puerto `EnviadorCorreo<Nombre>` + su doble),

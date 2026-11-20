@@ -75,3 +75,21 @@ primera fila no tiene a quién apuntar, y así ni la madre ni la siembra de los 
 fila anterior. Es la excepción a «el objetivo existe antes que la referencia»: la clave foránea va
 en el mismo `CREATE TABLE`, que Postgres admite. Las consultas de árbol y los ciclos en los datos
 (A → B → A) siguen siendo del proyecto.
+
+## Referencias al usuario (Fase 30, 2026-11-20)
+
+En un proyecto con auth, `responsable_id:ref:Usuario` apunta a la fila `Usuario` del contexto que
+escribe `puerto nuevo --auth`: no es un `[[entidad]]`, así que `scaffold` no pide su código ni su
+migración. Para el propietario sigue `--propietario` (27.18); esto es asignar a otro. Decidido con
+Sergio:
+
+- **Con OIDC, sin login no hay fila.** El usuario nace en su primera petición; apuntar a quien
+  nunca ha entrado lo rechaza la clave foránea (el 422 de siempre), igual que cualquier referencia
+  a una fila que no existe. No se crea un usuario «pendiente».
+- **`GET /usuarios` lo lee cualquiera con sesión**, emails incluidos: el `<select>` del formulario
+  lo necesita, y una herramienta interna con OIDC es el caso de uso. La ruta es del proyecto: quien
+  tiene registro abierto (`--auth local`) le pone un `#[requiere_rol]`.
+
+La web no enlaza a un usuario (no tiene página) y busca su etiqueta, el email, en la primera
+página de `/usuarios`, sin un `GET /usuarios/{id}`: con más de `LIMITE_PAGINA_MAXIMO` usuarios,
+uno de fuera de esa página sale con su id, como en el `<select>`.

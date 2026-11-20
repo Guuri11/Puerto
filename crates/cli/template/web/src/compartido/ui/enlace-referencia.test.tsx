@@ -45,6 +45,18 @@ describe("EnlaceReferencia", () => {
     expect((await screen.findByRole("link")).textContent).toBe("c1");
   });
 
+  test("debería nombrar sin enlace el elemento referenciado cuando no tiene página", () => {
+    // Preparar
+    const etiquetas = new Map([["u1", "ana@example.com"]]);
+
+    // Actuar
+    render(<EnlaceReferencia id="u1" etiquetas={etiquetas} />);
+
+    // Comprobar
+    expect(screen.getByText("ana@example.com").tagName).toBe("SPAN");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   test("debería mostrar una raya cuando no hay referencia", () => {
     // Actuar
     const { container } = render(<EnlaceReferencia ruta="/clientes" id={undefined} />);

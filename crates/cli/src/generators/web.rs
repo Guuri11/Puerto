@@ -286,10 +286,19 @@ fn web_access_ctx(access: &Access, snake: &str) -> WebAccessCtx {
 struct WebTargetCtx {
     #[serde(flatten)]
     entity: WebEntityCtx,
-    /// What an option shows: the target's first required `String` field (camelCase), else `id`.
+    /// What an option shows: the target's first required `String` field (camelCase), else `id`;
+    /// a user's `email` (Fase 30).
     label: String,
+    /// The label read off `{ident}` (`cliente.nombre`): a user's, `usuario.email ?? usuario.id`.
+    label_of: String,
+    /// The auth project's `Usuario` (Fase 30): no page to link to, no `GET /usuarios/{id}`.
+    is_user: bool,
     /// The references to it, in field order (camelCase) — their selects share its options.
     fields: Vec<String>,
+    /// Each reference's `camel: opcionesReferencia(…),` line in the form, and whether it fits.
+    option_lines: Vec<OptionLineCtx>,
+    /// The form test's `findAllByRole("option", { name: … })` fits on one line.
+    option_test_inline: bool,
     /// The entity itself (Fase 29): its form leaves out the row it edits, its tests seed it in the
     /// entity's own collection.
     is_self: bool,
@@ -308,6 +317,13 @@ struct WebTargetCtx {
     labels_inline: bool,
 }
 
+/// A reference's options in its form: `camel: opcionesReferencia(plural, (ident) => label),`.
+#[derive(Serialize)]
+struct OptionLineCtx {
+    camel: String,
+    inline: bool,
+}
+
 /// A reference as the detail screen shows it (Phase 20.6): a link named by its target's label,
 /// which the detail container loads.
 #[derive(Serialize)]
@@ -319,9 +335,10 @@ struct WebReferenceCtx {
     label: String,
     ref_path: String,
     required: bool,
-    /// The target's name in the tests (`MadreCliente`, `coleccionCliente`) and its label.
+    /// The target's name in the tests (`MadreCliente`, `coleccionCliente`), and its label as the
+    /// tests read it off `objetivo`.
     target_pascal: String,
-    target_label: String,
+    target_label_of: String,
     /// What the detail view calls to name it: `etiquetaCliente`.
     loader: String,
     /// The detail view's `<EnlaceReferencia … />` fits on one line, and the list view's.
@@ -345,12 +362,27 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
         // A Mother's reference is present; `??` only satisfies `Partial`.
         let seed =
             format!("Madre{target}.aleatorio({{ id: dueno.{camel} ?? crypto.randomUUID() }})");
+        let option_line =
+            |camel: &str, t_plural: &str, ident: &str, label_of: &str| OptionLineCtx {
+                camel: camel.to_string(),
+                inline: fits(&format!(
+                    "            {camel}: opcionesReferencia({t_plural}, ({ident}) => {label_of}),"
+                )),
+            };
         if let Some(known) = targets.iter_mut().find(|t| t.entity.pascal == target) {
+            known.option_lines.push(option_line(
+                &camel,
+                &known.entity.plural_ident,
+                &known.entity.ident,
+                &known.label_of,
+            ));
             known.fields.push(camel);
             known.seeds.push(seed);
             continue;
         }
         let is_self = target == own;
+        let is_user = target == crate::validation::USER_ENTITY
+            && config.is_some_and(|c| c.project.has_auth());
         // The entity itself is not in the manifest yet while it is scaffolded.
         let target_fields = if is_self {
             Some(fields.to_vec())
@@ -366,7 +398,14 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
                     .find(|t| t.field_type == "String" && !crate::generators::types::is_enum_vo(t))
             })
             .map_or_else(|| "id".to_string(), |t| snake_to_camel(&t.name));
+        // A user's email is optional (an OIDC provider may not give it).
+        let label = if is_user { "email".to_string() } else { label };
         let entity = web_entity_ctx(target);
+        let label_of = if is_user {
+            format!("{0}.{label} ?? {0}.id", entity.ident)
+        } else {
+            format!("{}.{label}", entity.ident)
+        };
         let load_ident = if is_self {
             "objetivos".to_string()
         } else {
@@ -384,9 +423,22 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
             "            {camel}: opcionesReferencia({0}, ({1}) => {1}.{label}).filter(",
             entity.plural_ident, entity.ident
         ));
+        let option_test_inline = fits(&format!(
+            "    const opciones = await screen.findAllByRole(\"option\", {{ name: {label_of} }});"
+        ));
+        let option_lines = vec![option_line(
+            &camel,
+            &entity.plural_ident,
+            &entity.ident,
+            &label_of,
+        )];
         targets.push(WebTargetCtx {
             entity,
             label,
+            label_of,
+            is_user,
+            option_lines,
+            option_test_inline,
             fields: vec![camel],
             is_self,
             load_ident,
@@ -427,14 +479,20 @@ fn web_references(
             } else {
                 " ?? crypto.randomUUID()"
             };
+            // A user has no page (Fase 30): no `ruta`.
+            let ruta = if web.ref_path.is_empty() {
+                String::new()
+            } else {
+                format!("ruta=\"{}\" ", web.ref_path)
+            };
             Some(WebReferenceCtx {
                 link_inline: fits(&format!(
-                    "        <EnlaceReferencia ruta=\"{}\" id={{{}.{}}} cargar={{{loader}}} />",
-                    web.ref_path, entity.ident, web.camel
+                    "        <EnlaceReferencia {ruta}id={{{}.{}}} cargar={{{loader}}} />",
+                    entity.ident, web.camel
                 )),
                 list_link_inline: fits(&format!(
-                    "                <EnlaceReferencia ruta=\"{}\" id={{{}.{}}} etiquetas={{etiquetas{}}} />",
-                    web.ref_path, entity.ident, web.camel, target.entity.pascal
+                    "                <EnlaceReferencia {ruta}id={{{}.{}}} etiquetas={{etiquetas{}}} />",
+                    entity.ident, web.camel, target.entity.pascal
                 )),
                 // A self reference's row points at the target, both in the entity's own
                 // collection; its `apiFalsa([…])` always fits.
@@ -460,7 +518,11 @@ fn web_references(
                 ref_path: web.ref_path.clone(),
                 required: web.required,
                 target_pascal: target.entity.pascal.clone(),
-                target_label: target.label.clone(),
+                target_label_of: if target.is_user {
+                    format!("objetivo.{} ?? objetivo.id", target.label)
+                } else {
+                    format!("objetivo.{}", target.label)
+                },
                 loader,
             })
         })
@@ -484,6 +546,10 @@ fn entity_template_ctx(
     for (field, web) in eff.iter().zip(&mut web_fields) {
         if field.references.as_deref() == Some(pascal) {
             web.mother = String::new();
+        }
+        // The auth project's user has no page to link to (Fase 30).
+        if access.is_auth() && field.references.as_deref() == Some(crate::validation::USER_ENTITY) {
+            web.ref_path = String::new();
         }
     }
     // The `compartido/formularios.ts` helpers each group of files calls.
@@ -1049,7 +1115,7 @@ struct ShownField<'a> {
 
 /// What `escaparate/tarjetas <Entity>` renders from (27.20): the entity's slice context, the field
 /// that titles each card, the fields it shows — not a private one (the list is public), a bare
-/// `Uuid`, an optional reference or the title — and the targets of the references it names.
+/// `Uuid`, an optional reference, a user or the title — and the targets of the references it names.
 pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Context, String> {
     let entity = config
         .entity
@@ -1081,7 +1147,16 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
     for (f, w) in eff.iter().zip(&web_fields) {
         let bare_uuid = f.references.is_none() && vo_inner(f) == "Uuid";
         let optional_ref = f.references.is_some() && f.field_type.starts_with("Option<");
-        if f.private || f.owner || bare_uuid || optional_ref || Some(&f.name) == title.as_ref() {
+        // `GET /usuarios` needs a session the portada has not (Fase 30).
+        let user_ref =
+            access.is_auth() && f.references.as_deref() == Some(crate::validation::USER_ENTITY);
+        if f.private
+            || f.owner
+            || bare_uuid
+            || optional_ref
+            || user_ref
+            || Some(&f.name) == title.as_ref()
+        {
             continue;
         }
         let display = match &f.references {
@@ -1193,7 +1268,15 @@ pub fn write_web_files(
         write_file(&base.join(path), &render_ts(template, &ctx)?)?;
     }
     write_transition_files(base, &ctx, &snake)?;
-    for (path, template) in ONCE_FILES {
+    let user = crate::validation::USER_ENTITY;
+    let refs_user = config.as_ref().is_some_and(|c| c.project.has_auth())
+        && fields.iter().any(|f| f.references.as_deref() == Some(user));
+    // The user has no slice: its test support comes with the first screen that references one.
+    let user_support = [(USER_TEST_SUPPORT, "web/test_support_user.tera")];
+    let once = ONCE_FILES
+        .iter()
+        .chain(user_support.iter().filter(|_| refs_user));
+    for (path, template) in once {
         let path = base.join(path);
         if !path.exists() {
             write_file(&path, &render_ts(template, &tera::Context::new())?)?;
@@ -1201,6 +1284,9 @@ pub fn write_web_files(
     }
     Ok(())
 }
+
+/// `MadreUsuario` and `coleccionUsuario` (Fase 30), at the path a target's test support has.
+const USER_TEST_SUPPORT: &str = "web/src/pruebas/usuario.ts";
 
 /// An entity in `generado/rutas.tsx`, with the line-width decisions Biome would make.
 #[derive(Serialize)]

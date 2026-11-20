@@ -1,0 +1,157 @@
+//! Lo escribe una vez `puerto nuevo --auth`; desde entonces es tuyo. Cualquiera con sesión lee la
+//! lista, emails incluidos (Fase 30 de Puerto): para cerrarla, un `#[requiere_rol("admin")]`
+//! encima de `listar` (`puerto_web::requiere_rol`).
+
+use std::sync::Arc;
+
+use aplicacion_usuario::listar_usuarios::{ListarUsuarios, ParamsListarUsuarios};
+use poem_openapi::{ApiResponse, OpenApi, Tags, param::Query, payload::Json};
+use puerto_nucleo::PeticionPagina;
+use puerto_web::RespuestaError;
+use puerto_web::auth::BearerAuth;
+
+use crate::dto::DtoPaginaUsuario;
+
+#[derive(Tags)]
+enum ApiTags {
+    Usuario,
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaListarUsuarios {
+    #[oai(status = 200)]
+    Ok(Json<DtoPaginaUsuario>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+pub struct ApiUsuario {
+    pub listar_usuarios: Arc<dyn ListarUsuarios>,
+}
+
+#[OpenApi]
+impl ApiUsuario {
+    /// Lista los usuarios por email, página a página (el dominio acota `limite`): a quién puede
+    /// apuntar una referencia a un usuario
+    #[oai(path = "/usuarios", method = "get", tag = "ApiTags::Usuario")]
+    async fn listar(
+        &self,
+        auth: BearerAuth,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> RespuestaListarUsuarios {
+        match self
+            .listar_usuarios
+            .ejecutar(ParamsListarUsuarios {
+                actor: auth.0,
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+            })
+            .await
+        {
+            Ok(pagina) => RespuestaListarUsuarios::Ok(Json(DtoPaginaUsuario::from_dominio(&pagina))),
+            Err(err) => RespuestaListarUsuarios::ErrorInterno(Json(RespuestaError::from_codigo(err.to_string()))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
+    use dominio_usuario::errores::ErrorUsuario;
+    use dominio_usuario::modelo::Usuario;
+    use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
+    use poem_openapi::OpenApiService;
+    use puerto_nucleo::auth::dobles::MockAutenticador;
+    use puerto_nucleo::auth::{Autenticador, ErrorAuth, Principal};
+    use puerto_nucleo::Pagina;
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// Acepta el token `ada`, un llamante sin roles, y rechaza cualquier otro.
+    fn cliente(listar_usuarios: MockListarUsuarios) -> TestClient<impl poem::Endpoint> {
+        let mut autenticador = MockAutenticador::new();
+        autenticador.expect_autenticar().returning(|token| match token {
+            "ada" => Ok(Principal::new(Uuid::new_v4(), "ada-subject")),
+            _ => Err(ErrorAuth::Invalido),
+        });
+        let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
+        let api = ApiUsuario {
+            listar_usuarios: Arc::new(listar_usuarios),
+        };
+        TestClient::new(
+            Route::new()
+                .nest("/", OpenApiService::new(api, "test", "1.0"))
+                .data(autenticador),
+        )
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_los_usuarios_cuando_llama_cualquiera_con_sesion() {
+        // Preparar
+        let ada = Usuario::aprovisionar("emisor", "ada", Some("ada@example.com".into()), Some("Ada".into()));
+        let id = ada.id.valor().to_string();
+        let mut listar_usuarios = MockListarUsuarios::new();
+        listar_usuarios
+            .expect_ejecutar()
+            .withf(|params| params.pagina.limite() == 5)
+            .returning(move |params| Ok(Pagina::new(vec![ada.clone()], 1, params.pagina)));
+
+        // Actuar
+        let respuesta = cliente(listar_usuarios)
+            .get("/usuarios?limite=5")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        let cuerpo = respuesta.json().await;
+        let pagina = cuerpo.value().object();
+        pagina.get("total").assert_i64(1);
+        let usuario = pagina.get("elementos").array().get(0).object();
+        usuario.get("id").assert_string(&id);
+        usuario.get("email").assert_string("ada@example.com");
+        usuario.get("nombre").assert_string("Ada");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_no_hay_token() {
+        // Actuar
+        let respuesta = cliente(MockListarUsuarios::new()).get("/usuarios").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_con_su_codigo_cuando_el_almacen_falla() {
+        // Preparar
+        let mut listar_usuarios = MockListarUsuarios::new();
+        listar_usuarios
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Repositorio));
+
+        // Actuar
+        let respuesta = cliente(listar_usuarios)
+            .get("/usuarios")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("usuario.repositorio");
+    }
+}

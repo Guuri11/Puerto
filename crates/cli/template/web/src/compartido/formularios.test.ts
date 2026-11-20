@@ -90,6 +90,11 @@ describe("formularios", () => {
     expect(etiquetasReferencia({ estado: "error" }, "id").size).toBe(0);
   });
 
+  test("debería dar el id como etiqueta de un objetivo sin el campo", () => {
+    const datos = { elementos: [{ id: "u1", email: undefined as string | undefined }] };
+    expect(etiquetasReferencia({ estado: "listo", datos }, "email").get("u1")).toBe("u1");
+  });
+
   test("debería escribir unos céntimos en euros con coma y leerlos de vuelta", () => {
     expect(aImporte(1250)).toBe("12,50");
     expect(aImporte(5)).toBe("0,05");

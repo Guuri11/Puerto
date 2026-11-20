@@ -199,7 +199,13 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
 
     // Comprobar
-    const opciones = await screen.findAllByRole("option", { name: {{ t.ident }}.{{ t.label }} });
+{%- if t.option_test_inline %}
+    const opciones = await screen.findAllByRole("option", { name: {{ t.label_of }} });
+{%- else %}
+    const opciones = await screen.findAllByRole("option", {
+      name: {{ t.label_of }},
+    });
+{%- endif %}
     expect(opciones).toHaveLength({{ t.fields | length }});
   });
 {%- endfor %}

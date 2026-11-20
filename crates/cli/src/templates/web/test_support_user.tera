@@ -1,0 +1,17 @@
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Usuario = Esquemas["DtoUsuario"];
+
+/** Usuarios de `GET /usuarios` para los tests de las pantallas que referencian a uno. */
+export const MadreUsuario = {
+  aleatorio(cambios: Partial<Usuario> = {}): Usuario {
+    const id = crypto.randomUUID();
+    return { id, email: `ana-${id.slice(0, 8)}@example.com`, nombre: "Ana", ...cambios };
+  },
+};
+
+/** El `/usuarios` de la API falsa, con `semilla`. */
+export function coleccionUsuario(semilla: Usuario[] = []) {
+  return coleccion("/usuarios", "usuario", semilla);
+}

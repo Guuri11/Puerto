@@ -19,7 +19,7 @@ pruebas = ["dep:mockall", "dominio_usuario/pruebas"]
 
 [dev-dependencies]
 dominio_usuario = { workspace = true, features = ["pruebas"] }
-# Los dobles de los puertos de auth (`MockHasherContrasena`, …).
+# `MadrePrincipal`{% if local %} y los dobles de los puertos de auth (`MockHasherContrasena`, …){% endif %}.
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 mockall = { workspace = true }
 tokio = { workspace = true }

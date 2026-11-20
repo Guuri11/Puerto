@@ -108,13 +108,13 @@ fn build_context(
     // The spec export test wraps a mock per use case in an `Arc`.
     ctx.insert(
         "wraps_mocks",
-        &(local || entities.iter().any(|e| !e.use_cases.is_empty())),
+        &(auth || entities.iter().any(|e| !e.use_cases.is_empty())),
     );
     ctx
 }
 
 /// What `OpenApiService` serves: `()` with no API, the one `api_{snake}`, or a tuple of them —
-/// `api_me` last in an auth project, then `api_auth` in a local one.
+/// `(api_me, api_usuario)` last in an auth project, then `api_auth` in a local one.
 fn api_expression(entities: &[crate::puerto_toml::Entity], auth: bool, local: bool) -> String {
     // An entity and its transitions' APIs are one element: a tuple holds at most 16.
     let mut apis: Vec<String> = entities
@@ -131,7 +131,8 @@ fn api_expression(entities: &[crate::puerto_toml::Entity], auth: bool, local: bo
         })
         .collect();
     if auth {
-        apis.push("api_me".into());
+        // One element: a tuple holds at most 16.
+        apis.push("(api_me, api_usuario)".into());
     }
     if local {
         apis.push("api_auth".into());

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { desenvolver } from "../../../api/http";
+{%- set user_targets = targets | filter(attribute="is_user", value=true) %}
+import { desenvolver{% if user_targets %}, LIMITE_PAGINA_MAXIMO{% endif %} } from "../../../api/http";
 {% if access.update_guard or access.delete_guard -%}
 import { useAuth } from "../../../auth/auth";
 {% endif -%}
@@ -11,6 +12,10 @@ import { useDependencias } from "../../../dependencias";
 import { VistaDetalle{{ pascal }} } from "../vistas/detalle-{{ kebab }}";
 {% for t in transitions %}import { Boton{{ t.uc_pascal }} } from "./{{ t.uc_kebab }}";
 {% endfor %}
+{%- if user_targets %}
+/** Los usuarios que nombran sus referencias: la primera página de `/usuarios`. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+{% endif %}
 export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
   const { api } = useDependencias();
 {%- if owner_camel and (access.update_roles or access.delete_roles) %}
@@ -47,9 +52,15 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
   };
 {%- for t in targets %}
   const etiqueta{{ t.pascal }} = async (objetivo: string) => {
+{%- if t.is_user %}
+    // shortcut: más allá de la primera página de usuarios sale su id; con más, un `GET /usuarios/{id}`.
+    const pagina = await desenvolver(api.GET("/usuarios", PRIMERA_PAGINA));
+    return pagina.elementos.find((elemento) => elemento.id === objetivo)?.email ?? objetivo;
+{%- else %}
     const params = { path: { id: objetivo } };
     const encontrado = await desenvolver(api.GET("/{{ t.plural }}/{id}", { params }));
     return encontrado.{{ t.label }};
+{%- endif %}
   };
 {%- endfor %}
 

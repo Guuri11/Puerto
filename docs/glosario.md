@@ -385,6 +385,18 @@ Decidido por el camino (Sergio puede cambiarlo).
 | la lista de una entidad que se referencia a sí misma | `objetivos`: lo que carga para las etiquetas de sus referencias, porque su plural (`categorias`) ya es la página |
 | su test de formulario | «debería quitar de <Campo> lo que se edita» |
 
+## Fase 30 — referencias al usuario (2026-11-20)
+
+Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para la entidad
+`Usuario`.
+
+| Dónde | Nombre |
+|---|---|
+| la lista de usuarios | `listar_usuarios` (`ListarUsuarios`, `ParamsListarUsuarios`, `ListarUsuariosImpl`), `GET /usuarios` |
+| su API y sus DTO | `ApiUsuario`, `RespuestaListarUsuarios`, `DtoUsuario`, `DtoPaginaUsuario` |
+| los tests de las pantallas | `MadreUsuario`, `coleccionUsuario` (`web/src/pruebas/usuario.ts`) |
+| su test de detalle | «debería nombrar <Campo> por su etiqueta» (sin enlace) |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

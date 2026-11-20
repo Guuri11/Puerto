@@ -1,0 +1,35 @@
+use async_trait::async_trait;
+use puerto_nucleo::auth::Principal;
+use puerto_nucleo::{Pagina, PeticionPagina};
+
+use dominio_usuario::errores::ErrorUsuario;
+use dominio_usuario::modelo::Usuario;
+
+/// `actor`: quien llama, con sesión — lo que mira una regla que cierre la lista.
+pub struct ParamsListarUsuarios {
+    pub actor: Principal,
+    pub pagina: PeticionPagina,
+}
+
+/// Una página de los usuarios, por email: lo que ofrece el `<select>` de una referencia a un
+/// usuario (`responsable_id:ref:Usuario`).
+#[async_trait]
+pub trait ListarUsuarios: Send + Sync {
+    async fn ejecutar(&self, params: ParamsListarUsuarios) -> Result<Pagina<Usuario>, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarUsuarios {}
+
+        #[async_trait]
+        impl ListarUsuarios for ListarUsuarios {
+            async fn ejecutar(&self, params: ParamsListarUsuarios) -> Result<Pagina<Usuario>, ErrorUsuario>;
+        }
+    }
+}

@@ -141,9 +141,14 @@ describe("ContenedorLista{{ pascal }}", () => {
     // Actuar
     renderizarPantalla(<ContenedorLista{{ pascal }} />, { api });
 
+{%- if r.ref_path %}
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="{{ r.ref_path }}/${sembrado.{{ r.camel }}}"]`;
-    expect(await screen.findByText(objetivo.{{ r.target_label }}, { selector })).toBeTruthy();
+{%- else %}
+    // Comprobar: sin enlace, un usuario no tiene página.
+    const selector = "span";
+{%- endif %}
+    expect(await screen.findByText({{ r.target_label_of }}, { selector })).toBeTruthy();
   });
 {%- endfor %}
 {%- for r in references | filter(attribute="is_self", value=false) %}{% if loop.first %}
@@ -157,7 +162,11 @@ describe("ContenedorLista{{ pascal }}", () => {
     renderizarPantalla(<ContenedorLista{{ pascal }} />, { api });
 
     // Comprobar
+{%- if r.ref_path %}
     const selector = `a[href="{{ r.ref_path }}/${sembrado.{{ r.camel }}}"]`;
+{%- else %}
+    const selector = "span";
+{%- endif %}
     expect(await screen.findByText(`${sembrado.{{ r.camel }}}`, { selector })).toBeTruthy();
   });
 {%- endif %}{% endfor %}

@@ -13,7 +13,12 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
-[dev-dependencies]
+{% if db %}[features]
+# La siembra de los tests de Postgres (`pruebas::siembra`), para los de los contextos que
+# referencian a un usuario (`responsable_id:ref:Usuario`).
+pruebas = []
+
+{% endif %}[dev-dependencies]
 dominio_usuario = { workspace = true, features = ["pruebas"] }
 {% if not local %}# Los tests de `aprovisionamiento.rs`, sobre `MockAutenticador`.
 puerto-nucleo = { workspace = true, features = ["pruebas"] }

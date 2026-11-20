@@ -7,7 +7,7 @@ use dominio_usuario::{
     modelo::{Usuario, IdUsuario},
     repositorio::RepositorioUsuario,
 };
-use puerto_nucleo::ErrorRepositorio;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 use puerto_sqlx::mapear_error_sqlx;
 
@@ -87,6 +87,31 @@ impl RepositorioUsuario for RepositorioUsuarioPostgres {
         Ok(fila.map(Usuario::from))
     }
 
+    async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Usuario>, ErrorRepositorio> {
+        tracing::debug!(limite = pagina.limite(), desplazamiento = pagina.desplazamiento(), "buscar_todos");
+        let filas = sqlx::query_as::<_, FilaUsuario>(&format!(
+            "SELECT {COLUMNAS} FROM usuarios ORDER BY email NULLS LAST, id LIMIT $1 OFFSET $2"
+        ))
+        .bind(i64::from(pagina.limite()))
+        .bind(i64::from(pagina.desplazamiento()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_todos falló");
+            mapear_error_sqlx(&e)
+        })?;
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM usuarios")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "falló el COUNT de buscar_todos");
+                mapear_error_sqlx(&e)
+            })?;
+        let elementos = filas.into_iter().map(Usuario::from).collect();
+        // COUNT(*) nunca es negativo.
+        Ok(Pagina::new(elementos, u64::try_from(total).unwrap_or_default(), pagina))
+    }
+
     async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %usuario.id, "guardar");
         sqlx::query(
@@ -148,6 +173,25 @@ mod tests {
         // Comprobar
         assert_eq!(por_sujeto.map(|u| u.id), Some(usuario.id));
         assert_eq!(por_id.map(|u| u.sujeto), Some("ada".to_string()));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_los_usuarios_por_email_cuando_se_pide_una_pagina(pool: PgPool) {
+        // Preparar
+        let repositorio = RepositorioUsuarioPostgres::new(pool);
+        let sin_email = Usuario::aprovisionar("emisor", "anon", None, None);
+        let bob = Usuario::aprovisionar("emisor", "bob", Some("bob@example.com".into()), None);
+        for usuario in [&sin_email, &bob, &ada()] {
+            repositorio.guardar(usuario).await.expect("guardado");
+        }
+
+        // Actuar
+        let pagina = repositorio.buscar_todos(PeticionPagina::new(Some(2), None)).await.expect("página");
+
+        // Comprobar
+        assert_eq!(pagina.total, 3);
+        let emails: Vec<Option<&str>> = pagina.elementos.iter().map(|u| u.email.as_deref()).collect();
+        assert_eq!(emails, vec![Some("ada@example.com"), Some("bob@example.com")]);
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]

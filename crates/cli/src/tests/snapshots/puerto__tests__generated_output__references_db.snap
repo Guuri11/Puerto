@@ -8892,7 +8892,6 @@ describe("ContenedorDetalleCliente", () => {
 
     // Actuar
     renderizarPantalla(pantalla, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.padreId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -9331,7 +9330,6 @@ describe("ContenedorListaCliente", () => {
 
     // Actuar
     renderizarPantalla(<ContenedorListaCliente />, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.padreId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -9661,7 +9659,6 @@ describe("ContenedorDetalleEnvio", () => {
 
     // Actuar
     renderizarPantalla(pantalla, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
@@ -9676,7 +9673,6 @@ describe("ContenedorDetalleEnvio", () => {
 
     // Actuar
     renderizarPantalla(pantalla, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.destinatarioId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -10145,7 +10141,6 @@ describe("ContenedorListaEnvio", () => {
 
     // Actuar
     renderizarPantalla(<ContenedorListaEnvio />, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
@@ -10159,7 +10154,6 @@ describe("ContenedorListaEnvio", () => {
 
     // Actuar
     renderizarPantalla(<ContenedorListaEnvio />, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.destinatarioId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -10519,7 +10513,6 @@ describe("ContenedorDetallePedido", () => {
 
     // Actuar
     renderizarPantalla(pantalla, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.clienteId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -10534,7 +10527,6 @@ describe("ContenedorDetallePedido", () => {
 
     // Actuar
     renderizarPantalla(pantalla, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.reviewerId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -10549,7 +10541,6 @@ describe("ContenedorDetallePedido", () => {
 
     // Actuar
     renderizarPantalla(pantalla, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/pedidos/${sembrado.origenId}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
@@ -11040,7 +11031,6 @@ describe("ContenedorListaPedido", () => {
 
     // Actuar
     renderizarPantalla(<ContenedorListaPedido />, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.clienteId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -11054,7 +11044,6 @@ describe("ContenedorListaPedido", () => {
 
     // Actuar
     renderizarPantalla(<ContenedorListaPedido />, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.reviewerId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
@@ -11068,7 +11057,6 @@ describe("ContenedorListaPedido", () => {
 
     // Actuar
     renderizarPantalla(<ContenedorListaPedido />, { api });
-
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/pedidos/${sembrado.origenId}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();

@@ -1,0 +1,19 @@
+//! Un usuario guardado, para los tests de Postgres de los contextos que referencian a uno
+//! (`responsable_id:ref:Usuario`, Fase 30 de Puerto). Lo escribe una vez `puerto nuevo --auth`.
+use dominio_usuario::modelo::Usuario;
+use dominio_usuario::repositorio::RepositorioUsuario;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::repositorio::RepositorioUsuarioPostgres;
+
+/// Un usuario guardado, con un sujeto nuevo cada vez: `(emisor, sujeto)` es único.
+pub async fn sembrar(pool: &PgPool) -> Usuario {
+    let sujeto = Uuid::new_v4().to_string();
+    let usuario = Usuario::aprovisionar("pruebas", sujeto, None, None);
+    RepositorioUsuarioPostgres::new(pool.clone())
+        .guardar(&usuario)
+        .await
+        .unwrap();
+    usuario
+}

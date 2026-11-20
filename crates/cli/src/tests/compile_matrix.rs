@@ -893,11 +893,17 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    // Fase 30: a team's manager is a user, a player's scout may be one.
     entities: &[
-        ("Equipo", &["nombre:String"]),
+        ("Equipo", &["nombre:String", "responsable_id:ref:Usuario"]),
         (
             "Jugador",
-            &["equipo_id:ref:Equipo", "dorsal:i64", "email:String"],
+            &[
+                "equipo_id:ref:Equipo",
+                "dorsal:i64",
+                "email:String",
+                "ojeador_id:ref:opt:Usuario",
+            ],
         ),
     ],
     // Equipo's detail for `admin` only (27.8): creating one goes to its list.

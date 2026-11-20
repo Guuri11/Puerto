@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-{% if local %}aplicacion_usuario = { workspace = true }
-{% endif %}dominio_usuario = { workspace = true }
+aplicacion_usuario = { workspace = true }
+dominio_usuario = { workspace = true }
 puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
@@ -15,8 +15,8 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
-{% if local %}aplicacion_usuario = { workspace = true, features = ["pruebas"] }
-{% endif %}# `MockAutenticador`, para las rutas que reciben `BearerAuth`.
+aplicacion_usuario = { workspace = true, features = ["pruebas"] }
+# `MockAutenticador`, para las rutas que reciben `BearerAuth`.
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 poem = { workspace = true, features = ["test"] }
 tokio = { workspace = true }

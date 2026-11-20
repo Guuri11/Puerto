@@ -263,6 +263,10 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
   `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
   ahí.
 - `GET /me` responde quién llama, tal como lo resolvió la API.
+- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
+  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
+  (`responsable_id:ref:Usuario`). Con el registro abierto eso es cualquiera: ciérrala con un
+  `#[requiere_rol(…)]` encima de `listar`.
 - Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
   atributo.
 
@@ -383,8 +387,8 @@ cableado = { path = "presentacion/cableado" }
 migrador = { path = "migrador" }
 dominio_usuario = { path = "contextos/usuario/dominio" }
 infra_usuario = { path = "contextos/usuario/infraestructura" }
-rest_usuario = { path = "contextos/usuario/rest" }
 aplicacion_usuario = { path = "contextos/usuario/aplicacion" }
+rest_usuario = { path = "contextos/usuario/rest" }
 dominio_producto = { path = "contextos/producto/dominio" }
 aplicacion_producto = { path = "contextos/producto/aplicacion" }
 infra_producto = { path = "contextos/producto/infraestructura" }
@@ -6714,15 +6718,136 @@ pruebas = ["dep:mockall", "dominio_usuario/pruebas"]
 
 [dev-dependencies]
 dominio_usuario = { workspace = true, features = ["pruebas"] }
-# Los dobles de los puertos de auth (`MockHasherContrasena`, …).
+# `MadrePrincipal` y los dobles de los puertos de auth (`MockHasherContrasena`, …).
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 mockall = { workspace = true }
 tokio = { workspace = true }
 
 === contextos/usuario/aplicacion/src/lib.rs ===
+pub mod listar_usuarios;
 pub mod login;
 pub mod logout;
 pub mod registrar_usuario;
+
+=== contextos/usuario/aplicacion/src/listar_usuarios.rs ===
+//! Lo escribe una vez `puerto nuevo --auth`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use dominio_usuario::modelo::Usuario;
+use dominio_usuario::repositorio::RepositorioUsuario;
+use puerto_nucleo::auth::Principal;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+/// `actor`: quien llama, con sesión — lo que mira una regla que cierre la lista.
+pub struct ParamsListarUsuarios {
+    pub actor: Principal,
+    pub pagina: PeticionPagina,
+}
+
+/// Una página de los usuarios, por email: lo que ofrece el `<select>` de una referencia a un
+/// usuario (`responsable_id:ref:Usuario`).
+#[async_trait]
+pub trait ListarUsuarios: Send + Sync {
+    async fn ejecutar(&self, params: ParamsListarUsuarios)
+    -> Result<Pagina<Usuario>, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarUsuarios {}
+
+        #[async_trait]
+        impl ListarUsuarios for ListarUsuarios {
+            async fn ejecutar(&self, params: ParamsListarUsuarios) -> Result<Pagina<Usuario>, ErrorUsuario>;
+        }
+    }
+}
+
+pub struct ListarUsuariosImpl {
+    pub usuarios: Arc<dyn RepositorioUsuario>,
+}
+
+#[async_trait]
+impl ListarUsuarios for ListarUsuariosImpl {
+    #[tracing::instrument(name = "listar_usuarios", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarUsuarios,
+    ) -> Result<Pagina<Usuario>, ErrorUsuario> {
+        Ok(self.usuarios.buscar_todos(params.pagina).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dominio_usuario::repositorio::dobles::MockRepositorioUsuario;
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_usuarios_que_da_el_repositorio() {
+        // Preparar
+        let ada = Usuario::aprovisionar("emisor", "ada", Some("ada@example.com".into()), None);
+        let guardado = ada.clone();
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_todos()
+            .returning(move |pagina| Ok(Pagina::new(vec![guardado.clone()], 1, pagina)));
+        let caso_de_uso = ListarUsuariosImpl {
+            usuarios: Arc::new(usuarios),
+        };
+
+        // Actuar
+        let pagina = caso_de_uso
+            .ejecutar(ParamsListarUsuarios {
+                actor: MadrePrincipal::aleatorio(),
+                pagina: PeticionPagina::default(),
+            })
+            .await
+            .expect("página");
+
+        // Comprobar
+        assert_eq!(pagina.total, 1);
+        assert_eq!(pagina.elementos, vec![ada]);
+    }
+
+    #[tokio::test]
+    async fn deberia_informar_de_un_error_de_repositorio_cuando_el_almacen_no_responde() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_todos()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = ListarUsuariosImpl {
+            usuarios: Arc::new(usuarios),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarUsuarios {
+                actor: MadrePrincipal::aleatorio(),
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado
+                .map(|pagina| pagina.total)
+                .map_err(|e| e.to_string()),
+            Err("usuario.repositorio".to_string())
+        );
+    }
+}
 
 === contextos/usuario/aplicacion/src/login.rs ===
 //! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
@@ -7605,7 +7730,7 @@ mod tests {
 
 === contextos/usuario/dominio/src/repositorio.rs ===
 use async_trait::async_trait;
-use puerto_nucleo::ErrorRepositorio;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 use crate::modelo::{IdUsuario, Usuario};
 
@@ -7618,6 +7743,12 @@ pub trait RepositorioUsuario: Send + Sync {
         sujeto: &str,
     ) -> Result<Option<Usuario>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdUsuario) -> Result<Option<Usuario>, ErrorRepositorio>;
+    /// Una página de usuarios por email (los que no tienen, al final) y después por id: lo que
+    /// ofrece el `<select>` de una referencia a un usuario (`GET /usuarios`).
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Usuario>, ErrorRepositorio>;
     /// Inserta o actualiza por id; otro usuario con el mismo `(emisor, sujeto)` es `Duplicado`.
     async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio>;
 }
@@ -7639,6 +7770,7 @@ pub mod dobles {
                 sujeto: &str,
             ) -> Result<Option<Usuario>, ErrorRepositorio>;
             async fn buscar_por_id(&self, id: IdUsuario) -> Result<Option<Usuario>, ErrorRepositorio>;
+            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Usuario>, ErrorRepositorio>;
             async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio>;
         }
     }
@@ -7660,6 +7792,11 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
+[features]
+# La siembra de los tests de Postgres (`pruebas::siembra`), para los de los contextos que
+# referencian a un usuario (`responsable_id:ref:Usuario`).
+pruebas = []
+
 [dev-dependencies]
 dominio_usuario = { workspace = true, features = ["pruebas"] }
 migrador = { workspace = true }
@@ -7667,6 +7804,32 @@ tokio = { workspace = true }
 
 === contextos/usuario/infraestructura/src/lib.rs ===
 pub mod repositorio;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod siembra;
+}
+
+=== contextos/usuario/infraestructura/src/pruebas/siembra.rs ===
+//! Un usuario guardado, para los tests de Postgres de los contextos que referencian a uno
+//! (`responsable_id:ref:Usuario`, Fase 30 de Puerto). Lo escribe una vez `puerto nuevo --auth`.
+use dominio_usuario::modelo::Usuario;
+use dominio_usuario::repositorio::RepositorioUsuario;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::repositorio::RepositorioUsuarioPostgres;
+
+/// Un usuario guardado, con un sujeto nuevo cada vez: `(emisor, sujeto)` es único.
+pub async fn sembrar(pool: &PgPool) -> Usuario {
+    let sujeto = Uuid::new_v4().to_string();
+    let usuario = Usuario::aprovisionar("pruebas", sujeto, None, None);
+    RepositorioUsuarioPostgres::new(pool.clone())
+        .guardar(&usuario)
+        .await
+        .unwrap();
+    usuario
+}
 
 === contextos/usuario/infraestructura/src/repositorio.rs ===
 use async_trait::async_trait;
@@ -7678,7 +7841,7 @@ use dominio_usuario::{
     modelo::{IdUsuario, Usuario},
     repositorio::RepositorioUsuario,
 };
-use puerto_nucleo::ErrorRepositorio;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 use puerto_sqlx::mapear_error_sqlx;
 
@@ -7760,6 +7923,42 @@ impl RepositorioUsuario for RepositorioUsuarioPostgres {
         Ok(fila.map(Usuario::from))
     }
 
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Usuario>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        let filas = sqlx::query_as::<_, FilaUsuario>(&format!(
+            "SELECT {COLUMNAS} FROM usuarios ORDER BY email NULLS LAST, id LIMIT $1 OFFSET $2"
+        ))
+        .bind(i64::from(pagina.limite()))
+        .bind(i64::from(pagina.desplazamiento()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_todos falló");
+            mapear_error_sqlx(&e)
+        })?;
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM usuarios")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "falló el COUNT de buscar_todos");
+                mapear_error_sqlx(&e)
+            })?;
+        let elementos = filas.into_iter().map(Usuario::from).collect();
+        // COUNT(*) nunca es negativo.
+        Ok(Pagina::new(
+            elementos,
+            u64::try_from(total).unwrap_or_default(),
+            pagina,
+        ))
+    }
+
     async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %usuario.id, "guardar");
         sqlx::query(
@@ -7823,6 +8022,35 @@ mod tests {
         // Comprobar
         assert_eq!(por_sujeto.map(|u| u.id), Some(usuario.id));
         assert_eq!(por_id.map(|u| u.sujeto), Some("ada".to_string()));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_los_usuarios_por_email_cuando_se_pide_una_pagina(pool: PgPool) {
+        // Preparar
+        let repositorio = RepositorioUsuarioPostgres::new(pool);
+        let sin_email = Usuario::aprovisionar("emisor", "anon", None, None);
+        let bob = Usuario::aprovisionar("emisor", "bob", Some("bob@example.com".into()), None);
+        for usuario in [&sin_email, &bob, &ada()] {
+            repositorio.guardar(usuario).await.expect("guardado");
+        }
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::new(Some(2), None))
+            .await
+            .expect("página");
+
+        // Comprobar
+        assert_eq!(pagina.total, 3);
+        let emails: Vec<Option<&str>> = pagina
+            .elementos
+            .iter()
+            .map(|u| u.email.as_deref())
+            .collect();
+        assert_eq!(
+            emails,
+            vec![Some("ada@example.com"), Some("bob@example.com")]
+        );
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -8384,9 +8612,61 @@ mod tests {
     }
 }
 
+=== contextos/usuario/rest/src/dto.rs ===
+use dominio_usuario::modelo::Usuario;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+/// Un usuario como lo lee quien elige a otro (`GET /usuarios`): sin su emisor, su sujeto ni sus
+/// roles.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoUsuario {
+    pub id: Uuid,
+    pub email: Option<String>,
+    pub nombre: Option<String>,
+}
+
+impl DtoUsuario {
+    pub fn from_dominio(usuario: &Usuario) -> Self {
+        Self {
+            id: usuario.id.valor(),
+            email: usuario.email.clone(),
+            nombre: usuario.nombre.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaUsuario {
+    pub elementos: Vec<DtoUsuario>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaUsuario {
+    pub fn from_dominio(pagina: &Pagina<Usuario>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoUsuario::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
 === contextos/usuario/rest/src/lib.rs ===
 pub mod auth;
+pub mod dto;
 pub mod me;
+pub mod rutas;
 
 === contextos/usuario/rest/src/me.rs ===
 pub mod dto;
@@ -8526,6 +8806,179 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+}
+
+=== contextos/usuario/rest/src/rutas.rs ===
+//! Lo escribe una vez `puerto nuevo --auth`; desde entonces es tuyo. Cualquiera con sesión lee la
+//! lista, emails incluidos (Fase 30 de Puerto): para cerrarla, un `#[requiere_rol("admin")]`
+//! encima de `listar` (`puerto_web::requiere_rol`).
+
+use std::sync::Arc;
+
+use aplicacion_usuario::listar_usuarios::{ListarUsuarios, ParamsListarUsuarios};
+use poem_openapi::{ApiResponse, OpenApi, Tags, param::Query, payload::Json};
+use puerto_nucleo::PeticionPagina;
+use puerto_web::RespuestaError;
+use puerto_web::auth::BearerAuth;
+
+use crate::dto::DtoPaginaUsuario;
+
+#[derive(Tags)]
+enum ApiTags {
+    Usuario,
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaListarUsuarios {
+    #[oai(status = 200)]
+    Ok(Json<DtoPaginaUsuario>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+pub struct ApiUsuario {
+    pub listar_usuarios: Arc<dyn ListarUsuarios>,
+}
+
+#[OpenApi]
+impl ApiUsuario {
+    /// Lista los usuarios por email, página a página (el dominio acota `limite`): a quién puede
+    /// apuntar una referencia a un usuario
+    #[oai(path = "/usuarios", method = "get", tag = "ApiTags::Usuario")]
+    async fn listar(
+        &self,
+        auth: BearerAuth,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> RespuestaListarUsuarios {
+        match self
+            .listar_usuarios
+            .ejecutar(ParamsListarUsuarios {
+                actor: auth.0,
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+            })
+            .await
+        {
+            Ok(pagina) => {
+                RespuestaListarUsuarios::Ok(Json(DtoPaginaUsuario::from_dominio(&pagina)))
+            }
+            Err(err) => RespuestaListarUsuarios::ErrorInterno(Json(RespuestaError::from_codigo(
+                err.to_string(),
+            ))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
+    use dominio_usuario::errores::ErrorUsuario;
+    use dominio_usuario::modelo::Usuario;
+    use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
+    use poem_openapi::OpenApiService;
+    use puerto_nucleo::Pagina;
+    use puerto_nucleo::auth::dobles::MockAutenticador;
+    use puerto_nucleo::auth::{Autenticador, ErrorAuth, Principal};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// Acepta el token `ada`, un llamante sin roles, y rechaza cualquier otro.
+    fn cliente(listar_usuarios: MockListarUsuarios) -> TestClient<impl poem::Endpoint> {
+        let mut autenticador = MockAutenticador::new();
+        autenticador
+            .expect_autenticar()
+            .returning(|token| match token {
+                "ada" => Ok(Principal::new(Uuid::new_v4(), "ada-subject")),
+                _ => Err(ErrorAuth::Invalido),
+            });
+        let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
+        let api = ApiUsuario {
+            listar_usuarios: Arc::new(listar_usuarios),
+        };
+        TestClient::new(
+            Route::new()
+                .nest("/", OpenApiService::new(api, "test", "1.0"))
+                .data(autenticador),
+        )
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_los_usuarios_cuando_llama_cualquiera_con_sesion() {
+        // Preparar
+        let ada = Usuario::aprovisionar(
+            "emisor",
+            "ada",
+            Some("ada@example.com".into()),
+            Some("Ada".into()),
+        );
+        let id = ada.id.valor().to_string();
+        let mut listar_usuarios = MockListarUsuarios::new();
+        listar_usuarios
+            .expect_ejecutar()
+            .withf(|params| params.pagina.limite() == 5)
+            .returning(move |params| Ok(Pagina::new(vec![ada.clone()], 1, params.pagina)));
+
+        // Actuar
+        let respuesta = cliente(listar_usuarios)
+            .get("/usuarios?limite=5")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        let cuerpo = respuesta.json().await;
+        let pagina = cuerpo.value().object();
+        pagina.get("total").assert_i64(1);
+        let usuario = pagina.get("elementos").array().get(0).object();
+        usuario.get("id").assert_string(&id);
+        usuario.get("email").assert_string("ada@example.com");
+        usuario.get("nombre").assert_string("Ada");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_no_hay_token() {
+        // Actuar
+        let respuesta = cliente(MockListarUsuarios::new())
+            .get("/usuarios")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_con_su_codigo_cuando_el_almacen_falla() {
+        // Preparar
+        let mut listar_usuarios = MockListarUsuarios::new();
+        listar_usuarios
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Repositorio));
+
+        // Actuar
+        let respuesta = cliente(listar_usuarios)
+            .get("/usuarios")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("usuario.repositorio");
     }
 }
 
@@ -8688,6 +9141,7 @@ aplicacion_pedido = { workspace = true, features = ["pruebas"] }
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 use std::sync::Arc;
 
+use aplicacion_usuario::listar_usuarios::ListarUsuariosImpl;
 use aplicacion_usuario::login::LoginImpl;
 use aplicacion_usuario::logout::LogoutImpl;
 use aplicacion_usuario::registrar_usuario::RegistrarUsuarioImpl;
@@ -8704,6 +9158,7 @@ use rest_producto::retirar_producto::ApiRetirarProducto;
 use rest_producto::rutas::ApiProducto;
 use rest_usuario::auth::rutas::ApiAuth;
 use rest_usuario::me::rutas::ApiMe;
+use rest_usuario::rutas::ApiUsuario;
 
 /// Las rutas, cableadas. Un error es lo que paró el arranque: `main` lo muestra y sale con 1.
 pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, String> {
@@ -8736,7 +9191,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             hasher: Arc::clone(&hasher),
         }),
         login: Arc::new(LoginImpl {
-            usuarios,
+            usuarios: Arc::clone(&usuarios),
             credenciales,
             hasher,
             sesiones: sesiones.clone(),
@@ -8744,6 +9199,9 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         logout: Arc::new(LogoutImpl { sesiones }),
     };
     let api_me = ApiMe;
+    let api_usuario = ApiUsuario {
+        listar_usuarios: Arc::new(ListarUsuariosImpl { usuarios }),
+    };
 
     let casos_producto = cableado::producto::construir(&pool);
     let api_producto = ApiProducto {
@@ -8781,7 +9239,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         servicio_openapi((
             (api_producto, api_retirar_producto),
             (api_pedido, api_pagar_pedido),
-            api_me,
+            (api_me, api_usuario),
             api_auth,
         )),
         &config,
@@ -8816,6 +9274,7 @@ mod tests {
     use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
     use aplicacion_producto::publish_producto::dobles::MockPublishProducto;
     use aplicacion_producto::retirar_producto::dobles::MockRetirarProducto;
+    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
     use aplicacion_usuario::login::dobles::MockLogin;
     use aplicacion_usuario::logout::dobles::MockLogout;
     use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
@@ -8851,6 +9310,9 @@ mod tests {
             pagar_pedido: Arc::new(MockPagarPedido::new()),
         };
         let api_me = ApiMe;
+        let api_usuario = ApiUsuario {
+            listar_usuarios: Arc::new(MockListarUsuarios::new()),
+        };
         let api_auth = ApiAuth {
             registrar_usuario: Arc::new(MockRegistrarUsuario::new()),
             login: Arc::new(MockLogin::new()),
@@ -8859,7 +9321,7 @@ mod tests {
         let spec = servicio_openapi((
             (api_producto, api_retirar_producto),
             (api_pedido, api_pagar_pedido),
-            api_me,
+            (api_me, api_usuario),
             api_auth,
         ))
         .spec();

@@ -202,6 +202,10 @@ fn write_user_infrastructure(
         "auth/user_repository_inmemory.tera"
     };
     let mut files = vec![("repositorio.rs", render_static(repository)?)];
+    if db {
+        // What the Postgres tests of a `ref:Usuario` seed (Fase 30).
+        files.push(("pruebas/siembra.rs", render_static("auth/user_seed.tera")?));
+    }
     if !local {
         files.push((
             "aprovisionamiento.rs",
@@ -228,6 +232,9 @@ fn write_user_rest(base: &Path, db: bool, local: bool) -> Result<(), Box<dyn std
         ("me.rs", render_static("auth/me.tera")?),
         ("me/dto.rs", render_static("auth/me_dto.tera")?),
         ("me/rutas.rs", render_static("auth/me_routes.tera")?),
+        // `GET /usuarios`, what a `ref:Usuario`'s select lists (Fase 30).
+        ("dto.rs", render_static("auth/usuarios_dto.tera")?),
+        ("rutas.rs", render_static("auth/usuarios_routes.tera")?),
     ];
     if local {
         for (file, template) in [
@@ -243,26 +250,37 @@ fn write_user_rest(base: &Path, db: bool, local: bool) -> Result<(), Box<dyn std
     write_user_crate(base, Layer::Rest, &files, db, local)
 }
 
-/// Local accounts (`PLAN.md` § 16.6): `registrar_usuario`, `login`, `logout`, the credentials and
-/// sessions migration after `users`'.
-fn write_local_accounts(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let mut files = vec![];
-    for uc in LOCAL_USE_CASES {
-        files.push((
-            uc,
-            crate::generators::merge::merge_use_case(
-                &render_static(&format!("auth/local/{uc}_trait.tera"))?,
-                &render_static(&format!("auth/local/{uc}.tera"))?,
-            ),
-        ));
+/// The `usuario` use cases, one file each, contract and implementation (ADR-0023 § 4):
+/// `listar_usuarios` (Fase 30) and, with local accounts, [`LOCAL_USE_CASES`].
+fn write_user_application(
+    base: &Path,
+    db: bool,
+    local: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut files = vec![(
+        "listar_usuarios.rs".to_string(),
+        crate::generators::merge::merge_use_case(
+            &render_static("auth/listar_usuarios_trait.tera")?,
+            &render_static("auth/listar_usuarios.tera")?,
+        ),
+    )];
+    if local {
+        for uc in LOCAL_USE_CASES {
+            files.push((
+                format!("{uc}.rs"),
+                crate::generators::merge::merge_use_case(
+                    &render_static(&format!("auth/local/{uc}_trait.tera"))?,
+                    &render_static(&format!("auth/local/{uc}.tera"))?,
+                ),
+            ));
+        }
     }
-    let files: Vec<(String, String)> = files
-        .into_iter()
-        .map(|(uc, content)| (format!("{uc}.rs"), content))
-        .collect();
     let files: Vec<(&str, String)> = files.iter().map(|(f, c)| (f.as_str(), c.clone())).collect();
-    write_user_crate(base, Layer::Application, &files, true, true)?;
+    write_user_crate(base, Layer::Application, &files, db, local)
+}
 
+/// Local accounts (`PLAN.md` § 16.6): the credentials and sessions migration after `users'`.
+fn write_local_accounts(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     crate::generators::migration::run_migration(
         "crear_tablas_auth",
         base,
@@ -292,11 +310,12 @@ fn add_dependencies(base: &Path, local: bool) -> Result<(), Box<dyn std::error::
         "{ workspace = true }",
     )?;
     let c = layout::USER_CONTEXT;
-    let mut layers = vec![Layer::Domain, Layer::Infrastructure, Layer::Rest];
-    if local {
-        layers.push(Layer::Application);
-    }
-    for layer in layers {
+    for layer in [
+        Layer::Domain,
+        Layer::Infrastructure,
+        Layer::Rest,
+        Layer::Application,
+    ] {
         add_crate_dependency(
             base,
             layout::API_MANIFEST,
@@ -305,16 +324,14 @@ fn add_dependencies(base: &Path, local: bool) -> Result<(), Box<dyn std::error::
             "{ workspace = true }",
         )?;
     }
-    if local {
-        // The spec export test builds `AuthApi` from the use cases' doubles.
-        add_crate_dependency(
-            base,
-            layout::API_MANIFEST,
-            "dev-dependencies",
-            &layout::crate_name(c, Layer::Application),
-            "{ workspace = true, features = [\"pruebas\"] }",
-        )?;
-    }
+    // The spec export test builds `ApiUsuario` (and `ApiAuth`) from the use cases' doubles.
+    add_crate_dependency(
+        base,
+        layout::API_MANIFEST,
+        "dev-dependencies",
+        &layout::crate_name(c, Layer::Application),
+        "{ workspace = true, features = [\"pruebas\"] }",
+    )?;
     Ok(())
 }
 
@@ -654,6 +671,10 @@ producción.
   `IdUsuario`, nunca con el sujeto del proveedor. Estos ficheros son tuyos.
 - `GET /me` responde quién llama, tal como lo resolvió la API. El frontend lo lee a él, nunca el
   token.
+- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
+  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
+  (`responsable_id:ref:Usuario`). Con OIDC, un usuario solo existe tras su primer login. Para
+  cerrarla, un `#[requiere_rol(…)]` encima de `listar`.
 - Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
   atributo.
 
@@ -687,6 +708,10 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
   `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
   ahí.
 - `GET /me` responde quién llama, tal como lo resolvió la API.
+- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
+  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
+  (`responsable_id:ref:Usuario`). Con el registro abierto eso es cualquiera: ciérrala con un
+  `#[requiere_rol(…)]` encima de `listar`.
 - Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
   atributo.
 
@@ -786,6 +811,7 @@ pub fn apply_auth_to_new_project(
 
     write_user_domain(base, config.project.db, local)?;
     write_user_infrastructure(base, config.project.db, local)?;
+    write_user_application(base, config.project.db, local)?;
     write_user_rest(base, config.project.db, local)?;
     add_dependencies(base, local)?;
     if local {

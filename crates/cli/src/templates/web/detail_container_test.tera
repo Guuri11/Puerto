@@ -32,7 +32,7 @@ describe("ContenedorDetalle{{ pascal }}", () => {
   });
 {%- for r in references %}
 
-  test("debería enlazar {{ r.label }} con su página y su etiqueta", async () => {
+  test("debería {% if r.ref_path %}enlazar {{ r.label }} con su página y su etiqueta{% else %}nombrar {{ r.label }} por su etiqueta{% endif %}", async () => {
     // Preparar
 {%- if r.is_self %}
     const objetivo = Madre{{ pascal }}.aleatorio();
@@ -67,9 +67,14 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     // Actuar
     renderizarPantalla(pantalla, { api });
 
+{%- if r.ref_path %}
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="{{ r.ref_path }}/${sembrado.{{ r.camel }}}"]`;
-    expect(await screen.findByText(objetivo.{{ r.target_label }}, { selector })).toBeTruthy();
+{%- else %}
+    // Comprobar: sin enlace, un usuario no tiene página.
+    const selector = "span";
+{%- endif %}
+    expect(await screen.findByText({{ r.target_label_of }}, { selector })).toBeTruthy();
   });
 {%- endfor %}
 
