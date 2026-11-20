@@ -118,7 +118,7 @@ fn build_routes_crud_ctx(
         }
     }
     let mut reference_imports = vec![];
-    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff);
+    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff, Some(pascal));
     let mut ctx = simple_ctx(pascal, snake, &eff);
     // 27.18: an owned entity also lists its caller's rows, `GET /mis_<plural>`.
     let owner = eff

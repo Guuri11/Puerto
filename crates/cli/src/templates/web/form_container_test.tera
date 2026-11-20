@@ -8,7 +8,7 @@ import { apiFalsa } from "../../../pruebas/api-falsa";
 {%- if access.get_roles %}
 import { MadreUsuarioActual } from "../../../pruebas/auth";
 {%- endif %}
-{%- for t in targets %}
+{%- for t in seeded_targets %}
 import { coleccion{{ t.pascal }}, Madre{{ t.pascal }} } from "../../../pruebas/{{ t.kebab }}";
 {%- endfor %}
 import { coleccion{{ pascal }}, Madre{{ pascal }} } from "../../../pruebas/{{ kebab }}";
@@ -27,14 +27,16 @@ async function elegir(etiqueta: string, id: string) {
   await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull());
   fireEvent.change(select, { target: { value: id } });
 }
+{%- endif %}
+{%- if seeded_targets %}
 
 /** Las colecciones que leen los selects, con lo que referencia `dueno`. */
 function referenciadosPor(dueno: Partial<Esquemas["Dto{{ pascal }}"]>) {
 {%- if referenced_inline %}
-  return [{% for t in targets %}coleccion{{ t.pascal }}([{{ t.seeds | join(sep=", ") }}]){% if not loop.last %}, {% endif %}{% endfor %}];
+  return [{% for t in seeded_targets %}coleccion{{ t.pascal }}([{{ t.seeds | join(sep=", ") }}]){% if not loop.last %}, {% endif %}{% endfor %}];
 {%- else %}
   return [
-{%- for t in targets %}
+{%- for t in seeded_targets %}
 {%- if t.seeds_inline %}
     coleccion{{ t.pascal }}([{{ t.seeds | join(sep=", ") }}]),
 {%- else %}
@@ -69,7 +71,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     // Preparar
     const peticion = Madre{{ pascal }}.peticion();
     const guardados = coleccion{{ pascal }}();
-    const api = apiFalsa([guardados{% if targets %}, ...referenciadosPor(peticion){% endif %}]);
+    const api = apiFalsa([guardados{% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}]);
     const pantalla = <ContenedorFormulario{{ pascal }} />;
     const { historial } = renderizarPantalla(pantalla, { api });
     await rellenar(peticion);
@@ -88,7 +90,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
   test("debería ir {% if access.list_roles %}al panel{% else %}a la lista{% endif %} tras crear cuando no puede ver lo creado", async () => {
     // Preparar
     const peticion = Madre{{ pascal }}.peticion();
-    const api = apiFalsa([coleccion{{ pascal }}(){% if targets %}, ...referenciadosPor(peticion){% endif %}]);
+    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}]);
     const pantalla = <ContenedorFormulario{{ pascal }} />;
     const usuario = MadreUsuarioActual.aleatorio();
     const { historial } = renderizarPantalla(pantalla, { api }, "/", { usuario });
@@ -121,7 +123,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     // Preparar
     const sembrado = Madre{{ pascal }}.aleatorio();
     const guardados = coleccion{{ pascal }}([sembrado]);
-    const api = apiFalsa([guardados{% if targets %}, ...referenciadosPor(sembrado){% endif %}]);
+    const api = apiFalsa([guardados{% if seeded_targets %}, ...referenciadosPor(sembrado){% endif %}]);
     const pantalla = <ContenedorFormulario{{ pascal }} id={sembrado.id} />;
     const { historial } = renderizarPantalla(pantalla, { api });
 
@@ -138,7 +140,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ snake }}.validacion.invalido";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -155,7 +157,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ snake }}.duplicado";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -175,7 +177,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ snake }}.duplicado";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -201,6 +203,24 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     expect(opciones).toHaveLength({{ t.fields | length }});
   });
 {%- endfor %}
+{%- for r in references | filter(attribute="is_self", value=true) %}
+
+  test("debería quitar de {{ r.label }} lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = Madre{{ pascal }}.aleatorio();
+    const sembrado = Madre{{ pascal }}.aleatorio();
+    const api = apiFalsa([coleccion{{ pascal }}([sembrado, objetivo]){% if seeded_targets %}, ...referenciadosPor(sembrado){% endif %}]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormulario{{ pascal }} id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByLabelText("{{ r.label }}");
+    const selector = `option[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
+  });
+{%- endfor %}
 {%- if field_problem %}
 
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
@@ -208,7 +228,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ field_problem.code }}";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 

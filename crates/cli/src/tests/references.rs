@@ -129,16 +129,27 @@ fn should_refuse_a_reference_to_an_undeclared_entity() {
 }
 
 #[test]
-fn should_refuse_a_reference_to_the_entity_itself() {
-    let err = validate_pedido_with(
+fn should_validate_an_optional_reference_to_the_entity_itself() {
+    let result = validate_pedido_with(
         "references_validate_self",
         "",
-        "nombre = \"parent_id\"\ntipo = \"Option<Uuid>\"\nreferencia = \"Pedido\"",
+        "nombre = \"padre_id\"\ntipo = \"Option<Uuid>\"\nreferencia = \"Pedido\"",
+    );
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn should_refuse_a_required_reference_to_the_entity_itself() {
+    let err = validate_pedido_with(
+        "references_validate_self_required",
+        "",
+        "nombre = \"padre_id\"\ntipo = \"Uuid\"\nreferencia = \"Pedido\"",
     )
     .unwrap_err();
 
     assert!(
-        err.contains("'parent_id'") && err.contains("su propia entidad"),
+        err.contains("'padre_id'") && err.contains("ref:opt:Pedido"),
         "{err}"
     );
 }
@@ -303,6 +314,51 @@ referencia = "Usuario"
 
     // Assert
     assert!(result.is_ok(), "{result:?}");
+    cleanup(&dir);
+}
+
+#[test]
+fn should_scaffold_a_reference_to_the_entity_itself_on_postgres() {
+    // Arrange: the target is the entity being scaffolded — no code, no migration yet.
+    let dir = temp_dir("references_scaffold_self");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project_non_interactive(Some("shop".into()), true, &dir).unwrap();
+    let fields = vec![
+        puerto_toml::parse_field_arg("nombre:String").unwrap(),
+        puerto_toml::parse_field_arg("padre_id:ref:opt:Categoria").unwrap(),
+    ];
+
+    // Act
+    let result = scaffold::run_scaffold("Categoria", &output, &fields, OverwritePolicy::Ask);
+
+    // Assert
+    assert!(result.is_ok(), "{result:?}");
+    let ctx = output.join("contextos/categoria");
+    let read = |p: &str| fs::read_to_string(ctx.join(p)).unwrap();
+    // A crate never depends on itself; its own id is `crate::modelo`'s.
+    assert!(!read("dominio/Cargo.toml").contains("dominio_categoria = "));
+    assert!(!read("infraestructura/Cargo.toml").contains("infra_categoria = "));
+    assert!(read("dominio/src/modelo.rs").contains("pub padre_id: Option<IdCategoria>"));
+    assert!(!read("dominio/src/repositorio.rs").contains("use dominio_categoria"));
+    // The first row has no parent: the seed leaves it empty instead of seeding itself.
+    assert!(!read("infraestructura/src/pruebas/siembra.rs").contains("infra_categoria::"));
+    let migration = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_crear_tabla_categoria.sql")
+        })
+        .map(|e| fs::read_to_string(e.path()).unwrap())
+        .unwrap();
+    assert!(
+        migration.contains(
+            "padre_id UUID CONSTRAINT categorias_padre_id_fkey REFERENCES categorias (id)"
+        ),
+        "{migration}"
+    );
     cleanup(&dir);
 }
 
@@ -1286,6 +1342,61 @@ fn should_refuse_a_reference_that_closes_a_cycle_naming_it() {
     assert!(
         !read(&output, "contextos/cliente/dominio/src/modelo.rs").contains("last_pedido_id"),
         "nothing is rewritten"
+    );
+    cleanup(&dir);
+}
+
+// ── Fase 29: self references ────────────────────────────────────────────────
+
+#[test]
+fn should_offer_a_self_reference_every_row_but_the_one_being_edited() {
+    // Arrange
+    let dir = temp_dir("references_web_self");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project_non_interactive(Some("shop".into()), false, &dir).unwrap();
+    let fields = vec![
+        puerto_toml::parse_field_arg("nombre:String").unwrap(),
+        puerto_toml::parse_field_arg("padre_id:ref:opt:Categoria").unwrap(),
+    ];
+
+    // Act
+    scaffold::run_scaffold("Categoria", &output, &fields, OverwritePolicy::Ask).unwrap();
+
+    // Assert
+    let web = "web/src/contextos/categoria/contenedores";
+    let form = read(&output, &format!("{web}/formulario-categoria.tsx"));
+    assert!(
+        form.contains(
+            "padreId: opcionesReferencia(categorias, (categoria) => categoria.nombre).filter(\n              (opcion) => opcion.id !== existente?.id,"
+        ),
+        "{form}"
+    );
+    // The list's own page is `categorias`: the targets load apart.
+    let list = read(&output, &format!("{web}/lista-categoria.tsx"));
+    assert!(
+        list.contains("const etiquetasCategoria = etiquetasReferencia(objetivos, \"nombre\");"),
+        "{list}"
+    );
+    let form_test = read(&output, &format!("{web}/formulario-categoria.test.tsx"));
+    assert!(
+        form_test.contains("test(\"debería quitar de Padre lo que se edita\""),
+        "{form_test}"
+    );
+    assert!(!form_test.contains("referenciadosPor"), "{form_test}");
+    assert_eq!(
+        form_test
+            .matches("from \"../../../pruebas/categoria\"")
+            .count(),
+        1
+    );
+    // The Mother's row is a first one: no parent.
+    let mother = read(&output, "web/src/pruebas/categoria.ts");
+    assert!(!mother.contains("padreId:"), "{mother}");
+    let detail_test = read(&output, &format!("{web}/detalle-categoria.test.tsx"));
+    assert!(
+        detail_test.contains("apiFalsa([coleccionCategoria([sembrado, objetivo])])"),
+        "{detail_test}"
     );
     cleanup(&dir);
 }

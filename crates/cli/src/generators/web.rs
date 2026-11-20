@@ -290,8 +290,16 @@ struct WebTargetCtx {
     label: String,
     /// The references to it, in field order (camelCase) — their selects share its options.
     fields: Vec<String>,
+    /// The entity itself (Fase 29): its form leaves out the row it edits, its tests seed it in the
+    /// entity's own collection.
+    is_self: bool,
+    /// What its list container calls it loaded: its plural, but `objetivos` for the entity itself,
+    /// whose plural is the page.
+    load_ident: String,
     /// The `useCarga(…)` loading it fits on one line.
     load_inline: bool,
+    /// The form's `opcionesReferencia(…).filter(` of the entity itself fits on one line.
+    options_inline: bool,
     /// The form test's targets for `dueno`: one `Madre{Target}.aleatorio({ id })` per reference.
     seeds: Vec<String>,
     /// `coleccion{Target}([…seeds]),` fits on one line.
@@ -305,6 +313,8 @@ struct WebTargetCtx {
 #[derive(Serialize)]
 struct WebReferenceCtx {
     camel: String,
+    /// A reference to the entity itself (Fase 29): its tests seed the target beside the row.
+    is_self: bool,
     /// What a screen calls the field, and the target's list path.
     label: String,
     ref_path: String,
@@ -323,9 +333,9 @@ struct WebReferenceCtx {
     api_inline: bool,
 }
 
-/// The entities `fields` reference, in the order they are first named. `config` gives their
-/// fields; without it (or without the target in it) an option shows the id.
-fn web_targets(fields: &[Field], config: Option<&PuertoConfig>) -> Vec<WebTargetCtx> {
+/// The entities `fields` (of `own`) reference, in the order they are first named. `config` gives
+/// their fields; without it (or without the target in it) an option shows the id.
+fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Vec<WebTargetCtx> {
     let mut targets: Vec<WebTargetCtx> = vec![];
     for f in fields {
         let Some(target) = f.references.as_deref() else {
@@ -340,28 +350,48 @@ fn web_targets(fields: &[Field], config: Option<&PuertoConfig>) -> Vec<WebTarget
             known.seeds.push(seed);
             continue;
         }
-        let label = config
-            .and_then(|c| c.entity.iter().find(|e| e.name == target))
-            .and_then(|e| {
-                effective_fields(&e.fields)
+        let is_self = target == own;
+        // The entity itself is not in the manifest yet while it is scaffolded.
+        let target_fields = if is_self {
+            Some(fields.to_vec())
+        } else {
+            config
+                .and_then(|c| c.entity.iter().find(|e| e.name == target))
+                .map(|e| e.fields.clone())
+        };
+        let label = target_fields
+            .and_then(|fields| {
+                effective_fields(&fields)
                     .into_iter()
                     .find(|t| t.field_type == "String" && !crate::generators::types::is_enum_vo(t))
             })
             .map_or_else(|| "id".to_string(), |t| snake_to_camel(&t.name));
         let entity = web_entity_ctx(target);
+        let load_ident = if is_self {
+            "objetivos".to_string()
+        } else {
+            entity.plural_ident.clone()
+        };
         let load_inline = fits(&format!(
-            "  const {} = useCarga(() => desenvolver(api.GET(\"/{}\", PRIMERA_PAGINA)), [api]);",
-            entity.plural_ident, entity.plural
+            "  const {load_ident} = useCarga(() => desenvolver(api.GET(\"/{}\", PRIMERA_PAGINA)), [api]);",
+            entity.plural
         ));
         let labels_inline = fits(&format!(
-            "  const etiquetas{} = etiquetasReferencia({}, \"{label}\");",
-            entity.pascal, entity.plural_ident
+            "  const etiquetas{} = etiquetasReferencia({load_ident}, \"{label}\");",
+            entity.pascal
+        ));
+        let options_inline = fits(&format!(
+            "            {camel}: opcionesReferencia({0}, ({1}) => {1}.{label}).filter(",
+            entity.plural_ident, entity.ident
         ));
         targets.push(WebTargetCtx {
             entity,
             label,
             fields: vec![camel],
+            is_self,
+            load_ident,
             load_inline,
+            options_inline,
             seeds: vec![seed],
             seeds_inline: false,
             labels_inline,
@@ -406,15 +436,26 @@ fn web_references(
                     "                <EnlaceReferencia ruta=\"{}\" id={{{}.{}}} etiquetas={{etiquetas{}}} />",
                     web.ref_path, entity.ident, web.camel, target.entity.pascal
                 )),
-                target_inline: fits(&format!(
-                    "    const objetivo = Madre{}.aleatorio({{ id: sembrado.{}{fallback} }});",
-                    target.entity.pascal, web.camel
-                )),
-                api_inline: fits(&format!(
-                    "    const api = apiFalsa([coleccion{}([sembrado]), coleccion{}([objetivo])]);",
-                    entity.pascal, target.entity.pascal
-                )),
+                // A self reference's row points at the target, both in the entity's own
+                // collection; its `apiFalsa([…])` always fits.
+                target_inline: fits(&if target.is_self {
+                    format!(
+                        "    const sembrado = Madre{}.aleatorio({{ {}: objetivo.id }});",
+                        entity.pascal, web.camel
+                    )
+                } else {
+                    format!(
+                        "    const objetivo = Madre{}.aleatorio({{ id: sembrado.{}{fallback} }});",
+                        target.entity.pascal, web.camel
+                    )
+                }),
+                api_inline: target.is_self
+                    || fits(&format!(
+                        "    const api = apiFalsa([coleccion{}([sembrado]), coleccion{}([objetivo])]);",
+                        entity.pascal, target.entity.pascal
+                    )),
                 camel: web.camel.clone(),
+                is_self: target.is_self,
                 label: web.label.clone(),
                 ref_path: web.ref_path.clone(),
                 required: web.required,
@@ -434,10 +475,17 @@ fn entity_template_ctx(
 ) -> tera::Context {
     let entity = web_entity_ctx(pascal);
     let eff = effective_fields(fields);
-    let web_fields: Vec<WebFieldCtx> = eff
+    let mut web_fields: Vec<WebFieldCtx> = eff
         .iter()
         .map(|f| web_field_ctx(f, &entity.ident))
         .collect();
+    // A self reference (Fase 29): the Mother's row is a first one, without a parent — left out,
+    // as the form sends an empty select.
+    for (field, web) in eff.iter().zip(&mut web_fields) {
+        if field.references.as_deref() == Some(pascal) {
+            web.mother = String::new();
+        }
+    }
     // The `compartido/formularios.ts` helpers each group of files calls.
     let helpers = |pick: fn(&WebFieldCtx) -> &Vec<&'static str>| {
         let mut names: Vec<&str> = web_fields
@@ -450,7 +498,7 @@ fn entity_template_ctx(
     };
     let mut ctx = tera::Context::from_serialize(&entity).unwrap_or_default();
     ctx.insert("access", &web_access_ctx(access, &entity.snake));
-    let targets = web_targets(&eff, config);
+    let targets = web_targets(&eff, pascal, config);
     let mut form_helpers = helpers(|f| &f.to_form_helpers);
     form_helpers.extend(helpers(|f| &f.from_form_helpers));
     form_helpers.sort_unstable();
@@ -568,13 +616,16 @@ fn entity_template_ctx(
             entity.pascal
         )),
     );
+    // The targets the form tests seed apart: the entity itself (Fase 29) is its own collection.
+    let seeded: Vec<&WebTargetCtx> = targets.iter().filter(|t| !t.is_self).collect();
+    ctx.insert("seeded_targets", &seeded);
     // Biome keeps an array on one line while it fits: one target, few references.
     ctx.insert(
         "referenced_inline",
-        &(targets.iter().all(|t| t.seeds_inline)
+        &(seeded.iter().all(|t| t.seeds_inline)
             && fits(&format!(
                 "  return [{}];",
-                targets
+                seeded
                     .iter()
                     .map(|t| format!("coleccion{}([{}])", t.entity.pascal, t.seeds.join(", ")))
                     .collect::<Vec<_>>()
@@ -1023,7 +1074,7 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
         .find(|f| f.field_type == "String" && !crate::generators::types::is_enum_vo(f))
         .map(|f| f.name.clone());
     let web_fields: Vec<WebFieldCtx> = eff.iter().map(|f| web_field_ctx(f, &web.ident)).collect();
-    let all_targets = web_targets(&eff, Some(config));
+    let all_targets = web_targets(&eff, pascal, Some(config));
     let mut helpers: Vec<&str> = vec![];
     let mut targets = vec![];
     let mut shown = vec![];

@@ -8,9 +8,9 @@ type Peticion{{ pascal }} = Esquemas["PeticionCrear{{ pascal }}"];
 export const Madre{{ pascal }} = {
   peticion(cambios: Partial<Peticion{{ pascal }}> = {}): Peticion{{ pascal }} {
     return {
-{%- for f in create_fields %}
+{%- for f in create_fields %}{% if f.mother %}
       {{ f.camel }}: {{ f.mother }},
-{%- endfor %}
+{%- endif %}{% endfor %}
       ...cambios,
     };
   },

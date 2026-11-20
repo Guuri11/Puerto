@@ -90,8 +90,9 @@ tipo = "Vec<String>"     # campo array
 [[entidad.campos]]
 nombre = "cliente_id"
 tipo = "Uuid"            # "Option<Uuid>" para una referencia opcional
-referencia = "Cliente"   # ADR-0022: otra entidad CRUD declarada, nunca esta (ni Usuario/Me/Auth en
-                         # proyectos con auth), sin objeto_valor; en la CLI cliente_id:ref:Cliente,
+referencia = "Cliente"   # ADR-0022: otra entidad CRUD declarada, o esta si es opcional (Fase 29:
+                         # padre_id:ref:opt:Categoria) — ni Usuario/Me/Auth en
+                         # proyectos con auth —, sin objeto_valor; en la CLI cliente_id:ref:Cliente,
                          # revisor_id:ref:opt:Cliente. scaffold la rechaza hasta que el objetivo tiene
                          # código, y si cierra un ciclo entre contextos
 ```

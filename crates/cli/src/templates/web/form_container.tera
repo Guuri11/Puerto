@@ -139,7 +139,18 @@ function Formulario{{ pascal }}({ existente }: { existente: {{ pascal }} | null 
 {%- if targets %}
           opciones={{ "{{" }}
 {%- for t in targets %}{% for c in t.fields %}
+{%- if t.is_self and t.options_inline %}
+            {{ c }}: opcionesReferencia({{ t.plural_ident }}, ({{ t.ident }}) => {{ t.ident }}.{{ t.label }}).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
+{%- elif t.is_self %}
+            {{ c }}: opcionesReferencia(
+              {{ t.plural_ident }},
+              ({{ t.ident }}) => {{ t.ident }}.{{ t.label }},
+            ).filter((opcion) => opcion.id !== existente?.id),
+{%- else %}
             {{ c }}: opcionesReferencia({{ t.plural_ident }}, ({{ t.ident }}) => {{ t.ident }}.{{ t.label }}),
+{%- endif %}
 {%- endfor %}{% endfor %}
           }}
 {%- endif %}

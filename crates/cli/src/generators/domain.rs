@@ -53,7 +53,7 @@ pub fn generate_model(
             imports.push(import);
         }
     }
-    push_reference_imports(&mut imports, &eff);
+    push_reference_imports(&mut imports, &eff, Some(pascal));
 
     let field_ctxs: Vec<FieldCtx> = eff
         .iter()
@@ -66,9 +66,17 @@ pub fn generate_model(
     render("domain/model.tera", &ctx)
 }
 
-/// Appends the id type of every reference among `fields`, once each.
-pub(crate) fn push_reference_imports(imports: &mut Vec<String>, fields: &[Field]) {
-    for import in fields.iter().filter_map(reference_import) {
+/// Appends the id type of every reference among `fields`, once each. `own`: the entity of a file
+/// that already has its id (defines or imports it), where a self reference (Fase 29) adds nothing.
+pub(crate) fn push_reference_imports(
+    imports: &mut Vec<String>,
+    fields: &[Field],
+    own: Option<&str>,
+) {
+    let others = fields
+        .iter()
+        .filter(|f| own.is_none() || f.references.as_deref() != own);
+    for import in others.filter_map(reference_import) {
         if !imports.contains(&import) {
             imports.push(import);
         }
@@ -103,7 +111,10 @@ pub fn generate_mother(
             imports.push(import);
         }
     }
-    push_reference_imports(&mut imports, &eff);
+    push_reference_imports(&mut imports, &eff, Some(pascal));
+    if eff.iter().any(|f| f.references.as_deref() == Some(pascal)) {
+        imports.push(format!("crate::modelo::Id{pascal}"));
+    }
 
     let field_ctxs: Vec<FieldCtx> = eff
         .iter()
@@ -234,7 +245,7 @@ pub(crate) fn generate_use_case_trait(
             extra_imports.push(imp.to_string());
         }
     }
-    push_reference_imports(&mut extra_imports, &eff);
+    push_reference_imports(&mut extra_imports, &eff, None);
     // Params hold primitives — but a reference's id type, like the entity's own id.
     let params_fields: Vec<serde_json::Value> = eff
         .iter()
@@ -347,7 +358,7 @@ pub fn write_domain_files(
         .map(|f| field_ctx(f, pascal, shared_vos))
         .collect();
     let mut reference_imports = vec![];
-    push_reference_imports(&mut reference_imports, &eff);
+    push_reference_imports(&mut reference_imports, &eff, Some(pascal));
     crate::generators::types::insert_field_lists(&mut ctx, &field_ctxs);
     ctx.insert("reference_imports", &reference_imports);
     let config = crate::puerto_toml::read(base).ok();

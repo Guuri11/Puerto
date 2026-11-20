@@ -629,6 +629,7 @@ pub struct ParamsActualizarCompra {
     pub proveedor_id: IdProveedor,
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
+    pub origen_id: Option<IdCompra>,
 }
 
 #[async_trait]
@@ -670,6 +671,7 @@ impl ActualizarCompra for ActualizarCompraImpl {
             proveedor_id: params.proveedor_id,
             approver_id: params.approver_id,
             total: params.total,
+            origen_id: params.origen_id,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -712,6 +714,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -745,6 +748,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -880,7 +884,7 @@ mod tests {
 === contextos/compra/aplicacion/src/crear_compra.rs ===
 use async_trait::async_trait;
 use dominio_compra::errores::ErrorCompra;
-use dominio_compra::modelo::{Compra, PropsCompra};
+use dominio_compra::modelo::{Compra, IdCompra, PropsCompra};
 use dominio_compra::unit_of_work::UnitOfWorkFactoryCompra;
 use dominio_proveedor::modelo::IdProveedor;
 use std::sync::Arc;
@@ -890,6 +894,7 @@ pub struct ParamsCrearCompra {
     pub proveedor_id: IdProveedor,
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
+    pub origen_id: Option<IdCompra>,
 }
 
 #[async_trait]
@@ -925,6 +930,7 @@ impl CrearCompra for CrearCompraImpl {
             proveedor_id: params.proveedor_id,
             approver_id: params.approver_id,
             total: params.total,
+            origen_id: params.origen_id,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -954,6 +960,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -986,6 +993,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -1015,6 +1023,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -1045,6 +1054,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -1053,6 +1063,37 @@ mod tests {
         assert_eq!(
             resultado.unwrap_err().to_string(),
             "compra.validacion.approver_id_no_encontrado"
+        );
+        assert!(!uow_factory.grabado().confirmado);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_origen_id_no_existe() {
+        // Preparar: en el almacén no hay Compra con ese id.
+        let props = MadreCompra::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(
+            FallarEn::Guardar,
+            ErrorRepositorio::ReferenciaInexistente("origen_id"),
+        );
+        let caso_de_uso = CrearCompraImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearCompra {
+                proveedor_id: props.proveedor_id,
+                approver_id: props.approver_id,
+                total: props.total,
+                origen_id: props.origen_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.origen_id_no_encontrado"
         );
         assert!(!uow_factory.grabado().confirmado);
     }
@@ -1075,6 +1116,7 @@ mod tests {
                 proveedor_id: props.proveedor_id,
                 approver_id: props.approver_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -1095,7 +1137,7 @@ pub mod obtener_compra;
 === contextos/compra/aplicacion/src/listar_compras.rs ===
 use async_trait::async_trait;
 use dominio_compra::errores::ErrorCompra;
-use dominio_compra::modelo::Compra;
+use dominio_compra::modelo::{Compra, IdCompra};
 use dominio_compra::repositorio::{FiltroCompra, RepositorioCompra};
 use dominio_proveedor::modelo::IdProveedor;
 use puerto_nucleo::{Pagina, PeticionPagina};
@@ -1108,6 +1150,8 @@ pub struct ParamsListarCompras {
     pub proveedor_id: Option<IdProveedor>,
     /// Si se indica, solo compras con este `approver_id`.
     pub approver_id: Option<IdProveedor>,
+    /// Si se indica, solo compras con este `origen_id`.
+    pub origen_id: Option<IdCompra>,
 }
 
 #[async_trait]
@@ -1145,6 +1189,7 @@ impl ListarCompras for ListarComprasImpl {
                 FiltroCompra {
                     proveedor_id: params.proveedor_id,
                     approver_id: params.approver_id,
+                    origen_id: params.origen_id,
                 },
             )
             .await
@@ -1155,6 +1200,7 @@ impl ListarCompras for ListarComprasImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dominio_compra::modelo::IdCompra;
     use dominio_compra::{
         pruebas::madres::MadreCompra, repositorio::dobles::MockRepositorioCompra,
     };
@@ -1177,6 +1223,7 @@ mod tests {
                 pagina: PeticionPagina::default(),
                 proveedor_id: None,
                 approver_id: None,
+                origen_id: None,
             })
             .await;
 
@@ -1200,6 +1247,7 @@ mod tests {
                 pagina: PeticionPagina::default(),
                 proveedor_id: None,
                 approver_id: None,
+                origen_id: None,
             })
             .await;
 
@@ -1224,6 +1272,7 @@ mod tests {
                 pagina: PeticionPagina::new(Some(5), Some(10)),
                 proveedor_id: None,
                 approver_id: None,
+                origen_id: None,
             })
             .await;
 
@@ -1235,6 +1284,7 @@ mod tests {
         let filtro = FiltroCompra {
             proveedor_id: Some(IdProveedor::generar()),
             approver_id: Some(IdProveedor::generar()),
+            origen_id: Some(IdCompra::generar()),
         };
         let mut repositorio_doble = MockRepositorioCompra::new();
         repositorio_doble
@@ -1250,6 +1300,7 @@ mod tests {
                 pagina: PeticionPagina::default(),
                 proveedor_id: filtro.proveedor_id,
                 approver_id: filtro.approver_id,
+                origen_id: filtro.origen_id,
             })
             .await;
 
@@ -1489,6 +1540,7 @@ pub struct SnapshotCompra {
     pub proveedor_id: Uuid,
     pub approver_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 impl SnapshotCompra {
@@ -1498,6 +1550,7 @@ impl SnapshotCompra {
             proveedor_id: entidad.proveedor_id.valor(),
             approver_id: entidad.approver_id.map(|v| v.valor()),
             total: entidad.total,
+            origen_id: entidad.origen_id.map(|v| v.valor()),
         }
     }
 }
@@ -1592,7 +1645,10 @@ mod tests {
             .map(|object| object.keys().map(String::as_str).collect())
             .unwrap_or_default();
         claves.sort_unstable();
-        assert_eq!(claves, ["approverId", "id", "proveedorId", "total"]);
+        assert_eq!(
+            claves,
+            ["approverId", "id", "origenId", "proveedorId", "total"]
+        );
         assert_eq!(
             serde_json::from_value::<SnapshotCompra>(payload).ok(),
             Some(snapshot)
@@ -1653,6 +1709,7 @@ pub struct PropsCompra {
     pub proveedor_id: IdProveedor,
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
+    pub origen_id: Option<IdCompra>,
 }
 
 #[derive(Debug, Clone)]
@@ -1665,6 +1722,7 @@ pub struct Compra {
     pub proveedor_id: IdProveedor,
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
+    pub origen_id: Option<IdCompra>,
 }
 
 impl Compra {
@@ -1680,6 +1738,7 @@ impl Compra {
             proveedor_id: props.proveedor_id,
             approver_id: props.approver_id,
             total: props.total,
+            origen_id: props.origen_id,
         })
     }
 
@@ -1697,6 +1756,7 @@ impl Compra {
         self.proveedor_id = props.proveedor_id;
         self.approver_id = props.approver_id;
         self.total = props.total;
+        self.origen_id = props.origen_id;
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoCompra::Actualizado(SnapshotCompra::from_entidad(
             self,
@@ -1787,6 +1847,7 @@ mod tests {
 
 === contextos/compra/dominio/src/pruebas/madres.rs ===
 use crate::modelo::Compra;
+use crate::modelo::IdCompra;
 use crate::modelo::PropsCompra;
 use dominio_proveedor::modelo::IdProveedor;
 
@@ -1794,6 +1855,7 @@ pub struct MadreCompra {
     proveedor_id: Option<IdProveedor>,
     approver_id: Option<IdProveedor>,
     total: Option<i64>,
+    origen_id: Option<IdCompra>,
 }
 
 impl MadreCompra {
@@ -1802,6 +1864,7 @@ impl MadreCompra {
             proveedor_id: None,
             approver_id: None,
             total: None,
+            origen_id: None,
         }
     }
 
@@ -1820,11 +1883,17 @@ impl MadreCompra {
         self
     }
 
+    pub fn con_origen_id(mut self, origen_id: IdCompra) -> Self {
+        self.origen_id = Some(origen_id);
+        self
+    }
+
     pub fn construir(self) -> Compra {
         Compra::new(PropsCompra {
             proveedor_id: self.proveedor_id.unwrap_or_else(IdProveedor::generar),
             approver_id: self.approver_id,
             total: self.total.unwrap_or(42),
+            origen_id: self.origen_id,
         })
         .expect("MadreCompra: Compra::new rechazó los props")
     }
@@ -1834,6 +1903,7 @@ impl MadreCompra {
             proveedor_id: self.proveedor_id.unwrap_or_else(IdProveedor::generar),
             approver_id: self.approver_id,
             total: self.total.unwrap_or(42),
+            origen_id: self.origen_id,
         }
     }
 
@@ -1864,6 +1934,7 @@ use dominio_proveedor::modelo::IdProveedor;
 pub struct FiltroCompra {
     pub proveedor_id: Option<IdProveedor>,
     pub approver_id: Option<IdProveedor>,
+    pub origen_id: Option<IdCompra>,
 }
 
 #[async_trait]
@@ -2080,6 +2151,7 @@ pub struct FilaCompra {
     pub proveedor_id: Uuid,
     pub approver_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 impl TryFrom<FilaCompra> for Compra {
@@ -2095,6 +2167,7 @@ impl TryFrom<FilaCompra> for Compra {
             proveedor_id: IdProveedor::from_uuid(fila.proveedor_id),
             approver_id: fila.approver_id.map(IdProveedor::from_uuid),
             total: fila.total,
+            origen_id: fila.origen_id.map(IdCompra::from_uuid),
         }))
     }
 }
@@ -2110,6 +2183,7 @@ impl From<&Compra> for FilaCompra {
             proveedor_id: entidad.proveedor_id.valor(),
             approver_id: entidad.approver_id.map(|v| v.valor()),
             total: entidad.total,
+            origen_id: entidad.origen_id.map(|v| v.valor()),
         }
     }
 }
@@ -2213,15 +2287,17 @@ impl RepositorioCompra for RepositorioCompraPostgres {
         // todas las filas.
         let proveedor_id = filtro.proveedor_id.map(|id| id.valor());
         let approver_id = filtro.approver_id.map(|id| id.valor());
+        let origen_id = filtro.origen_id.map(|id| id.valor());
         let filas = sqlx::query_as!(
             FilaCompra,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total
-             FROM compras WHERE borrado = false AND ($3::uuid IS NULL OR proveedor_id = $3) AND ($4::uuid IS NULL OR approver_id = $4)
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id
+             FROM compras WHERE borrado = false AND ($3::uuid IS NULL OR proveedor_id = $3) AND ($4::uuid IS NULL OR approver_id = $4) AND ($5::uuid IS NULL OR origen_id = $5)
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
             i64::from(pagina.desplazamiento()),
             proveedor_id,
-            approver_id
+            approver_id,
+            origen_id
         )
         .fetch_all(&self.pool)
         .await
@@ -2230,9 +2306,10 @@ impl RepositorioCompra for RepositorioCompraPostgres {
             mapear_error_sqlx(&e)
         })?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "total!" FROM compras WHERE borrado = false AND ($1::uuid IS NULL OR proveedor_id = $1) AND ($2::uuid IS NULL OR approver_id = $2)"#,
+            r#"SELECT COUNT(*) AS "total!" FROM compras WHERE borrado = false AND ($1::uuid IS NULL OR proveedor_id = $1) AND ($2::uuid IS NULL OR approver_id = $2) AND ($3::uuid IS NULL OR origen_id = $3)"#,
             proveedor_id,
-            approver_id
+            approver_id,
+            origen_id
         )
         .fetch_one(&self.pool)
         .await
@@ -2254,7 +2331,7 @@ impl RepositorioCompra for RepositorioCompraPostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaCompra,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id
              FROM compras WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -2295,6 +2372,7 @@ mod pruebas_integracion {
         assert_eq!(encontrado.proveedor_id, entidad.proveedor_id);
         assert_eq!(encontrado.approver_id, entidad.approver_id);
         assert_eq!(encontrado.total, entidad.total);
+        assert_eq!(encontrado.origen_id, entidad.origen_id);
         assert!(!encontrado.borrado);
     }
 
@@ -2368,6 +2446,7 @@ mod pruebas_integracion {
                 FiltroCompra {
                     proveedor_id: Some(destino.id),
                     approver_id: None,
+                    origen_id: None,
                 },
             )
             .await
@@ -2401,6 +2480,41 @@ mod pruebas_integracion {
                 FiltroCompra {
                     proveedor_id: None,
                     approver_id: Some(destino.id),
+                    origen_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_compras_con_ese_valor_de_origen_id(pool: PgPool) {
+        // Preparar: una entidad compra con este valor de origen_id y otra sin él.
+        let destino = sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.origen_id = Some(destino.id);
+        guardar(&pool, &esperado).await;
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroCompra {
+                    proveedor_id: None,
+                    approver_id: None,
+                    origen_id: Some(destino.id),
                 },
             )
             .await
@@ -2458,6 +2572,10 @@ const REFERENCES: &[ClaveForanea] = &[
         restriccion: "compras_approver_id_fkey",
         campo: "approver_id",
     },
+    ClaveForanea {
+        restriccion: "compras_origen_id_fkey",
+        campo: "origen_id",
+    },
 ];
 
 #[async_trait]
@@ -2478,10 +2596,10 @@ impl UnitOfWorkCompra for UnitOfWorkCompraPostgres {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaCompra::from(entidad);
         sqlx::query!(
-            "INSERT INTO compras (id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "INSERT INTO compras (id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, proveedor_id = $6, approver_id = $7, total = $8",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, proveedor_id = $6, approver_id = $7, total = $8, origen_id = $9",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -2490,6 +2608,7 @@ impl UnitOfWorkCompra for UnitOfWorkCompraPostgres {
             db.proveedor_id,
             db.approver_id,
             db.total,
+            db.origen_id,
         )
         .execute(self.tx.tx())
         .await
@@ -2523,6 +2642,7 @@ mod pruebas_integracion {
 
     use crate::pruebas::siembra::construir;
     use crate::repositorio::RepositorioCompraPostgres;
+    use dominio_compra::modelo::IdCompra;
     use dominio_proveedor::modelo::IdProveedor;
 
     /// Lo que hace un caso de uso de creación: guardar, registrar, commit.
@@ -2636,6 +2756,23 @@ mod pruebas_integracion {
         );
         assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
     }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_origen_id_inexistente(pool: PgPool) {
+        // Preparar: un valor de origen_id que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.origen_id = Some(IdCompra::generar());
+
+        // Actuar
+        let resultado = crear(&pool, &entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("origen_id")
+        );
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
 }
 
 === contextos/compra/rest/Cargo.toml ===
@@ -2676,6 +2813,7 @@ pub struct DtoCompra {
     pub proveedor_id: Uuid,
     pub approver_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 impl DtoCompra {
@@ -2685,6 +2823,7 @@ impl DtoCompra {
             proveedor_id: entidad.proveedor_id.valor(),
             approver_id: entidad.approver_id.map(|v| v.valor()),
             total: entidad.total,
+            origen_id: entidad.origen_id.map(|v| v.valor()),
         }
     }
 }
@@ -2695,6 +2834,7 @@ pub struct PeticionCrearCompra {
     pub proveedor_id: Uuid,
     pub approver_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 /// Una página de Compras: `total` es el recuento completo y `limite`, el que aplicó
@@ -2729,6 +2869,7 @@ pub struct PeticionActualizarCompra {
     pub proveedor_id: Uuid,
     pub approver_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 === contextos/compra/rest/src/errores.rs ===
@@ -3009,6 +3150,7 @@ impl ApiCompra {
                 proveedor_id: IdProveedor::from_uuid(cuerpo.proveedor_id),
                 approver_id: cuerpo.approver_id.map(IdProveedor::from_uuid),
                 total: cuerpo.total,
+                origen_id: cuerpo.origen_id.map(IdCompra::from_uuid),
             })
             .await
         {
@@ -3048,6 +3190,7 @@ impl ApiCompra {
         desplazamiento: Query<Option<u32>>,
         #[oai(name = "proveedorId")] proveedor_id: Query<Option<Uuid>>,
         #[oai(name = "approverId")] approver_id: Query<Option<Uuid>>,
+        #[oai(name = "origenId")] origen_id: Query<Option<Uuid>>,
     ) -> RespuestaListarCompras {
         match self
             .listar_compras
@@ -3055,6 +3198,7 @@ impl ApiCompra {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
                 proveedor_id: proveedor_id.0.map(IdProveedor::from_uuid),
                 approver_id: approver_id.0.map(IdProveedor::from_uuid),
+                origen_id: origen_id.0.map(IdCompra::from_uuid),
             })
             .await
         {
@@ -3081,6 +3225,7 @@ impl ApiCompra {
                 proveedor_id: IdProveedor::from_uuid(cuerpo.proveedor_id),
                 approver_id: cuerpo.approver_id.map(IdProveedor::from_uuid),
                 total: cuerpo.total,
+                origen_id: cuerpo.origen_id.map(IdCompra::from_uuid),
             })
             .await
         {
@@ -3157,6 +3302,7 @@ mod tests {
             proveedor_id: Uuid::new_v4(),
             approver_id: None,
             total: 42,
+            origen_id: None,
         }
     }
 
@@ -3165,6 +3311,7 @@ mod tests {
             proveedor_id: Uuid::new_v4(),
             approver_id: None,
             total: 42,
+            origen_id: None,
         }
     }
 
@@ -3270,6 +3417,35 @@ mod tests {
             .object()
             .get("codigo")
             .assert_string("compra.validacion.approver_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_origen_id() {
+        // Preparar: en la base de datos no hay Compra con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorCompra::Validacion(
+                "origen_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/compras")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("compra.validacion.origen_id_no_encontrado");
     }
 
     #[tokio::test]
@@ -3382,6 +3558,28 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get(format!("/compras?approverId={approver_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_origen_id_al_caso_de_uso() {
+        // Preparar
+        let origen_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.origen_id == Some(IdCompra::from_uuid(origen_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/compras?origenId={origen_id}"))
             .send()
             .await;
 
@@ -6566,6 +6764,7 @@ pub struct ParamsActualizarProveedor {
     pub id: IdProveedor,
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<IdProveedor>,
 }
 
 #[async_trait]
@@ -6613,6 +6812,7 @@ impl ActualizarProveedor for ActualizarProveedorImpl {
         let evento = entidad.actualizar(PropsProveedor {
             name,
             email: params.email,
+            matriz_id: params.matriz_id,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -6657,6 +6857,7 @@ mod tests {
                 id: id_entidad,
                 name: props.name.valor().to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -6692,6 +6893,7 @@ mod tests {
                 id: IdProveedor::generar(),
                 name: props.name.valor().to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -6724,6 +6926,7 @@ mod tests {
                 id: id_entidad,
                 name: props.name.valor().to_string(),
                 email: "".to_string(),
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -6754,6 +6957,7 @@ mod tests {
                 id: id_entidad,
                 name: "".to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -6894,7 +7098,7 @@ mod tests {
 === contextos/proveedor/aplicacion/src/crear_proveedor.rs ===
 use async_trait::async_trait;
 use dominio_proveedor::errores::ErrorProveedor;
-use dominio_proveedor::modelo::{PropsProveedor, Proveedor};
+use dominio_proveedor::modelo::{IdProveedor, PropsProveedor, Proveedor};
 use dominio_proveedor::unit_of_work::UnitOfWorkFactoryProveedor;
 use dominio_proveedor::valores::Name;
 use std::sync::Arc;
@@ -6903,6 +7107,7 @@ use std::sync::Arc;
 pub struct ParamsCrearProveedor {
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<IdProveedor>,
 }
 
 #[async_trait]
@@ -6938,6 +7143,7 @@ impl CrearProveedor for CrearProveedorImpl {
         let (entidad, evento) = Proveedor::crear(PropsProveedor {
             name,
             email: params.email,
+            matriz_id: params.matriz_id,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -6966,6 +7172,7 @@ mod tests {
             .ejecutar(ParamsCrearProveedor {
                 name: props.name.valor().to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -6998,6 +7205,7 @@ mod tests {
             .ejecutar(ParamsCrearProveedor {
                 name: props.name.valor().to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -7007,6 +7215,36 @@ mod tests {
         let grabado = uow_factory.grabado();
         assert!(!grabado.confirmado);
         assert!(grabado.eventos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_matriz_id_no_existe() {
+        // Preparar: en el almacén no hay Proveedor con ese id.
+        let props = MadreProveedor::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(
+            FallarEn::Guardar,
+            ErrorRepositorio::ReferenciaInexistente("matriz_id"),
+        );
+        let caso_de_uso = CrearProveedorImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearProveedor {
+                name: props.name.valor().to_string(),
+                email: props.email,
+                matriz_id: props.matriz_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "proveedor.validacion.matriz_id_no_encontrado"
+        );
+        assert!(!uow_factory.grabado().confirmado);
     }
 
     #[tokio::test]
@@ -7026,6 +7264,7 @@ mod tests {
             .ejecutar(ParamsCrearProveedor {
                 name: props.name.valor().to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -7049,6 +7288,7 @@ mod tests {
             .ejecutar(ParamsCrearProveedor {
                 name: props.name.valor().to_string(),
                 email: "".to_string(),
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -7075,6 +7315,7 @@ mod tests {
             .ejecutar(ParamsCrearProveedor {
                 name: "".to_string(),
                 email: props.email,
+                matriz_id: props.matriz_id,
             })
             .await;
 
@@ -7098,14 +7339,16 @@ pub mod obtener_proveedor;
 === contextos/proveedor/aplicacion/src/listar_proveedores.rs ===
 use async_trait::async_trait;
 use dominio_proveedor::errores::ErrorProveedor;
-use dominio_proveedor::modelo::Proveedor;
-use dominio_proveedor::repositorio::RepositorioProveedor;
+use dominio_proveedor::modelo::{IdProveedor, Proveedor};
+use dominio_proveedor::repositorio::{FiltroProveedor, RepositorioProveedor};
 use puerto_nucleo::{Pagina, PeticionPagina};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct ParamsListarProveedores {
     pub pagina: PeticionPagina,
+    /// Si se indica, solo proveedores con este `matriz_id`.
+    pub matriz_id: Option<IdProveedor>,
 }
 
 #[async_trait]
@@ -7144,7 +7387,12 @@ impl ListarProveedores for ListarProveedoresImpl {
         params: ParamsListarProveedores,
     ) -> Result<Pagina<Proveedor>, ErrorProveedor> {
         self.repositorio
-            .buscar_todos(params.pagina)
+            .buscar_todos(
+                params.pagina,
+                FiltroProveedor {
+                    matriz_id: params.matriz_id,
+                },
+            )
             .await
             .map_err(ErrorProveedor::from)
     }
@@ -7153,6 +7401,7 @@ impl ListarProveedores for ListarProveedoresImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dominio_proveedor::modelo::IdProveedor;
     use dominio_proveedor::{
         pruebas::madres::MadreProveedor, repositorio::dobles::MockRepositorioProveedor,
     };
@@ -7164,7 +7413,7 @@ mod tests {
         let mut repositorio_doble = MockRepositorioProveedor::new();
         repositorio_doble
             .expect_buscar_todos()
-            .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+            .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
         let caso_de_uso = ListarProveedoresImpl {
             repositorio: Arc::new(repositorio_doble),
         };
@@ -7172,6 +7421,7 @@ mod tests {
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
                 pagina: PeticionPagina::default(),
+                matriz_id: None,
             })
             .await;
 
@@ -7185,7 +7435,7 @@ mod tests {
         let mut repositorio_doble = MockRepositorioProveedor::new();
         repositorio_doble
             .expect_buscar_todos()
-            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
         let caso_de_uso = ListarProveedoresImpl {
             repositorio: Arc::new(repositorio_doble),
         };
@@ -7193,6 +7443,7 @@ mod tests {
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
                 pagina: PeticionPagina::default(),
+                matriz_id: None,
             })
             .await;
 
@@ -7206,8 +7457,8 @@ mod tests {
         let mut repositorio_doble = MockRepositorioProveedor::new();
         repositorio_doble
             .expect_buscar_todos()
-            .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
-            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+            .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
         let caso_de_uso = ListarProveedoresImpl {
             repositorio: Arc::new(repositorio_doble),
         };
@@ -7215,10 +7466,35 @@ mod tests {
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
                 pagina: PeticionPagina::new(Some(5), Some(10)),
+                matriz_id: None,
             })
             .await;
 
         assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_al_repositorio() {
+        let filtro = FiltroProveedor {
+            matriz_id: Some(IdProveedor::generar()),
+        };
+        let mut repositorio_doble = MockRepositorioProveedor::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, f| *f == filtro)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = ListarProveedoresImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarProveedores {
+                pagina: PeticionPagina::default(),
+                matriz_id: filtro.matriz_id,
+            })
+            .await;
+
+        assert!(resultado.is_ok());
     }
 }
 
@@ -7394,6 +7670,10 @@ impl From<ErrorRepositorio> for ErrorProveedor {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
+            ErrorRepositorio::ReferenciaInexistente(campo) => {
+                Self::Validacion(format!("{campo}_no_encontrado"))
+            }
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -7414,6 +7694,15 @@ mod tests {
     fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
         let err = ErrorProveedor::from(ErrorRepositorio::DatosInvalidos);
         assert_eq!(err.to_string(), "proveedor.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_una_referencia_inexistente_en_una_validacion_de_su_campo() {
+        let err = ErrorProveedor::from(ErrorRepositorio::ReferenciaInexistente("matriz_id"));
+        assert_eq!(
+            err.to_string(),
+            "proveedor.validacion.matriz_id_no_encontrado"
+        );
     }
 
     #[test]
@@ -7445,6 +7734,7 @@ pub struct SnapshotProveedor {
     pub id: Uuid,
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<Uuid>,
 }
 
 impl SnapshotProveedor {
@@ -7453,6 +7743,7 @@ impl SnapshotProveedor {
             id: entidad.id.valor(),
             name: entidad.name.valor().to_string(),
             email: entidad.email.clone(),
+            matriz_id: entidad.matriz_id.map(|v| v.valor()),
         }
     }
 }
@@ -7553,7 +7844,7 @@ mod tests {
             .map(|object| object.keys().map(String::as_str).collect())
             .unwrap_or_default();
         claves.sort_unstable();
-        assert_eq!(claves, ["email", "id", "name"]);
+        assert_eq!(claves, ["email", "id", "matrizId", "name"]);
         assert_eq!(
             serde_json::from_value::<SnapshotProveedor>(payload).ok(),
             Some(snapshot)
@@ -7614,6 +7905,7 @@ impl std::fmt::Display for IdProveedor {
 pub struct PropsProveedor {
     pub name: Name,
     pub email: String,
+    pub matriz_id: Option<IdProveedor>,
 }
 
 #[derive(Debug, Clone)]
@@ -7625,6 +7917,7 @@ pub struct Proveedor {
     pub borrado_en: Option<DateTime<Utc>>,
     pub name: Name,
     pub email: String,
+    pub matriz_id: Option<IdProveedor>,
 }
 
 impl Proveedor {
@@ -7639,6 +7932,7 @@ impl Proveedor {
             borrado_en: None,
             name: props.name,
             email: props.email,
+            matriz_id: props.matriz_id,
         })
     }
 
@@ -7655,6 +7949,7 @@ impl Proveedor {
         Self::validar(&props)?;
         self.name = props.name;
         self.email = props.email;
+        self.matriz_id = props.matriz_id;
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoProveedor::Actualizado(
             SnapshotProveedor::from_entidad(self),
@@ -7787,6 +8082,7 @@ mod tests {
 }
 
 === contextos/proveedor/dominio/src/pruebas/madres.rs ===
+use crate::modelo::IdProveedor;
 use crate::modelo::PropsProveedor;
 use crate::modelo::Proveedor;
 use crate::valores::Name;
@@ -7794,6 +8090,7 @@ use crate::valores::Name;
 pub struct MadreProveedor {
     name: Option<Name>,
     email: Option<String>,
+    matriz_id: Option<IdProveedor>,
 }
 
 impl MadreProveedor {
@@ -7801,6 +8098,7 @@ impl MadreProveedor {
         Self {
             name: None,
             email: None,
+            matriz_id: None,
         }
     }
 
@@ -7811,6 +8109,11 @@ impl MadreProveedor {
 
     pub fn con_email(mut self, email: &str) -> Self {
         self.email = Some(email.to_string());
+        self
+    }
+
+    pub fn con_matriz_id(mut self, matriz_id: IdProveedor) -> Self {
+        self.matriz_id = Some(matriz_id);
         self
     }
 
@@ -7825,6 +8128,7 @@ impl MadreProveedor {
                 Name::new("example".to_string()).expect("Name::new rechazó el valor de ejemplo")
             }),
             email: self.email.unwrap_or_else(|| "example".to_string()),
+            matriz_id: self.matriz_id,
         })
         .expect("MadreProveedor: Proveedor::new rechazó los props")
     }
@@ -7835,6 +8139,7 @@ impl MadreProveedor {
                 Name::new("example".to_string()).expect("Name::new rechazó el valor de ejemplo")
             }),
             email: self.email.unwrap_or_else(|| "example".to_string()),
+            matriz_id: self.matriz_id,
         }
     }
 
@@ -7865,11 +8170,18 @@ use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 use crate::modelo::{IdProveedor, Proveedor};
 
+/// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FiltroProveedor {
+    pub matriz_id: Option<IdProveedor>,
+}
+
 #[async_trait]
 pub trait RepositorioProveedor: Send + Sync {
     async fn buscar_todos(
         &self,
         pagina: PeticionPagina,
+        filtro: FiltroProveedor,
     ) -> Result<Pagina<Proveedor>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdProveedor) -> Result<Option<Proveedor>, ErrorRepositorio>;
     // Sin `guardar`: las escrituras pasan por `UnitOfWorkFactoryProveedor`, que registra sus
@@ -7887,7 +8199,7 @@ pub mod dobles {
 
         #[async_trait]
         impl RepositorioProveedor for RepositorioProveedor {
-            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Proveedor>, ErrorRepositorio>;
+            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroProveedor) -> Result<Pagina<Proveedor>, ErrorRepositorio>;
             async fn buscar_por_id(&self, id: IdProveedor) -> Result<Option<Proveedor>, ErrorRepositorio>;
         }
     }
@@ -8096,6 +8408,7 @@ pub struct FilaProveedor {
     pub borrado_en: Option<DateTime<Utc>>,
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<Uuid>,
 }
 
 impl TryFrom<FilaProveedor> for Proveedor {
@@ -8110,6 +8423,7 @@ impl TryFrom<FilaProveedor> for Proveedor {
             borrado_en: fila.borrado_en,
             name: Name::new(fila.name)?,
             email: fila.email,
+            matriz_id: fila.matriz_id.map(IdProveedor::from_uuid),
         }))
     }
 }
@@ -8124,6 +8438,7 @@ impl From<&Proveedor> for FilaProveedor {
             borrado_en: entidad.borrado_en,
             name: entidad.name.valor().to_string(),
             email: entidad.email.clone(),
+            matriz_id: entidad.matriz_id.map(|v| v.valor()),
         }
     }
 }
@@ -8184,7 +8499,7 @@ use sqlx::PgPool;
 
 use dominio_proveedor::{
     modelo::{IdProveedor, Proveedor},
-    repositorio::RepositorioProveedor,
+    repositorio::{FiltroProveedor, RepositorioProveedor},
 };
 use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 use puerto_sqlx::mapear_error_sqlx;
@@ -8216,19 +8531,24 @@ impl RepositorioProveedor for RepositorioProveedorPostgres {
     async fn buscar_todos(
         &self,
         pagina: PeticionPagina,
+        filtro: FiltroProveedor,
     ) -> Result<Pagina<Proveedor>, ErrorRepositorio> {
         tracing::debug!(
             limite = pagina.limite(),
             desplazamiento = pagina.desplazamiento(),
             "buscar_todos"
         );
+        // Una sola consulta estática sea cual sea el filtro: un id sin valor es NULL y casa con
+        // todas las filas.
+        let matriz_id = filtro.matriz_id.map(|id| id.valor());
         let filas = sqlx::query_as!(
             FilaProveedor,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, email
-             FROM proveedores WHERE borrado = false
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, email, matriz_id
+             FROM proveedores WHERE borrado = false AND ($3::uuid IS NULL OR matriz_id = $3)
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
-            i64::from(pagina.desplazamiento())
+            i64::from(pagina.desplazamiento()),
+            matriz_id
         )
         .fetch_all(&self.pool)
         .await
@@ -8237,7 +8557,8 @@ impl RepositorioProveedor for RepositorioProveedorPostgres {
             mapear_error_sqlx(&e)
         })?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "total!" FROM proveedores WHERE borrado = false"#
+            r#"SELECT COUNT(*) AS "total!" FROM proveedores WHERE borrado = false AND ($1::uuid IS NULL OR matriz_id = $1)"#,
+            matriz_id
         )
         .fetch_one(&self.pool)
         .await
@@ -8259,7 +8580,7 @@ impl RepositorioProveedor for RepositorioProveedorPostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaProveedor,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, email
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, email, matriz_id
              FROM proveedores WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -8277,7 +8598,7 @@ impl RepositorioProveedor for RepositorioProveedorPostgres {
 #[cfg(test)]
 mod pruebas_integracion {
     use super::*;
-    use crate::pruebas::siembra::{guardar, sembrar};
+    use crate::pruebas::siembra::{construir, guardar, sembrar};
 
     fn repositorio_de_prueba(pool: PgPool) -> RepositorioProveedorPostgres {
         RepositorioProveedorPostgres::new(pool)
@@ -8299,6 +8620,7 @@ mod pruebas_integracion {
         assert_eq!(encontrado.id, entidad.id);
         assert_eq!(encontrado.name, entidad.name);
         assert_eq!(encontrado.email, entidad.email);
+        assert_eq!(encontrado.matriz_id, entidad.matriz_id);
         assert!(!encontrado.borrado);
     }
 
@@ -8325,7 +8647,7 @@ mod pruebas_integracion {
 
         // Actuar
         let pagina = repositorio_de_prueba(pool)
-            .buscar_todos(PeticionPagina::default())
+            .buscar_todos(PeticionPagina::default(), FiltroProveedor::default())
             .await
             .unwrap();
 
@@ -8343,7 +8665,10 @@ mod pruebas_integracion {
 
         // Actuar
         let pagina = repositorio_de_prueba(pool)
-            .buscar_todos(PeticionPagina::new(Some(2), Some(2)))
+            .buscar_todos(
+                PeticionPagina::new(Some(2), Some(2)),
+                FiltroProveedor::default(),
+            )
             .await
             .unwrap();
 
@@ -8351,6 +8676,38 @@ mod pruebas_integracion {
         assert_eq!(pagina.elementos.len(), 1);
         assert_eq!(pagina.total, 3);
         assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_proveedores_con_ese_valor_de_matriz_id(pool: PgPool) {
+        // Preparar: una entidad proveedor con este valor de matriz_id y otra sin él.
+        let destino = sembrar(&pool).await;
+        let mut esperado = construir();
+        esperado.matriz_id = Some(destino.id);
+        guardar(&pool, &esperado).await;
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroProveedor {
+                    matriz_id: Some(destino.id),
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
     }
 }
 
@@ -8364,8 +8721,8 @@ use dominio_proveedor::{
     unit_of_work::{UnitOfWorkFactoryProveedor, UnitOfWorkProveedor},
 };
 use puerto_nucleo::ErrorRepositorio;
-use puerto_sqlx::mapear_error_sqlx;
 use puerto_sqlx::uow::TransaccionPostgres;
+use puerto_sqlx::{ClaveForanea, mapear_error_sqlx_con};
 
 use crate::fila::FilaProveedor;
 
@@ -8380,6 +8737,14 @@ impl UnitOfWorkFactoryProveedorPostgres {
         Self { pool }
     }
 }
+
+/// Las claves foráneas por las que pasa una escritura (ADR-0022 de Puerto): la base de datos
+/// rechaza una referencia a una fila que no existe, y quien llama recibe como error el campo que la
+/// nombra.
+const REFERENCES: &[ClaveForanea] = &[ClaveForanea {
+    restriccion: "proveedores_matriz_id_fkey",
+    campo: "matriz_id",
+}];
 
 #[async_trait]
 impl UnitOfWorkFactoryProveedor for UnitOfWorkFactoryProveedorPostgres {
@@ -8399,10 +8764,10 @@ impl UnitOfWorkProveedor for UnitOfWorkProveedorPostgres {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaProveedor::from(entidad);
         sqlx::query!(
-            "INSERT INTO proveedores (id, creado_en, actualizado_en, borrado, borrado_en, name, email)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            "INSERT INTO proveedores (id, creado_en, actualizado_en, borrado, borrado_en, name, email, matriz_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, email = $7",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, email = $7, matriz_id = $8",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -8410,11 +8775,12 @@ impl UnitOfWorkProveedor for UnitOfWorkProveedorPostgres {
             db.borrado_en,
             db.name,
             db.email,
+            db.matriz_id,
         )
         .execute(self.tx.tx())
         .await
         .map_err(|e| {
-            let error = mapear_error_sqlx(&e);
+            let error = mapear_error_sqlx_con(&e, REFERENCES);
             match error {
                 // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
                 ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
@@ -8443,6 +8809,7 @@ mod pruebas_integracion {
 
     use crate::pruebas::siembra::construir;
     use crate::repositorio::RepositorioProveedorPostgres;
+    use dominio_proveedor::modelo::IdProveedor;
 
     /// Lo que hace un caso de uso de creación: guardar, registrar, commit.
     async fn crear(pool: &PgPool, entidad: &Proveedor) -> Result<(), ErrorRepositorio> {
@@ -8549,6 +8916,23 @@ mod pruebas_integracion {
         assert_eq!(contar(&pool, "SELECT COUNT(*) FROM proveedores").await, 1);
         assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 1);
     }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_matriz_id_inexistente(pool: PgPool) {
+        // Preparar: un valor de matriz_id que no tiene ninguna fila.
+        let mut entidad = construir();
+        entidad.matriz_id = Some(IdProveedor::generar());
+
+        // Actuar
+        let resultado = crear(&pool, &entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("matriz_id")
+        );
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
 }
 
 === contextos/proveedor/rest/Cargo.toml ===
@@ -8586,6 +8970,7 @@ pub struct DtoProveedor {
     pub id: Uuid,
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<Uuid>,
 }
 
 impl DtoProveedor {
@@ -8594,6 +8979,7 @@ impl DtoProveedor {
             id: entidad.id.valor(),
             name: entidad.name.valor().to_string(),
             email: entidad.email.clone(),
+            matriz_id: entidad.matriz_id.map(|v| v.valor()),
         }
     }
 }
@@ -8603,6 +8989,7 @@ impl DtoProveedor {
 pub struct PeticionCrearProveedor {
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<Uuid>,
 }
 
 /// Una página de Proveedores: `total` es el recuento completo y `limite`, el que aplicó
@@ -8636,6 +9023,7 @@ impl DtoPaginaProveedor {
 pub struct PeticionActualizarProveedor {
     pub name: String,
     pub email: String,
+    pub matriz_id: Option<Uuid>,
 }
 
 === contextos/proveedor/rest/src/errores.rs ===
@@ -8927,6 +9315,7 @@ impl ApiProveedor {
             .ejecutar(ParamsCrearProveedor {
                 name: cuerpo.name.clone(),
                 email: cuerpo.email.clone(),
+                matriz_id: cuerpo.matriz_id.map(IdProveedor::from_uuid),
             })
             .await
         {
@@ -8968,11 +9357,13 @@ impl ApiProveedor {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
+        #[oai(name = "matrizId")] matriz_id: Query<Option<Uuid>>,
     ) -> RespuestaListarProveedores {
         match self
             .listar_proveedores
             .ejecutar(ParamsListarProveedores {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+                matriz_id: matriz_id.0.map(IdProveedor::from_uuid),
             })
             .await
         {
@@ -9000,6 +9391,7 @@ impl ApiProveedor {
                 id: IdProveedor::from_uuid(id.0),
                 name: cuerpo.name.clone(),
                 email: cuerpo.email.clone(),
+                matriz_id: cuerpo.matriz_id.map(IdProveedor::from_uuid),
             })
             .await
         {
@@ -9082,6 +9474,7 @@ mod tests {
         PeticionCrearProveedor {
             name: "example".to_string(),
             email: "example".to_string(),
+            matriz_id: None,
         }
     }
 
@@ -9089,6 +9482,7 @@ mod tests {
         PeticionActualizarProveedor {
             name: "example".to_string(),
             email: "example".to_string(),
+            matriz_id: None,
         }
     }
 
@@ -9136,6 +9530,35 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_matriz_id() {
+        // Preparar: en la base de datos no hay Proveedor con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorProveedor::Validacion(
+                "matriz_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/proveedores")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("proveedor.validacion.matriz_id_no_encontrado");
     }
 
     #[tokio::test]
@@ -9204,6 +9627,28 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get("/proveedores?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_matriz_id_al_caso_de_uso() {
+        // Preparar
+        let matriz_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.matriz_id == Some(IdProveedor::from_uuid(matriz_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/proveedores?matrizId={matriz_id}"))
             .send()
             .await;
 
@@ -9559,6 +10004,7 @@ CREATE TABLE compras (
     proveedor_id UUID NOT NULL CONSTRAINT compras_proveedor_id_fkey REFERENCES proveedores (id),
     approver_id UUID CONSTRAINT compras_approver_id_fkey REFERENCES proveedores (id),
     total BIGINT NOT NULL,
+    origen_id UUID CONSTRAINT compras_origen_id_fkey REFERENCES compras (id),
     creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     borrado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -9568,6 +10014,8 @@ CREATE TABLE compras (
 CREATE INDEX compras_proveedor_id_idx ON compras (proveedor_id);
 
 CREATE INDEX compras_approver_id_idx ON compras (approver_id);
+
+CREATE INDEX compras_origen_id_idx ON compras (origen_id);
 
 === migraciones/<version>_crear_tabla_entrega.sql ===
 -- Migración de Puerto: crear_tabla_entrega
@@ -9596,6 +10044,7 @@ CREATE TABLE proveedores (
     id UUID PRIMARY KEY,
     name TEXT NOT NULL,
     email TEXT NOT NULL,
+    matriz_id UUID CONSTRAINT proveedores_matriz_id_fkey REFERENCES proveedores (id),
     creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     borrado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -9603,6 +10052,8 @@ CREATE TABLE proveedores (
 );
 
 CREATE UNIQUE INDEX proveedores_email_key ON proveedores (email) WHERE borrado = false;
+
+CREATE INDEX proveedores_matriz_id_idx ON proveedores (matriz_id);
 
 === migraciones/<version>_outbox.sql ===
 -- Migración de Puerto: outbox
@@ -10226,6 +10677,11 @@ nombre = "email"
 tipo = "String"
 unico = true
 
+[[entidad.campos]]
+nombre = "matriz_id"
+tipo = "Option<Uuid>"
+referencia = "Proveedor"
+
 [[entidad]]
 nombre = "Compra"
 casos_de_uso = [
@@ -10250,6 +10706,11 @@ referencia = "Proveedor"
 [[entidad.campos]]
 nombre = "total"
 tipo = "i64"
+
+[[entidad.campos]]
+nombre = "origen_id"
+tipo = "Option<Uuid>"
+referencia = "Compra"
 
 [[entidad]]
 nombre = "Entrega"
@@ -10346,6 +10807,21 @@ describe("ContenedorDetalleCompra", () => {
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
   });
 
+  test("debería enlazar Origen con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreCompra.aleatorio();
+    const sembrado = MadreCompra.aleatorio({ origenId: objetivo.id });
+    const api = apiFalsa([coleccionCompra([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetalleCompra id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/compras/${sembrado.origenId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
   test("debería mostrar el código de no encontrado cuando no existe", async () => {
     // Preparar
     const api = apiFalsa([coleccionCompra()]);
@@ -10411,6 +10887,11 @@ export function ContenedorDetalleCompra({ id }: { id: string }) {
     const encontrado = await desenvolver(api.GET("/proveedores/{id}", { params }));
     return encontrado.name;
   };
+  const etiquetaCompra = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/compras/{id}", { params }));
+    return encontrado.id;
+  };
 
   return (
     <section className="space-y-4">
@@ -10421,7 +10902,11 @@ export function ContenedorDetalleCompra({ id }: { id: string }) {
       {compra.estado === "listo" && (
         <div className="card bg-base-100">
           <div className="card-body">
-            <VistaDetalleCompra compra={compra.datos} etiquetaProveedor={etiquetaProveedor} />
+            <VistaDetalleCompra
+              compra={compra.datos}
+              etiquetaProveedor={etiquetaProveedor}
+              etiquetaCompra={etiquetaCompra}
+            />
             <div className="card-actions justify-end">
               <Link href={`/compras/${id}/editar`} className="btn">
                 Editar
@@ -10485,6 +10970,7 @@ async function rellenar(peticion: Esquemas["PeticionCrearCompra"]) {
   await elegir("Proveedor", peticion.proveedorId);
   await elegir("Approver", textoDe(peticion.approverId));
   escribir("Total", String(peticion.total));
+  await elegir("Origen", textoDe(peticion.origenId));
 }
 
 describe("ContenedorFormularioCompra", () => {
@@ -10566,6 +11052,35 @@ describe("ContenedorFormularioCompra", () => {
     // Comprobar
     const opciones = await screen.findAllByRole("option", { name: proveedor.name });
     expect(opciones).toHaveLength(2);
+  });
+
+  test("debería ofrecer cada compra en sus selects", async () => {
+    // Preparar
+    const compra = MadreCompra.aleatorio();
+    const api = apiFalsa([coleccionCompra([compra])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioCompra />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: compra.id });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería quitar de Origen lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadreCompra.aleatorio();
+    const sembrado = MadreCompra.aleatorio();
+    const api = apiFalsa([coleccionCompra([sembrado, objetivo]), ...referenciadosPor(sembrado)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioCompra id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByLabelText("Origen");
+    const selector = `option[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
   });
 
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
@@ -10651,6 +11166,7 @@ export function ContenedorFormularioCompra({ id }: { id?: string }) {
 function FormularioCompra({ existente }: { existente: Compra | null }) {
   const { api } = useDependencias();
   const proveedores = useCarga(() => desenvolver(api.GET("/proveedores", PRIMERA_PAGINA)), [api]);
+  const compras = useCarga(() => desenvolver(api.GET("/compras", PRIMERA_PAGINA)), [api]);
   const [, navegar] = useLocation();
   // 27.19: al crear, la referencia que trae la URL (`?proveedorId=…`) llega elegida.
   const desdeUrl = new URLSearchParams(useSearch());
@@ -10661,6 +11177,7 @@ function FormularioCompra({ existente }: { existente: Compra | null }) {
       ...iniciales,
       proveedorId: desdeUrl.get("proveedorId") ?? iniciales.proveedorId,
       approverId: desdeUrl.get("approverId") ?? iniciales.approverId,
+      origenId: desdeUrl.get("origenId") ?? iniciales.origenId,
     };
   });
   const [guardando, setGuardando] = useState(false);
@@ -10689,11 +11206,15 @@ function FormularioCompra({ existente }: { existente: Compra | null }) {
       <div className="card-body">
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
         {proveedores.estado === "error" && <AlertaError error={proveedores.error} />}
+        {compras.estado === "error" && <AlertaError error={compras.error} />}
         <VistaFormularioCompra
           valores={valores}
           opciones={{
             proveedorId: opcionesReferencia(proveedores, (proveedor) => proveedor.name),
             approverId: opcionesReferencia(proveedores, (proveedor) => proveedor.name),
+            origenId: opcionesReferencia(compras, (compra) => compra.id).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
           }}
           guardando={guardando}
           problema={problema}
@@ -10806,6 +11327,20 @@ describe("ContenedorListaCompra", () => {
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
   });
 
+  test("debería nombrar Origen por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreCompra.aleatorio();
+    const sembrado = MadreCompra.aleatorio({ origenId: objetivo.id });
+    const api = apiFalsa([coleccionCompra([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaCompra />, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/compras/${sembrado.origenId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
   test("debería nombrar Proveedor por su id cuando no se puede cargar", async () => {
     // Preparar: sin Proveedor en la API falsa, su lista responde un 404.
     const sembrado = MadreCompra.aleatorio();
@@ -10847,6 +11382,8 @@ export function ContenedorListaCompra() {
   );
   const proveedores = useCarga(() => desenvolver(api.GET("/proveedores", PRIMERA_PAGINA)), [api]);
   const etiquetasProveedor = etiquetasReferencia(proveedores, "name");
+  const objetivos = useCarga(() => desenvolver(api.GET("/compras", PRIMERA_PAGINA)), [api]);
+  const etiquetasCompra = etiquetasReferencia(objetivos, "id");
 
   return (
     <section className="space-y-4">
@@ -10866,6 +11403,7 @@ export function ContenedorListaCompra() {
             <VistaListaCompra
               compras={compras.datos.elementos}
               etiquetasProveedor={etiquetasProveedor}
+              etiquetasCompra={etiquetasCompra}
             />
             <Paginacion
               total={compras.datos.total}
@@ -10893,6 +11431,7 @@ export interface ProblemaCompra {
 const TEXTOS: Record<string, string> = {
   "compra.validacion.proveedor_id_no_encontrado": "Proveedor: no existe",
   "compra.validacion.approver_id_no_encontrado": "Approver: no existe",
+  "compra.validacion.origen_id_no_encontrado": "Origen: no existe",
   "compra.duplicado": "Estos valores ya están en uso",
   "compra.no_encontrado": "Ya no existe",
   "compra.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -10903,6 +11442,7 @@ const TEXTOS: Record<string, string> = {
 const CAMPOS: Record<string, string> = {
   "compra.validacion.proveedor_id_no_encontrado": "proveedorId",
   "compra.validacion.approver_id_no_encontrado": "approverId",
+  "compra.validacion.origen_id_no_encontrado": "origenId",
 };
 
 export function aProblema(codigo: string): ProblemaCompra {
@@ -10919,9 +11459,11 @@ type Compra = Esquemas["DtoCompra"];
 export function VistaDetalleCompra({
   compra,
   etiquetaProveedor,
+  etiquetaCompra,
 }: {
   compra: Compra;
   etiquetaProveedor: (id: string) => Promise<string>;
+  etiquetaCompra: (id: string) => Promise<string>;
 }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
@@ -10935,6 +11477,10 @@ export function VistaDetalleCompra({
       </dd>
       <dt className="font-semibold">Total</dt>
       <dd>{compra.total}</dd>
+      <dt className="font-semibold">Origen</dt>
+      <dd>
+        <EnlaceReferencia ruta="/compras" id={compra.origenId} cargar={etiquetaCompra} />
+      </dd>
     </dl>
   );
 }
@@ -10953,6 +11499,7 @@ export interface ValoresFormularioCompra {
   proveedorId: string;
   approverId: string;
   total: string;
+  origenId: string;
 }
 
 /** Los inputs de `compra`, vacíos cuando todavía no hay ninguno. */
@@ -10962,12 +11509,14 @@ export function aFormularioCompra(compra: Compra | null): ValoresFormularioCompr
       proveedorId: "",
       approverId: "",
       total: "",
+      origenId: "",
     };
   }
   return {
     proveedorId: compra.proveedorId,
     approverId: textoDe(compra.approverId),
     total: String(compra.total),
+    origenId: textoDe(compra.origenId),
   };
 }
 
@@ -10975,6 +11524,7 @@ export function aFormularioCompra(compra: Compra | null): ValoresFormularioCompr
 export interface OpcionesFormularioCompra {
   proveedorId: OpcionReferencia[];
   approverId: OpcionReferencia[];
+  origenId: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
@@ -10983,6 +11533,7 @@ export function aPeticionCompra(valores: ValoresFormularioCompra): PeticionCompr
     proveedorId: valores.proveedorId,
     approverId: textoOpcional(valores.approverId),
     total: Number(valores.total),
+    origenId: textoOpcional(valores.origenId),
   };
 }
 
@@ -11057,6 +11608,23 @@ export function VistaFormularioCompra({
         />
       </label>
       <ErrorCampo problema={problema} campo="total" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Origen</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "origenId"}
+          value={valores.origenId}
+          onChange={(event) => alCambiar({ ...valores, origenId: event.target.value })}
+        >
+          <option value="">—</option>
+          {opciones.origenId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="origenId" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -11075,9 +11643,11 @@ type Compra = Esquemas["DtoCompra"];
 export function VistaListaCompra({
   compras,
   etiquetasProveedor,
+  etiquetasCompra,
 }: {
   compras: Compra[];
   etiquetasProveedor: Map<string, string>;
+  etiquetasCompra: Map<string, string>;
 }) {
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
@@ -11087,6 +11657,7 @@ export function VistaListaCompra({
             <th>Proveedor</th>
             <th>Approver</th>
             <th>Total</th>
+            <th>Origen</th>
             <th />
           </tr>
         </thead>
@@ -11108,6 +11679,13 @@ export function VistaListaCompra({
                 />
               </td>
               <td>{compra.total}</td>
+              <td>
+                <EnlaceReferencia
+                  ruta="/compras"
+                  id={compra.origenId}
+                  etiquetas={etiquetasCompra}
+                />
+              </td>
               <td className="text-right">
                 <Link href={`/compras/${compra.id}`} className="link">
                   Ver
@@ -12021,6 +12599,21 @@ describe("ContenedorDetalleProveedor", () => {
     expect(await screen.findByText("Editar")).toBeTruthy();
   });
 
+  test("debería enlazar Matriz con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreProveedor.aleatorio();
+    const sembrado = MadreProveedor.aleatorio({ matrizId: objetivo.id });
+    const api = apiFalsa([coleccionProveedor([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetalleProveedor id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/proveedores/${sembrado.matrizId}"]`;
+    expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
+  });
+
   test("debería mostrar el código de no encontrado cuando no existe", async () => {
     // Preparar
     const api = apiFalsa([coleccionProveedor()]);
@@ -12081,6 +12674,11 @@ export function ContenedorDetalleProveedor({ id }: { id: string }) {
       setFallo(error);
     }
   };
+  const etiquetaProveedor = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/proveedores/{id}", { params }));
+    return encontrado.name;
+  };
 
   return (
     <section className="space-y-4">
@@ -12091,7 +12689,10 @@ export function ContenedorDetalleProveedor({ id }: { id: string }) {
       {proveedor.estado === "listo" && (
         <div className="card bg-base-100">
           <div className="card-body">
-            <VistaDetalleProveedor proveedor={proveedor.datos} />
+            <VistaDetalleProveedor
+              proveedor={proveedor.datos}
+              etiquetaProveedor={etiquetaProveedor}
+            />
             <div className="card-actions justify-end">
               <Link href={`/proveedores/${id}/editar`} className="btn">
                 Editar
@@ -12120,6 +12721,7 @@ export function ContenedorDetalleProveedor({ id }: { id: string }) {
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
+import { textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionProveedor, MadreProveedor } from "../../../pruebas/proveedor";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
@@ -12130,11 +12732,19 @@ function escribir(etiqueta: string, valor: string) {
   fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
 }
 
+/** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
+async function elegir(etiqueta: string, id: string) {
+  const select = screen.getByLabelText(etiqueta);
+  await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull());
+  fireEvent.change(select, { target: { value: id } });
+}
+
 /** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
 async function rellenar(peticion: Esquemas["PeticionCrearProveedor"]) {
   await screen.findByText("Guardar");
   escribir("Name", peticion.name);
   escribir("Email", peticion.email);
+  await elegir("Matriz", textoDe(peticion.matrizId));
 }
 
 describe("ContenedorFormularioProveedor", () => {
@@ -12208,6 +12818,35 @@ describe("ContenedorFormularioProveedor", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  test("debería ofrecer cada proveedor en sus selects", async () => {
+    // Preparar
+    const proveedor = MadreProveedor.aleatorio();
+    const api = apiFalsa([coleccionProveedor([proveedor])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioProveedor />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: proveedor.name });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería quitar de Matriz lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadreProveedor.aleatorio();
+    const sembrado = MadreProveedor.aleatorio();
+    const api = apiFalsa([coleccionProveedor([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioProveedor id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByLabelText("Matriz");
+    const selector = `option[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
+  });
+
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
     // Preparar
     const peticion = MadreProveedor.peticion();
@@ -12230,9 +12869,10 @@ describe("ContenedorFormularioProveedor", () => {
 
 === web/src/contextos/proveedor/contenedores/formulario-proveedor.tsx ===
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
-import { desenvolver } from "../../../api/http";
+import { desenvolver, LIMITE_PAGINA_MAXIMO } from "../../../api/http";
+import { opcionesReferencia } from "../../../compartido/formularios";
 import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
@@ -12244,6 +12884,9 @@ import {
 } from "../vistas/formulario-proveedor";
 
 type Proveedor = Esquemas["DtoProveedor"];
+
+/** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 
 /** Crear, o editar con `id`: el formulario de proveedores. */
 export function ContenedorFormularioProveedor({ id }: { id?: string }) {
@@ -12272,8 +12915,18 @@ export function ContenedorFormularioProveedor({ id }: { id?: string }) {
 
 function FormularioProveedor({ existente }: { existente: Proveedor | null }) {
   const { api } = useDependencias();
+  const proveedores = useCarga(() => desenvolver(api.GET("/proveedores", PRIMERA_PAGINA)), [api]);
   const [, navegar] = useLocation();
-  const [valores, setValores] = useState(aFormularioProveedor(existente));
+  // 27.19: al crear, la referencia que trae la URL (`?matrizId=…`) llega elegida.
+  const desdeUrl = new URLSearchParams(useSearch());
+  const [valores, setValores] = useState(() => {
+    const iniciales = aFormularioProveedor(existente);
+    if (existente !== null) return iniciales;
+    return {
+      ...iniciales,
+      matrizId: desdeUrl.get("matrizId") ?? iniciales.matrizId,
+    };
+  });
   const [guardando, setGuardando] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
   const problema = fallo === null ? null : aProblema(codigoError(fallo));
@@ -12299,8 +12952,14 @@ function FormularioProveedor({ existente }: { existente: Proveedor | null }) {
     <div className="card bg-base-100">
       <div className="card-body">
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        {proveedores.estado === "error" && <AlertaError error={proveedores.error} />}
         <VistaFormularioProveedor
           valores={valores}
+          opciones={{
+            matrizId: opcionesReferencia(proveedores, (proveedor) => proveedor.name).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
+          }}
           guardando={guardando}
           problema={problema}
           alCambiar={setValores}
@@ -12382,17 +13041,35 @@ describe("ContenedorListaProveedor", () => {
     // Comprobar
     expect((await screen.findByRole("alert")).textContent).toBe("proveedor.repositorio");
   });
+
+  test("debería nombrar Matriz por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreProveedor.aleatorio();
+    const sembrado = MadreProveedor.aleatorio({ matrizId: objetivo.id });
+    const api = apiFalsa([coleccionProveedor([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaProveedor />, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/proveedores/${sembrado.matrizId}"]`;
+    expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
+  });
 });
 
 === web/src/contextos/proveedor/contenedores/lista-proveedor.tsx ===
 import { Link, useLocation, useSearch } from "wouter";
-import { desenvolver, TAMANO_PAGINA } from "../../../api/http";
+import { desenvolver, LIMITE_PAGINA_MAXIMO, TAMANO_PAGINA } from "../../../api/http";
+import { etiquetasReferencia } from "../../../compartido/formularios";
 import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
 import { SinElementos } from "../../../compartido/ui/sin-elementos";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
 import { VistaListaProveedor } from "../vistas/lista-proveedor";
+
+/** La primera página de cada entidad referenciada: las etiquetas de sus enlaces. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 
 /** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
 export function ContenedorListaProveedor() {
@@ -12405,6 +13082,8 @@ export function ContenedorListaProveedor() {
     () => desenvolver(api.GET("/proveedores", { params: { query: consulta } })),
     [api, desplazamiento],
   );
+  const objetivos = useCarga(() => desenvolver(api.GET("/proveedores", PRIMERA_PAGINA)), [api]);
+  const etiquetasProveedor = etiquetasReferencia(objetivos, "name");
 
   return (
     <section className="space-y-4">
@@ -12421,7 +13100,10 @@ export function ContenedorListaProveedor() {
           <SinElementos mensaje="Todavía no hay proveedores." />
         ) : (
           <>
-            <VistaListaProveedor proveedores={proveedores.datos.elementos} />
+            <VistaListaProveedor
+              proveedores={proveedores.datos.elementos}
+              etiquetasProveedor={etiquetasProveedor}
+            />
             <Paginacion
               total={proveedores.datos.total}
               limite={proveedores.datos.limite}
@@ -12448,6 +13130,7 @@ export interface ProblemaProveedor {
 const TEXTOS: Record<string, string> = {
   "proveedor.name_invalido": "Name: no válido",
   "proveedor.validacion.email_vacio": "Email: campo obligatorio",
+  "proveedor.validacion.matriz_id_no_encontrado": "Matriz: no existe",
   "proveedor.duplicado": "Email: ya está en uso",
   "proveedor.no_encontrado": "Ya no existe",
   "proveedor.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -12458,6 +13141,7 @@ const TEXTOS: Record<string, string> = {
 const CAMPOS: Record<string, string> = {
   "proveedor.name_invalido": "name",
   "proveedor.validacion.email_vacio": "email",
+  "proveedor.validacion.matriz_id_no_encontrado": "matrizId",
   "proveedor.duplicado": "email",
 };
 
@@ -12467,22 +13151,35 @@ export function aProblema(codigo: string): ProblemaProveedor {
 
 === web/src/contextos/proveedor/vistas/detalle-proveedor.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 
 type Proveedor = Esquemas["DtoProveedor"];
 
-export function VistaDetalleProveedor({ proveedor }: { proveedor: Proveedor }) {
+/** `proveedor`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
+export function VistaDetalleProveedor({
+  proveedor,
+  etiquetaProveedor,
+}: {
+  proveedor: Proveedor;
+  etiquetaProveedor: (id: string) => Promise<string>;
+}) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
       <dt className="font-semibold">Name</dt>
       <dd>{proveedor.name}</dd>
       <dt className="font-semibold">Email</dt>
       <dd>{proveedor.email}</dd>
+      <dt className="font-semibold">Matriz</dt>
+      <dd>
+        <EnlaceReferencia ruta="/proveedores" id={proveedor.matrizId} cargar={etiquetaProveedor} />
+      </dd>
     </dl>
   );
 }
 
 === web/src/contextos/proveedor/vistas/formulario-proveedor.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { type OpcionReferencia, textoDe, textoOpcional } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
 import type { ProblemaProveedor } from "../mensajes";
 
@@ -12493,6 +13190,7 @@ type PeticionProveedor = Esquemas["PeticionCrearProveedor"];
 export interface ValoresFormularioProveedor {
   name: string;
   email: string;
+  matrizId: string;
 }
 
 /** Los inputs de `proveedor`, vacíos cuando todavía no hay ninguno. */
@@ -12501,12 +13199,19 @@ export function aFormularioProveedor(proveedor: Proveedor | null): ValoresFormul
     return {
       name: "",
       email: "",
+      matrizId: "",
     };
   }
   return {
     name: proveedor.name,
     email: proveedor.email,
+    matrizId: textoDe(proveedor.matrizId),
   };
+}
+
+/** Lo que ofrece el select de cada referencia. */
+export interface OpcionesFormularioProveedor {
+  matrizId: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
@@ -12514,17 +13219,20 @@ export function aPeticionProveedor(valores: ValoresFormularioProveedor): Peticio
   return {
     name: valores.name,
     email: valores.email,
+    matrizId: textoOpcional(valores.matrizId),
   };
 }
 
 export function VistaFormularioProveedor({
   valores,
+  opciones,
   guardando,
   problema,
   alCambiar,
   alEnviar,
 }: {
   valores: ValoresFormularioProveedor;
+  opciones: OpcionesFormularioProveedor;
   guardando: boolean;
   /** Lo que dijo la API del último envío: se muestra bajo su input. */
   problema: ProblemaProveedor | null;
@@ -12563,6 +13271,23 @@ export function VistaFormularioProveedor({
         />
       </label>
       <ErrorCampo problema={problema} campo="email" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Matriz</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "matrizId"}
+          value={valores.matrizId}
+          onChange={(event) => alCambiar({ ...valores, matrizId: event.target.value })}
+        >
+          <option value="">—</option>
+          {opciones.matrizId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="matrizId" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -12573,10 +13298,18 @@ export function VistaFormularioProveedor({
 === web/src/contextos/proveedor/vistas/lista-proveedor.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 
 type Proveedor = Esquemas["DtoProveedor"];
 
-export function VistaListaProveedor({ proveedores }: { proveedores: Proveedor[] }) {
+/** Los `proveedores`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
+export function VistaListaProveedor({
+  proveedores,
+  etiquetasProveedor,
+}: {
+  proveedores: Proveedor[];
+  etiquetasProveedor: Map<string, string>;
+}) {
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
       <table className="table">
@@ -12584,6 +13317,7 @@ export function VistaListaProveedor({ proveedores }: { proveedores: Proveedor[] 
           <tr>
             <th>Name</th>
             <th>Email</th>
+            <th>Matriz</th>
             <th />
           </tr>
         </thead>
@@ -12592,6 +13326,13 @@ export function VistaListaProveedor({ proveedores }: { proveedores: Proveedor[] 
             <tr key={proveedor.id}>
               <td>{proveedor.name}</td>
               <td>{proveedor.email}</td>
+              <td>
+                <EnlaceReferencia
+                  ruta="/proveedores"
+                  id={proveedor.matrizId}
+                  etiquetas={etiquetasProveedor}
+                />
+              </td>
               <td className="text-right">
                 <Link href={`/proveedores/${proveedor.id}`} className="link">
                   Ver

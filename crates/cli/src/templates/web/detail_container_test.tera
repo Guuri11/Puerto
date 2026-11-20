@@ -4,7 +4,7 @@ import { apiFalsa } from "../../../pruebas/api-falsa";
 {% if access.update_roles or access.delete_roles or owner_camel -%}
 import { MadreUsuarioActual } from "../../../pruebas/auth";
 {% endif -%}
-{% for t in targets -%}
+{% for t in targets | filter(attribute="is_self", value=false) -%}
 import { coleccion{{ t.pascal }}, Madre{{ t.pascal }} } from "../../../pruebas/{{ t.kebab }}";
 {% endfor -%}
 import { coleccion{{ pascal }}, Madre{{ pascal }} } from "../../../pruebas/{{ kebab }}";
@@ -34,6 +34,17 @@ describe("ContenedorDetalle{{ pascal }}", () => {
 
   test("debería enlazar {{ r.label }} con su página y su etiqueta", async () => {
     // Preparar
+{%- if r.is_self %}
+    const objetivo = Madre{{ pascal }}.aleatorio();
+{%- if r.target_inline %}
+    const sembrado = Madre{{ pascal }}.aleatorio({ {{ r.camel }}: objetivo.id });
+{%- else %}
+    const sembrado = Madre{{ pascal }}.aleatorio({
+      {{ r.camel }}: objetivo.id,
+    });
+{%- endif %}
+    const api = apiFalsa([coleccion{{ pascal }}([sembrado, objetivo])]);
+{%- else %}
     const sembrado = Madre{{ pascal }}.aleatorio();
 {%- if r.target_inline %}
     const objetivo = Madre{{ r.target_pascal }}.aleatorio({ id: sembrado.{{ r.camel }}{% if not r.required %} ?? crypto.randomUUID(){% endif %} });
@@ -49,6 +60,7 @@ describe("ContenedorDetalle{{ pascal }}", () => {
       coleccion{{ pascal }}([sembrado]),
       coleccion{{ r.target_pascal }}([objetivo]),
     ]);
+{%- endif %}
 {%- endif %}
     const pantalla = <ContenedorDetalle{{ pascal }} id={sembrado.id} />;
 

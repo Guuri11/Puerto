@@ -4,7 +4,7 @@ import { apiFalsa{% if owner_camel %}, coleccion{% endif %} } from "../../../pru
 {% if access.create_roles -%}
 import { MadreUsuarioActual } from "../../../pruebas/auth";
 {% endif -%}
-{% for t in targets -%}
+{% for t in targets | filter(attribute="is_self", value=false) -%}
 import { coleccion{{ t.pascal }}, Madre{{ t.pascal }} } from "../../../pruebas/{{ t.kebab }}";
 {% endfor -%}
 import { coleccion{{ pascal }}, Madre{{ pascal }} } from "../../../pruebas/{{ kebab }}";
@@ -109,6 +109,17 @@ describe("ContenedorLista{{ pascal }}", () => {
 
   test("debería nombrar {{ r.label }} por su etiqueta", async () => {
     // Preparar
+{%- if r.is_self %}
+    const objetivo = Madre{{ pascal }}.aleatorio();
+{%- if r.target_inline %}
+    const sembrado = Madre{{ pascal }}.aleatorio({ {{ r.camel }}: objetivo.id });
+{%- else %}
+    const sembrado = Madre{{ pascal }}.aleatorio({
+      {{ r.camel }}: objetivo.id,
+    });
+{%- endif %}
+    const api = apiFalsa([coleccion{{ pascal }}([sembrado, objetivo])]);
+{%- else %}
     const sembrado = Madre{{ pascal }}.aleatorio();
 {%- if r.target_inline %}
     const objetivo = Madre{{ r.target_pascal }}.aleatorio({ id: sembrado.{{ r.camel }}{% if not r.required %} ?? crypto.randomUUID(){% endif %} });
@@ -125,6 +136,7 @@ describe("ContenedorLista{{ pascal }}", () => {
       coleccion{{ r.target_pascal }}([objetivo]),
     ]);
 {%- endif %}
+{%- endif %}
 
     // Actuar
     renderizarPantalla(<ContenedorLista{{ pascal }} />, { api });
@@ -134,7 +146,7 @@ describe("ContenedorLista{{ pascal }}", () => {
     expect(await screen.findByText(objetivo.{{ r.target_label }}, { selector })).toBeTruthy();
   });
 {%- endfor %}
-{%- for r in references %}{% if loop.first %}
+{%- for r in references | filter(attribute="is_self", value=false) %}{% if loop.first %}
 
   test("debería nombrar {{ r.label }} por su id cuando no se puede cargar", async () => {
     // Preparar: sin {{ r.target_pascal }} en la API falsa, su lista responde un 404.

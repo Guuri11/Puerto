@@ -95,7 +95,9 @@ pub fn write_manifest(
     };
     let mut ctx = tera::Context::new();
     ctx.insert("c", c);
-    ctx.insert("refs", &deps.refs);
+    // A self reference (Fase 29) is its own crate: no dependency on itself.
+    let refs: Vec<&String> = deps.refs.iter().filter(|r| *r != c).collect();
+    ctx.insert("refs", &refs);
     ctx.insert("shared", &deps.shared);
     ctx.insert("events", &deps.events);
     ctx.insert("db", &deps.db);

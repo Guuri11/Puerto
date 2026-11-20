@@ -263,7 +263,7 @@ mod pruebas_integracion {
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_listar_solo_{{ plural }}_con_ese_valor_de_{{ r.name }}(pool: PgPool) {
         // Preparar: una entidad {{ snake }} con este valor de {{ r.name }} y otra sin él.
-        let destino = infra_{{ r.ref_target_snake }}::pruebas::siembra::sembrar(&pool).await;
+        let destino = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
         let mut esperado = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
         esperado.{{ r.name }} = {% if r.field_type is starting_with("Option<") %}Some(destino.id){% else %}destino.id{% endif %};
         {% if events %}guardar(&pool, &esperado).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&esperado).await.unwrap();{% endif %}

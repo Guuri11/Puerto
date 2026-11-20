@@ -668,8 +668,8 @@ fn validate_reference_shape(field: &Field) -> Result<(), String> {
 }
 
 /// The references of entity `pascal`, against the manifest (ADR-0022): each target is another
-/// declared CRUD entity — not the entity itself (self references are a later spec), not the
-/// auth projects' `Usuario` (ownership is a later spec).
+/// declared CRUD entity, or the entity itself when optional (Fase 29) — not the auth projects'
+/// `Usuario` (ownership is a later spec).
 pub fn validate_references(
     pascal: &str,
     fields: &[Field],
@@ -683,11 +683,16 @@ pub fn validate_references(
             continue;
         };
         let name = &field.name;
+        // A self reference (Fase 29): the entity is the one being written, and its first row has
+        // no parent.
         if target == pascal {
-            errors.push(format!(
-                "el campo '{name}' referencia a su propia entidad, {target}: todavía no se generan \
-                 autorreferencias"
-            ));
+            if !field.field_type.starts_with("Option<") {
+                errors.push(format!(
+                    "el campo '{name}' referencia a su propia entidad, {target}: una autorreferencia \
+                     es opcional, porque la primera fila no tiene a quién apuntar — \
+                     `{name}:ref:opt:{target}`"
+                ));
+            }
             continue;
         }
         if config.project.has_auth() && validate_auth_entity_name(target).is_err() {
@@ -739,7 +744,12 @@ fn reference_cycle(
                 None => &[],
             }
         };
-        fields.iter().filter_map(|f| f.references.clone()).collect()
+        // A self reference is no dependency between crates (Fase 29).
+        fields
+            .iter()
+            .filter_map(|f| f.references.clone())
+            .filter(|t| t != entity)
+            .collect()
     };
     // Depth first, one path at a time; `seen` stops at an entity already explored.
     let mut seen: Vec<String> = vec![];
@@ -776,7 +786,11 @@ pub fn validate_references_before_writing(
 
     let mut errors = validate_references(pascal, fields, config);
     if errors.is_empty() {
-        for target in fields.iter().filter_map(|f| f.references.as_deref()) {
+        for target in fields
+            .iter()
+            .filter_map(|f| f.references.as_deref())
+            .filter(|t| *t != pascal)
+        {
             let snake = pascal_to_snake(target);
             let model = base.join(layout::domain_file(&snake, "modelo"));
             let suffix = format!("_crear_tabla_{snake}.sql");

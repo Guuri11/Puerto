@@ -4181,3 +4181,37 @@ punta contra la API y el worker. Lo que Puerto no cubrió:
   `auth/conceder`) con la de la demo.
 - **`portada/producto` pide `--forzar` en un proyecto recién creado**, porque `paginas/portada.tsx`
   ya es la bienvenida.
+
+---
+
+## Fase 29 — Autorreferencias (ADR-0022)
+
+**Estado:** hecha. Una entidad apunta a otra fila suya: `padre_id:ref:opt:Categoria`. Hasta ahora
+la rechazaba una sola comprobación de `validation.rs`; Cargo no se queja, porque es el mismo crate.
+
+- **Opcional siempre.** `validar` y `scaffold` rechazan `padre_id:ref:Categoria` (sin `opt`): la
+  primera fila no tiene a quién apuntar. No cuenta como ciclo entre contextos, y `scaffold` no
+  pide código del objetivo, que es la entidad que escribe.
+- **Ningún crate depende de sí mismo.** Los `Cargo.toml` del contexto no se nombran (ni
+  `dominio_<c>`, ni el `infra_<c>` de las siembras). El id es el propio: `modelo.rs` lo declara;
+  `repositorio.rs`, `fila.rs` y `rutas.rs` ya lo importan; la madre lo toma de `crate::modelo`.
+- **La migración** lleva la clave foránea a su propia tabla dentro del `CREATE TABLE`
+  (`padre_id UUID CONSTRAINT categorias_padre_id_fkey REFERENCES categorias (id)` + su índice):
+  Postgres la admite ahí.
+- **La siembra** de los tests no se llama a sí misma: solo siembra las referencias obligatorias,
+  y una autorreferencia no lo es. El test de filtro por referencia siembra el destino con su propia
+  `sembrar`.
+- **Web.** El formulario carga su propia lista y su `<select>` quita la fila que se edita
+  (`opcionesReferencia(…).filter((opcion) => opcion.id !== existente?.id)`); la lista carga sus
+  objetivos como `objetivos`, porque su plural es la página. La madre de la web deja vacía la
+  autorreferencia (la primera fila), y los tests ponen el destino en la colección de la entidad.
+
+Fuera: las consultas de árbol (hijos, ancestros) y los ciclos en los datos (A → B → A): una regla
+de dominio que escribe el proyecto.
+
+Escenarios de test: `validar` acepta la opcional y rechaza la obligatoria nombrando
+`ref:opt:<Entidad>`; `scaffold` en `--db` la escribe sin dependencias sobre sí mismo, con la clave
+foránea a su tabla y una siembra que no se llama; la web quita la fila editada, carga `objetivos`,
+importa su madre una vez y siembra el destino junto a la fila. Compile matrix: `Cliente` con
+`padre_id:ref:opt:Cliente` y `Pedido` con `origen_id:ref:opt:Pedido` (junto a otra referencia) en
+`references` y `references_db`; `Proveedor` y `Compra`, igual, en `references_events`.

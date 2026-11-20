@@ -112,7 +112,7 @@ pub fn generate_infra_entity(
             imports.push(import);
         }
     }
-    push_reference_imports(&mut imports, &eff);
+    push_reference_imports(&mut imports, &eff, Some(pascal));
 
     let mut ctx = entity_ctx(pascal, snake);
     ctx.insert("imports", &imports);
@@ -200,7 +200,7 @@ fn pg_crud_ctx(
         .collect();
     ctx.insert("references", &references);
     let mut reference_imports = vec![];
-    push_reference_imports(&mut reference_imports, &eff);
+    push_reference_imports(&mut reference_imports, &eff, None);
     ctx.insert("reference_imports", &reference_imports);
     ctx.insert(
         "seeds_references",
@@ -578,7 +578,7 @@ pub fn write_repository_files(
                     shared_vos,
                     &{
                         let mut imports = vec![];
-                        push_reference_imports(&mut imports, &effective_fields(fields));
+                        push_reference_imports(&mut imports, &effective_fields(fields), None);
                         imports
                     },
                     &shape,

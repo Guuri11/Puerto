@@ -376,6 +376,15 @@ Los de 27.1 y 27.2 vienen del plan. El resto se decidió por el camino, con las 
 | el género de lo generado | se queda como está (decidido el 2026-11-19): los eventos CRUD (`entrada_creado`, `entrada_actualizado`, `entrada_borrado`) y los códigos de objeto valor (`sala.capacidad_invalido`) concuerdan con «evento» y «código», no con la entidad, cuyo género Puerto no sabe. Los eventos propios los nombra quien los declara (`entrada_anulada`) |
 | decididos por Sergio | `[[entidad.campos]] etiqueta` (27.5) y `textos` (27.9: `{ AlaVenta = "A la venta" }`); el mensaje `<Etiqueta>: campo obligatorio`; `CONFIRM=DESTRUIR make db/reiniciar` (27.22, en inglés como toda variable de entorno); tras crear sin poder ver el detalle ni la lista, el panel con el aviso `Guardado` (27.8) |
 
+## Fase 29 — autorreferencias (2026-11-20)
+
+Decidido por el camino (Sergio puede cambiarlo).
+
+| Dónde | Nombre |
+|---|---|
+| la lista de una entidad que se referencia a sí misma | `objetivos`: lo que carga para las etiquetas de sus referencias, porque su plural (`categorias`) ya es la página |
+| su test de formulario | «debería quitar de <Campo> lo que se edita» |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

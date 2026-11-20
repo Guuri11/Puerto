@@ -522,7 +522,9 @@ make format/fix    # cargo fmt --all
   elementos del objetivo (`opcionesReferencia`, etiquetados por su primer campo `String` obligatorio
   o, si no, por su id), `<EnlaceReferencia>` en el detalle, `cliente_id_no_encontrado` bajo el
   select (`mensajes.ts`). `scaffold` rechaza un objetivo que aún no tiene código, y `scaffold` y `validar`,
-  una referencia que cierra un ciclo; todavía no hay autorreferencias, `vec:ref:` ni `ref:Usuario`
+  una referencia que cierra un ciclo. Una autorreferencia (`padre_id:ref:opt:Categoria`, Fase 29) es
+  siempre opcional: ningún crate depende de sí mismo, la clave foránea va a su propia tabla y el
+  `<select>` quita la fila que se edita; todavía no hay `vec:ref:` ni `ref:Usuario`
 - `puerto generar correo <nombre>` (cualquier proyecto, ADR-0020): el contexto `correo`
   (`contextos/correo/{dominio,infraestructura}`, sin aplicación): `dominio_correo::<nombre>`
   (`Correo<Nombre>` + el puerto `EnviadorCorreo<Nombre>` + su doble),

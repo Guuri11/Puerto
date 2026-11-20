@@ -496,15 +496,24 @@ pub(super) const WEB_EVERY_TYPE: Scenario = Scenario {
 
 /// Phase 18 (ADR-0022): references — required, optional, two to one target, a chain
 /// (`Envio` → `Pedido` → `Cliente`), a unique one (one-to-one) and two targets on one form
-/// (`Envio` → `Pedido`, `Cliente`).
+/// (`Envio` → `Pedido`, `Cliente`). Fase 29: self references, alone (`Cliente`) and beside
+/// another target (`Pedido`), on an entity others reference.
 const REFERENCE_ENTITIES: &[(&str, &[&str])] = &[
-    ("Cliente", &["name:Name:String", "email:String!"]),
+    (
+        "Cliente",
+        &[
+            "name:Name:String",
+            "email:String!",
+            "padre_id:ref:opt:Cliente",
+        ],
+    ),
     (
         "Pedido",
         &[
             "cliente_id:ref:Cliente",
             "reviewer_id:ref:opt:Cliente",
             "total:i64",
+            "origen_id:ref:opt:Pedido",
         ],
     ),
     (
@@ -551,13 +560,21 @@ pub(super) const REFERENCES_EVENTS: Scenario = Scenario {
     db: true,
     events: Some("db"),
     entities: &[
-        ("Proveedor", &["name:Name:String", "email:String!"]),
+        (
+            "Proveedor",
+            &[
+                "name:Name:String",
+                "email:String!",
+                "matriz_id:ref:opt:Proveedor",
+            ],
+        ),
         (
             "Compra",
             &[
                 "proveedor_id:ref:Proveedor",
                 "approver_id:ref:opt:Proveedor",
                 "total:i64",
+                "origen_id:ref:opt:Compra",
             ],
         ),
         (

@@ -358,6 +358,7 @@ pub struct ParamsActualizarCliente {
     pub id: IdCliente,
     pub name: String,
     pub email: String,
+    pub padre_id: Option<IdCliente>,
 }
 
 #[async_trait]
@@ -398,6 +399,7 @@ impl ActualizarCliente for ActualizarClienteImpl {
         entidad.actualizar(PropsCliente {
             name,
             email: params.email,
+            padre_id: params.padre_id,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -435,6 +437,7 @@ mod tests {
                 id: id_entidad,
                 name: props.name.valor().to_string(),
                 email: props.email,
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -463,6 +466,7 @@ mod tests {
                 id: IdCliente::generar(),
                 name: props.name.valor().to_string(),
                 email: props.email,
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -491,6 +495,7 @@ mod tests {
                 id: id_entidad,
                 name: props.name.valor().to_string(),
                 email: "".to_string(),
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -522,6 +527,7 @@ mod tests {
                 id: id_entidad,
                 name: "".to_string(),
                 email: props.email,
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -635,7 +641,7 @@ mod tests {
 === contextos/cliente/aplicacion/src/crear_cliente.rs ===
 use async_trait::async_trait;
 use dominio_cliente::errores::ErrorCliente;
-use dominio_cliente::modelo::{Cliente, PropsCliente};
+use dominio_cliente::modelo::{Cliente, IdCliente, PropsCliente};
 use dominio_cliente::repositorio::RepositorioCliente;
 use dominio_cliente::valores::Name;
 use std::sync::Arc;
@@ -644,6 +650,7 @@ use std::sync::Arc;
 pub struct ParamsCrearCliente {
     pub name: String,
     pub email: String,
+    pub padre_id: Option<IdCliente>,
 }
 
 #[async_trait]
@@ -679,6 +686,7 @@ impl CrearCliente for CrearClienteImpl {
         let entidad = Cliente::new(PropsCliente {
             name,
             email: params.email,
+            padre_id: params.padre_id,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -707,6 +715,7 @@ mod tests {
             .ejecutar(ParamsCrearCliente {
                 name: props.name.valor().to_string(),
                 email: props.email,
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -735,12 +744,42 @@ mod tests {
             .ejecutar(ParamsCrearCliente {
                 name: props.name.valor().to_string(),
                 email: props.email,
+                padre_id: props.padre_id,
             })
             .await;
 
         // Comprobar
         assert!(resultado.is_err());
         assert_eq!(resultado.unwrap_err().to_string(), "cliente.duplicado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_padre_id_no_existe() {
+        // Preparar: en el almacén no hay Cliente con ese id.
+        let props = MadreCliente::new().construir_props();
+        let mut repositorio_doble = MockRepositorioCliente::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("padre_id")));
+        let caso_de_uso = CrearClienteImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearCliente {
+                name: props.name.valor().to_string(),
+                email: props.email,
+                padre_id: props.padre_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "cliente.validacion.padre_id_no_encontrado"
+        );
     }
 
     #[tokio::test]
@@ -757,6 +796,7 @@ mod tests {
             .ejecutar(ParamsCrearCliente {
                 name: props.name.valor().to_string(),
                 email: "".to_string(),
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -782,6 +822,7 @@ mod tests {
             .ejecutar(ParamsCrearCliente {
                 name: "".to_string(),
                 email: props.email,
+                padre_id: props.padre_id,
             })
             .await;
 
@@ -801,14 +842,16 @@ pub mod obtener_cliente;
 === contextos/cliente/aplicacion/src/listar_clientes.rs ===
 use async_trait::async_trait;
 use dominio_cliente::errores::ErrorCliente;
-use dominio_cliente::modelo::Cliente;
-use dominio_cliente::repositorio::RepositorioCliente;
+use dominio_cliente::modelo::{Cliente, IdCliente};
+use dominio_cliente::repositorio::{FiltroCliente, RepositorioCliente};
 use puerto_nucleo::{Pagina, PeticionPagina};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct ParamsListarClientes {
     pub pagina: PeticionPagina,
+    /// Si se indica, solo clientes con este `padre_id`.
+    pub padre_id: Option<IdCliente>,
 }
 
 #[async_trait]
@@ -845,7 +888,12 @@ impl ListarClientes for ListarClientesImpl {
         params: ParamsListarClientes,
     ) -> Result<Pagina<Cliente>, ErrorCliente> {
         self.repositorio
-            .buscar_todos(params.pagina)
+            .buscar_todos(
+                params.pagina,
+                FiltroCliente {
+                    padre_id: params.padre_id,
+                },
+            )
             .await
             .map_err(ErrorCliente::from)
     }
@@ -854,6 +902,7 @@ impl ListarClientes for ListarClientesImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dominio_cliente::modelo::IdCliente;
     use dominio_cliente::{
         pruebas::madres::MadreCliente, repositorio::dobles::MockRepositorioCliente,
     };
@@ -865,7 +914,7 @@ mod tests {
         let mut repositorio_doble = MockRepositorioCliente::new();
         repositorio_doble
             .expect_buscar_todos()
-            .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+            .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
         let caso_de_uso = ListarClientesImpl {
             repositorio: Arc::new(repositorio_doble),
         };
@@ -873,6 +922,7 @@ mod tests {
         let resultado = caso_de_uso
             .ejecutar(ParamsListarClientes {
                 pagina: PeticionPagina::default(),
+                padre_id: None,
             })
             .await;
 
@@ -886,7 +936,7 @@ mod tests {
         let mut repositorio_doble = MockRepositorioCliente::new();
         repositorio_doble
             .expect_buscar_todos()
-            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
         let caso_de_uso = ListarClientesImpl {
             repositorio: Arc::new(repositorio_doble),
         };
@@ -894,6 +944,7 @@ mod tests {
         let resultado = caso_de_uso
             .ejecutar(ParamsListarClientes {
                 pagina: PeticionPagina::default(),
+                padre_id: None,
             })
             .await;
 
@@ -907,8 +958,8 @@ mod tests {
         let mut repositorio_doble = MockRepositorioCliente::new();
         repositorio_doble
             .expect_buscar_todos()
-            .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
-            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+            .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
         let caso_de_uso = ListarClientesImpl {
             repositorio: Arc::new(repositorio_doble),
         };
@@ -916,10 +967,35 @@ mod tests {
         let resultado = caso_de_uso
             .ejecutar(ParamsListarClientes {
                 pagina: PeticionPagina::new(Some(5), Some(10)),
+                padre_id: None,
             })
             .await;
 
         assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_al_repositorio() {
+        let filtro = FiltroCliente {
+            padre_id: Some(IdCliente::generar()),
+        };
+        let mut repositorio_doble = MockRepositorioCliente::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, f| *f == filtro)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = ListarClientesImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarClientes {
+                pagina: PeticionPagina::default(),
+                padre_id: filtro.padre_id,
+            })
+            .await;
+
+        assert!(resultado.is_ok());
     }
 }
 
@@ -1090,6 +1166,10 @@ impl From<ErrorRepositorio> for ErrorCliente {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
+            ErrorRepositorio::ReferenciaInexistente(campo) => {
+                Self::Validacion(format!("{campo}_no_encontrado"))
+            }
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -1110,6 +1190,12 @@ mod tests {
     fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
         let err = ErrorCliente::from(ErrorRepositorio::DatosInvalidos);
         assert_eq!(err.to_string(), "cliente.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_una_referencia_inexistente_en_una_validacion_de_su_campo() {
+        let err = ErrorCliente::from(ErrorRepositorio::ReferenciaInexistente("padre_id"));
+        assert_eq!(err.to_string(), "cliente.validacion.padre_id_no_encontrado");
     }
 
     #[test]
@@ -1169,6 +1255,7 @@ impl std::fmt::Display for IdCliente {
 pub struct PropsCliente {
     pub name: Name,
     pub email: String,
+    pub padre_id: Option<IdCliente>,
 }
 
 #[derive(Debug, Clone)]
@@ -1180,6 +1267,7 @@ pub struct Cliente {
     pub borrado_en: Option<DateTime<Utc>>,
     pub name: Name,
     pub email: String,
+    pub padre_id: Option<IdCliente>,
 }
 
 impl Cliente {
@@ -1194,6 +1282,7 @@ impl Cliente {
             borrado_en: None,
             name: props.name,
             email: props.email,
+            padre_id: props.padre_id,
         })
     }
 
@@ -1202,6 +1291,7 @@ impl Cliente {
         Self::validar(&props)?;
         self.name = props.name;
         self.email = props.email;
+        self.padre_id = props.padre_id;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -1291,12 +1381,14 @@ mod tests {
 
 === contextos/cliente/dominio/src/pruebas/madres.rs ===
 use crate::modelo::Cliente;
+use crate::modelo::IdCliente;
 use crate::modelo::PropsCliente;
 use crate::valores::Name;
 
 pub struct MadreCliente {
     name: Option<Name>,
     email: Option<String>,
+    padre_id: Option<IdCliente>,
 }
 
 impl MadreCliente {
@@ -1304,6 +1396,7 @@ impl MadreCliente {
         Self {
             name: None,
             email: None,
+            padre_id: None,
         }
     }
 
@@ -1314,6 +1407,11 @@ impl MadreCliente {
 
     pub fn con_email(mut self, email: &str) -> Self {
         self.email = Some(email.to_string());
+        self
+    }
+
+    pub fn con_padre_id(mut self, padre_id: IdCliente) -> Self {
+        self.padre_id = Some(padre_id);
         self
     }
 
@@ -1328,6 +1426,7 @@ impl MadreCliente {
                 Name::new("example".to_string()).expect("Name::new rechazó el valor de ejemplo")
             }),
             email: self.email.unwrap_or_else(|| "example".to_string()),
+            padre_id: self.padre_id,
         })
         .expect("MadreCliente: Cliente::new rechazó los props")
     }
@@ -1338,6 +1437,7 @@ impl MadreCliente {
                 Name::new("example".to_string()).expect("Name::new rechazó el valor de ejemplo")
             }),
             email: self.email.unwrap_or_else(|| "example".to_string()),
+            padre_id: self.padre_id,
         }
     }
 
@@ -1368,11 +1468,18 @@ use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 use crate::modelo::{Cliente, IdCliente};
 
+/// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FiltroCliente {
+    pub padre_id: Option<IdCliente>,
+}
+
 #[async_trait]
 pub trait RepositorioCliente: Send + Sync {
     async fn buscar_todos(
         &self,
         pagina: PeticionPagina,
+        filtro: FiltroCliente,
     ) -> Result<Pagina<Cliente>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdCliente) -> Result<Option<Cliente>, ErrorRepositorio>;
     async fn guardar(&self, entidad: &Cliente) -> Result<(), ErrorRepositorio>;
@@ -1389,7 +1496,7 @@ pub mod dobles {
 
         #[async_trait]
         impl RepositorioCliente for RepositorioCliente {
-            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Cliente>, ErrorRepositorio>;
+            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroCliente) -> Result<Pagina<Cliente>, ErrorRepositorio>;
             async fn buscar_por_id(&self, id: IdCliente) -> Result<Option<Cliente>, ErrorRepositorio>;
             async fn guardar(&self, entidad: &Cliente) -> Result<(), ErrorRepositorio>;
         }
@@ -1449,7 +1556,7 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use async_trait::async_trait;
 use dominio_cliente::{
     modelo::{Cliente, IdCliente},
-    repositorio::RepositorioCliente,
+    repositorio::{FiltroCliente, RepositorioCliente},
 };
 use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
@@ -1483,6 +1590,7 @@ impl RepositorioCliente for RepositorioClienteEnMemoria {
     async fn buscar_todos(
         &self,
         pagina: PeticionPagina,
+        filtro: FiltroCliente,
     ) -> Result<Pagina<Cliente>, ErrorRepositorio> {
         tracing::debug!(
             limite = pagina.limite(),
@@ -1490,7 +1598,11 @@ impl RepositorioCliente for RepositorioClienteEnMemoria {
             "buscar_todos"
         );
         let filas = self.leer();
-        let mut vivos: Vec<&Cliente> = filas.values().filter(|fila| !fila.borrado).collect();
+        let mut vivos: Vec<&Cliente> = filas
+            .values()
+            .filter(|fila| !fila.borrado)
+            .filter(|fila| filtro.padre_id.is_none_or(|id| fila.padre_id == Some(id)))
+            .collect();
         vivos.sort_by(|a, b| {
             b.creado_en
                 .cmp(&a.creado_en)
@@ -1531,6 +1643,7 @@ impl RepositorioCliente for RepositorioClienteEnMemoria {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dominio_cliente::modelo::IdCliente;
     use dominio_cliente::modelo::PropsCliente;
     use dominio_cliente::pruebas::madres::MadreCliente;
 
@@ -1571,7 +1684,7 @@ mod tests {
 
         // Comprobar
         let pagina = repositorio
-            .buscar_todos(PeticionPagina::default())
+            .buscar_todos(PeticionPagina::default(), FiltroCliente::default())
             .await
             .unwrap();
         assert_eq!(pagina.total, 1);
@@ -1590,7 +1703,7 @@ mod tests {
         // Actuar
         let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
         let pagina = repositorio
-            .buscar_todos(PeticionPagina::default())
+            .buscar_todos(PeticionPagina::default(), FiltroCliente::default())
             .await
             .unwrap();
 
@@ -1609,7 +1722,10 @@ mod tests {
 
         // Actuar
         let pagina = repositorio
-            .buscar_todos(PeticionPagina::new(Some(2), Some(2)))
+            .buscar_todos(
+                PeticionPagina::new(Some(2), Some(2)),
+                FiltroCliente::default(),
+            )
             .await
             .unwrap();
 
@@ -1633,6 +1749,39 @@ mod tests {
 
         // Comprobar
         assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Duplicado);
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_solo_clientes_con_ese_valor_de_padre_id() {
+        // Preparar: una entidad cliente con este valor de padre_id y otra sin él.
+        let repositorio = RepositorioClienteEnMemoria::new();
+        let padre_id = IdCliente::generar();
+        let mut esperado = nuevo_cliente();
+        esperado.padre_id = Some(padre_id);
+        repositorio.guardar(&esperado).await.unwrap();
+        repositorio.guardar(&nuevo_cliente()).await.unwrap();
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroCliente {
+                    padre_id: Some(padre_id),
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
     }
 }
 
@@ -1671,6 +1820,7 @@ pub struct DtoCliente {
     pub id: Uuid,
     pub name: String,
     pub email: String,
+    pub padre_id: Option<Uuid>,
 }
 
 impl DtoCliente {
@@ -1679,6 +1829,7 @@ impl DtoCliente {
             id: entidad.id.valor(),
             name: entidad.name.valor().to_string(),
             email: entidad.email.clone(),
+            padre_id: entidad.padre_id.map(|v| v.valor()),
         }
     }
 }
@@ -1688,6 +1839,7 @@ impl DtoCliente {
 pub struct PeticionCrearCliente {
     pub name: String,
     pub email: String,
+    pub padre_id: Option<Uuid>,
 }
 
 /// Una página de Clientes: `total` es el recuento completo y `limite`, el que aplicó
@@ -1721,6 +1873,7 @@ impl DtoPaginaCliente {
 pub struct PeticionActualizarCliente {
     pub name: String,
     pub email: String,
+    pub padre_id: Option<Uuid>,
 }
 
 === contextos/cliente/rest/src/errores.rs ===
@@ -2010,6 +2163,7 @@ impl ApiCliente {
             .ejecutar(ParamsCrearCliente {
                 name: cuerpo.name.clone(),
                 email: cuerpo.email.clone(),
+                padre_id: cuerpo.padre_id.map(IdCliente::from_uuid),
             })
             .await
         {
@@ -2047,11 +2201,13 @@ impl ApiCliente {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
+        #[oai(name = "padreId")] padre_id: Query<Option<Uuid>>,
     ) -> RespuestaListarClientes {
         match self
             .listar_clientes
             .ejecutar(ParamsListarClientes {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+                padre_id: padre_id.0.map(IdCliente::from_uuid),
             })
             .await
         {
@@ -2079,6 +2235,7 @@ impl ApiCliente {
                 id: IdCliente::from_uuid(id.0),
                 name: cuerpo.name.clone(),
                 email: cuerpo.email.clone(),
+                padre_id: cuerpo.padre_id.map(IdCliente::from_uuid),
             })
             .await
         {
@@ -2154,6 +2311,7 @@ mod tests {
         PeticionCrearCliente {
             name: "example".to_string(),
             email: "example".to_string(),
+            padre_id: None,
         }
     }
 
@@ -2161,6 +2319,7 @@ mod tests {
         PeticionActualizarCliente {
             name: "example".to_string(),
             email: "example".to_string(),
+            padre_id: None,
         }
     }
 
@@ -2208,6 +2367,35 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_padre_id() {
+        // Preparar: en la base de datos no hay Cliente con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorCliente::Validacion(
+                "padre_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/clientes")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("cliente.validacion.padre_id_no_encontrado");
     }
 
     #[tokio::test]
@@ -2276,6 +2464,28 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get("/clientes?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_padre_id_al_caso_de_uso() {
+        // Preparar
+        let padre_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.padre_id == Some(IdCliente::from_uuid(padre_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/clientes?padreId={padre_id}"))
             .send()
             .await;
 
@@ -4708,6 +4918,7 @@ pub struct ParamsActualizarPedido {
     pub cliente_id: IdCliente,
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
+    pub origen_id: Option<IdPedido>,
 }
 
 #[async_trait]
@@ -4748,6 +4959,7 @@ impl ActualizarPedido for ActualizarPedidoImpl {
             cliente_id: params.cliente_id,
             reviewer_id: params.reviewer_id,
             total: params.total,
+            origen_id: params.origen_id,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -4783,6 +4995,7 @@ mod tests {
                 cliente_id: props.cliente_id,
                 reviewer_id: props.reviewer_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -4809,6 +5022,7 @@ mod tests {
                 cliente_id: props.cliente_id,
                 reviewer_id: props.reviewer_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -4922,7 +5136,7 @@ mod tests {
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
 use dominio_pedido::errores::ErrorPedido;
-use dominio_pedido::modelo::{Pedido, PropsPedido};
+use dominio_pedido::modelo::{IdPedido, Pedido, PropsPedido};
 use dominio_pedido::repositorio::RepositorioPedido;
 use std::sync::Arc;
 
@@ -4931,6 +5145,7 @@ pub struct ParamsCrearPedido {
     pub cliente_id: IdCliente,
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
+    pub origen_id: Option<IdPedido>,
 }
 
 #[async_trait]
@@ -4966,6 +5181,7 @@ impl CrearPedido for CrearPedidoImpl {
             cliente_id: params.cliente_id,
             reviewer_id: params.reviewer_id,
             total: params.total,
+            origen_id: params.origen_id,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -4995,6 +5211,7 @@ mod tests {
                 cliente_id: props.cliente_id,
                 reviewer_id: props.reviewer_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -5020,6 +5237,7 @@ mod tests {
                 cliente_id: props.cliente_id,
                 reviewer_id: props.reviewer_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -5046,6 +5264,7 @@ mod tests {
                 cliente_id: props.cliente_id,
                 reviewer_id: props.reviewer_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -5075,6 +5294,7 @@ mod tests {
                 cliente_id: props.cliente_id,
                 reviewer_id: props.reviewer_id,
                 total: props.total,
+                origen_id: props.origen_id,
             })
             .await;
 
@@ -5083,6 +5303,36 @@ mod tests {
         assert_eq!(
             resultado.unwrap_err().to_string(),
             "pedido.validacion.reviewer_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_origen_id_no_existe() {
+        // Preparar: en el almacén no hay Pedido con ese id.
+        let props = MadrePedido::new().construir_props();
+        let mut repositorio_doble = MockRepositorioPedido::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("origen_id")));
+        let caso_de_uso = CrearPedidoImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearPedido {
+                cliente_id: props.cliente_id,
+                reviewer_id: props.reviewer_id,
+                total: props.total,
+                origen_id: props.origen_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.origen_id_no_encontrado"
         );
     }
 }
@@ -5098,7 +5348,7 @@ pub mod obtener_pedido;
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
 use dominio_pedido::errores::ErrorPedido;
-use dominio_pedido::modelo::Pedido;
+use dominio_pedido::modelo::{IdPedido, Pedido};
 use dominio_pedido::repositorio::{FiltroPedido, RepositorioPedido};
 use puerto_nucleo::{Pagina, PeticionPagina};
 use std::sync::Arc;
@@ -5110,6 +5360,8 @@ pub struct ParamsListarPedidos {
     pub cliente_id: Option<IdCliente>,
     /// Si se indica, solo pedidos con este `reviewer_id`.
     pub reviewer_id: Option<IdCliente>,
+    /// Si se indica, solo pedidos con este `origen_id`.
+    pub origen_id: Option<IdPedido>,
 }
 
 #[async_trait]
@@ -5147,6 +5399,7 @@ impl ListarPedidos for ListarPedidosImpl {
                 FiltroPedido {
                     cliente_id: params.cliente_id,
                     reviewer_id: params.reviewer_id,
+                    origen_id: params.origen_id,
                 },
             )
             .await
@@ -5158,6 +5411,7 @@ impl ListarPedidos for ListarPedidosImpl {
 mod tests {
     use super::*;
     use dominio_cliente::modelo::IdCliente;
+    use dominio_pedido::modelo::IdPedido;
     use dominio_pedido::{
         pruebas::madres::MadrePedido, repositorio::dobles::MockRepositorioPedido,
     };
@@ -5179,6 +5433,7 @@ mod tests {
                 pagina: PeticionPagina::default(),
                 cliente_id: None,
                 reviewer_id: None,
+                origen_id: None,
             })
             .await;
 
@@ -5202,6 +5457,7 @@ mod tests {
                 pagina: PeticionPagina::default(),
                 cliente_id: None,
                 reviewer_id: None,
+                origen_id: None,
             })
             .await;
 
@@ -5226,6 +5482,7 @@ mod tests {
                 pagina: PeticionPagina::new(Some(5), Some(10)),
                 cliente_id: None,
                 reviewer_id: None,
+                origen_id: None,
             })
             .await;
 
@@ -5237,6 +5494,7 @@ mod tests {
         let filtro = FiltroPedido {
             cliente_id: Some(IdCliente::generar()),
             reviewer_id: Some(IdCliente::generar()),
+            origen_id: Some(IdPedido::generar()),
         };
         let mut repositorio_doble = MockRepositorioPedido::new();
         repositorio_doble
@@ -5252,6 +5510,7 @@ mod tests {
                 pagina: PeticionPagina::default(),
                 cliente_id: filtro.cliente_id,
                 reviewer_id: filtro.reviewer_id,
+                origen_id: filtro.origen_id,
             })
             .await;
 
@@ -5516,6 +5775,7 @@ pub struct PropsPedido {
     pub cliente_id: IdCliente,
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
+    pub origen_id: Option<IdPedido>,
 }
 
 #[derive(Debug, Clone)]
@@ -5528,6 +5788,7 @@ pub struct Pedido {
     pub cliente_id: IdCliente,
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
+    pub origen_id: Option<IdPedido>,
 }
 
 impl Pedido {
@@ -5543,6 +5804,7 @@ impl Pedido {
             cliente_id: props.cliente_id,
             reviewer_id: props.reviewer_id,
             total: props.total,
+            origen_id: props.origen_id,
         })
     }
 
@@ -5552,6 +5814,7 @@ impl Pedido {
         self.cliente_id = props.cliente_id;
         self.reviewer_id = props.reviewer_id;
         self.total = props.total;
+        self.origen_id = props.origen_id;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -5601,6 +5864,7 @@ mod tests {
 }
 
 === contextos/pedido/dominio/src/pruebas/madres.rs ===
+use crate::modelo::IdPedido;
 use crate::modelo::Pedido;
 use crate::modelo::PropsPedido;
 use dominio_cliente::modelo::IdCliente;
@@ -5609,6 +5873,7 @@ pub struct MadrePedido {
     cliente_id: Option<IdCliente>,
     reviewer_id: Option<IdCliente>,
     total: Option<i64>,
+    origen_id: Option<IdPedido>,
 }
 
 impl MadrePedido {
@@ -5617,6 +5882,7 @@ impl MadrePedido {
             cliente_id: None,
             reviewer_id: None,
             total: None,
+            origen_id: None,
         }
     }
 
@@ -5635,11 +5901,17 @@ impl MadrePedido {
         self
     }
 
+    pub fn con_origen_id(mut self, origen_id: IdPedido) -> Self {
+        self.origen_id = Some(origen_id);
+        self
+    }
+
     pub fn construir(self) -> Pedido {
         Pedido::new(PropsPedido {
             cliente_id: self.cliente_id.unwrap_or_else(IdCliente::generar),
             reviewer_id: self.reviewer_id,
             total: self.total.unwrap_or(42),
+            origen_id: self.origen_id,
         })
         .expect("MadrePedido: Pedido::new rechazó los props")
     }
@@ -5649,6 +5921,7 @@ impl MadrePedido {
             cliente_id: self.cliente_id.unwrap_or_else(IdCliente::generar),
             reviewer_id: self.reviewer_id,
             total: self.total.unwrap_or(42),
+            origen_id: self.origen_id,
         }
     }
 
@@ -5679,6 +5952,7 @@ use dominio_cliente::modelo::IdCliente;
 pub struct FiltroPedido {
     pub cliente_id: Option<IdCliente>,
     pub reviewer_id: Option<IdCliente>,
+    pub origen_id: Option<IdPedido>,
 }
 
 #[async_trait]
@@ -5792,6 +6066,7 @@ impl RepositorioPedido for RepositorioPedidoEnMemoria {
                     .reviewer_id
                     .is_none_or(|id| fila.reviewer_id == Some(id))
             })
+            .filter(|fila| filtro.origen_id.is_none_or(|id| fila.origen_id == Some(id)))
             .collect();
         vivos.sort_by(|a, b| {
             b.creado_en
@@ -5825,6 +6100,7 @@ impl RepositorioPedido for RepositorioPedidoEnMemoria {
 mod tests {
     use super::*;
     use dominio_cliente::modelo::IdCliente;
+    use dominio_pedido::modelo::IdPedido;
     use dominio_pedido::pruebas::madres::MadrePedido;
 
     /// Una entidad válida, con los valores de la madre.
@@ -5927,6 +6203,7 @@ mod tests {
                 FiltroPedido {
                     cliente_id: Some(cliente_id),
                     reviewer_id: None,
+                    origen_id: None,
                 },
             )
             .await
@@ -5961,6 +6238,42 @@ mod tests {
                 FiltroPedido {
                     cliente_id: None,
                     reviewer_id: Some(reviewer_id),
+                    origen_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_solo_pedidos_con_ese_valor_de_origen_id() {
+        // Preparar: una entidad pedido con este valor de origen_id y otra sin él.
+        let repositorio = RepositorioPedidoEnMemoria::new();
+        let origen_id = IdPedido::generar();
+        let mut esperado = nuevo_pedido();
+        esperado.origen_id = Some(origen_id);
+        repositorio.guardar(&esperado).await.unwrap();
+        repositorio.guardar(&nuevo_pedido()).await.unwrap();
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroPedido {
+                    cliente_id: None,
+                    reviewer_id: None,
+                    origen_id: Some(origen_id),
                 },
             )
             .await
@@ -6017,6 +6330,7 @@ pub struct DtoPedido {
     pub cliente_id: Uuid,
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 impl DtoPedido {
@@ -6026,6 +6340,7 @@ impl DtoPedido {
             cliente_id: entidad.cliente_id.valor(),
             reviewer_id: entidad.reviewer_id.map(|v| v.valor()),
             total: entidad.total,
+            origen_id: entidad.origen_id.map(|v| v.valor()),
         }
     }
 }
@@ -6036,6 +6351,7 @@ pub struct PeticionCrearPedido {
     pub cliente_id: Uuid,
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 /// Una página de Pedidos: `total` es el recuento completo y `limite`, el que aplicó
@@ -6070,6 +6386,7 @@ pub struct PeticionActualizarPedido {
     pub cliente_id: Uuid,
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
+    pub origen_id: Option<Uuid>,
 }
 
 === contextos/pedido/rest/src/errores.rs ===
@@ -6350,6 +6667,7 @@ impl ApiPedido {
                 cliente_id: IdCliente::from_uuid(cuerpo.cliente_id),
                 reviewer_id: cuerpo.reviewer_id.map(IdCliente::from_uuid),
                 total: cuerpo.total,
+                origen_id: cuerpo.origen_id.map(IdPedido::from_uuid),
             })
             .await
         {
@@ -6389,6 +6707,7 @@ impl ApiPedido {
         desplazamiento: Query<Option<u32>>,
         #[oai(name = "clienteId")] cliente_id: Query<Option<Uuid>>,
         #[oai(name = "reviewerId")] reviewer_id: Query<Option<Uuid>>,
+        #[oai(name = "origenId")] origen_id: Query<Option<Uuid>>,
     ) -> RespuestaListarPedidos {
         match self
             .listar_pedidos
@@ -6396,6 +6715,7 @@ impl ApiPedido {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
                 cliente_id: cliente_id.0.map(IdCliente::from_uuid),
                 reviewer_id: reviewer_id.0.map(IdCliente::from_uuid),
+                origen_id: origen_id.0.map(IdPedido::from_uuid),
             })
             .await
         {
@@ -6422,6 +6742,7 @@ impl ApiPedido {
                 cliente_id: IdCliente::from_uuid(cuerpo.cliente_id),
                 reviewer_id: cuerpo.reviewer_id.map(IdCliente::from_uuid),
                 total: cuerpo.total,
+                origen_id: cuerpo.origen_id.map(IdPedido::from_uuid),
             })
             .await
         {
@@ -6498,6 +6819,7 @@ mod tests {
             cliente_id: Uuid::new_v4(),
             reviewer_id: None,
             total: 42,
+            origen_id: None,
         }
     }
 
@@ -6506,6 +6828,7 @@ mod tests {
             cliente_id: Uuid::new_v4(),
             reviewer_id: None,
             total: 42,
+            origen_id: None,
         }
     }
 
@@ -6611,6 +6934,35 @@ mod tests {
             .object()
             .get("codigo")
             .assert_string("pedido.validacion.reviewer_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_origen_id() {
+        // Preparar: en la base de datos no hay Pedido con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorPedido::Validacion(
+                "origen_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/pedidos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("pedido.validacion.origen_id_no_encontrado");
     }
 
     #[tokio::test]
@@ -6723,6 +7075,28 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get(format!("/pedidos?reviewerId={reviewer_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_origen_id_al_caso_de_uso() {
+        // Preparar
+        let origen_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.origen_id == Some(IdPedido::from_uuid(origen_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/pedidos?origenId={origen_id}"))
             .send()
             .await;
 
@@ -7415,6 +7789,11 @@ nombre = "email"
 tipo = "String"
 unico = true
 
+[[entidad.campos]]
+nombre = "padre_id"
+tipo = "Option<Uuid>"
+referencia = "Cliente"
+
 [[entidad]]
 nombre = "Pedido"
 casos_de_uso = [
@@ -7438,6 +7817,11 @@ referencia = "Cliente"
 [[entidad.campos]]
 nombre = "total"
 tipo = "i64"
+
+[[entidad.campos]]
+nombre = "origen_id"
+tipo = "Option<Uuid>"
+referencia = "Pedido"
 
 [[entidad]]
 nombre = "Envio"
@@ -7502,6 +7886,21 @@ describe("ContenedorDetalleCliente", () => {
     expect(await screen.findByText("Editar")).toBeTruthy();
   });
 
+  test("debería enlazar Padre con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreCliente.aleatorio();
+    const sembrado = MadreCliente.aleatorio({ padreId: objetivo.id });
+    const api = apiFalsa([coleccionCliente([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetalleCliente id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/clientes/${sembrado.padreId}"]`;
+    expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
+  });
+
   test("debería mostrar el código de no encontrado cuando no existe", async () => {
     // Preparar
     const api = apiFalsa([coleccionCliente()]);
@@ -7562,6 +7961,11 @@ export function ContenedorDetalleCliente({ id }: { id: string }) {
       setFallo(error);
     }
   };
+  const etiquetaCliente = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/clientes/{id}", { params }));
+    return encontrado.name;
+  };
 
   return (
     <section className="space-y-4">
@@ -7572,7 +7976,7 @@ export function ContenedorDetalleCliente({ id }: { id: string }) {
       {cliente.estado === "listo" && (
         <div className="card bg-base-100">
           <div className="card-body">
-            <VistaDetalleCliente cliente={cliente.datos} />
+            <VistaDetalleCliente cliente={cliente.datos} etiquetaCliente={etiquetaCliente} />
             <div className="card-actions justify-end">
               <Link href={`/clientes/${id}/editar`} className="btn">
                 Editar
@@ -7601,6 +8005,7 @@ export function ContenedorDetalleCliente({ id }: { id: string }) {
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
+import { textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
@@ -7611,11 +8016,19 @@ function escribir(etiqueta: string, valor: string) {
   fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
 }
 
+/** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
+async function elegir(etiqueta: string, id: string) {
+  const select = screen.getByLabelText(etiqueta);
+  await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull());
+  fireEvent.change(select, { target: { value: id } });
+}
+
 /** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
 async function rellenar(peticion: Esquemas["PeticionCrearCliente"]) {
   await screen.findByText("Guardar");
   escribir("Name", peticion.name);
   escribir("Email", peticion.email);
+  await elegir("Padre", textoDe(peticion.padreId));
 }
 
 describe("ContenedorFormularioCliente", () => {
@@ -7689,6 +8102,35 @@ describe("ContenedorFormularioCliente", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  test("debería ofrecer cada cliente en sus selects", async () => {
+    // Preparar
+    const cliente = MadreCliente.aleatorio();
+    const api = apiFalsa([coleccionCliente([cliente])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioCliente />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: cliente.name });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería quitar de Padre lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadreCliente.aleatorio();
+    const sembrado = MadreCliente.aleatorio();
+    const api = apiFalsa([coleccionCliente([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioCliente id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByLabelText("Padre");
+    const selector = `option[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
+  });
+
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
     // Preparar
     const peticion = MadreCliente.peticion();
@@ -7711,9 +8153,10 @@ describe("ContenedorFormularioCliente", () => {
 
 === web/src/contextos/cliente/contenedores/formulario-cliente.tsx ===
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
-import { desenvolver } from "../../../api/http";
+import { desenvolver, LIMITE_PAGINA_MAXIMO } from "../../../api/http";
+import { opcionesReferencia } from "../../../compartido/formularios";
 import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
@@ -7725,6 +8168,9 @@ import {
 } from "../vistas/formulario-cliente";
 
 type Cliente = Esquemas["DtoCliente"];
+
+/** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 
 /** Crear, o editar con `id`: el formulario de clientes. */
 export function ContenedorFormularioCliente({ id }: { id?: string }) {
@@ -7753,8 +8199,18 @@ export function ContenedorFormularioCliente({ id }: { id?: string }) {
 
 function FormularioCliente({ existente }: { existente: Cliente | null }) {
   const { api } = useDependencias();
+  const clientes = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
   const [, navegar] = useLocation();
-  const [valores, setValores] = useState(aFormularioCliente(existente));
+  // 27.19: al crear, la referencia que trae la URL (`?padreId=…`) llega elegida.
+  const desdeUrl = new URLSearchParams(useSearch());
+  const [valores, setValores] = useState(() => {
+    const iniciales = aFormularioCliente(existente);
+    if (existente !== null) return iniciales;
+    return {
+      ...iniciales,
+      padreId: desdeUrl.get("padreId") ?? iniciales.padreId,
+    };
+  });
   const [guardando, setGuardando] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
   const problema = fallo === null ? null : aProblema(codigoError(fallo));
@@ -7780,8 +8236,14 @@ function FormularioCliente({ existente }: { existente: Cliente | null }) {
     <div className="card bg-base-100">
       <div className="card-body">
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        {clientes.estado === "error" && <AlertaError error={clientes.error} />}
         <VistaFormularioCliente
           valores={valores}
+          opciones={{
+            padreId: opcionesReferencia(clientes, (cliente) => cliente.name).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
+          }}
           guardando={guardando}
           problema={problema}
           alCambiar={setValores}
@@ -7863,17 +8325,35 @@ describe("ContenedorListaCliente", () => {
     // Comprobar
     expect((await screen.findByRole("alert")).textContent).toBe("cliente.repositorio");
   });
+
+  test("debería nombrar Padre por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreCliente.aleatorio();
+    const sembrado = MadreCliente.aleatorio({ padreId: objetivo.id });
+    const api = apiFalsa([coleccionCliente([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaCliente />, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/clientes/${sembrado.padreId}"]`;
+    expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
+  });
 });
 
 === web/src/contextos/cliente/contenedores/lista-cliente.tsx ===
 import { Link, useLocation, useSearch } from "wouter";
-import { desenvolver, TAMANO_PAGINA } from "../../../api/http";
+import { desenvolver, LIMITE_PAGINA_MAXIMO, TAMANO_PAGINA } from "../../../api/http";
+import { etiquetasReferencia } from "../../../compartido/formularios";
 import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
 import { SinElementos } from "../../../compartido/ui/sin-elementos";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
 import { VistaListaCliente } from "../vistas/lista-cliente";
+
+/** La primera página de cada entidad referenciada: las etiquetas de sus enlaces. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 
 /** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
 export function ContenedorListaCliente() {
@@ -7886,6 +8366,8 @@ export function ContenedorListaCliente() {
     () => desenvolver(api.GET("/clientes", { params: { query: consulta } })),
     [api, desplazamiento],
   );
+  const objetivos = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
+  const etiquetasCliente = etiquetasReferencia(objetivos, "name");
 
   return (
     <section className="space-y-4">
@@ -7902,7 +8384,10 @@ export function ContenedorListaCliente() {
           <SinElementos mensaje="Todavía no hay clientes." />
         ) : (
           <>
-            <VistaListaCliente clientes={clientes.datos.elementos} />
+            <VistaListaCliente
+              clientes={clientes.datos.elementos}
+              etiquetasCliente={etiquetasCliente}
+            />
             <Paginacion
               total={clientes.datos.total}
               limite={clientes.datos.limite}
@@ -7929,6 +8414,7 @@ export interface ProblemaCliente {
 const TEXTOS: Record<string, string> = {
   "cliente.name_invalido": "Name: no válido",
   "cliente.validacion.email_vacio": "Email: campo obligatorio",
+  "cliente.validacion.padre_id_no_encontrado": "Padre: no existe",
   "cliente.duplicado": "Email: ya está en uso",
   "cliente.no_encontrado": "Ya no existe",
   "cliente.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -7939,6 +8425,7 @@ const TEXTOS: Record<string, string> = {
 const CAMPOS: Record<string, string> = {
   "cliente.name_invalido": "name",
   "cliente.validacion.email_vacio": "email",
+  "cliente.validacion.padre_id_no_encontrado": "padreId",
   "cliente.duplicado": "email",
 };
 
@@ -7948,22 +8435,35 @@ export function aProblema(codigo: string): ProblemaCliente {
 
 === web/src/contextos/cliente/vistas/detalle-cliente.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 
 type Cliente = Esquemas["DtoCliente"];
 
-export function VistaDetalleCliente({ cliente }: { cliente: Cliente }) {
+/** `cliente`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
+export function VistaDetalleCliente({
+  cliente,
+  etiquetaCliente,
+}: {
+  cliente: Cliente;
+  etiquetaCliente: (id: string) => Promise<string>;
+}) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
       <dt className="font-semibold">Name</dt>
       <dd>{cliente.name}</dd>
       <dt className="font-semibold">Email</dt>
       <dd>{cliente.email}</dd>
+      <dt className="font-semibold">Padre</dt>
+      <dd>
+        <EnlaceReferencia ruta="/clientes" id={cliente.padreId} cargar={etiquetaCliente} />
+      </dd>
     </dl>
   );
 }
 
 === web/src/contextos/cliente/vistas/formulario-cliente.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { type OpcionReferencia, textoDe, textoOpcional } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
 import type { ProblemaCliente } from "../mensajes";
 
@@ -7974,6 +8474,7 @@ type PeticionCliente = Esquemas["PeticionCrearCliente"];
 export interface ValoresFormularioCliente {
   name: string;
   email: string;
+  padreId: string;
 }
 
 /** Los inputs de `cliente`, vacíos cuando todavía no hay ninguno. */
@@ -7982,12 +8483,19 @@ export function aFormularioCliente(cliente: Cliente | null): ValoresFormularioCl
     return {
       name: "",
       email: "",
+      padreId: "",
     };
   }
   return {
     name: cliente.name,
     email: cliente.email,
+    padreId: textoDe(cliente.padreId),
   };
+}
+
+/** Lo que ofrece el select de cada referencia. */
+export interface OpcionesFormularioCliente {
+  padreId: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
@@ -7995,17 +8503,20 @@ export function aPeticionCliente(valores: ValoresFormularioCliente): PeticionCli
   return {
     name: valores.name,
     email: valores.email,
+    padreId: textoOpcional(valores.padreId),
   };
 }
 
 export function VistaFormularioCliente({
   valores,
+  opciones,
   guardando,
   problema,
   alCambiar,
   alEnviar,
 }: {
   valores: ValoresFormularioCliente;
+  opciones: OpcionesFormularioCliente;
   guardando: boolean;
   /** Lo que dijo la API del último envío: se muestra bajo su input. */
   problema: ProblemaCliente | null;
@@ -8044,6 +8555,23 @@ export function VistaFormularioCliente({
         />
       </label>
       <ErrorCampo problema={problema} campo="email" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Padre</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "padreId"}
+          value={valores.padreId}
+          onChange={(event) => alCambiar({ ...valores, padreId: event.target.value })}
+        >
+          <option value="">—</option>
+          {opciones.padreId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="padreId" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -8054,10 +8582,18 @@ export function VistaFormularioCliente({
 === web/src/contextos/cliente/vistas/lista-cliente.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 
 type Cliente = Esquemas["DtoCliente"];
 
-export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
+/** Los `clientes`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
+export function VistaListaCliente({
+  clientes,
+  etiquetasCliente,
+}: {
+  clientes: Cliente[];
+  etiquetasCliente: Map<string, string>;
+}) {
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
       <table className="table">
@@ -8065,6 +8601,7 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
           <tr>
             <th>Name</th>
             <th>Email</th>
+            <th>Padre</th>
             <th />
           </tr>
         </thead>
@@ -8073,6 +8610,13 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
             <tr key={cliente.id}>
               <td>{cliente.name}</td>
               <td>{cliente.email}</td>
+              <td>
+                <EnlaceReferencia
+                  ruta="/clientes"
+                  id={cliente.padreId}
+                  etiquetas={etiquetasCliente}
+                />
+              </td>
               <td className="text-right">
                 <Link href={`/clientes/${cliente.id}`} className="link">
                   Ver
@@ -8999,6 +9543,21 @@ describe("ContenedorDetallePedido", () => {
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
   });
 
+  test("debería enlazar Origen con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadrePedido.aleatorio();
+    const sembrado = MadrePedido.aleatorio({ origenId: objetivo.id });
+    const api = apiFalsa([coleccionPedido([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetallePedido id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${sembrado.origenId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
   test("debería mostrar el código de no encontrado cuando no existe", async () => {
     // Preparar
     const api = apiFalsa([coleccionPedido()]);
@@ -9064,6 +9623,11 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
     const encontrado = await desenvolver(api.GET("/clientes/{id}", { params }));
     return encontrado.name;
   };
+  const etiquetaPedido = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/pedidos/{id}", { params }));
+    return encontrado.id;
+  };
 
   return (
     <section className="space-y-4">
@@ -9074,7 +9638,11 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
       {pedido.estado === "listo" && (
         <div className="card bg-base-100">
           <div className="card-body">
-            <VistaDetallePedido pedido={pedido.datos} etiquetaCliente={etiquetaCliente} />
+            <VistaDetallePedido
+              pedido={pedido.datos}
+              etiquetaCliente={etiquetaCliente}
+              etiquetaPedido={etiquetaPedido}
+            />
             <div className="card-actions justify-end">
               <Link href={`/pedidos/${id}/editar`} className="btn">
                 Editar
@@ -9138,6 +9706,7 @@ async function rellenar(peticion: Esquemas["PeticionCrearPedido"]) {
   await elegir("Cliente", peticion.clienteId);
   await elegir("Reviewer", textoDe(peticion.reviewerId));
   escribir("Total", String(peticion.total));
+  await elegir("Origen", textoDe(peticion.origenId));
 }
 
 describe("ContenedorFormularioPedido", () => {
@@ -9219,6 +9788,35 @@ describe("ContenedorFormularioPedido", () => {
     // Comprobar
     const opciones = await screen.findAllByRole("option", { name: cliente.name });
     expect(opciones).toHaveLength(2);
+  });
+
+  test("debería ofrecer cada pedido en sus selects", async () => {
+    // Preparar
+    const pedido = MadrePedido.aleatorio();
+    const api = apiFalsa([coleccionPedido([pedido])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioPedido />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: pedido.id });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería quitar de Origen lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadrePedido.aleatorio();
+    const sembrado = MadrePedido.aleatorio();
+    const api = apiFalsa([coleccionPedido([sembrado, objetivo]), ...referenciadosPor(sembrado)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioPedido id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByLabelText("Origen");
+    const selector = `option[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
   });
 
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
@@ -9304,6 +9902,7 @@ export function ContenedorFormularioPedido({ id }: { id?: string }) {
 function FormularioPedido({ existente }: { existente: Pedido | null }) {
   const { api } = useDependencias();
   const clientes = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
+  const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
   const [, navegar] = useLocation();
   // 27.19: al crear, la referencia que trae la URL (`?clienteId=…`) llega elegida.
   const desdeUrl = new URLSearchParams(useSearch());
@@ -9314,6 +9913,7 @@ function FormularioPedido({ existente }: { existente: Pedido | null }) {
       ...iniciales,
       clienteId: desdeUrl.get("clienteId") ?? iniciales.clienteId,
       reviewerId: desdeUrl.get("reviewerId") ?? iniciales.reviewerId,
+      origenId: desdeUrl.get("origenId") ?? iniciales.origenId,
     };
   });
   const [guardando, setGuardando] = useState(false);
@@ -9342,11 +9942,15 @@ function FormularioPedido({ existente }: { existente: Pedido | null }) {
       <div className="card-body">
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
         {clientes.estado === "error" && <AlertaError error={clientes.error} />}
+        {pedidos.estado === "error" && <AlertaError error={pedidos.error} />}
         <VistaFormularioPedido
           valores={valores}
           opciones={{
             clienteId: opcionesReferencia(clientes, (cliente) => cliente.name),
             reviewerId: opcionesReferencia(clientes, (cliente) => cliente.name),
+            origenId: opcionesReferencia(pedidos, (pedido) => pedido.id).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
           }}
           guardando={guardando}
           problema={problema}
@@ -9459,6 +10063,20 @@ describe("ContenedorListaPedido", () => {
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
   });
 
+  test("debería nombrar Origen por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadrePedido.aleatorio();
+    const sembrado = MadrePedido.aleatorio({ origenId: objetivo.id });
+    const api = apiFalsa([coleccionPedido([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaPedido />, { api });
+
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${sembrado.origenId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
   test("debería nombrar Cliente por su id cuando no se puede cargar", async () => {
     // Preparar: sin Cliente en la API falsa, su lista responde un 404.
     const sembrado = MadrePedido.aleatorio();
@@ -9500,6 +10118,8 @@ export function ContenedorListaPedido() {
   );
   const clientes = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
   const etiquetasCliente = etiquetasReferencia(clientes, "name");
+  const objetivos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
+  const etiquetasPedido = etiquetasReferencia(objetivos, "id");
 
   return (
     <section className="space-y-4">
@@ -9519,6 +10139,7 @@ export function ContenedorListaPedido() {
             <VistaListaPedido
               pedidos={pedidos.datos.elementos}
               etiquetasCliente={etiquetasCliente}
+              etiquetasPedido={etiquetasPedido}
             />
             <Paginacion
               total={pedidos.datos.total}
@@ -9546,6 +10167,7 @@ export interface ProblemaPedido {
 const TEXTOS: Record<string, string> = {
   "pedido.validacion.cliente_id_no_encontrado": "Cliente: no existe",
   "pedido.validacion.reviewer_id_no_encontrado": "Reviewer: no existe",
+  "pedido.validacion.origen_id_no_encontrado": "Origen: no existe",
   "pedido.duplicado": "Estos valores ya están en uso",
   "pedido.no_encontrado": "Ya no existe",
   "pedido.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -9556,6 +10178,7 @@ const TEXTOS: Record<string, string> = {
 const CAMPOS: Record<string, string> = {
   "pedido.validacion.cliente_id_no_encontrado": "clienteId",
   "pedido.validacion.reviewer_id_no_encontrado": "reviewerId",
+  "pedido.validacion.origen_id_no_encontrado": "origenId",
 };
 
 export function aProblema(codigo: string): ProblemaPedido {
@@ -9572,9 +10195,11 @@ type Pedido = Esquemas["DtoPedido"];
 export function VistaDetallePedido({
   pedido,
   etiquetaCliente,
+  etiquetaPedido,
 }: {
   pedido: Pedido;
   etiquetaCliente: (id: string) => Promise<string>;
+  etiquetaPedido: (id: string) => Promise<string>;
 }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
@@ -9588,6 +10213,10 @@ export function VistaDetallePedido({
       </dd>
       <dt className="font-semibold">Total</dt>
       <dd>{pedido.total}</dd>
+      <dt className="font-semibold">Origen</dt>
+      <dd>
+        <EnlaceReferencia ruta="/pedidos" id={pedido.origenId} cargar={etiquetaPedido} />
+      </dd>
     </dl>
   );
 }
@@ -9606,6 +10235,7 @@ export interface ValoresFormularioPedido {
   clienteId: string;
   reviewerId: string;
   total: string;
+  origenId: string;
 }
 
 /** Los inputs de `pedido`, vacíos cuando todavía no hay ninguno. */
@@ -9615,12 +10245,14 @@ export function aFormularioPedido(pedido: Pedido | null): ValoresFormularioPedid
       clienteId: "",
       reviewerId: "",
       total: "",
+      origenId: "",
     };
   }
   return {
     clienteId: pedido.clienteId,
     reviewerId: textoDe(pedido.reviewerId),
     total: String(pedido.total),
+    origenId: textoDe(pedido.origenId),
   };
 }
 
@@ -9628,6 +10260,7 @@ export function aFormularioPedido(pedido: Pedido | null): ValoresFormularioPedid
 export interface OpcionesFormularioPedido {
   clienteId: OpcionReferencia[];
   reviewerId: OpcionReferencia[];
+  origenId: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
@@ -9636,6 +10269,7 @@ export function aPeticionPedido(valores: ValoresFormularioPedido): PeticionPedid
     clienteId: valores.clienteId,
     reviewerId: textoOpcional(valores.reviewerId),
     total: Number(valores.total),
+    origenId: textoOpcional(valores.origenId),
   };
 }
 
@@ -9710,6 +10344,23 @@ export function VistaFormularioPedido({
         />
       </label>
       <ErrorCampo problema={problema} campo="total" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Origen</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "origenId"}
+          value={valores.origenId}
+          onChange={(event) => alCambiar({ ...valores, origenId: event.target.value })}
+        >
+          <option value="">—</option>
+          {opciones.origenId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="origenId" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -9728,9 +10379,11 @@ type Pedido = Esquemas["DtoPedido"];
 export function VistaListaPedido({
   pedidos,
   etiquetasCliente,
+  etiquetasPedido,
 }: {
   pedidos: Pedido[];
   etiquetasCliente: Map<string, string>;
+  etiquetasPedido: Map<string, string>;
 }) {
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
@@ -9740,6 +10393,7 @@ export function VistaListaPedido({
             <th>Cliente</th>
             <th>Reviewer</th>
             <th>Total</th>
+            <th>Origen</th>
             <th />
           </tr>
         </thead>
@@ -9761,6 +10415,13 @@ export function VistaListaPedido({
                 />
               </td>
               <td>{pedido.total}</td>
+              <td>
+                <EnlaceReferencia
+                  ruta="/pedidos"
+                  id={pedido.origenId}
+                  etiquetas={etiquetasPedido}
+                />
+              </td>
               <td className="text-right">
                 <Link href={`/pedidos/${pedido.id}`} className="link">
                   Ver

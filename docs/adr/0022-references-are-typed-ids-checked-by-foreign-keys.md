@@ -63,8 +63,15 @@ for a customer that never existed was stored, and a `CustomerId` could be passed
 
 - Seeding a row in a Pg integration test needs its targets: the generated tests seed them first,
   through the targets' own repository (or unit of work), transitively.
-- A reference to the same entity (`parent_id:ref:opt:Category`), many-to-many (`vec:ref:`, a join
-  table), expanding a reference in a response, and an owner filled from the caller's `Principal`
-  are not part of this decision — each is a later spec.
+- Many-to-many (`vec:ref:`, a join table), expanding a reference in a response, and an owner
+  filled from the caller's `Principal` are not part of this decision — each is a later spec.
 - A filter by reference on the list (`GET /orders?customerId=`) is generated: it is the one query
   every reference is wanted for, and its `WHERE` is the indexed column.
+
+## Autorreferencias (Fase 29, 2026-11-20)
+
+Una entidad puede apuntar a otra fila suya (`padre_id:ref:opt:Categoria`), siempre opcional: la
+primera fila no tiene a quién apuntar, y así ni la madre ni la siembra de los tests necesitan una
+fila anterior. Es la excepción a «el objetivo existe antes que la referencia»: la clave foránea va
+en el mismo `CREATE TABLE`, que Postgres admite. Las consultas de árbol y los ciclos en los datos
+(A → B → A) siguen siendo del proyecto.

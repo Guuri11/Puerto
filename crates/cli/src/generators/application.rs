@@ -54,7 +54,7 @@ fn use_case_context(
     ctx.insert("update_vo_imports", &update_vo_imports);
     // Every reference's id: the list's filter test names the optional ones too.
     let mut reference_imports = vec![];
-    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff);
+    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff, None);
     ctx.insert("reference_imports", &reference_imports);
     ctx
 }
@@ -204,7 +204,7 @@ fn render_contract(
         .map(|f| field_ctx(f, pascal, shared_vos))
         .collect();
     let mut reference_imports = vec![];
-    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff);
+    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff, None);
     let mut ctx = entity_ctx(pascal, snake);
     crate::generators::types::insert_field_lists(&mut ctx, &field_ctxs);
     ctx.insert("reference_imports", &reference_imports);
