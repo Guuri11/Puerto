@@ -13,7 +13,7 @@ export interface ValoresFormulario{{ pascal }} {
 {%- for f in form_fields %}{% if f.is_composite %}{% for p in f.parts %}
   {{ p.camel }}: {% if p.input == "checkbox" %}boolean{% else %}string{% endif %};
 {%- endfor %}{% else %}
-  {{ f.camel }}: {% if f.input == "checkbox" %}boolean{% else %}string{% endif %};
+  {{ f.camel }}: {% if f.input == "checkbox" %}boolean{% elif f.input == "references" %}string[]{% else %}string{% endif %};
 {%- endif %}{% endfor %}
 }
 
@@ -46,7 +46,7 @@ export function aFormulario{{ pascal }}(
 {% if targets -%}
 /** Lo que ofrece el select de cada referencia. */
 export interface OpcionesFormulario{{ pascal }} {
-{%- for f in form_fields %}{% if f.input == "reference" %}
+{%- for f in form_fields %}{% if f.input == "reference" or f.input == "references" %}
   {{ f.camel }}: OpcionReferencia[];
 {%- endif %}{% endfor %}
 }
@@ -152,6 +152,30 @@ export function VistaFormulario{{ pascal }}({
 {%- endif %}
 {%- endfor %}
       </fieldset>
+{%- elif f.input == "references" %}
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">{{ f.label }}</legend>
+        {opciones.{{ f.camel }}.map((opcion) => (
+          <label key={opcion.id} className="label">
+            <input
+              className="checkbox"
+              type="checkbox"
+              value={opcion.id}
+              checked={valores.{{ f.camel }}.includes(opcion.id)}
+              onChange={(event) =>
+                alCambiar({
+                  ...valores,
+                  {{ f.camel }}: event.target.checked
+                    ? [...valores.{{ f.camel }}, opcion.id]
+                    : valores.{{ f.camel }}.filter((id) => id !== opcion.id),
+                })
+              }
+            />
+            {opcion.etiqueta}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorCampo problema={problema} campo="{{ f.camel }}" />
 {%- elif f.input == "checkbox" %}
       <label className="label"{% if f.defaulted %} hidden={creando}{% endif %}>
         <input

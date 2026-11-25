@@ -277,6 +277,7 @@ puerto generar scaffold <Nombre> -- estado:Estado:enum:Activo/Inactivo     # Obj
 puerto generar scaffold <Nombre> -- segundo_nombre:SegundoNombre:opt:String   # Objeto valor Option
 puerto generar scaffold <Nombre> -- etiquetas:Etiqueta:vec:String          # Objeto valor Vec
 puerto generar scaffold Pedido -- cliente_id:ref:Cliente revisor_id:ref:opt:Cliente   # Referencias (ADR-0022): el id del objetivo, una clave foránea
+puerto generar scaffold Pedido -- etiquetas:vec:ref:Etiqueta              # Muchos a muchos (Fase 32): un conjunto de ids, en la tabla pedidos_etiquetas
 puerto generar objeto-valor <Nombre> <tipo>         # Declara un objeto valor compartido en puerto.toml (p. ej. Email String; vale DateTime)
 puerto generar objeto-valor Email String --ejemplo ana@ejemplo.es   # + el valor válido que usan los tests de sus campos (27.15)
 puerto generar objeto-valor Precio dinero           # Una clase con regla (27.16): email | dinero; en un campo, contacto:Email:email, precio:Precio:dinero
@@ -531,7 +532,12 @@ make format/fix    # cargo fmt --all
   primer login (si no, la clave foránea da el 422), los tests de Postgres siembran con
   `infra_usuario::pruebas::siembra::sembrar`, y la web lo etiqueta por su email sin enlace
   (`EnlaceReferencia` sin `ruta`; `web/src/pruebas/usuario.ts`, con el primer slice que lo
-  referencia). Todavía no hay `vec:ref:`
+  referencia). Un `etiquetas:vec:ref:Etiqueta` (Fase 32) es un conjunto: `Vec<IdEtiqueta>`, sin
+  columna — la tabla `pedidos_etiquetas (pedido_id, etiqueta_id)` con sus dos claves foráneas
+  (`origen_id`/`destino_id` en una autorreferencia), leída con un `ARRAY(…)` y reescrita en la
+  transacción de la fila; `<campo>_repetido` y `<campo>_demasiados` (más de
+  `LIMITE_PAGINA_MAXIMO`) son 422, `?etiquetas=` filtra con un `EXISTS`, y la web lo edita con una
+  casilla por opción
 - `puerto generar correo <nombre>` (cualquier proyecto, ADR-0020): el contexto `correo`
   (`contextos/correo/{dominio,infraestructura}`, sin aplicación): `dominio_correo::<nombre>`
   (`Correo<Nombre>` + el puerto `EnviadorCorreo<Nombre>` + su doble),

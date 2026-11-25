@@ -34,7 +34,26 @@ describe("ContenedorDetalle{{ pascal }}", () => {
 
   test("debería {% if r.ref_path %}enlazar {{ r.label }} con su página y su etiqueta{% else %}nombrar {{ r.label }} por su etiqueta{% endif %}", async () => {
     // Preparar
+{%- if r.is_set %}
+    const objetivo = Madre{{ r.target_pascal }}.aleatorio();
+{%- if r.target_inline %}
+    const sembrado = Madre{{ pascal }}.aleatorio({ {{ r.camel }}: [objetivo.id] });
+{%- else %}
+    const sembrado = Madre{{ pascal }}.aleatorio({
+      {{ r.camel }}: [objetivo.id],
+    });
+{%- endif %}
 {%- if r.is_self %}
+    const api = apiFalsa([coleccion{{ pascal }}([sembrado, objetivo])]);
+{%- elif r.api_inline %}
+    const api = apiFalsa([coleccion{{ pascal }}([sembrado]), coleccion{{ r.target_pascal }}([objetivo])]);
+{%- else %}
+    const api = apiFalsa([
+      coleccion{{ pascal }}([sembrado]),
+      coleccion{{ r.target_pascal }}([objetivo]),
+    ]);
+{%- endif %}
+{%- elif r.is_self %}
     const objetivo = Madre{{ pascal }}.aleatorio();
 {%- if r.target_inline %}
     const sembrado = Madre{{ pascal }}.aleatorio({ {{ r.camel }}: objetivo.id });
@@ -69,7 +88,7 @@ describe("ContenedorDetalle{{ pascal }}", () => {
 
 {%- if r.ref_path %}
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
-    const selector = `a[href="{{ r.ref_path }}/${sembrado.{{ r.camel }}}"]`;
+    const selector = `a[href="{{ r.ref_path }}/${% if r.is_set %}{objetivo.id}{% else %}{sembrado.{{ r.camel }}}{% endif %}"]`;
 {%- else %}
     // Comprobar: sin enlace, un usuario no tiene página.
     const selector = "span";

@@ -630,6 +630,8 @@ pub struct ParamsActualizarCompra {
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
     pub origen_id: Option<IdCompra>,
+    pub proveedores: Vec<IdProveedor>,
+    pub relacionadas: Vec<IdCompra>,
 }
 
 #[async_trait]
@@ -672,6 +674,8 @@ impl ActualizarCompra for ActualizarCompraImpl {
             approver_id: params.approver_id,
             total: params.total,
             origen_id: params.origen_id,
+            proveedores: params.proveedores,
+            relacionadas: params.relacionadas,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -715,6 +719,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -749,6 +755,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -895,6 +903,8 @@ pub struct ParamsCrearCompra {
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
     pub origen_id: Option<IdCompra>,
+    pub proveedores: Vec<IdProveedor>,
+    pub relacionadas: Vec<IdCompra>,
 }
 
 #[async_trait]
@@ -931,6 +941,8 @@ impl CrearCompra for CrearCompraImpl {
             approver_id: params.approver_id,
             total: params.total,
             origen_id: params.origen_id,
+            proveedores: params.proveedores,
+            relacionadas: params.relacionadas,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -961,6 +973,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -994,6 +1008,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -1024,6 +1040,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -1055,6 +1073,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -1086,6 +1106,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -1094,6 +1116,72 @@ mod tests {
         assert_eq!(
             resultado.unwrap_err().to_string(),
             "compra.validacion.origen_id_no_encontrado"
+        );
+        assert!(!uow_factory.grabado().confirmado);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_proveedores_no_existe() {
+        // Preparar: en el almacén no hay Proveedor con ese id.
+        let props = MadreCompra::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(
+            FallarEn::Guardar,
+            ErrorRepositorio::ReferenciaInexistente("proveedores"),
+        );
+        let caso_de_uso = CrearCompraImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearCompra {
+                proveedor_id: props.proveedor_id,
+                approver_id: props.approver_id,
+                total: props.total,
+                origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.proveedores_no_encontrado"
+        );
+        assert!(!uow_factory.grabado().confirmado);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_relacionadas_no_existe() {
+        // Preparar: en el almacén no hay Compra con ese id.
+        let props = MadreCompra::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(
+            FallarEn::Guardar,
+            ErrorRepositorio::ReferenciaInexistente("relacionadas"),
+        );
+        let caso_de_uso = CrearCompraImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearCompra {
+                proveedor_id: props.proveedor_id,
+                approver_id: props.approver_id,
+                total: props.total,
+                origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.relacionadas_no_encontrado"
         );
         assert!(!uow_factory.grabado().confirmado);
     }
@@ -1117,6 +1205,8 @@ mod tests {
                 approver_id: props.approver_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                proveedores: props.proveedores,
+                relacionadas: props.relacionadas,
             })
             .await;
 
@@ -1152,6 +1242,10 @@ pub struct ParamsListarCompras {
     pub approver_id: Option<IdProveedor>,
     /// Si se indica, solo compras con este `origen_id`.
     pub origen_id: Option<IdCompra>,
+    /// Si se indica, solo compras que tienen este id en `proveedores`.
+    pub proveedores: Option<IdProveedor>,
+    /// Si se indica, solo compras que tienen este id en `relacionadas`.
+    pub relacionadas: Option<IdCompra>,
 }
 
 #[async_trait]
@@ -1190,6 +1284,8 @@ impl ListarCompras for ListarComprasImpl {
                     proveedor_id: params.proveedor_id,
                     approver_id: params.approver_id,
                     origen_id: params.origen_id,
+                    proveedores: params.proveedores,
+                    relacionadas: params.relacionadas,
                 },
             )
             .await
@@ -1224,6 +1320,8 @@ mod tests {
                 proveedor_id: None,
                 approver_id: None,
                 origen_id: None,
+                proveedores: None,
+                relacionadas: None,
             })
             .await;
 
@@ -1248,6 +1346,8 @@ mod tests {
                 proveedor_id: None,
                 approver_id: None,
                 origen_id: None,
+                proveedores: None,
+                relacionadas: None,
             })
             .await;
 
@@ -1273,6 +1373,8 @@ mod tests {
                 proveedor_id: None,
                 approver_id: None,
                 origen_id: None,
+                proveedores: None,
+                relacionadas: None,
             })
             .await;
 
@@ -1285,6 +1387,8 @@ mod tests {
             proveedor_id: Some(IdProveedor::generar()),
             approver_id: Some(IdProveedor::generar()),
             origen_id: Some(IdCompra::generar()),
+            proveedores: Some(IdProveedor::generar()),
+            relacionadas: Some(IdCompra::generar()),
         };
         let mut repositorio_doble = MockRepositorioCompra::new();
         repositorio_doble
@@ -1301,6 +1405,8 @@ mod tests {
                 proveedor_id: filtro.proveedor_id,
                 approver_id: filtro.approver_id,
                 origen_id: filtro.origen_id,
+                proveedores: filtro.proveedores,
+                relacionadas: filtro.relacionadas,
             })
             .await;
 
@@ -1541,6 +1647,8 @@ pub struct SnapshotCompra {
     pub approver_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub proveedores: Vec<Uuid>,
+    pub relacionadas: Vec<Uuid>,
 }
 
 impl SnapshotCompra {
@@ -1551,6 +1659,8 @@ impl SnapshotCompra {
             approver_id: entidad.approver_id.map(|v| v.valor()),
             total: entidad.total,
             origen_id: entidad.origen_id.map(|v| v.valor()),
+            proveedores: entidad.proveedores.iter().map(|v| v.valor()).collect(),
+            relacionadas: entidad.relacionadas.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -1647,7 +1757,15 @@ mod tests {
         claves.sort_unstable();
         assert_eq!(
             claves,
-            ["approverId", "id", "origenId", "proveedorId", "total"]
+            [
+                "approverId",
+                "id",
+                "origenId",
+                "proveedorId",
+                "proveedores",
+                "relacionadas",
+                "total"
+            ]
         );
         assert_eq!(
             serde_json::from_value::<SnapshotCompra>(payload).ok(),
@@ -1710,6 +1828,8 @@ pub struct PropsCompra {
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
     pub origen_id: Option<IdCompra>,
+    pub proveedores: Vec<IdProveedor>,
+    pub relacionadas: Vec<IdCompra>,
 }
 
 #[derive(Debug, Clone)]
@@ -1723,6 +1843,8 @@ pub struct Compra {
     pub approver_id: Option<IdProveedor>,
     pub total: i64,
     pub origen_id: Option<IdCompra>,
+    pub proveedores: Vec<IdProveedor>,
+    pub relacionadas: Vec<IdCompra>,
 }
 
 impl Compra {
@@ -1739,6 +1861,8 @@ impl Compra {
             approver_id: props.approver_id,
             total: props.total,
             origen_id: props.origen_id,
+            proveedores: props.proveedores,
+            relacionadas: props.relacionadas,
         })
     }
 
@@ -1757,6 +1881,8 @@ impl Compra {
         self.approver_id = props.approver_id;
         self.total = props.total;
         self.origen_id = props.origen_id;
+        self.proveedores = props.proveedores;
+        self.relacionadas = props.relacionadas;
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoCompra::Actualizado(SnapshotCompra::from_entidad(
             self,
@@ -1778,7 +1904,31 @@ impl Compra {
 
     /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
     /// se escribe solo aquí.
-    fn validar(_props: &PropsCompra) -> Result<(), ErrorCompra> {
+    fn validar(props: &PropsCompra) -> Result<(), ErrorCompra> {
+        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.proveedores.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorCompra::Validacion("proveedores_demasiados".into()));
+        }
+        if props
+            .proveedores
+            .iter()
+            .enumerate()
+            .any(|(i, id)| props.proveedores[..i].contains(id))
+        {
+            return Err(ErrorCompra::Validacion("proveedores_repetido".into()));
+        }
+        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.relacionadas.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorCompra::Validacion("relacionadas_demasiados".into()));
+        }
+        if props
+            .relacionadas
+            .iter()
+            .enumerate()
+            .any(|(i, id)| props.relacionadas[..i].contains(id))
+        {
+            return Err(ErrorCompra::Validacion("relacionadas_repetido".into()));
+        }
         Ok(())
     }
 }
@@ -1793,6 +1943,58 @@ mod tests {
     fn deberia_crear_compra_cuando_los_campos_son_validos() {
         let resultado = Compra::new(MadreCompra::new().construir_props());
         assert!(resultado.is_ok());
+    }
+
+    #[test]
+    fn deberia_rechazar_compra_cuando_proveedores_repite_un_id() {
+        let id = IdProveedor::generar();
+        let resultado = Compra::new(
+            MadreCompra::new()
+                .con_proveedores(vec![id, id])
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.proveedores_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_compra_cuando_proveedores_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO)
+            .map(|_| IdProveedor::generar())
+            .collect();
+        let resultado = Compra::new(MadreCompra::new().con_proveedores(ids).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.proveedores_demasiados"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_compra_cuando_relacionadas_repite_un_id() {
+        let id = IdCompra::generar();
+        let resultado = Compra::new(
+            MadreCompra::new()
+                .con_relacionadas(vec![id, id])
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.relacionadas_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_compra_cuando_relacionadas_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO)
+            .map(|_| IdCompra::generar())
+            .collect();
+        let resultado = Compra::new(MadreCompra::new().con_relacionadas(ids).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "compra.validacion.relacionadas_demasiados"
+        );
     }
 
     #[test]
@@ -1856,6 +2058,8 @@ pub struct MadreCompra {
     approver_id: Option<IdProveedor>,
     total: Option<i64>,
     origen_id: Option<IdCompra>,
+    proveedores: Option<Vec<IdProveedor>>,
+    relacionadas: Option<Vec<IdCompra>>,
 }
 
 impl MadreCompra {
@@ -1865,6 +2069,8 @@ impl MadreCompra {
             approver_id: None,
             total: None,
             origen_id: None,
+            proveedores: None,
+            relacionadas: None,
         }
     }
 
@@ -1888,12 +2094,24 @@ impl MadreCompra {
         self
     }
 
+    pub fn con_proveedores(mut self, proveedores: Vec<IdProveedor>) -> Self {
+        self.proveedores = Some(proveedores);
+        self
+    }
+
+    pub fn con_relacionadas(mut self, relacionadas: Vec<IdCompra>) -> Self {
+        self.relacionadas = Some(relacionadas);
+        self
+    }
+
     pub fn construir(self) -> Compra {
         Compra::new(PropsCompra {
             proveedor_id: self.proveedor_id.unwrap_or_else(IdProveedor::generar),
             approver_id: self.approver_id,
             total: self.total.unwrap_or(42),
             origen_id: self.origen_id,
+            proveedores: self.proveedores.unwrap_or_default(),
+            relacionadas: self.relacionadas.unwrap_or_default(),
         })
         .expect("MadreCompra: Compra::new rechazó los props")
     }
@@ -1904,6 +2122,8 @@ impl MadreCompra {
             approver_id: self.approver_id,
             total: self.total.unwrap_or(42),
             origen_id: self.origen_id,
+            proveedores: self.proveedores.unwrap_or_default(),
+            relacionadas: self.relacionadas.unwrap_or_default(),
         }
     }
 
@@ -1935,6 +2155,8 @@ pub struct FiltroCompra {
     pub proveedor_id: Option<IdProveedor>,
     pub approver_id: Option<IdProveedor>,
     pub origen_id: Option<IdCompra>,
+    pub proveedores: Option<IdProveedor>,
+    pub relacionadas: Option<IdCompra>,
 }
 
 #[async_trait]
@@ -2152,6 +2374,8 @@ pub struct FilaCompra {
     pub approver_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub proveedores: Vec<Uuid>,
+    pub relacionadas: Vec<Uuid>,
 }
 
 impl TryFrom<FilaCompra> for Compra {
@@ -2168,6 +2392,16 @@ impl TryFrom<FilaCompra> for Compra {
             approver_id: fila.approver_id.map(IdProveedor::from_uuid),
             total: fila.total,
             origen_id: fila.origen_id.map(IdCompra::from_uuid),
+            proveedores: fila
+                .proveedores
+                .into_iter()
+                .map(IdProveedor::from_uuid)
+                .collect(),
+            relacionadas: fila
+                .relacionadas
+                .into_iter()
+                .map(IdCompra::from_uuid)
+                .collect(),
         }))
     }
 }
@@ -2184,6 +2418,8 @@ impl From<&Compra> for FilaCompra {
             approver_id: entidad.approver_id.map(|v| v.valor()),
             total: entidad.total,
             origen_id: entidad.origen_id.map(|v| v.valor()),
+            proveedores: entidad.proveedores.iter().map(|v| v.valor()).collect(),
+            relacionadas: entidad.relacionadas.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -2288,16 +2524,20 @@ impl RepositorioCompra for RepositorioCompraPostgres {
         let proveedor_id = filtro.proveedor_id.map(|id| id.valor());
         let approver_id = filtro.approver_id.map(|id| id.valor());
         let origen_id = filtro.origen_id.map(|id| id.valor());
+        let proveedores = filtro.proveedores.map(|id| id.valor());
+        let relacionadas = filtro.relacionadas.map(|id| id.valor());
         let filas = sqlx::query_as!(
             FilaCompra,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id
-             FROM compras WHERE borrado = false AND ($3::uuid IS NULL OR proveedor_id = $3) AND ($4::uuid IS NULL OR approver_id = $4) AND ($5::uuid IS NULL OR origen_id = $5)
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id, ARRAY(SELECT proveedor_id FROM compras_proveedores WHERE compra_id = compras.id ORDER BY proveedor_id) AS \"proveedores!\", ARRAY(SELECT destino_id FROM compras_relacionadas WHERE origen_id = compras.id ORDER BY destino_id) AS \"relacionadas!\"
+             FROM compras WHERE borrado = false AND ($3::uuid IS NULL OR proveedor_id = $3) AND ($4::uuid IS NULL OR approver_id = $4) AND ($5::uuid IS NULL OR origen_id = $5) AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM compras_proveedores WHERE compra_id = compras.id AND proveedor_id = $6)) AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM compras_relacionadas WHERE origen_id = compras.id AND destino_id = $7))
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
             i64::from(pagina.desplazamiento()),
             proveedor_id,
             approver_id,
-            origen_id
+            origen_id,
+            proveedores,
+            relacionadas
         )
         .fetch_all(&self.pool)
         .await
@@ -2306,10 +2546,12 @@ impl RepositorioCompra for RepositorioCompraPostgres {
             mapear_error_sqlx(&e)
         })?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "total!" FROM compras WHERE borrado = false AND ($1::uuid IS NULL OR proveedor_id = $1) AND ($2::uuid IS NULL OR approver_id = $2) AND ($3::uuid IS NULL OR origen_id = $3)"#,
+            r#"SELECT COUNT(*) AS "total!" FROM compras WHERE borrado = false AND ($1::uuid IS NULL OR proveedor_id = $1) AND ($2::uuid IS NULL OR approver_id = $2) AND ($3::uuid IS NULL OR origen_id = $3) AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM compras_proveedores WHERE compra_id = compras.id AND proveedor_id = $4)) AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM compras_relacionadas WHERE origen_id = compras.id AND destino_id = $5))"#,
             proveedor_id,
             approver_id,
-            origen_id
+            origen_id,
+            proveedores,
+            relacionadas
         )
         .fetch_one(&self.pool)
         .await
@@ -2331,7 +2573,7 @@ impl RepositorioCompra for RepositorioCompraPostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaCompra,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id, ARRAY(SELECT proveedor_id FROM compras_proveedores WHERE compra_id = compras.id ORDER BY proveedor_id) AS \"proveedores!\", ARRAY(SELECT destino_id FROM compras_relacionadas WHERE origen_id = compras.id ORDER BY destino_id) AS \"relacionadas!\"
              FROM compras WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -2373,6 +2615,8 @@ mod pruebas_integracion {
         assert_eq!(encontrado.approver_id, entidad.approver_id);
         assert_eq!(encontrado.total, entidad.total);
         assert_eq!(encontrado.origen_id, entidad.origen_id);
+        assert_eq!(encontrado.proveedores, entidad.proveedores);
+        assert_eq!(encontrado.relacionadas, entidad.relacionadas);
         assert!(!encontrado.borrado);
     }
 
@@ -2447,6 +2691,8 @@ mod pruebas_integracion {
                     proveedor_id: Some(destino.id),
                     approver_id: None,
                     origen_id: None,
+                    proveedores: None,
+                    relacionadas: None,
                 },
             )
             .await
@@ -2481,6 +2727,8 @@ mod pruebas_integracion {
                     proveedor_id: None,
                     approver_id: Some(destino.id),
                     origen_id: None,
+                    proveedores: None,
+                    relacionadas: None,
                 },
             )
             .await
@@ -2515,6 +2763,122 @@ mod pruebas_integracion {
                     proveedor_id: None,
                     approver_id: None,
                     origen_id: Some(destino.id),
+                    proveedores: None,
+                    relacionadas: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_reemplazar_proveedores_cuando_se_vuelve_a_guardar(pool: PgPool) {
+        // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
+        let primero = infra_proveedor::pruebas::siembra::sembrar(&pool).await;
+        let segundo = infra_proveedor::pruebas::siembra::sembrar(&pool).await;
+        let mut entidad = construir(&pool).await;
+        entidad.proveedores = vec![primero.id, segundo.id];
+        guardar(&pool, &entidad).await;
+
+        // Actuar
+        entidad.proveedores = vec![segundo.id];
+        guardar(&pool, &entidad).await;
+
+        // Comprobar
+        let guardado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert_eq!(guardado.map(|e| e.proveedores), Some(vec![segundo.id]));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_compras_con_ese_valor_de_proveedores(pool: PgPool) {
+        // Preparar: una entidad compra con este valor de proveedores y otra sin él.
+        let destino = infra_proveedor::pruebas::siembra::sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.proveedores = vec![destino.id];
+        guardar(&pool, &esperado).await;
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroCompra {
+                    proveedor_id: None,
+                    approver_id: None,
+                    origen_id: None,
+                    proveedores: Some(destino.id),
+                    relacionadas: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_reemplazar_relacionadas_cuando_se_vuelve_a_guardar(pool: PgPool) {
+        // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
+        let primero = sembrar(&pool).await;
+        let segundo = sembrar(&pool).await;
+        let mut entidad = construir(&pool).await;
+        entidad.relacionadas = vec![primero.id, segundo.id];
+        guardar(&pool, &entidad).await;
+
+        // Actuar
+        entidad.relacionadas = vec![segundo.id];
+        guardar(&pool, &entidad).await;
+
+        // Comprobar
+        let guardado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert_eq!(guardado.map(|e| e.relacionadas), Some(vec![segundo.id]));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_compras_con_ese_valor_de_relacionadas(pool: PgPool) {
+        // Preparar: una entidad compra con este valor de relacionadas y otra sin él.
+        let destino = sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.relacionadas = vec![destino.id];
+        guardar(&pool, &esperado).await;
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroCompra {
+                    proveedor_id: None,
+                    approver_id: None,
+                    origen_id: None,
+                    proveedores: None,
+                    relacionadas: Some(destino.id),
                 },
             )
             .await
@@ -2576,6 +2940,14 @@ const REFERENCES: &[ClaveForanea] = &[
         restriccion: "compras_origen_id_fkey",
         campo: "origen_id",
     },
+    ClaveForanea {
+        restriccion: "compras_proveedores_proveedor_id_fkey",
+        campo: "proveedores",
+    },
+    ClaveForanea {
+        restriccion: "compras_relacionadas_destino_id_fkey",
+        campo: "relacionadas",
+    },
 ];
 
 #[async_trait]
@@ -2595,6 +2967,17 @@ impl UnitOfWorkCompra for UnitOfWorkCompraPostgres {
     async fn guardar(&mut self, entidad: &Compra) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaCompra::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx_con(&e, REFERENCES);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
         sqlx::query!(
             "INSERT INTO compras (id, creado_en, actualizado_en, borrado, borrado_en, proveedor_id, approver_id, total, origen_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -2612,17 +2995,39 @@ impl UnitOfWorkCompra for UnitOfWorkCompraPostgres {
         )
         .execute(self.tx.tx())
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx_con(&e, REFERENCES);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
+        // `proveedores` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!(
+            "DELETE FROM compras_proveedores WHERE compra_id = $1",
+            db.id
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO compras_proveedores (compra_id, proveedor_id) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.proveedores
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
+        // `relacionadas` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!(
+            "DELETE FROM compras_relacionadas WHERE origen_id = $1",
+            db.id
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO compras_relacionadas (origen_id, destino_id) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.relacionadas
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
         Ok(())
     }
 
@@ -2773,6 +3178,40 @@ mod pruebas_integracion {
         );
         assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
     }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_proveedores_inexistente(pool: PgPool) {
+        // Preparar: un valor de proveedores que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.proveedores = vec![IdProveedor::generar()];
+
+        // Actuar
+        let resultado = crear(&pool, &entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("proveedores")
+        );
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_relacionadas_inexistente(pool: PgPool) {
+        // Preparar: un valor de relacionadas que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.relacionadas = vec![IdCompra::generar()];
+
+        // Actuar
+        let resultado = crear(&pool, &entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("relacionadas")
+        );
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
 }
 
 === contextos/compra/rest/Cargo.toml ===
@@ -2814,6 +3253,8 @@ pub struct DtoCompra {
     pub approver_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub proveedores: Vec<Uuid>,
+    pub relacionadas: Vec<Uuid>,
 }
 
 impl DtoCompra {
@@ -2824,6 +3265,8 @@ impl DtoCompra {
             approver_id: entidad.approver_id.map(|v| v.valor()),
             total: entidad.total,
             origen_id: entidad.origen_id.map(|v| v.valor()),
+            proveedores: entidad.proveedores.iter().map(|v| v.valor()).collect(),
+            relacionadas: entidad.relacionadas.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -2835,6 +3278,8 @@ pub struct PeticionCrearCompra {
     pub approver_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub proveedores: Vec<Uuid>,
+    pub relacionadas: Vec<Uuid>,
 }
 
 /// Una página de Compras: `total` es el recuento completo y `limite`, el que aplicó
@@ -2870,6 +3315,8 @@ pub struct PeticionActualizarCompra {
     pub approver_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub proveedores: Vec<Uuid>,
+    pub relacionadas: Vec<Uuid>,
 }
 
 === contextos/compra/rest/src/errores.rs ===
@@ -3151,6 +3598,18 @@ impl ApiCompra {
                 approver_id: cuerpo.approver_id.map(IdProveedor::from_uuid),
                 total: cuerpo.total,
                 origen_id: cuerpo.origen_id.map(IdCompra::from_uuid),
+                proveedores: cuerpo
+                    .proveedores
+                    .iter()
+                    .copied()
+                    .map(IdProveedor::from_uuid)
+                    .collect(),
+                relacionadas: cuerpo
+                    .relacionadas
+                    .iter()
+                    .copied()
+                    .map(IdCompra::from_uuid)
+                    .collect(),
             })
             .await
         {
@@ -3191,6 +3650,8 @@ impl ApiCompra {
         #[oai(name = "proveedorId")] proveedor_id: Query<Option<Uuid>>,
         #[oai(name = "approverId")] approver_id: Query<Option<Uuid>>,
         #[oai(name = "origenId")] origen_id: Query<Option<Uuid>>,
+        #[oai(name = "proveedores")] proveedores: Query<Option<Uuid>>,
+        #[oai(name = "relacionadas")] relacionadas: Query<Option<Uuid>>,
     ) -> RespuestaListarCompras {
         match self
             .listar_compras
@@ -3199,6 +3660,8 @@ impl ApiCompra {
                 proveedor_id: proveedor_id.0.map(IdProveedor::from_uuid),
                 approver_id: approver_id.0.map(IdProveedor::from_uuid),
                 origen_id: origen_id.0.map(IdCompra::from_uuid),
+                proveedores: proveedores.0.map(IdProveedor::from_uuid),
+                relacionadas: relacionadas.0.map(IdCompra::from_uuid),
             })
             .await
         {
@@ -3226,6 +3689,18 @@ impl ApiCompra {
                 approver_id: cuerpo.approver_id.map(IdProveedor::from_uuid),
                 total: cuerpo.total,
                 origen_id: cuerpo.origen_id.map(IdCompra::from_uuid),
+                proveedores: cuerpo
+                    .proveedores
+                    .iter()
+                    .copied()
+                    .map(IdProveedor::from_uuid)
+                    .collect(),
+                relacionadas: cuerpo
+                    .relacionadas
+                    .iter()
+                    .copied()
+                    .map(IdCompra::from_uuid)
+                    .collect(),
             })
             .await
         {
@@ -3303,6 +3778,8 @@ mod tests {
             approver_id: None,
             total: 42,
             origen_id: None,
+            proveedores: vec![],
+            relacionadas: vec![],
         }
     }
 
@@ -3312,6 +3789,8 @@ mod tests {
             approver_id: None,
             total: 42,
             origen_id: None,
+            proveedores: vec![],
+            relacionadas: vec![],
         }
     }
 
@@ -3449,6 +3928,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_proveedores() {
+        // Preparar: en la base de datos no hay Proveedor con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorCompra::Validacion(
+                "proveedores_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/compras")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("compra.validacion.proveedores_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_relacionadas() {
+        // Preparar: en la base de datos no hay Compra con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorCompra::Validacion(
+                "relacionadas_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/compras")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("compra.validacion.relacionadas_no_encontrado");
+    }
+
+    #[tokio::test]
     async fn deberia_responder_200_cuando_compra_existe() {
         // Preparar
         let mut dobles = Dobles::default();
@@ -3580,6 +4117,50 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get(format!("/compras?origenId={origen_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_proveedores_al_caso_de_uso() {
+        // Preparar
+        let proveedores = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.proveedores == Some(IdProveedor::from_uuid(proveedores)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/compras?proveedores={proveedores}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_relacionadas_al_caso_de_uso() {
+        // Preparar
+        let relacionadas = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.relacionadas == Some(IdCompra::from_uuid(relacionadas)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/compras?relacionadas={relacionadas}"))
             .send()
             .await;
 
@@ -10017,6 +10598,22 @@ CREATE INDEX compras_approver_id_idx ON compras (approver_id);
 
 CREATE INDEX compras_origen_id_idx ON compras (origen_id);
 
+CREATE TABLE compras_proveedores (
+    compra_id UUID NOT NULL CONSTRAINT compras_proveedores_compra_id_fkey REFERENCES compras (id),
+    proveedor_id UUID NOT NULL CONSTRAINT compras_proveedores_proveedor_id_fkey REFERENCES proveedores (id),
+    PRIMARY KEY (compra_id, proveedor_id)
+);
+
+CREATE INDEX compras_proveedores_proveedor_id_idx ON compras_proveedores (proveedor_id);
+
+CREATE TABLE compras_relacionadas (
+    origen_id UUID NOT NULL CONSTRAINT compras_relacionadas_origen_id_fkey REFERENCES compras (id),
+    destino_id UUID NOT NULL CONSTRAINT compras_relacionadas_destino_id_fkey REFERENCES compras (id),
+    PRIMARY KEY (origen_id, destino_id)
+);
+
+CREATE INDEX compras_relacionadas_destino_id_idx ON compras_relacionadas (destino_id);
+
 === migraciones/<version>_crear_tabla_entrega.sql ===
 -- Migración de Puerto: crear_tabla_entrega
 -- Ejecuta `make sqlx/prepare` después de editar este fichero.
@@ -10712,6 +11309,16 @@ nombre = "origen_id"
 tipo = "Option<Uuid>"
 referencia = "Compra"
 
+[[entidad.campos]]
+nombre = "proveedores"
+tipo = "Vec<Uuid>"
+referencia = "Proveedor"
+
+[[entidad.campos]]
+nombre = "relacionadas"
+tipo = "Vec<Uuid>"
+referencia = "Compra"
+
 [[entidad]]
 nombre = "Entrega"
 casos_de_uso = [
@@ -10816,6 +11423,34 @@ describe("ContenedorDetalleCompra", () => {
     renderizarPantalla(pantalla, { api });
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/compras/${sembrado.origenId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería enlazar Proveedores con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreProveedor.aleatorio();
+    const sembrado = MadreCompra.aleatorio({ proveedores: [objetivo.id] });
+    const api = apiFalsa([coleccionCompra([sembrado]), coleccionProveedor([objetivo])]);
+    const pantalla = <ContenedorDetalleCompra id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/proveedores/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
+  });
+
+  test("debería enlazar Relacionadas con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreCompra.aleatorio();
+    const sembrado = MadreCompra.aleatorio({ relacionadas: [objetivo.id] });
+    const api = apiFalsa([coleccionCompra([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetalleCompra id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/compras/${objetivo.id}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
   });
 
@@ -10930,7 +11565,7 @@ export function ContenedorDetalleCompra({ id }: { id: string }) {
 
 === web/src/contextos/compra/contenedores/formulario-compra.test.tsx ===
 import { describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
 import { textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
@@ -10957,6 +11592,7 @@ function referenciadosPor(dueno: Partial<Esquemas["DtoCompra"]>) {
     coleccionProveedor([
       MadreProveedor.aleatorio({ id: dueno.proveedorId ?? crypto.randomUUID() }),
       MadreProveedor.aleatorio({ id: dueno.approverId ?? crypto.randomUUID() }),
+      ...(dueno.proveedores ?? []).map((id) => MadreProveedor.aleatorio({ id })),
     ]),
   ];
 }
@@ -10988,6 +11624,31 @@ describe("ContenedorFormularioCompra", () => {
     const [creado] = guardados.elementos.values();
     expect(creado).toMatchObject(peticion);
     expect(historial.at(-1)).toBe(`/compras/${creado?.id}`);
+  });
+
+  test("debería mandar en Proveedores las casillas marcadas", async () => {
+    // Preparar: dos Proveedor que elegir.
+    const peticion = MadreCompra.peticion();
+    const [primero, segundo] = [crypto.randomUUID(), crypto.randomUUID()];
+    const guardados = coleccionCompra();
+    const referenciados = referenciadosPor({ ...peticion, proveedores: [primero, segundo] });
+    const api = apiFalsa([guardados, ...referenciados]);
+    renderizarPantalla(<ContenedorFormularioCompra />, { api });
+    await rellenar(peticion);
+    const grupo = screen.getByRole("group", { name: "Proveedores" });
+    await waitFor(() => expect(within(grupo).getAllByRole("checkbox")).toHaveLength(2));
+    const casillas = within(grupo).getAllByRole("checkbox");
+
+    // Actuar: marca las dos y desmarca la primera.
+    for (const casilla of [casillas[0], casillas[1], casillas[0]]) {
+      if (casilla) fireEvent.click(casilla);
+    }
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(guardados.elementos.size).toBe(1));
+    const [creado] = guardados.elementos.values();
+    expect(creado?.proveedores).toEqual([segundo]);
   });
 
   test("debería guardar la edición cuando se envía el formulario", async () => {
@@ -11078,6 +11739,22 @@ describe("ContenedorFormularioCompra", () => {
     const selector = `option[value="${objetivo.id}"]`;
     await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
     expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
+  });
+
+  test("debería quitar de Relacionadas lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadreCompra.aleatorio();
+    const sembrado = MadreCompra.aleatorio();
+    const api = apiFalsa([coleccionCompra([sembrado, objetivo]), ...referenciadosPor(sembrado)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioCompra id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByRole("group", { name: "Relacionadas" });
+    const selector = `input[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`input[value="${sembrado.id}"]`)).toBeNull();
   });
 
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
@@ -11175,6 +11852,8 @@ function FormularioCompra({ existente }: { existente: Compra | null }) {
       proveedorId: desdeUrl.get("proveedorId") ?? iniciales.proveedorId,
       approverId: desdeUrl.get("approverId") ?? iniciales.approverId,
       origenId: desdeUrl.get("origenId") ?? iniciales.origenId,
+      proveedores: desdeUrl.getAll("proveedores"),
+      relacionadas: desdeUrl.getAll("relacionadas"),
     };
   });
   const [guardando, setGuardando] = useState(false);
@@ -11209,7 +11888,11 @@ function FormularioCompra({ existente }: { existente: Compra | null }) {
           opciones={{
             proveedorId: opcionesReferencia(proveedores, (proveedor) => proveedor.name),
             approverId: opcionesReferencia(proveedores, (proveedor) => proveedor.name),
+            proveedores: opcionesReferencia(proveedores, (proveedor) => proveedor.name),
             origenId: opcionesReferencia(compras, (compra) => compra.id).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
+            relacionadas: opcionesReferencia(compras, (compra) => compra.id).filter(
               (opcion) => opcion.id !== existente?.id,
             ),
           }}
@@ -11335,6 +12018,32 @@ describe("ContenedorListaCompra", () => {
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
   });
 
+  test("debería nombrar Proveedores por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreProveedor.aleatorio();
+    const sembrado = MadreCompra.aleatorio({ proveedores: [objetivo.id] });
+    const api = apiFalsa([coleccionCompra([sembrado]), coleccionProveedor([objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaCompra />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/proveedores/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Relacionadas por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreCompra.aleatorio();
+    const sembrado = MadreCompra.aleatorio({ relacionadas: [objetivo.id] });
+    const api = apiFalsa([coleccionCompra([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaCompra />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/compras/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
   test("debería nombrar Proveedor por su id cuando no se puede cargar", async () => {
     // Preparar: sin Proveedor en la API falsa, su lista responde un 404.
     const sembrado = MadreCompra.aleatorio();
@@ -11426,6 +12135,12 @@ const TEXTOS: Record<string, string> = {
   "compra.validacion.proveedor_id_no_encontrado": "Proveedor: no existe",
   "compra.validacion.approver_id_no_encontrado": "Approver: no existe",
   "compra.validacion.origen_id_no_encontrado": "Origen: no existe",
+  "compra.validacion.proveedores_no_encontrado": "Proveedores: no existe",
+  "compra.validacion.proveedores_repetido": "Proveedores: hay uno repetido",
+  "compra.validacion.proveedores_demasiados": "Proveedores: demasiados",
+  "compra.validacion.relacionadas_no_encontrado": "Relacionadas: no existe",
+  "compra.validacion.relacionadas_repetido": "Relacionadas: hay uno repetido",
+  "compra.validacion.relacionadas_demasiados": "Relacionadas: demasiados",
   "compra.duplicado": "Estos valores ya están en uso",
   "compra.no_encontrado": "Ya no existe",
   "compra.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -11437,6 +12152,12 @@ const CAMPOS: Record<string, string> = {
   "compra.validacion.proveedor_id_no_encontrado": "proveedorId",
   "compra.validacion.approver_id_no_encontrado": "approverId",
   "compra.validacion.origen_id_no_encontrado": "origenId",
+  "compra.validacion.proveedores_no_encontrado": "proveedores",
+  "compra.validacion.proveedores_repetido": "proveedores",
+  "compra.validacion.proveedores_demasiados": "proveedores",
+  "compra.validacion.relacionadas_no_encontrado": "relacionadas",
+  "compra.validacion.relacionadas_repetido": "relacionadas",
+  "compra.validacion.relacionadas_demasiados": "relacionadas",
 };
 
 export function aProblema(codigo: string): ProblemaCompra {
@@ -11475,6 +12196,18 @@ export function VistaDetalleCompra({
       <dd>
         <EnlaceReferencia ruta="/compras" id={compra.origenId} cargar={etiquetaCompra} />
       </dd>
+      <dt className="font-semibold">Proveedores</dt>
+      <dd className="space-x-2">
+        {compra.proveedores.map((id) => (
+          <EnlaceReferencia key={id} ruta="/proveedores" id={id} cargar={etiquetaProveedor} />
+        ))}
+      </dd>
+      <dt className="font-semibold">Relacionadas</dt>
+      <dd className="space-x-2">
+        {compra.relacionadas.map((id) => (
+          <EnlaceReferencia key={id} ruta="/compras" id={id} cargar={etiquetaCompra} />
+        ))}
+      </dd>
     </dl>
   );
 }
@@ -11494,6 +12227,8 @@ export interface ValoresFormularioCompra {
   approverId: string;
   total: string;
   origenId: string;
+  proveedores: string[];
+  relacionadas: string[];
 }
 
 /** Los inputs de `compra`, vacíos cuando todavía no hay ninguno. */
@@ -11504,6 +12239,8 @@ export function aFormularioCompra(compra: Compra | null): ValoresFormularioCompr
       approverId: "",
       total: "",
       origenId: "",
+      proveedores: [],
+      relacionadas: [],
     };
   }
   return {
@@ -11511,6 +12248,8 @@ export function aFormularioCompra(compra: Compra | null): ValoresFormularioCompr
     approverId: textoDe(compra.approverId),
     total: String(compra.total),
     origenId: textoDe(compra.origenId),
+    proveedores: compra.proveedores,
+    relacionadas: compra.relacionadas,
   };
 }
 
@@ -11519,6 +12258,8 @@ export interface OpcionesFormularioCompra {
   proveedorId: OpcionReferencia[];
   approverId: OpcionReferencia[];
   origenId: OpcionReferencia[];
+  proveedores: OpcionReferencia[];
+  relacionadas: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
@@ -11528,6 +12269,8 @@ export function aPeticionCompra(valores: ValoresFormularioCompra): PeticionCompr
     approverId: textoOpcional(valores.approverId),
     total: Number(valores.total),
     origenId: textoOpcional(valores.origenId),
+    proveedores: valores.proveedores,
+    relacionadas: valores.relacionadas,
   };
 }
 
@@ -11619,6 +12362,52 @@ export function VistaFormularioCompra({
         </select>
       </label>
       <ErrorCampo problema={problema} campo="origenId" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Proveedores</legend>
+        {opciones.proveedores.map((opcion) => (
+          <label key={opcion.id} className="label">
+            <input
+              className="checkbox"
+              type="checkbox"
+              value={opcion.id}
+              checked={valores.proveedores.includes(opcion.id)}
+              onChange={(event) =>
+                alCambiar({
+                  ...valores,
+                  proveedores: event.target.checked
+                    ? [...valores.proveedores, opcion.id]
+                    : valores.proveedores.filter((id) => id !== opcion.id),
+                })
+              }
+            />
+            {opcion.etiqueta}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorCampo problema={problema} campo="proveedores" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Relacionadas</legend>
+        {opciones.relacionadas.map((opcion) => (
+          <label key={opcion.id} className="label">
+            <input
+              className="checkbox"
+              type="checkbox"
+              value={opcion.id}
+              checked={valores.relacionadas.includes(opcion.id)}
+              onChange={(event) =>
+                alCambiar({
+                  ...valores,
+                  relacionadas: event.target.checked
+                    ? [...valores.relacionadas, opcion.id]
+                    : valores.relacionadas.filter((id) => id !== opcion.id),
+                })
+              }
+            />
+            {opcion.etiqueta}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorCampo problema={problema} campo="relacionadas" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -11652,6 +12441,8 @@ export function VistaListaCompra({
             <th>Approver</th>
             <th>Total</th>
             <th>Origen</th>
+            <th>Proveedores</th>
+            <th>Relacionadas</th>
             <th />
           </tr>
         </thead>
@@ -11679,6 +12470,21 @@ export function VistaListaCompra({
                   id={compra.origenId}
                   etiquetas={etiquetasCompra}
                 />
+              </td>
+              <td className="space-x-2">
+                {compra.proveedores.map((id) => (
+                  <EnlaceReferencia
+                    key={id}
+                    ruta="/proveedores"
+                    id={id}
+                    etiquetas={etiquetasProveedor}
+                  />
+                ))}
+              </td>
+              <td className="space-x-2">
+                {compra.relacionadas.map((id) => (
+                  <EnlaceReferencia key={id} ruta="/compras" id={id} etiquetas={etiquetasCompra} />
+                ))}
               </td>
               <td className="text-right">
                 <Link href={`/compras/${compra.id}`} className="link">
@@ -13645,6 +14451,8 @@ export const MadreCompra = {
       proveedorId: crypto.randomUUID(),
       approverId: crypto.randomUUID(),
       total: 42,
+      proveedores: [],
+      relacionadas: [],
       ...cambios,
     };
   },

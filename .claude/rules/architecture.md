@@ -278,6 +278,12 @@ navegación ni carga perezosa; un caso de uso que necesita el cliente se lo pide
   `FiltroPedido` se declara junto al puerto, solo para una entidad con referencias. Postgres: una
   sola consulta estática, `AND ($3::uuid IS NULL OR cliente_id = $3)` en la página y en su
   `COUNT`. `GET /pedidos?clienteId=&limite=&desplazamiento=`
+- Un conjunto (Fase 32, `etiquetas:vec:ref:Etiqueta`): `Vec<IdEtiqueta>` sin columna, en la tabla
+  `pedidos_etiquetas (pedido_id, etiqueta_id)` (dos claves foráneas, clave primaria compuesta, un
+  índice sobre el objetivo; `origen_id`/`destino_id` en una autorreferencia). Los `SELECT` lo leen
+  con un `ARRAY(…)`; escribir es una transacción (upsert, `DELETE`, `INSERT … unnest`) del
+  repositorio o de la unidad de trabajo. La entidad rechaza un id repetido y más de
+  `LIMITE_PAGINA_MAXIMO` (`<campo>_repetido`, `<campo>_demasiados`); el filtro es un `EXISTS`
 - Web: el `<select>` del formulario lista los primeros `LIMITE_PAGINA_MAXIMO` elementos del
   objetivo, cargados una vez por entidad objetivo (`opcionesReferencia(cargados, etiqueta)` en
   `compartido/formularios.ts`); el detalle muestra `<EnlaceReferencia ruta="/clientes" id={…} />`,

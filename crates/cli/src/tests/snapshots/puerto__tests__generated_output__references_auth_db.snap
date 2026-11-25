@@ -624,6 +624,7 @@ pub struct ParamsActualizarEquipo {
     pub id: IdEquipo,
     pub nombre: String,
     pub responsable_id: IdUsuario,
+    pub miembros: Vec<IdUsuario>,
 }
 
 #[async_trait]
@@ -663,6 +664,7 @@ impl ActualizarEquipo for ActualizarEquipoImpl {
         entidad.actualizar(PropsEquipo {
             nombre: params.nombre,
             responsable_id: params.responsable_id,
+            miembros: params.miembros,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -701,6 +703,7 @@ mod tests {
                 id: id_entidad,
                 nombre: props.nombre,
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -730,6 +733,7 @@ mod tests {
                 id: IdEquipo::generar(),
                 nombre: props.nombre,
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -759,6 +763,7 @@ mod tests {
                 id: id_entidad,
                 nombre: "".to_string(),
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -896,6 +901,7 @@ pub struct ParamsCrearEquipo {
     pub actor: Principal,
     pub nombre: String,
     pub responsable_id: IdUsuario,
+    pub miembros: Vec<IdUsuario>,
 }
 
 #[async_trait]
@@ -930,6 +936,7 @@ impl CrearEquipo for CrearEquipoImpl {
         let entidad = Equipo::new(PropsEquipo {
             nombre: params.nombre,
             responsable_id: params.responsable_id,
+            miembros: params.miembros,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -960,6 +967,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 nombre: props.nombre,
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -989,6 +997,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 nombre: props.nombre,
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -1015,6 +1024,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 nombre: props.nombre,
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -1023,6 +1033,36 @@ mod tests {
         assert_eq!(
             resultado.unwrap_err().to_string(),
             "equipo.validacion.responsable_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_miembros_no_existe() {
+        // Preparar: en el almacén no hay Usuario con ese id.
+        let props = MadreEquipo::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEquipo::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("miembros")));
+        let caso_de_uso = CrearEquipoImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEquipo {
+                actor: MadrePrincipal::aleatorio(),
+                nombre: props.nombre,
+                responsable_id: props.responsable_id,
+                miembros: props.miembros,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "equipo.validacion.miembros_no_encontrado"
         );
     }
 
@@ -1041,6 +1081,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 nombre: "".to_string(),
                 responsable_id: props.responsable_id,
+                miembros: props.miembros,
             })
             .await;
 
@@ -1078,6 +1119,8 @@ pub struct ParamsListarEquipos {
     pub pagina: PeticionPagina,
     /// Si se indica, solo equipos con este `responsable_id`.
     pub responsable_id: Option<IdUsuario>,
+    /// Si se indica, solo equipos que tienen este id en `miembros`.
+    pub miembros: Option<IdUsuario>,
 }
 
 #[async_trait]
@@ -1114,6 +1157,7 @@ impl ListarEquipos for ListarEquiposImpl {
                 params.pagina,
                 FiltroEquipo {
                     responsable_id: params.responsable_id,
+                    miembros: params.miembros,
                 },
             )
             .await
@@ -1147,6 +1191,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 pagina: PeticionPagina::default(),
                 responsable_id: None,
+                miembros: None,
             })
             .await;
 
@@ -1170,6 +1215,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 pagina: PeticionPagina::default(),
                 responsable_id: None,
+                miembros: None,
             })
             .await;
 
@@ -1194,6 +1240,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 pagina: PeticionPagina::new(Some(5), Some(10)),
                 responsable_id: None,
+                miembros: None,
             })
             .await;
 
@@ -1204,6 +1251,7 @@ mod tests {
     async fn deberia_pasar_el_filtro_al_repositorio() {
         let filtro = FiltroEquipo {
             responsable_id: Some(IdUsuario::generar()),
+            miembros: Some(IdUsuario::generar()),
         };
         let mut repositorio_doble = MockRepositorioEquipo::new();
         repositorio_doble
@@ -1219,6 +1267,7 @@ mod tests {
                 actor: MadrePrincipal::aleatorio(),
                 pagina: PeticionPagina::default(),
                 responsable_id: filtro.responsable_id,
+                miembros: filtro.miembros,
             })
             .await;
 
@@ -1495,6 +1544,7 @@ impl std::fmt::Display for IdEquipo {
 pub struct PropsEquipo {
     pub nombre: String,
     pub responsable_id: IdUsuario,
+    pub miembros: Vec<IdUsuario>,
 }
 
 #[derive(Debug, Clone)]
@@ -1506,6 +1556,7 @@ pub struct Equipo {
     pub borrado_en: Option<DateTime<Utc>>,
     pub nombre: String,
     pub responsable_id: IdUsuario,
+    pub miembros: Vec<IdUsuario>,
 }
 
 impl Equipo {
@@ -1520,6 +1571,7 @@ impl Equipo {
             borrado_en: None,
             nombre: props.nombre,
             responsable_id: props.responsable_id,
+            miembros: props.miembros,
         })
     }
 
@@ -1528,6 +1580,7 @@ impl Equipo {
         Self::validar(&props)?;
         self.nombre = props.nombre;
         self.responsable_id = props.responsable_id;
+        self.miembros = props.miembros;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -1550,6 +1603,18 @@ impl Equipo {
         if props.nombre.trim().is_empty() {
             return Err(ErrorEquipo::Validacion("nombre_vacio".into()));
         }
+        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.miembros.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorEquipo::Validacion("miembros_demasiados".into()));
+        }
+        if props
+            .miembros
+            .iter()
+            .enumerate()
+            .any(|(i, id)| props.miembros[..i].contains(id))
+        {
+            return Err(ErrorEquipo::Validacion("miembros_repetido".into()));
+        }
         Ok(())
     }
 }
@@ -1565,6 +1630,32 @@ mod tests {
         assert_eq!(
             resultado.unwrap().nombre,
             MadreEquipo::new().construir_props().nombre
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_equipo_cuando_miembros_repite_un_id() {
+        let id = IdUsuario::generar();
+        let resultado = Equipo::new(
+            MadreEquipo::new()
+                .con_miembros(vec![id, id])
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "equipo.validacion.miembros_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_equipo_cuando_miembros_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO)
+            .map(|_| IdUsuario::generar())
+            .collect();
+        let resultado = Equipo::new(MadreEquipo::new().con_miembros(ids).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "equipo.validacion.miembros_demasiados"
         );
     }
 
@@ -1616,6 +1707,7 @@ use dominio_usuario::modelo::IdUsuario;
 pub struct MadreEquipo {
     nombre: Option<String>,
     responsable_id: Option<IdUsuario>,
+    miembros: Option<Vec<IdUsuario>>,
 }
 
 impl MadreEquipo {
@@ -1623,6 +1715,7 @@ impl MadreEquipo {
         Self {
             nombre: None,
             responsable_id: None,
+            miembros: None,
         }
     }
 
@@ -1636,6 +1729,11 @@ impl MadreEquipo {
         self
     }
 
+    pub fn con_miembros(mut self, miembros: Vec<IdUsuario>) -> Self {
+        self.miembros = Some(miembros);
+        self
+    }
+
     pub fn con_nombre_vacio(mut self) -> Self {
         self.nombre = Some(String::new());
         self
@@ -1645,6 +1743,7 @@ impl MadreEquipo {
         Equipo::new(PropsEquipo {
             nombre: self.nombre.unwrap_or_else(|| "example".to_string()),
             responsable_id: self.responsable_id.unwrap_or_else(IdUsuario::generar),
+            miembros: self.miembros.unwrap_or_default(),
         })
         .expect("MadreEquipo: Equipo::new rechazó los props")
     }
@@ -1653,6 +1752,7 @@ impl MadreEquipo {
         PropsEquipo {
             nombre: self.nombre.unwrap_or_else(|| "example".to_string()),
             responsable_id: self.responsable_id.unwrap_or_else(IdUsuario::generar),
+            miembros: self.miembros.unwrap_or_default(),
         }
     }
 
@@ -1682,6 +1782,7 @@ use dominio_usuario::modelo::IdUsuario;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FiltroEquipo {
     pub responsable_id: Option<IdUsuario>,
+    pub miembros: Option<IdUsuario>,
 }
 
 #[async_trait]
@@ -1764,6 +1865,7 @@ pub struct FilaEquipo {
     pub borrado_en: Option<DateTime<Utc>>,
     pub nombre: String,
     pub responsable_id: Uuid,
+    pub miembros: Vec<Uuid>,
 }
 
 impl TryFrom<FilaEquipo> for Equipo {
@@ -1778,6 +1880,11 @@ impl TryFrom<FilaEquipo> for Equipo {
             borrado_en: fila.borrado_en,
             nombre: fila.nombre,
             responsable_id: IdUsuario::from_uuid(fila.responsable_id),
+            miembros: fila
+                .miembros
+                .into_iter()
+                .map(IdUsuario::from_uuid)
+                .collect(),
         }))
     }
 }
@@ -1792,6 +1899,7 @@ impl From<&Equipo> for FilaEquipo {
             borrado_en: entidad.borrado_en,
             nombre: entidad.nombre.clone(),
             responsable_id: entidad.responsable_id.valor(),
+            miembros: entidad.miembros.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -1864,10 +1972,16 @@ impl RepositorioEquipoPostgres {
 /// Las claves foráneas por las que pasa una escritura (ADR-0022 de Puerto): la base de datos
 /// rechaza una referencia a una fila que no existe, y quien llama recibe como error el campo que la
 /// nombra.
-const REFERENCES: &[ClaveForanea] = &[ClaveForanea {
-    restriccion: "equipos_responsable_id_fkey",
-    campo: "responsable_id",
-}];
+const REFERENCES: &[ClaveForanea] = &[
+    ClaveForanea {
+        restriccion: "equipos_responsable_id_fkey",
+        campo: "responsable_id",
+    },
+    ClaveForanea {
+        restriccion: "equipos_miembros_usuario_id_fkey",
+        campo: "miembros",
+    },
+];
 
 /// Una fila como entidad del dominio. Una fila que el dominio rechaza es un dato guardado que se ha
 /// estropeado, no culpa de quien llama: va al log con el motivo del dominio y se devuelve como
@@ -1894,14 +2008,16 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
         // Una sola consulta estática sea cual sea el filtro: un id sin valor es NULL y casa con
         // todas las filas.
         let responsable_id = filtro.responsable_id.map(|id| id.valor());
+        let miembros = filtro.miembros.map(|id| id.valor());
         let filas = sqlx::query_as!(
             FilaEquipo,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, nombre, responsable_id
-             FROM equipos WHERE borrado = false AND ($3::uuid IS NULL OR responsable_id = $3)
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, nombre, responsable_id, ARRAY(SELECT usuario_id FROM equipos_miembros WHERE equipo_id = equipos.id ORDER BY usuario_id) AS \"miembros!\"
+             FROM equipos WHERE borrado = false AND ($3::uuid IS NULL OR responsable_id = $3) AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM equipos_miembros WHERE equipo_id = equipos.id AND usuario_id = $4))
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
             i64::from(pagina.desplazamiento()),
-            responsable_id
+            responsable_id,
+            miembros
         )
         .fetch_all(&self.pool)
         .await
@@ -1910,8 +2026,9 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
             mapear_error_sqlx(&e)
         })?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "total!" FROM equipos WHERE borrado = false AND ($1::uuid IS NULL OR responsable_id = $1)"#,
-            responsable_id
+            r#"SELECT COUNT(*) AS "total!" FROM equipos WHERE borrado = false AND ($1::uuid IS NULL OR responsable_id = $1) AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM equipos_miembros WHERE equipo_id = equipos.id AND usuario_id = $2))"#,
+            responsable_id,
+            miembros
         )
         .fetch_one(&self.pool)
         .await
@@ -1933,7 +2050,7 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaEquipo,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, nombre, responsable_id
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, nombre, responsable_id, ARRAY(SELECT usuario_id FROM equipos_miembros WHERE equipo_id = equipos.id ORDER BY usuario_id) AS \"miembros!\"
              FROM equipos WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -1950,6 +2067,19 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
     async fn guardar(&self, entidad: &Equipo) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaEquipo::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx_con(&e, REFERENCES);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
+        // La fila y sus conjuntos (`vec:ref`) se guardan juntos o nada.
+        let mut tx = self.pool.begin().await.map_err(rechazado)?;
         sqlx::query!(
             "INSERT INTO equipos (id, creado_en, actualizado_en, borrado, borrado_en, nombre, responsable_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -1963,19 +2093,23 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
             db.nombre,
             db.responsable_id,
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx_con(&e, REFERENCES);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
+        // `miembros` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!("DELETE FROM equipos_miembros WHERE equipo_id = $1", db.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO equipos_miembros (equipo_id, usuario_id) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.miembros
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(rechazado)?;
+        tx.commit().await.map_err(rechazado)?;
         Ok(())
     }
 }
@@ -2006,6 +2140,7 @@ mod pruebas_integracion {
         assert_eq!(encontrado.id, entidad.id);
         assert_eq!(encontrado.nombre, entidad.nombre);
         assert_eq!(encontrado.responsable_id, entidad.responsable_id);
+        assert_eq!(encontrado.miembros, entidad.miembros);
         assert!(!encontrado.borrado);
     }
 
@@ -2105,6 +2240,22 @@ mod pruebas_integracion {
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_miembros_inexistente(pool: PgPool) {
+        // Preparar: un valor de miembros que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.miembros = vec![IdUsuario::generar()];
+
+        // Actuar
+        let resultado = repositorio_de_prueba(pool).guardar(&entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("miembros")
+        );
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_listar_solo_equipos_con_ese_valor_de_responsable_id(pool: PgPool) {
         // Preparar: una entidad equipo con este valor de responsable_id y otra sin él.
         let destino = infra_usuario::pruebas::siembra::sembrar(&pool).await;
@@ -2122,6 +2273,70 @@ mod pruebas_integracion {
                 PeticionPagina::default(),
                 FiltroEquipo {
                     responsable_id: Some(destino.id),
+                    miembros: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_reemplazar_miembros_cuando_se_vuelve_a_guardar(pool: PgPool) {
+        // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
+        let primero = infra_usuario::pruebas::siembra::sembrar(&pool).await;
+        let segundo = infra_usuario::pruebas::siembra::sembrar(&pool).await;
+        let mut entidad = construir(&pool).await;
+        entidad.miembros = vec![primero.id, segundo.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Actuar
+        entidad.miembros = vec![segundo.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Comprobar
+        let guardado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert_eq!(guardado.map(|e| e.miembros), Some(vec![segundo.id]));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_equipos_con_ese_valor_de_miembros(pool: PgPool) {
+        // Preparar: una entidad equipo con este valor de miembros y otra sin él.
+        let destino = infra_usuario::pruebas::siembra::sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.miembros = vec![destino.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&esperado)
+            .await
+            .unwrap();
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroEquipo {
+                    responsable_id: None,
+                    miembros: Some(destino.id),
                 },
             )
             .await
@@ -2179,6 +2394,7 @@ pub struct DtoEquipo {
     pub id: Uuid,
     pub nombre: String,
     pub responsable_id: Uuid,
+    pub miembros: Vec<Uuid>,
 }
 
 impl DtoEquipo {
@@ -2187,6 +2403,7 @@ impl DtoEquipo {
             id: entidad.id.valor(),
             nombre: entidad.nombre.clone(),
             responsable_id: entidad.responsable_id.valor(),
+            miembros: entidad.miembros.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -2196,6 +2413,7 @@ impl DtoEquipo {
 pub struct PeticionCrearEquipo {
     pub nombre: String,
     pub responsable_id: Uuid,
+    pub miembros: Vec<Uuid>,
 }
 
 /// Una página de Equipos: `total` es el recuento completo y `limite`, el que aplicó
@@ -2229,6 +2447,7 @@ impl DtoPaginaEquipo {
 pub struct PeticionActualizarEquipo {
     pub nombre: String,
     pub responsable_id: Uuid,
+    pub miembros: Vec<Uuid>,
 }
 
 === contextos/equipo/rest/src/errores.rs ===
@@ -2546,6 +2765,12 @@ impl ApiEquipo {
                 actor: auth.0,
                 nombre: cuerpo.nombre.clone(),
                 responsable_id: IdUsuario::from_uuid(cuerpo.responsable_id),
+                miembros: cuerpo
+                    .miembros
+                    .iter()
+                    .copied()
+                    .map(IdUsuario::from_uuid)
+                    .collect(),
             })
             .await
         {
@@ -2587,6 +2812,7 @@ impl ApiEquipo {
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
         #[oai(name = "responsableId")] responsable_id: Query<Option<Uuid>>,
+        #[oai(name = "miembros")] miembros: Query<Option<Uuid>>,
     ) -> RespuestaListarEquipos {
         match self
             .listar_equipos
@@ -2594,6 +2820,7 @@ impl ApiEquipo {
                 actor: auth.0,
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
                 responsable_id: responsable_id.0.map(IdUsuario::from_uuid),
+                miembros: miembros.0.map(IdUsuario::from_uuid),
             })
             .await
         {
@@ -2621,6 +2848,12 @@ impl ApiEquipo {
                 id: IdEquipo::from_uuid(id.0),
                 nombre: cuerpo.nombre.clone(),
                 responsable_id: IdUsuario::from_uuid(cuerpo.responsable_id),
+                miembros: cuerpo
+                    .miembros
+                    .iter()
+                    .copied()
+                    .map(IdUsuario::from_uuid)
+                    .collect(),
             })
             .await
         {
@@ -2726,6 +2959,7 @@ mod tests {
         PeticionCrearEquipo {
             nombre: "example".to_string(),
             responsable_id: Uuid::new_v4(),
+            miembros: vec![],
         }
     }
 
@@ -2733,6 +2967,7 @@ mod tests {
         PeticionActualizarEquipo {
             nombre: "example".to_string(),
             responsable_id: Uuid::new_v4(),
+            miembros: vec![],
         }
     }
 
@@ -2809,6 +3044,35 @@ mod tests {
             .object()
             .get("codigo")
             .assert_string("equipo.validacion.responsable_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_miembros() {
+        // Preparar: en la base de datos no hay Usuario con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorEquipo::Validacion(
+                "miembros_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/equipos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("equipo.validacion.miembros_no_encontrado");
     }
 
     #[tokio::test]
@@ -2901,6 +3165,28 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get(format!("/equipos?responsableId={responsable_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_miembros_al_caso_de_uso() {
+        // Preparar
+        let miembros = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.miembros == Some(IdUsuario::from_uuid(miembros)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/equipos?miembros={miembros}"))
             .send()
             .await;
 
@@ -7442,6 +7728,14 @@ CREATE TABLE equipos (
 
 CREATE INDEX equipos_responsable_id_idx ON equipos (responsable_id);
 
+CREATE TABLE equipos_miembros (
+    equipo_id UUID NOT NULL CONSTRAINT equipos_miembros_equipo_id_fkey REFERENCES equipos (id),
+    usuario_id UUID NOT NULL CONSTRAINT equipos_miembros_usuario_id_fkey REFERENCES usuarios (id),
+    PRIMARY KEY (equipo_id, usuario_id)
+);
+
+CREATE INDEX equipos_miembros_usuario_id_idx ON equipos_miembros (usuario_id);
+
 === migraciones/<version>_crear_tabla_jugador.sql ===
 -- Migración de Puerto: crear_tabla_jugador
 -- Ejecuta `make sqlx/prepare` después de editar este fichero.
@@ -7763,6 +8057,11 @@ tipo = "String"
 [[entidad.campos]]
 nombre = "responsable_id"
 tipo = "Uuid"
+referencia = "Usuario"
+
+[[entidad.campos]]
+nombre = "miembros"
+tipo = "Vec<Uuid>"
 referencia = "Usuario"
 
 [[entidad]]

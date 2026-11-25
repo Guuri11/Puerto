@@ -327,6 +327,10 @@ aplicacion_saludo = { path = "contextos/saludo/aplicacion" }
 infra_saludo = { path = "contextos/saludo/infraestructura" }
 rest_saludo = { path = "contextos/saludo/rest" }
 migrador = { path = "migrador" }
+dominio_etiqueta = { path = "contextos/etiqueta/dominio" }
+aplicacion_etiqueta = { path = "contextos/etiqueta/aplicacion" }
+infra_etiqueta = { path = "contextos/etiqueta/infraestructura" }
+rest_etiqueta = { path = "contextos/etiqueta/rest" }
 dominio_cliente = { path = "contextos/cliente/dominio" }
 aplicacion_cliente = { path = "contextos/cliente/aplicacion" }
 infra_cliente = { path = "contextos/cliente/infraestructura" }
@@ -5497,6 +5501,2047 @@ mod tests {
     }
 }
 
+=== contextos/etiqueta/aplicacion/Cargo.toml ===
+[package]
+name = "aplicacion_etiqueta"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_etiqueta = { workspace = true }
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall", "dominio_etiqueta/pruebas"]
+
+[dev-dependencies]
+dominio_etiqueta = { workspace = true, features = ["pruebas"] }
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/etiqueta/aplicacion/src/actualizar_etiqueta.rs ===
+use async_trait::async_trait;
+use dominio_etiqueta::errores::ErrorEtiqueta;
+use dominio_etiqueta::modelo::{Etiqueta, IdEtiqueta, PropsEtiqueta};
+use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsActualizarEtiqueta {
+    pub id: IdEtiqueta,
+    pub nombre: String,
+}
+
+#[async_trait]
+pub trait ActualizarEtiqueta: Send + Sync {
+    async fn ejecutar(&self, params: ParamsActualizarEtiqueta) -> Result<Etiqueta, ErrorEtiqueta>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarEtiqueta {}
+
+        #[async_trait]
+        impl ActualizarEtiqueta for ActualizarEtiqueta {
+            async fn ejecutar(&self, params: ParamsActualizarEtiqueta) -> Result<Etiqueta, ErrorEtiqueta>;
+        }
+    }
+}
+
+pub struct ActualizarEtiquetaImpl {
+    pub repositorio: Arc<dyn RepositorioEtiqueta>,
+}
+
+#[async_trait]
+impl ActualizarEtiqueta for ActualizarEtiquetaImpl {
+    #[tracing::instrument(name = "actualizar_etiqueta", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsActualizarEtiqueta) -> Result<Etiqueta, ErrorEtiqueta> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorEtiqueta::NoEncontrado)?;
+        entidad.actualizar(PropsEtiqueta {
+            nombre: params.nombre,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_etiqueta::{
+        modelo::IdEtiqueta, pruebas::madres::MadreEtiqueta,
+        repositorio::dobles::MockRepositorioEtiqueta,
+    };
+
+    #[tokio::test]
+    async fn deberia_actualizar_etiqueta_cuando_los_parametros_son_validos() {
+        // Preparar
+        let props = MadreEtiqueta::new().construir_props();
+        let mut entidad = MadreEtiqueta::aleatorio();
+        // Lo que estaba guardado, distinto de lo que trae la actualización.
+        entidad.nombre = "original".to_string();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = ActualizarEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEtiqueta {
+                id: id_entidad,
+                nombre: props.nombre,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap().nombre,
+            MadreEtiqueta::new().construir_props().nombre
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_etiqueta_no_existe() {
+        // Preparar
+        let props = MadreEtiqueta::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = ActualizarEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEtiqueta {
+                id: IdEtiqueta::generar(),
+                nombre: props.nombre,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "etiqueta.no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_nombre_es_una_cadena_vacia() {
+        // Preparar
+        let entidad = MadreEtiqueta::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = ActualizarEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEtiqueta {
+                id: id_entidad,
+                nombre: "".to_string(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "etiqueta.validacion.nombre_vacio"
+        );
+    }
+}
+
+=== contextos/etiqueta/aplicacion/src/borrar_etiqueta.rs ===
+use async_trait::async_trait;
+use dominio_etiqueta::errores::ErrorEtiqueta;
+use dominio_etiqueta::modelo::IdEtiqueta;
+use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsBorrarEtiqueta {
+    pub id: IdEtiqueta,
+}
+
+#[async_trait]
+pub trait BorrarEtiqueta: Send + Sync {
+    async fn ejecutar(&self, params: ParamsBorrarEtiqueta) -> Result<(), ErrorEtiqueta>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub BorrarEtiqueta {}
+
+        #[async_trait]
+        impl BorrarEtiqueta for BorrarEtiqueta {
+            async fn ejecutar(&self, params: ParamsBorrarEtiqueta) -> Result<(), ErrorEtiqueta>;
+        }
+    }
+}
+
+pub struct BorrarEtiquetaImpl {
+    pub repositorio: Arc<dyn RepositorioEtiqueta>,
+}
+
+#[async_trait]
+impl BorrarEtiqueta for BorrarEtiquetaImpl {
+    #[tracing::instrument(name = "borrar_etiqueta", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsBorrarEtiqueta) -> Result<(), ErrorEtiqueta> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorEtiqueta::NoEncontrado)?;
+        entidad.borrar();
+        self.repositorio.guardar(&entidad).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_etiqueta::{
+        modelo::IdEtiqueta, pruebas::madres::MadreEtiqueta,
+        repositorio::dobles::MockRepositorioEtiqueta,
+    };
+
+    #[tokio::test]
+    async fn deberia_hacer_borrado_logico_de_etiqueta_cuando_el_id_existe() {
+        let entidad = MadreEtiqueta::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = BorrarEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarEtiqueta { id: id_entidad })
+            .await;
+
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_etiqueta_no_existe() {
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = BorrarEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarEtiqueta {
+                id: IdEtiqueta::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "etiqueta.no_encontrado");
+    }
+}
+
+=== contextos/etiqueta/aplicacion/src/crear_etiqueta.rs ===
+use async_trait::async_trait;
+use dominio_etiqueta::errores::ErrorEtiqueta;
+use dominio_etiqueta::modelo::{Etiqueta, PropsEtiqueta};
+use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsCrearEtiqueta {
+    pub nombre: String,
+}
+
+#[async_trait]
+pub trait CrearEtiqueta: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCrearEtiqueta) -> Result<Etiqueta, ErrorEtiqueta>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CrearEtiqueta {}
+
+        #[async_trait]
+        impl CrearEtiqueta for CrearEtiqueta {
+            async fn ejecutar(&self, params: ParamsCrearEtiqueta) -> Result<Etiqueta, ErrorEtiqueta>;
+        }
+    }
+}
+
+pub struct CrearEtiquetaImpl {
+    pub repositorio: Arc<dyn RepositorioEtiqueta>,
+}
+
+#[async_trait]
+impl CrearEtiqueta for CrearEtiquetaImpl {
+    #[tracing::instrument(name = "crear_etiqueta", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCrearEtiqueta) -> Result<Etiqueta, ErrorEtiqueta> {
+        let entidad = Etiqueta::new(PropsEtiqueta {
+            nombre: params.nombre,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_etiqueta::pruebas::madres::MadreEtiqueta;
+    use dominio_etiqueta::repositorio::dobles::MockRepositorioEtiqueta;
+    use puerto_nucleo::ErrorRepositorio;
+
+    #[tokio::test]
+    async fn deberia_crear_etiqueta_cuando_el_nombre_es_valido() {
+        // Preparar
+        let props = MadreEtiqueta::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = CrearEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEtiqueta {
+                nombre: props.nombre,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+        assert_eq!(
+            resultado.unwrap().nombre,
+            MadreEtiqueta::new().construir_props().nombre
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_duplicado_cuando_el_almacen_rechaza_un_duplicado() {
+        // Preparar
+        let props = MadreEtiqueta::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::Duplicado));
+        let caso_de_uso = CrearEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEtiqueta {
+                nombre: props.nombre,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "etiqueta.duplicado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_nombre_es_una_cadena_vacia() {
+        // Preparar
+        let repositorio_doble = MockRepositorioEtiqueta::new();
+        let caso_de_uso = CrearEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEtiqueta {
+                nombre: "".to_string(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "etiqueta.validacion.nombre_vacio"
+        );
+    }
+}
+
+=== contextos/etiqueta/aplicacion/src/lib.rs ===
+pub mod actualizar_etiqueta;
+pub mod borrar_etiqueta;
+pub mod crear_etiqueta;
+pub mod listar_etiquetas;
+pub mod obtener_etiqueta;
+
+=== contextos/etiqueta/aplicacion/src/listar_etiquetas.rs ===
+use async_trait::async_trait;
+use dominio_etiqueta::errores::ErrorEtiqueta;
+use dominio_etiqueta::modelo::Etiqueta;
+use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarEtiquetas {
+    pub pagina: PeticionPagina,
+}
+
+#[async_trait]
+pub trait ListarEtiquetas: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsListarEtiquetas,
+    ) -> Result<Pagina<Etiqueta>, ErrorEtiqueta>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarEtiquetas {}
+
+        #[async_trait]
+        impl ListarEtiquetas for ListarEtiquetas {
+            async fn ejecutar(&self, params: ParamsListarEtiquetas) -> Result<Pagina<Etiqueta>, ErrorEtiqueta>;
+        }
+    }
+}
+
+pub struct ListarEtiquetasImpl {
+    pub repositorio: Arc<dyn RepositorioEtiqueta>,
+}
+
+#[async_trait]
+impl ListarEtiquetas for ListarEtiquetasImpl {
+    #[tracing::instrument(name = "listar_etiquetas", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarEtiquetas,
+    ) -> Result<Pagina<Etiqueta>, ErrorEtiqueta> {
+        self.repositorio
+            .buscar_todos(params.pagina)
+            .await
+            .map_err(ErrorEtiqueta::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_etiqueta::{
+        pruebas::madres::MadreEtiqueta, repositorio::dobles::MockRepositorioEtiqueta,
+    };
+    use puerto_nucleo::PeticionPagina;
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_etiquetas() {
+        let entidades = MadreEtiqueta::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+        let caso_de_uso = ListarEtiquetasImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEtiquetas {
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert_eq!(pagina.elementos.len(), 2);
+        assert_eq!(pagina.total, 2);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_etiquetas() {
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = ListarEtiquetasImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEtiquetas {
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert!(pagina.elementos.is_empty());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = ListarEtiquetasImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEtiquetas {
+                pagina: PeticionPagina::new(Some(5), Some(10)),
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+}
+
+=== contextos/etiqueta/aplicacion/src/obtener_etiqueta.rs ===
+use async_trait::async_trait;
+use dominio_etiqueta::errores::ErrorEtiqueta;
+use dominio_etiqueta::modelo::{Etiqueta, IdEtiqueta};
+use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsObtenerEtiqueta {
+    pub id: IdEtiqueta,
+}
+
+#[async_trait]
+pub trait ObtenerEtiqueta: Send + Sync {
+    async fn ejecutar(&self, params: ParamsObtenerEtiqueta) -> Result<Etiqueta, ErrorEtiqueta>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ObtenerEtiqueta {}
+
+        #[async_trait]
+        impl ObtenerEtiqueta for ObtenerEtiqueta {
+            async fn ejecutar(&self, params: ParamsObtenerEtiqueta) -> Result<Etiqueta, ErrorEtiqueta>;
+        }
+    }
+}
+
+pub struct ObtenerEtiquetaImpl {
+    pub repositorio: Arc<dyn RepositorioEtiqueta>,
+}
+
+#[async_trait]
+impl ObtenerEtiqueta for ObtenerEtiquetaImpl {
+    #[tracing::instrument(name = "obtener_etiqueta", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsObtenerEtiqueta) -> Result<Etiqueta, ErrorEtiqueta> {
+        self.repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorEtiqueta::NoEncontrado)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_etiqueta::{
+        modelo::IdEtiqueta, pruebas::madres::MadreEtiqueta,
+        repositorio::dobles::MockRepositorioEtiqueta,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+
+    #[tokio::test]
+    async fn deberia_devolver_etiqueta_cuando_el_id_existe() {
+        let entidad = MadreEtiqueta::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = ObtenerEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEtiqueta { id: id_entidad })
+            .await;
+
+        assert_eq!(resultado.unwrap().id, id_entidad);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = ObtenerEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEtiqueta {
+                id: IdEtiqueta::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "etiqueta.no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
+        let mut repositorio_doble = MockRepositorioEtiqueta::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = ObtenerEtiquetaImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEtiqueta {
+                id: IdEtiqueta::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "etiqueta.repositorio");
+    }
+}
+
+=== contextos/etiqueta/dominio/Cargo.toml ===
+[package]
+name = "dominio_etiqueta"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles (`mock!`) y la madre de objetos, para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/etiqueta/dominio/src/errores.rs ===
+use puerto_nucleo::ErrorRepositorio;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorEtiqueta {
+    #[error("etiqueta.validacion.{0}")]
+    Validacion(String),
+    #[error("etiqueta.no_encontrado")]
+    NoEncontrado,
+    #[error("etiqueta.duplicado")]
+    Duplicado,
+    #[error("etiqueta.repositorio")]
+    Repositorio,
+    #[error("etiqueta.desconocido")]
+    Desconocido,
+}
+
+impl From<ErrorRepositorio> for ErrorEtiqueta {
+    /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
+    /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
+    /// hasta que tenga aquí un significado.
+    fn from(err: ErrorRepositorio) -> Self {
+        match err {
+            ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
+            _ => Self::Repositorio,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
+        let err = ErrorEtiqueta::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "etiqueta.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
+        let err = ErrorEtiqueta::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "etiqueta.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
+        let err = ErrorEtiqueta::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "etiqueta.repositorio");
+    }
+}
+
+=== contextos/etiqueta/dominio/src/lib.rs ===
+pub mod errores;
+pub mod modelo;
+pub mod repositorio;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod madres;
+}
+
+=== contextos/etiqueta/dominio/src/modelo.rs ===
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use crate::errores::ErrorEtiqueta;
+
+/// El id de cada `Etiqueta`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdEtiqueta(Uuid);
+
+impl IdEtiqueta {
+    /// Un id nuevo y aleatorio — para una entidad que se está creando.
+    pub fn generar() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Un id leído de fuera (un parámetro de ruta, una fila) — sin validar: cualquier `Uuid` es un
+    /// id.
+    pub fn from_uuid(valor: Uuid) -> Self {
+        Self(valor)
+    }
+
+    pub fn valor(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for IdEtiqueta {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PropsEtiqueta {
+    pub nombre: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Etiqueta {
+    pub id: IdEtiqueta,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub nombre: String,
+}
+
+impl Etiqueta {
+    pub fn new(props: PropsEtiqueta) -> Result<Self, ErrorEtiqueta> {
+        Self::validar(&props)?;
+        let ahora = chrono::Utc::now();
+        Ok(Self {
+            id: IdEtiqueta::generar(),
+            creado_en: ahora,
+            actualizado_en: ahora,
+            borrado: false,
+            borrado_en: None,
+            nombre: props.nombre,
+        })
+    }
+
+    /// Cambia los campos propios, con las mismas reglas que `new`.
+    pub fn actualizar(&mut self, props: PropsEtiqueta) -> Result<(), ErrorEtiqueta> {
+        Self::validar(&props)?;
+        self.nombre = props.nombre;
+        self.actualizado_en = chrono::Utc::now();
+        Ok(())
+    }
+
+    /// El borrado lógico: la fila se queda, marcada como borrada.
+    pub fn borrar(&mut self) {
+        let ahora = chrono::Utc::now();
+        self.borrado = true;
+        self.borrado_en = Some(ahora);
+        self.actualizado_en = ahora;
+    }
+
+    pub fn from_repositorio(datos: Etiqueta) -> Self {
+        datos
+    }
+
+    /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
+    /// se escribe solo aquí.
+    fn validar(props: &PropsEtiqueta) -> Result<(), ErrorEtiqueta> {
+        if props.nombre.trim().is_empty() {
+            return Err(ErrorEtiqueta::Validacion("nombre_vacio".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreEtiqueta;
+
+    #[test]
+    fn deberia_crear_etiqueta_cuando_el_nombre_es_valido() {
+        let resultado = Etiqueta::new(MadreEtiqueta::new().construir_props());
+        assert_eq!(
+            resultado.unwrap().nombre,
+            MadreEtiqueta::new().construir_props().nombre
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_etiqueta_cuando_nombre_es_una_cadena_vacia() {
+        let resultado = Etiqueta::new(MadreEtiqueta::new().con_nombre_vacio().construir_props());
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "etiqueta.validacion.nombre_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_etiqueta_cuando_nombre_solo_tiene_espacios() {
+        let resultado = Etiqueta::new(MadreEtiqueta::new().con_nombre("   ").construir_props());
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn deberia_rechazar_actualizar_etiqueta_cuando_nombre_es_una_cadena_vacia() {
+        let mut entidad = MadreEtiqueta::aleatorio();
+        let resultado =
+            entidad.actualizar(MadreEtiqueta::new().con_nombre_vacio().construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "etiqueta.validacion.nombre_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_marcar_etiqueta_como_borrado_cuando_se_borra() {
+        // Preparar
+        let mut entidad = MadreEtiqueta::aleatorio();
+
+        // Actuar
+        entidad.borrar();
+
+        // Comprobar
+        assert!(entidad.borrado);
+        assert!(entidad.borrado_en.is_some());
+    }
+}
+
+=== contextos/etiqueta/dominio/src/pruebas/madres.rs ===
+use crate::modelo::Etiqueta;
+use crate::modelo::PropsEtiqueta;
+
+pub struct MadreEtiqueta {
+    nombre: Option<String>,
+}
+
+impl MadreEtiqueta {
+    pub fn new() -> Self {
+        Self { nombre: None }
+    }
+
+    pub fn con_nombre(mut self, nombre: &str) -> Self {
+        self.nombre = Some(nombre.to_string());
+        self
+    }
+
+    pub fn con_nombre_vacio(mut self) -> Self {
+        self.nombre = Some(String::new());
+        self
+    }
+
+    pub fn construir(self) -> Etiqueta {
+        Etiqueta::new(PropsEtiqueta {
+            nombre: self.nombre.unwrap_or_else(|| "example".to_string()),
+        })
+        .expect("MadreEtiqueta: Etiqueta::new rechazó los props")
+    }
+
+    pub fn construir_props(self) -> PropsEtiqueta {
+        PropsEtiqueta {
+            nombre: self.nombre.unwrap_or_else(|| "example".to_string()),
+        }
+    }
+
+    pub fn aleatorio() -> Etiqueta {
+        Self::new().construir()
+    }
+
+    pub fn aleatorios(n: usize) -> Vec<Etiqueta> {
+        (0..n).map(|_| Self::aleatorio()).collect()
+    }
+}
+
+impl Default for MadreEtiqueta {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+=== contextos/etiqueta/dominio/src/repositorio.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{Etiqueta, IdEtiqueta};
+
+#[async_trait]
+pub trait RepositorioEtiqueta: Send + Sync {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Etiqueta>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdEtiqueta) -> Result<Option<Etiqueta>, ErrorRepositorio>;
+    async fn guardar(&self, entidad: &Etiqueta) -> Result<(), ErrorRepositorio>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioEtiqueta {}
+
+        #[async_trait]
+        impl RepositorioEtiqueta for RepositorioEtiqueta {
+            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Etiqueta>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdEtiqueta) -> Result<Option<Etiqueta>, ErrorRepositorio>;
+            async fn guardar(&self, entidad: &Etiqueta) -> Result<(), ErrorRepositorio>;
+        }
+    }
+}
+
+=== contextos/etiqueta/infraestructura/Cargo.toml ===
+[package]
+name = "infra_etiqueta"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_etiqueta = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-sqlx = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[features]
+# Las funciones de siembra de los tests de Postgres (`pruebas::siembra`), para los tests de los
+# contextos que referencian a este (ADR-0023 § 5 de Puerto).
+pruebas = ["dominio_etiqueta/pruebas"]
+
+[dev-dependencies]
+dominio_etiqueta = { workspace = true, features = ["pruebas"] }
+migrador = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/etiqueta/infraestructura/src/fila.rs ===
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use dominio_etiqueta::{
+    errores::ErrorEtiqueta,
+    modelo::{Etiqueta, IdEtiqueta},
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct FilaEtiqueta {
+    pub id: Uuid,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub nombre: String,
+}
+
+impl TryFrom<FilaEtiqueta> for Etiqueta {
+    type Error = ErrorEtiqueta;
+
+    fn try_from(fila: FilaEtiqueta) -> Result<Self, Self::Error> {
+        Ok(Self::from_repositorio(Etiqueta {
+            id: IdEtiqueta::from_uuid(fila.id),
+            creado_en: fila.creado_en,
+            actualizado_en: fila.actualizado_en,
+            borrado: fila.borrado,
+            borrado_en: fila.borrado_en,
+            nombre: fila.nombre,
+        }))
+    }
+}
+
+impl From<&Etiqueta> for FilaEtiqueta {
+    fn from(entidad: &Etiqueta) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            creado_en: entidad.creado_en,
+            actualizado_en: entidad.actualizado_en,
+            borrado: entidad.borrado,
+            borrado_en: entidad.borrado_en,
+            nombre: entidad.nombre.clone(),
+        }
+    }
+}
+
+=== contextos/etiqueta/infraestructura/src/lib.rs ===
+pub mod fila;
+pub mod repositorio;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod siembra;
+}
+
+=== contextos/etiqueta/infraestructura/src/pruebas/siembra.rs ===
+//! Las filas que necesitan los tests de Postgres —una entidad etiqueta válida y otra guardada—,
+//! para los tests de este crate y para los de los contextos que la referencian (ADR-0023 § 5 de
+//! Puerto).
+use dominio_etiqueta::modelo::Etiqueta;
+use dominio_etiqueta::pruebas::madres::MadreEtiqueta;
+use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+use sqlx::PgPool;
+
+use crate::repositorio::RepositorioEtiquetaPostgres;
+
+/// Una entidad etiqueta válida, sin guardar, con los valores de la madre.
+pub fn construir() -> Etiqueta {
+    MadreEtiqueta::aleatorio()
+}
+
+/// Una entidad etiqueta guardada.
+pub async fn sembrar(pool: &PgPool) -> Etiqueta {
+    let entidad = construir();
+    RepositorioEtiquetaPostgres::new(pool.clone())
+        .guardar(&entidad)
+        .await
+        .unwrap();
+    entidad
+}
+
+=== contextos/etiqueta/infraestructura/src/repositorio.rs ===
+use async_trait::async_trait;
+use sqlx::PgPool;
+
+use dominio_etiqueta::{
+    modelo::{Etiqueta, IdEtiqueta},
+    repositorio::RepositorioEtiqueta,
+};
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+use puerto_sqlx::mapear_error_sqlx;
+
+use crate::fila::FilaEtiqueta;
+
+pub struct RepositorioEtiquetaPostgres {
+    pub pool: PgPool,
+}
+
+impl RepositorioEtiquetaPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// Una fila como entidad del dominio. Una fila que el dominio rechaza es un dato guardado que se ha
+/// estropeado, no culpa de quien llama: va al log con el motivo del dominio y se devuelve como
+/// `DatosInvalidos`.
+fn to_dominio(fila: FilaEtiqueta) -> Result<Etiqueta, ErrorRepositorio> {
+    Etiqueta::try_from(fila).map_err(|e| {
+        tracing::error!(error = %e, "la fila guardada no es una entidad etiqueta válida");
+        ErrorRepositorio::DatosInvalidos
+    })
+}
+
+#[async_trait]
+impl RepositorioEtiqueta for RepositorioEtiquetaPostgres {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Etiqueta>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        let filas = sqlx::query_as!(
+            FilaEtiqueta,
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, nombre
+             FROM etiquetas WHERE borrado = false
+             ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
+            i64::from(pagina.limite()),
+            i64::from(pagina.desplazamiento())
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_todos falló");
+            mapear_error_sqlx(&e)
+        })?;
+        let total = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "total!" FROM etiquetas WHERE borrado = false"#
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "falló el COUNT de buscar_todos");
+            mapear_error_sqlx(&e)
+        })?;
+
+        let elementos = filas
+            .into_iter()
+            .map(to_dominio)
+            .collect::<Result<Vec<_>, _>>()?;
+        // COUNT(*) nunca es negativo.
+        let total = u64::try_from(total).unwrap_or_default();
+        Ok(Pagina::new(elementos, total, pagina))
+    }
+
+    async fn buscar_por_id(&self, id: IdEtiqueta) -> Result<Option<Etiqueta>, ErrorRepositorio> {
+        tracing::debug!(%id, "buscar_por_id");
+        let fila = sqlx::query_as!(
+            FilaEtiqueta,
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, nombre
+             FROM etiquetas WHERE id = $1 AND borrado = false",
+            id.valor()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_por_id falló");
+            mapear_error_sqlx(&e)
+        })?;
+
+        fila.map(to_dominio).transpose()
+    }
+
+    async fn guardar(&self, entidad: &Etiqueta) -> Result<(), ErrorRepositorio> {
+        tracing::debug!(id = %entidad.id, "guardar");
+        let db = FilaEtiqueta::from(entidad);
+        sqlx::query!(
+            "INSERT INTO etiquetas (id, creado_en, actualizado_en, borrado, borrado_en, nombre)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (id) DO UPDATE
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, nombre = $6",
+            db.id,
+            db.creado_en,
+            db.actualizado_en,
+            db.borrado,
+            db.borrado_en,
+            db.nombre,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|e| {
+            let error = mapear_error_sqlx(&e);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        })?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pruebas_integracion {
+    use super::*;
+    use crate::pruebas::siembra::sembrar;
+
+    fn repositorio_de_prueba(pool: PgPool) -> RepositorioEtiquetaPostgres {
+        RepositorioEtiquetaPostgres::new(pool)
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_guardar_y_recuperar_por_id(pool: PgPool) {
+        // Preparar
+        let entidad = sembrar(&pool).await;
+
+        // Actuar
+        let encontrado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(encontrado.id, entidad.id);
+        assert_eq!(encontrado.nombre, entidad.nombre);
+        assert!(!encontrado.borrado);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_devolver_none_cuando_el_id_no_existe(pool: PgPool) {
+        // Actuar
+        let resultado = repositorio_de_prueba(pool)
+            .buscar_por_id(IdEtiqueta::generar())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert!(resultado.is_none());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_actualizar_la_entidad_al_guardar_un_id_existente(pool: PgPool) {
+        // Preparar
+        let mut entidad = sembrar(&pool).await;
+        entidad.nombre = "updated".to_string();
+        entidad.actualizado_en = chrono::Utc::now();
+
+        // Actuar
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Comprobar
+        let encontrado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(encontrado.nombre, "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_etiquetas_sin_las_filas_borradas(pool: PgPool) {
+        // Preparar
+        sembrar(&pool).await;
+        let mut borrado = sembrar(&pool).await;
+        borrado.borrado = true;
+        borrado.borrado_en = Some(borrado.actualizado_en);
+        repositorio_de_prueba(pool.clone())
+            .guardar(&borrado)
+            .await
+            .unwrap();
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(PeticionPagina::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor(pool: PgPool) {
+        // Preparar
+        for _ in 0..3 {
+            sembrar(&pool).await;
+        }
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(PeticionPagina::new(Some(2), Some(2)))
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 3);
+        assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+}
+
+=== contextos/etiqueta/rest/Cargo.toml ===
+[package]
+name = "rest_etiqueta"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_etiqueta = { workspace = true }
+dominio_etiqueta = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+aplicacion_etiqueta = { workspace = true, features = ["pruebas"] }
+dominio_etiqueta = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
+tokio = { workspace = true }
+
+=== contextos/etiqueta/rest/src/dto.rs ===
+use dominio_etiqueta::modelo::Etiqueta;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoEtiqueta {
+    pub id: Uuid,
+    pub nombre: String,
+}
+
+impl DtoEtiqueta {
+    pub fn from_dominio(entidad: &Etiqueta) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            nombre: entidad.nombre.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionCrearEtiqueta {
+    pub nombre: String,
+}
+
+/// Una página de Etiquetas: `total` es el recuento completo y `limite`, el que aplicó
+/// la API.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaEtiqueta {
+    pub elementos: Vec<DtoEtiqueta>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaEtiqueta {
+    pub fn from_dominio(pagina: &Pagina<Etiqueta>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoEtiqueta::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionActualizarEtiqueta {
+    pub nombre: String,
+}
+
+=== contextos/etiqueta/rest/src/errores.rs ===
+use dominio_etiqueta::errores::ErrorEtiqueta;
+use poem::http::StatusCode;
+use poem_openapi::payload::Json;
+use puerto_web::RespuestaError;
+
+/// Un error de etiqueta como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
+/// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
+/// una variante de error nueva no compila hasta que tiene un estado.
+pub fn a_respuesta_error(err: ErrorEtiqueta) -> (StatusCode, Json<RespuestaError>) {
+    let status = match &err {
+        ErrorEtiqueta::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorEtiqueta::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorEtiqueta::Duplicado => StatusCode::CONFLICT,
+        ErrorEtiqueta::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorEtiqueta::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(RespuestaError::from_codigo(err.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_mapear_validacion_a_422_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorEtiqueta::Validacion("nombre_vacio".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cuerpo.codigo, "etiqueta.validacion.nombre_vacio");
+    }
+
+    #[test]
+    fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEtiqueta::NoEncontrado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "etiqueta.no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_duplicado_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEtiqueta::Duplicado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "etiqueta.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_repositorio_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEtiqueta::Repositorio);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "etiqueta.repositorio");
+    }
+
+    #[test]
+    fn deberia_mapear_desconocido_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEtiqueta::Desconocido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "etiqueta.desconocido");
+    }
+}
+
+=== contextos/etiqueta/rest/src/lib.rs ===
+pub mod dto;
+pub mod errores;
+pub mod respuestas;
+pub mod rutas;
+
+=== contextos/etiqueta/rest/src/respuestas.rs ===
+// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
+// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
+// en un `Box` solo añadiría una reserva de memoria.
+#![allow(clippy::large_enum_variant)]
+
+use poem::http::StatusCode;
+use poem_openapi::{ApiResponse, payload::Json};
+use puerto_web::RespuestaError;
+
+use crate::dto::{DtoEtiqueta, DtoPaginaEtiqueta};
+
+#[derive(ApiResponse)]
+pub enum RespuestaCrearEtiqueta {
+    #[oai(status = 201)]
+    Creado(Json<DtoEtiqueta>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaCrearEtiqueta {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaObtenerEtiqueta {
+    #[oai(status = 200)]
+    Ok(Json<DtoEtiqueta>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaObtenerEtiqueta {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaListarEtiquetas {
+    #[oai(status = 200)]
+    Ok(Json<DtoPaginaEtiqueta>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaListarEtiquetas {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaActualizarEtiqueta {
+    #[oai(status = 200)]
+    Ok(Json<DtoEtiqueta>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaActualizarEtiqueta {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaBorrarEtiqueta {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaBorrarEtiqueta {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+=== contextos/etiqueta/rest/src/rutas.rs ===
+use std::sync::Arc;
+
+use aplicacion_etiqueta::{
+    actualizar_etiqueta::{ActualizarEtiqueta, ParamsActualizarEtiqueta},
+    borrar_etiqueta::{BorrarEtiqueta, ParamsBorrarEtiqueta},
+    crear_etiqueta::{CrearEtiqueta, ParamsCrearEtiqueta},
+    listar_etiquetas::{ListarEtiquetas, ParamsListarEtiquetas},
+    obtener_etiqueta::{ObtenerEtiqueta, ParamsObtenerEtiqueta},
+};
+use dominio_etiqueta::modelo::IdEtiqueta;
+use poem_openapi::{
+    OpenApi, Tags,
+    param::{Path, Query},
+    payload::Json,
+};
+use puerto_nucleo::PeticionPagina;
+use uuid::Uuid;
+
+use crate::dto::{
+    DtoEtiqueta, DtoPaginaEtiqueta, PeticionActualizarEtiqueta, PeticionCrearEtiqueta,
+};
+use crate::errores::a_respuesta_error;
+use crate::respuestas::{
+    RespuestaActualizarEtiqueta, RespuestaBorrarEtiqueta, RespuestaCrearEtiqueta,
+    RespuestaListarEtiquetas, RespuestaObtenerEtiqueta,
+};
+
+#[derive(Tags)]
+enum ApiTags {
+    Etiqueta,
+}
+
+/// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
+pub struct ApiEtiqueta {
+    pub crear_etiqueta: Arc<dyn CrearEtiqueta>,
+    pub obtener_etiqueta: Arc<dyn ObtenerEtiqueta>,
+    pub listar_etiquetas: Arc<dyn ListarEtiquetas>,
+    pub actualizar_etiqueta: Arc<dyn ActualizarEtiqueta>,
+    pub borrar_etiqueta: Arc<dyn BorrarEtiqueta>,
+}
+
+#[OpenApi]
+impl ApiEtiqueta {
+    /// Crea: Etiqueta
+    #[oai(path = "/etiquetas", method = "post", tag = "ApiTags::Etiqueta")]
+    async fn crear(&self, cuerpo: Json<PeticionCrearEtiqueta>) -> RespuestaCrearEtiqueta {
+        match self
+            .crear_etiqueta
+            .ejecutar(ParamsCrearEtiqueta {
+                nombre: cuerpo.nombre.clone(),
+            })
+            .await
+        {
+            Ok(entidad) => {
+                RespuestaCrearEtiqueta::Creado(Json(DtoEtiqueta::from_dominio(&entidad)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                tracing::warn!(codigo = %error.0.codigo, "crear_etiqueta falló");
+                RespuestaCrearEtiqueta::from_status(status, error)
+            }
+        }
+    }
+
+    /// Obtiene: Etiqueta por id
+    #[oai(path = "/etiquetas/:id", method = "get", tag = "ApiTags::Etiqueta")]
+    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerEtiqueta {
+        match self
+            .obtener_etiqueta
+            .ejecutar(ParamsObtenerEtiqueta {
+                id: IdEtiqueta::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(entidad) => RespuestaObtenerEtiqueta::Ok(Json(DtoEtiqueta::from_dominio(&entidad))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                tracing::warn!(codigo = %error.0.codigo, "obtener_etiqueta falló");
+                RespuestaObtenerEtiqueta::from_status(status, error)
+            }
+        }
+    }
+
+    /// Lista Etiquetas, página a página (el dominio acota `limite`)
+    #[oai(path = "/etiquetas", method = "get", tag = "ApiTags::Etiqueta")]
+    async fn listar(
+        &self,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> RespuestaListarEtiquetas {
+        match self
+            .listar_etiquetas
+            .ejecutar(ParamsListarEtiquetas {
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+            })
+            .await
+        {
+            Ok(pagina) => {
+                RespuestaListarEtiquetas::Ok(Json(DtoPaginaEtiqueta::from_dominio(&pagina)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                tracing::error!(codigo = %error.0.codigo, "listar_etiquetas falló");
+                RespuestaListarEtiquetas::from_status(status, error)
+            }
+        }
+    }
+
+    /// Actualiza: Etiqueta
+    #[oai(path = "/etiquetas/:id", method = "put", tag = "ApiTags::Etiqueta")]
+    async fn actualizar(
+        &self,
+        id: Path<Uuid>,
+        cuerpo: Json<PeticionActualizarEtiqueta>,
+    ) -> RespuestaActualizarEtiqueta {
+        match self
+            .actualizar_etiqueta
+            .ejecutar(ParamsActualizarEtiqueta {
+                id: IdEtiqueta::from_uuid(id.0),
+                nombre: cuerpo.nombre.clone(),
+            })
+            .await
+        {
+            Ok(entidad) => {
+                RespuestaActualizarEtiqueta::Ok(Json(DtoEtiqueta::from_dominio(&entidad)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                tracing::warn!(codigo = %error.0.codigo, "actualizar_etiqueta falló");
+                RespuestaActualizarEtiqueta::from_status(status, error)
+            }
+        }
+    }
+
+    /// Borra: Etiqueta
+    #[oai(path = "/etiquetas/:id", method = "delete", tag = "ApiTags::Etiqueta")]
+    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarEtiqueta {
+        match self
+            .borrar_etiqueta
+            .ejecutar(ParamsBorrarEtiqueta {
+                id: IdEtiqueta::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(()) => RespuestaBorrarEtiqueta::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                tracing::warn!(codigo = %error.0.codigo, "borrar_etiqueta falló");
+                RespuestaBorrarEtiqueta::from_status(status, error)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_etiqueta::{
+        actualizar_etiqueta::dobles::MockActualizarEtiqueta,
+        borrar_etiqueta::dobles::MockBorrarEtiqueta, crear_etiqueta::dobles::MockCrearEtiqueta,
+        listar_etiquetas::dobles::MockListarEtiquetas,
+        obtener_etiqueta::dobles::MockObtenerEtiqueta,
+    };
+    use dominio_etiqueta::errores::ErrorEtiqueta;
+    use dominio_etiqueta::pruebas::madres::MadreEtiqueta;
+    use poem::{Route, http::StatusCode, test::TestClient};
+    use poem_openapi::{OpenApiService, types::ToJSON};
+    use puerto_nucleo::Pagina;
+
+    use super::*;
+
+    /// Un doble por caso de uso. Cada test pone expectativas solo en el que su ruta debe llamar:
+    /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
+    #[derive(Default)]
+    struct Dobles {
+        crear: MockCrearEtiqueta,
+        obtener: MockObtenerEtiqueta,
+        listar: MockListarEtiquetas,
+        actualizar: MockActualizarEtiqueta,
+        borrar: MockBorrarEtiqueta,
+    }
+
+    impl Dobles {
+        fn cliente(self) -> TestClient<Route> {
+            let api = ApiEtiqueta {
+                crear_etiqueta: Arc::new(self.crear),
+                obtener_etiqueta: Arc::new(self.obtener),
+                listar_etiquetas: Arc::new(self.listar),
+                actualizar_etiqueta: Arc::new(self.actualizar),
+                borrar_etiqueta: Arc::new(self.borrar),
+            };
+            TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+        }
+    }
+
+    fn peticion_crear() -> PeticionCrearEtiqueta {
+        PeticionCrearEtiqueta {
+            nombre: "example".to_string(),
+        }
+    }
+
+    fn peticion_actualizar() -> PeticionActualizarEtiqueta {
+        PeticionActualizarEtiqueta {
+            nombre: "example".to_string(),
+        }
+    }
+
+    fn ruta_elemento() -> String {
+        format!("/etiquetas/{}", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_201_cuando_se_crea_etiqueta() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreEtiqueta::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/etiquetas")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_etiqueta_no_supera_la_validacion() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEtiqueta::Validacion("invalid".to_string())));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/etiquetas")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_etiqueta_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreEtiqueta::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_etiqueta_no_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEtiqueta::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_una_pagina_de_etiquetas_cuando_se_listan() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|params| Ok(Pagina::new(MadreEtiqueta::aleatorios(2), 7, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/etiquetas").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let cuerpo = json.value().object();
+        cuerpo.get("elementos").array().assert_len(2);
+        cuerpo.get("total").assert_i64(7);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_limite_y_desplazamiento_al_caso_de_uso() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(|params| params.pagina == PeticionPagina::new(Some(5), Some(10)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get("/etiquetas?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_el_listado_falla_en_el_repositorio() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEtiqueta::Repositorio));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/etiquetas").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_actualiza_etiqueta() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreEtiqueta::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_actualiza_etiqueta_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEtiqueta::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_borra_etiqueta() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles.borrar.expect_ejecutar().returning(|_| Ok(()));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_borra_etiqueta_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEtiqueta::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+}
+
 === contextos/pedido/aplicacion/Cargo.toml ===
 [package]
 name = "aplicacion_pedido"
@@ -5507,6 +7552,7 @@ edition = "2024"
 dominio_pedido = { workspace = true }
 puerto-nucleo = { workspace = true }
 dominio_cliente = { workspace = true }
+dominio_etiqueta = { workspace = true }
 async-trait = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
@@ -5526,6 +7572,7 @@ tokio = { workspace = true }
 === contextos/pedido/aplicacion/src/actualizar_pedido.rs ===
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 use dominio_pedido::errores::ErrorPedido;
 use dominio_pedido::modelo::{IdPedido, Pedido, PropsPedido};
 use dominio_pedido::repositorio::RepositorioPedido;
@@ -5538,6 +7585,8 @@ pub struct ParamsActualizarPedido {
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
     pub origen_id: Option<IdPedido>,
+    pub etiquetas: Vec<IdEtiqueta>,
+    pub relacionados: Vec<IdPedido>,
 }
 
 #[async_trait]
@@ -5579,6 +7628,8 @@ impl ActualizarPedido for ActualizarPedidoImpl {
             reviewer_id: params.reviewer_id,
             total: params.total,
             origen_id: params.origen_id,
+            etiquetas: params.etiquetas,
+            relacionados: params.relacionados,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -5615,6 +7666,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5642,6 +7695,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5754,6 +7809,7 @@ mod tests {
 === contextos/pedido/aplicacion/src/crear_pedido.rs ===
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 use dominio_pedido::errores::ErrorPedido;
 use dominio_pedido::modelo::{IdPedido, Pedido, PropsPedido};
 use dominio_pedido::repositorio::RepositorioPedido;
@@ -5765,6 +7821,8 @@ pub struct ParamsCrearPedido {
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
     pub origen_id: Option<IdPedido>,
+    pub etiquetas: Vec<IdEtiqueta>,
+    pub relacionados: Vec<IdPedido>,
 }
 
 #[async_trait]
@@ -5801,6 +7859,8 @@ impl CrearPedido for CrearPedidoImpl {
             reviewer_id: params.reviewer_id,
             total: params.total,
             origen_id: params.origen_id,
+            etiquetas: params.etiquetas,
+            relacionados: params.relacionados,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -5831,6 +7891,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5857,6 +7919,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5884,6 +7948,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5914,6 +7980,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5944,6 +8012,8 @@ mod tests {
                 reviewer_id: props.reviewer_id,
                 total: props.total,
                 origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
             })
             .await;
 
@@ -5952,6 +8022,70 @@ mod tests {
         assert_eq!(
             resultado.unwrap_err().to_string(),
             "pedido.validacion.origen_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_etiquetas_no_existe() {
+        // Preparar: en el almacén no hay Etiqueta con ese id.
+        let props = MadrePedido::new().construir_props();
+        let mut repositorio_doble = MockRepositorioPedido::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("etiquetas")));
+        let caso_de_uso = CrearPedidoImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearPedido {
+                cliente_id: props.cliente_id,
+                reviewer_id: props.reviewer_id,
+                total: props.total,
+                origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.etiquetas_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_relacionados_no_existe() {
+        // Preparar: en el almacén no hay Pedido con ese id.
+        let props = MadrePedido::new().construir_props();
+        let mut repositorio_doble = MockRepositorioPedido::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("relacionados")));
+        let caso_de_uso = CrearPedidoImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearPedido {
+                cliente_id: props.cliente_id,
+                reviewer_id: props.reviewer_id,
+                total: props.total,
+                origen_id: props.origen_id,
+                etiquetas: props.etiquetas,
+                relacionados: props.relacionados,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.relacionados_no_encontrado"
         );
     }
 }
@@ -5966,6 +8100,7 @@ pub mod obtener_pedido;
 === contextos/pedido/aplicacion/src/listar_pedidos.rs ===
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 use dominio_pedido::errores::ErrorPedido;
 use dominio_pedido::modelo::{IdPedido, Pedido};
 use dominio_pedido::repositorio::{FiltroPedido, RepositorioPedido};
@@ -5981,6 +8116,10 @@ pub struct ParamsListarPedidos {
     pub reviewer_id: Option<IdCliente>,
     /// Si se indica, solo pedidos con este `origen_id`.
     pub origen_id: Option<IdPedido>,
+    /// Si se indica, solo pedidos que tienen este id en `etiquetas`.
+    pub etiquetas: Option<IdEtiqueta>,
+    /// Si se indica, solo pedidos que tienen este id en `relacionados`.
+    pub relacionados: Option<IdPedido>,
 }
 
 #[async_trait]
@@ -6019,6 +8158,8 @@ impl ListarPedidos for ListarPedidosImpl {
                     cliente_id: params.cliente_id,
                     reviewer_id: params.reviewer_id,
                     origen_id: params.origen_id,
+                    etiquetas: params.etiquetas,
+                    relacionados: params.relacionados,
                 },
             )
             .await
@@ -6030,6 +8171,7 @@ impl ListarPedidos for ListarPedidosImpl {
 mod tests {
     use super::*;
     use dominio_cliente::modelo::IdCliente;
+    use dominio_etiqueta::modelo::IdEtiqueta;
     use dominio_pedido::modelo::IdPedido;
     use dominio_pedido::{
         pruebas::madres::MadrePedido, repositorio::dobles::MockRepositorioPedido,
@@ -6053,6 +8195,8 @@ mod tests {
                 cliente_id: None,
                 reviewer_id: None,
                 origen_id: None,
+                etiquetas: None,
+                relacionados: None,
             })
             .await;
 
@@ -6077,6 +8221,8 @@ mod tests {
                 cliente_id: None,
                 reviewer_id: None,
                 origen_id: None,
+                etiquetas: None,
+                relacionados: None,
             })
             .await;
 
@@ -6102,6 +8248,8 @@ mod tests {
                 cliente_id: None,
                 reviewer_id: None,
                 origen_id: None,
+                etiquetas: None,
+                relacionados: None,
             })
             .await;
 
@@ -6114,6 +8262,8 @@ mod tests {
             cliente_id: Some(IdCliente::generar()),
             reviewer_id: Some(IdCliente::generar()),
             origen_id: Some(IdPedido::generar()),
+            etiquetas: Some(IdEtiqueta::generar()),
+            relacionados: Some(IdPedido::generar()),
         };
         let mut repositorio_doble = MockRepositorioPedido::new();
         repositorio_doble
@@ -6130,6 +8280,8 @@ mod tests {
                 cliente_id: filtro.cliente_id,
                 reviewer_id: filtro.reviewer_id,
                 origen_id: filtro.origen_id,
+                etiquetas: filtro.etiquetas,
+                relacionados: filtro.relacionados,
             })
             .await;
 
@@ -6262,6 +8414,7 @@ edition = "2024"
 [dependencies]
 puerto-nucleo = { workspace = true }
 dominio_cliente = { workspace = true }
+dominio_etiqueta = { workspace = true }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
@@ -6357,6 +8510,7 @@ pub mod pruebas {
 === contextos/pedido/dominio/src/modelo.rs ===
 use chrono::{DateTime, Utc};
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 use uuid::Uuid;
 
 use crate::errores::ErrorPedido;
@@ -6395,6 +8549,8 @@ pub struct PropsPedido {
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
     pub origen_id: Option<IdPedido>,
+    pub etiquetas: Vec<IdEtiqueta>,
+    pub relacionados: Vec<IdPedido>,
 }
 
 #[derive(Debug, Clone)]
@@ -6408,6 +8564,8 @@ pub struct Pedido {
     pub reviewer_id: Option<IdCliente>,
     pub total: i64,
     pub origen_id: Option<IdPedido>,
+    pub etiquetas: Vec<IdEtiqueta>,
+    pub relacionados: Vec<IdPedido>,
 }
 
 impl Pedido {
@@ -6424,6 +8582,8 @@ impl Pedido {
             reviewer_id: props.reviewer_id,
             total: props.total,
             origen_id: props.origen_id,
+            etiquetas: props.etiquetas,
+            relacionados: props.relacionados,
         })
     }
 
@@ -6434,6 +8594,8 @@ impl Pedido {
         self.reviewer_id = props.reviewer_id;
         self.total = props.total;
         self.origen_id = props.origen_id;
+        self.etiquetas = props.etiquetas;
+        self.relacionados = props.relacionados;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -6452,7 +8614,31 @@ impl Pedido {
 
     /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
     /// se escribe solo aquí.
-    fn validar(_props: &PropsPedido) -> Result<(), ErrorPedido> {
+    fn validar(props: &PropsPedido) -> Result<(), ErrorPedido> {
+        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.etiquetas.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorPedido::Validacion("etiquetas_demasiados".into()));
+        }
+        if props
+            .etiquetas
+            .iter()
+            .enumerate()
+            .any(|(i, id)| props.etiquetas[..i].contains(id))
+        {
+            return Err(ErrorPedido::Validacion("etiquetas_repetido".into()));
+        }
+        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.relacionados.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorPedido::Validacion("relacionados_demasiados".into()));
+        }
+        if props
+            .relacionados
+            .iter()
+            .enumerate()
+            .any(|(i, id)| props.relacionados[..i].contains(id))
+        {
+            return Err(ErrorPedido::Validacion("relacionados_repetido".into()));
+        }
         Ok(())
     }
 }
@@ -6466,6 +8652,58 @@ mod tests {
     fn deberia_crear_pedido_cuando_los_campos_son_validos() {
         let resultado = Pedido::new(MadrePedido::new().construir_props());
         assert!(resultado.is_ok());
+    }
+
+    #[test]
+    fn deberia_rechazar_pedido_cuando_etiquetas_repite_un_id() {
+        let id = IdEtiqueta::generar();
+        let resultado = Pedido::new(
+            MadrePedido::new()
+                .con_etiquetas(vec![id, id])
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.etiquetas_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_pedido_cuando_etiquetas_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO)
+            .map(|_| IdEtiqueta::generar())
+            .collect();
+        let resultado = Pedido::new(MadrePedido::new().con_etiquetas(ids).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.etiquetas_demasiados"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_pedido_cuando_relacionados_repite_un_id() {
+        let id = IdPedido::generar();
+        let resultado = Pedido::new(
+            MadrePedido::new()
+                .con_relacionados(vec![id, id])
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.relacionados_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_pedido_cuando_relacionados_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO)
+            .map(|_| IdPedido::generar())
+            .collect();
+        let resultado = Pedido::new(MadrePedido::new().con_relacionados(ids).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "pedido.validacion.relacionados_demasiados"
+        );
     }
 
     #[test]
@@ -6487,12 +8725,15 @@ use crate::modelo::IdPedido;
 use crate::modelo::Pedido;
 use crate::modelo::PropsPedido;
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 
 pub struct MadrePedido {
     cliente_id: Option<IdCliente>,
     reviewer_id: Option<IdCliente>,
     total: Option<i64>,
     origen_id: Option<IdPedido>,
+    etiquetas: Option<Vec<IdEtiqueta>>,
+    relacionados: Option<Vec<IdPedido>>,
 }
 
 impl MadrePedido {
@@ -6502,6 +8743,8 @@ impl MadrePedido {
             reviewer_id: None,
             total: None,
             origen_id: None,
+            etiquetas: None,
+            relacionados: None,
         }
     }
 
@@ -6525,12 +8768,24 @@ impl MadrePedido {
         self
     }
 
+    pub fn con_etiquetas(mut self, etiquetas: Vec<IdEtiqueta>) -> Self {
+        self.etiquetas = Some(etiquetas);
+        self
+    }
+
+    pub fn con_relacionados(mut self, relacionados: Vec<IdPedido>) -> Self {
+        self.relacionados = Some(relacionados);
+        self
+    }
+
     pub fn construir(self) -> Pedido {
         Pedido::new(PropsPedido {
             cliente_id: self.cliente_id.unwrap_or_else(IdCliente::generar),
             reviewer_id: self.reviewer_id,
             total: self.total.unwrap_or(42),
             origen_id: self.origen_id,
+            etiquetas: self.etiquetas.unwrap_or_default(),
+            relacionados: self.relacionados.unwrap_or_default(),
         })
         .expect("MadrePedido: Pedido::new rechazó los props")
     }
@@ -6541,6 +8796,8 @@ impl MadrePedido {
             reviewer_id: self.reviewer_id,
             total: self.total.unwrap_or(42),
             origen_id: self.origen_id,
+            etiquetas: self.etiquetas.unwrap_or_default(),
+            relacionados: self.relacionados.unwrap_or_default(),
         }
     }
 
@@ -6565,6 +8822,7 @@ use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 use crate::modelo::{IdPedido, Pedido};
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 
 /// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -6572,6 +8830,8 @@ pub struct FiltroPedido {
     pub cliente_id: Option<IdCliente>,
     pub reviewer_id: Option<IdCliente>,
     pub origen_id: Option<IdPedido>,
+    pub etiquetas: Option<IdEtiqueta>,
+    pub relacionados: Option<IdPedido>,
 }
 
 #[async_trait]
@@ -6613,7 +8873,9 @@ edition = "2024"
 dominio_pedido = { workspace = true }
 puerto-nucleo = { workspace = true }
 dominio_cliente = { workspace = true }
+dominio_etiqueta = { workspace = true }
 infra_cliente = { workspace = true, optional = true }
+infra_etiqueta = { workspace = true, optional = true }
 puerto-sqlx = { workspace = true }
 serde = { workspace = true }
 sqlx = { workspace = true }
@@ -6625,17 +8887,19 @@ chrono = { workspace = true }
 [features]
 # Las funciones de siembra de los tests de Postgres (`pruebas::siembra`), para los tests de los
 # contextos que referencian a este (ADR-0023 § 5 de Puerto).
-pruebas = ["dominio_pedido/pruebas", "dep:infra_cliente", "infra_cliente/pruebas"]
+pruebas = ["dominio_pedido/pruebas", "dep:infra_cliente", "infra_cliente/pruebas", "dep:infra_etiqueta", "infra_etiqueta/pruebas"]
 
 [dev-dependencies]
 dominio_pedido = { workspace = true, features = ["pruebas"] }
 infra_cliente = { workspace = true, features = ["pruebas"] }
+infra_etiqueta = { workspace = true, features = ["pruebas"] }
 migrador = { workspace = true }
 tokio = { workspace = true }
 
 === contextos/pedido/infraestructura/src/fila.rs ===
 use chrono::{DateTime, Utc};
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -6656,6 +8920,8 @@ pub struct FilaPedido {
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub etiquetas: Vec<Uuid>,
+    pub relacionados: Vec<Uuid>,
 }
 
 impl TryFrom<FilaPedido> for Pedido {
@@ -6672,6 +8938,16 @@ impl TryFrom<FilaPedido> for Pedido {
             reviewer_id: fila.reviewer_id.map(IdCliente::from_uuid),
             total: fila.total,
             origen_id: fila.origen_id.map(IdPedido::from_uuid),
+            etiquetas: fila
+                .etiquetas
+                .into_iter()
+                .map(IdEtiqueta::from_uuid)
+                .collect(),
+            relacionados: fila
+                .relacionados
+                .into_iter()
+                .map(IdPedido::from_uuid)
+                .collect(),
         }))
     }
 }
@@ -6688,6 +8964,8 @@ impl From<&Pedido> for FilaPedido {
             reviewer_id: entidad.reviewer_id.map(|v| v.valor()),
             total: entidad.total,
             origen_id: entidad.origen_id.map(|v| v.valor()),
+            etiquetas: entidad.etiquetas.iter().map(|v| v.valor()).collect(),
+            relacionados: entidad.relacionados.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -6773,6 +9051,14 @@ const REFERENCES: &[ClaveForanea] = &[
         restriccion: "pedidos_origen_id_fkey",
         campo: "origen_id",
     },
+    ClaveForanea {
+        restriccion: "pedidos_etiquetas_etiqueta_id_fkey",
+        campo: "etiquetas",
+    },
+    ClaveForanea {
+        restriccion: "pedidos_relacionados_destino_id_fkey",
+        campo: "relacionados",
+    },
 ];
 
 /// Una fila como entidad del dominio. Una fila que el dominio rechaza es un dato guardado que se ha
@@ -6802,16 +9088,20 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
         let cliente_id = filtro.cliente_id.map(|id| id.valor());
         let reviewer_id = filtro.reviewer_id.map(|id| id.valor());
         let origen_id = filtro.origen_id.map(|id| id.valor());
+        let etiquetas = filtro.etiquetas.map(|id| id.valor());
+        let relacionados = filtro.relacionados.map(|id| id.valor());
         let filas = sqlx::query_as!(
             FilaPedido,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, cliente_id, reviewer_id, total, origen_id
-             FROM pedidos WHERE borrado = false AND ($3::uuid IS NULL OR cliente_id = $3) AND ($4::uuid IS NULL OR reviewer_id = $4) AND ($5::uuid IS NULL OR origen_id = $5)
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, cliente_id, reviewer_id, total, origen_id, ARRAY(SELECT etiqueta_id FROM pedidos_etiquetas WHERE pedido_id = pedidos.id ORDER BY etiqueta_id) AS \"etiquetas!\", ARRAY(SELECT destino_id FROM pedidos_relacionados WHERE origen_id = pedidos.id ORDER BY destino_id) AS \"relacionados!\"
+             FROM pedidos WHERE borrado = false AND ($3::uuid IS NULL OR cliente_id = $3) AND ($4::uuid IS NULL OR reviewer_id = $4) AND ($5::uuid IS NULL OR origen_id = $5) AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM pedidos_etiquetas WHERE pedido_id = pedidos.id AND etiqueta_id = $6)) AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM pedidos_relacionados WHERE origen_id = pedidos.id AND destino_id = $7))
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
             i64::from(pagina.desplazamiento()),
             cliente_id,
             reviewer_id,
-            origen_id
+            origen_id,
+            etiquetas,
+            relacionados
         )
         .fetch_all(&self.pool)
         .await
@@ -6820,10 +9110,12 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
             mapear_error_sqlx(&e)
         })?;
         let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "total!" FROM pedidos WHERE borrado = false AND ($1::uuid IS NULL OR cliente_id = $1) AND ($2::uuid IS NULL OR reviewer_id = $2) AND ($3::uuid IS NULL OR origen_id = $3)"#,
+            r#"SELECT COUNT(*) AS "total!" FROM pedidos WHERE borrado = false AND ($1::uuid IS NULL OR cliente_id = $1) AND ($2::uuid IS NULL OR reviewer_id = $2) AND ($3::uuid IS NULL OR origen_id = $3) AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM pedidos_etiquetas WHERE pedido_id = pedidos.id AND etiqueta_id = $4)) AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM pedidos_relacionados WHERE origen_id = pedidos.id AND destino_id = $5))"#,
             cliente_id,
             reviewer_id,
-            origen_id
+            origen_id,
+            etiquetas,
+            relacionados
         )
         .fetch_one(&self.pool)
         .await
@@ -6845,7 +9137,7 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaPedido,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, cliente_id, reviewer_id, total, origen_id
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, cliente_id, reviewer_id, total, origen_id, ARRAY(SELECT etiqueta_id FROM pedidos_etiquetas WHERE pedido_id = pedidos.id ORDER BY etiqueta_id) AS \"etiquetas!\", ARRAY(SELECT destino_id FROM pedidos_relacionados WHERE origen_id = pedidos.id ORDER BY destino_id) AS \"relacionados!\"
              FROM pedidos WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -6862,6 +9154,19 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
     async fn guardar(&self, entidad: &Pedido) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaPedido::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx_con(&e, REFERENCES);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
+        // La fila y sus conjuntos (`vec:ref`) se guardan juntos o nada.
+        let mut tx = self.pool.begin().await.map_err(rechazado)?;
         sqlx::query!(
             "INSERT INTO pedidos (id, creado_en, actualizado_en, borrado, borrado_en, cliente_id, reviewer_id, total, origen_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -6877,19 +9182,39 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
             db.total,
             db.origen_id,
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx_con(&e, REFERENCES);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
+        // `etiquetas` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!("DELETE FROM pedidos_etiquetas WHERE pedido_id = $1", db.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO pedidos_etiquetas (pedido_id, etiqueta_id) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.etiquetas
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(rechazado)?;
+        // `relacionados` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!(
+            "DELETE FROM pedidos_relacionados WHERE origen_id = $1",
+            db.id
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO pedidos_relacionados (origen_id, destino_id) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.relacionados
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(rechazado)?;
+        tx.commit().await.map_err(rechazado)?;
         Ok(())
     }
 }
@@ -6899,6 +9224,7 @@ mod pruebas_integracion {
     use super::*;
     use crate::pruebas::siembra::{construir, sembrar};
     use dominio_cliente::modelo::IdCliente;
+    use dominio_etiqueta::modelo::IdEtiqueta;
     use dominio_pedido::modelo::IdPedido;
 
     fn repositorio_de_prueba(pool: PgPool) -> RepositorioPedidoPostgres {
@@ -6923,6 +9249,8 @@ mod pruebas_integracion {
         assert_eq!(encontrado.reviewer_id, entidad.reviewer_id);
         assert_eq!(encontrado.total, entidad.total);
         assert_eq!(encontrado.origen_id, entidad.origen_id);
+        assert_eq!(encontrado.etiquetas, entidad.etiquetas);
+        assert_eq!(encontrado.relacionados, entidad.relacionados);
         assert!(!encontrado.borrado);
     }
 
@@ -7051,6 +9379,38 @@ mod pruebas_integracion {
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_etiquetas_inexistente(pool: PgPool) {
+        // Preparar: un valor de etiquetas que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.etiquetas = vec![IdEtiqueta::generar()];
+
+        // Actuar
+        let resultado = repositorio_de_prueba(pool).guardar(&entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("etiquetas")
+        );
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_relacionados_inexistente(pool: PgPool) {
+        // Preparar: un valor de relacionados que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.relacionados = vec![IdPedido::generar()];
+
+        // Actuar
+        let resultado = repositorio_de_prueba(pool).guardar(&entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("relacionados")
+        );
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_listar_solo_pedidos_con_ese_valor_de_cliente_id(pool: PgPool) {
         // Preparar: una entidad pedido con este valor de cliente_id y otra sin él.
         let destino = infra_cliente::pruebas::siembra::sembrar(&pool).await;
@@ -7070,6 +9430,8 @@ mod pruebas_integracion {
                     cliente_id: Some(destino.id),
                     reviewer_id: None,
                     origen_id: None,
+                    etiquetas: None,
+                    relacionados: None,
                 },
             )
             .await
@@ -7107,6 +9469,8 @@ mod pruebas_integracion {
                     cliente_id: None,
                     reviewer_id: Some(destino.id),
                     origen_id: None,
+                    etiquetas: None,
+                    relacionados: None,
                 },
             )
             .await
@@ -7144,6 +9508,140 @@ mod pruebas_integracion {
                     cliente_id: None,
                     reviewer_id: None,
                     origen_id: Some(destino.id),
+                    etiquetas: None,
+                    relacionados: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_reemplazar_etiquetas_cuando_se_vuelve_a_guardar(pool: PgPool) {
+        // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
+        let primero = infra_etiqueta::pruebas::siembra::sembrar(&pool).await;
+        let segundo = infra_etiqueta::pruebas::siembra::sembrar(&pool).await;
+        let mut entidad = construir(&pool).await;
+        entidad.etiquetas = vec![primero.id, segundo.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Actuar
+        entidad.etiquetas = vec![segundo.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Comprobar
+        let guardado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert_eq!(guardado.map(|e| e.etiquetas), Some(vec![segundo.id]));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_pedidos_con_ese_valor_de_etiquetas(pool: PgPool) {
+        // Preparar: una entidad pedido con este valor de etiquetas y otra sin él.
+        let destino = infra_etiqueta::pruebas::siembra::sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.etiquetas = vec![destino.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&esperado)
+            .await
+            .unwrap();
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroPedido {
+                    cliente_id: None,
+                    reviewer_id: None,
+                    origen_id: None,
+                    etiquetas: Some(destino.id),
+                    relacionados: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_reemplazar_relacionados_cuando_se_vuelve_a_guardar(pool: PgPool) {
+        // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
+        let primero = sembrar(&pool).await;
+        let segundo = sembrar(&pool).await;
+        let mut entidad = construir(&pool).await;
+        entidad.relacionados = vec![primero.id, segundo.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Actuar
+        entidad.relacionados = vec![segundo.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&entidad)
+            .await
+            .unwrap();
+
+        // Comprobar
+        let guardado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert_eq!(guardado.map(|e| e.relacionados), Some(vec![segundo.id]));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_pedidos_con_ese_valor_de_relacionados(pool: PgPool) {
+        // Preparar: una entidad pedido con este valor de relacionados y otra sin él.
+        let destino = sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.relacionados = vec![destino.id];
+        repositorio_de_prueba(pool.clone())
+            .guardar(&esperado)
+            .await
+            .unwrap();
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroPedido {
+                    cliente_id: None,
+                    reviewer_id: None,
+                    origen_id: None,
+                    etiquetas: None,
+                    relacionados: Some(destino.id),
                 },
             )
             .await
@@ -7172,6 +9670,7 @@ edition = "2024"
 aplicacion_pedido = { workspace = true }
 dominio_pedido = { workspace = true }
 dominio_cliente = { workspace = true }
+dominio_etiqueta = { workspace = true }
 puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
@@ -7184,6 +9683,7 @@ chrono = { workspace = true }
 aplicacion_pedido = { workspace = true, features = ["pruebas"] }
 dominio_pedido = { workspace = true, features = ["pruebas"] }
 dominio_cliente = { workspace = true, features = ["pruebas"] }
+dominio_etiqueta = { workspace = true, features = ["pruebas"] }
 poem = { workspace = true, features = ["test"] }
 tokio = { workspace = true }
 
@@ -7201,6 +9701,8 @@ pub struct DtoPedido {
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub etiquetas: Vec<Uuid>,
+    pub relacionados: Vec<Uuid>,
 }
 
 impl DtoPedido {
@@ -7211,6 +9713,8 @@ impl DtoPedido {
             reviewer_id: entidad.reviewer_id.map(|v| v.valor()),
             total: entidad.total,
             origen_id: entidad.origen_id.map(|v| v.valor()),
+            etiquetas: entidad.etiquetas.iter().map(|v| v.valor()).collect(),
+            relacionados: entidad.relacionados.iter().map(|v| v.valor()).collect(),
         }
     }
 }
@@ -7222,6 +9726,8 @@ pub struct PeticionCrearPedido {
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub etiquetas: Vec<Uuid>,
+    pub relacionados: Vec<Uuid>,
 }
 
 /// Una página de Pedidos: `total` es el recuento completo y `limite`, el que aplicó
@@ -7257,6 +9763,8 @@ pub struct PeticionActualizarPedido {
     pub reviewer_id: Option<Uuid>,
     pub total: i64,
     pub origen_id: Option<Uuid>,
+    pub etiquetas: Vec<Uuid>,
+    pub relacionados: Vec<Uuid>,
 }
 
 === contextos/pedido/rest/src/errores.rs ===
@@ -7496,6 +10004,7 @@ use aplicacion_pedido::{
     obtener_pedido::{ObtenerPedido, ParamsObtenerPedido},
 };
 use dominio_cliente::modelo::IdCliente;
+use dominio_etiqueta::modelo::IdEtiqueta;
 use dominio_pedido::modelo::IdPedido;
 use poem_openapi::{
     OpenApi, Tags,
@@ -7538,6 +10047,18 @@ impl ApiPedido {
                 reviewer_id: cuerpo.reviewer_id.map(IdCliente::from_uuid),
                 total: cuerpo.total,
                 origen_id: cuerpo.origen_id.map(IdPedido::from_uuid),
+                etiquetas: cuerpo
+                    .etiquetas
+                    .iter()
+                    .copied()
+                    .map(IdEtiqueta::from_uuid)
+                    .collect(),
+                relacionados: cuerpo
+                    .relacionados
+                    .iter()
+                    .copied()
+                    .map(IdPedido::from_uuid)
+                    .collect(),
             })
             .await
         {
@@ -7578,6 +10099,8 @@ impl ApiPedido {
         #[oai(name = "clienteId")] cliente_id: Query<Option<Uuid>>,
         #[oai(name = "reviewerId")] reviewer_id: Query<Option<Uuid>>,
         #[oai(name = "origenId")] origen_id: Query<Option<Uuid>>,
+        #[oai(name = "etiquetas")] etiquetas: Query<Option<Uuid>>,
+        #[oai(name = "relacionados")] relacionados: Query<Option<Uuid>>,
     ) -> RespuestaListarPedidos {
         match self
             .listar_pedidos
@@ -7586,6 +10109,8 @@ impl ApiPedido {
                 cliente_id: cliente_id.0.map(IdCliente::from_uuid),
                 reviewer_id: reviewer_id.0.map(IdCliente::from_uuid),
                 origen_id: origen_id.0.map(IdPedido::from_uuid),
+                etiquetas: etiquetas.0.map(IdEtiqueta::from_uuid),
+                relacionados: relacionados.0.map(IdPedido::from_uuid),
             })
             .await
         {
@@ -7613,6 +10138,18 @@ impl ApiPedido {
                 reviewer_id: cuerpo.reviewer_id.map(IdCliente::from_uuid),
                 total: cuerpo.total,
                 origen_id: cuerpo.origen_id.map(IdPedido::from_uuid),
+                etiquetas: cuerpo
+                    .etiquetas
+                    .iter()
+                    .copied()
+                    .map(IdEtiqueta::from_uuid)
+                    .collect(),
+                relacionados: cuerpo
+                    .relacionados
+                    .iter()
+                    .copied()
+                    .map(IdPedido::from_uuid)
+                    .collect(),
             })
             .await
         {
@@ -7690,6 +10227,8 @@ mod tests {
             reviewer_id: None,
             total: 42,
             origen_id: None,
+            etiquetas: vec![],
+            relacionados: vec![],
         }
     }
 
@@ -7699,6 +10238,8 @@ mod tests {
             reviewer_id: None,
             total: 42,
             origen_id: None,
+            etiquetas: vec![],
+            relacionados: vec![],
         }
     }
 
@@ -7836,6 +10377,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_etiquetas() {
+        // Preparar: en la base de datos no hay Etiqueta con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorPedido::Validacion(
+                "etiquetas_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/pedidos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("pedido.validacion.etiquetas_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_relacionados() {
+        // Preparar: en la base de datos no hay Pedido con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorPedido::Validacion(
+                "relacionados_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/pedidos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("pedido.validacion.relacionados_no_encontrado");
+    }
+
+    #[tokio::test]
     async fn deberia_responder_200_cuando_pedido_existe() {
         // Preparar
         let mut dobles = Dobles::default();
@@ -7967,6 +10566,50 @@ mod tests {
         let respuesta = dobles
             .cliente()
             .get(format!("/pedidos?origenId={origen_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_etiquetas_al_caso_de_uso() {
+        // Preparar
+        let etiquetas = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.etiquetas == Some(IdEtiqueta::from_uuid(etiquetas)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/pedidos?etiquetas={etiquetas}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_relacionados_al_caso_de_uso() {
+        // Preparar
+        let relacionados = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.relacionados == Some(IdPedido::from_uuid(relacionados)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/pedidos?relacionados={relacionados}"))
             .send()
             .await;
 
@@ -8351,6 +10994,19 @@ CREATE UNIQUE INDEX envios_pedido_id_key ON envios (pedido_id) WHERE borrado = f
 
 CREATE INDEX envios_destinatario_id_idx ON envios (destinatario_id);
 
+=== migraciones/<version>_crear_tabla_etiqueta.sql ===
+-- Migración de Puerto: crear_tabla_etiqueta
+-- Ejecuta `make sqlx/prepare` después de editar este fichero.
+
+CREATE TABLE etiquetas (
+    id UUID PRIMARY KEY,
+    nombre TEXT NOT NULL,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    borrado BOOLEAN NOT NULL DEFAULT FALSE,
+    borrado_en TIMESTAMPTZ
+);
+
 === migraciones/<version>_crear_tabla_pedido.sql ===
 -- Migración de Puerto: crear_tabla_pedido
 -- Ejecuta `make sqlx/prepare` después de editar este fichero.
@@ -8372,6 +11028,22 @@ CREATE INDEX pedidos_cliente_id_idx ON pedidos (cliente_id);
 CREATE INDEX pedidos_reviewer_id_idx ON pedidos (reviewer_id);
 
 CREATE INDEX pedidos_origen_id_idx ON pedidos (origen_id);
+
+CREATE TABLE pedidos_etiquetas (
+    pedido_id UUID NOT NULL CONSTRAINT pedidos_etiquetas_pedido_id_fkey REFERENCES pedidos (id),
+    etiqueta_id UUID NOT NULL CONSTRAINT pedidos_etiquetas_etiqueta_id_fkey REFERENCES etiquetas (id),
+    PRIMARY KEY (pedido_id, etiqueta_id)
+);
+
+CREATE INDEX pedidos_etiquetas_etiqueta_id_idx ON pedidos_etiquetas (etiqueta_id);
+
+CREATE TABLE pedidos_relacionados (
+    origen_id UUID NOT NULL CONSTRAINT pedidos_relacionados_origen_id_fkey REFERENCES pedidos (id),
+    destino_id UUID NOT NULL CONSTRAINT pedidos_relacionados_destino_id_fkey REFERENCES pedidos (id),
+    PRIMARY KEY (origen_id, destino_id)
+);
+
+CREATE INDEX pedidos_relacionados_destino_id_idx ON pedidos_relacionados (destino_id);
 
 === migrador/Cargo.toml ===
 [package]
@@ -8416,6 +11088,7 @@ tokio = { workspace = true }
 rest_saludo = { workspace = true }
 migrador = { workspace = true }
 puerto-sqlx = { workspace = true }
+rest_etiqueta = { workspace = true }
 rest_cliente = { workspace = true }
 rest_pedido = { workspace = true }
 rest_envio = { workspace = true }
@@ -8423,6 +11096,7 @@ rest_envio = { workspace = true }
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
 aplicacion_saludo = { workspace = true, features = ["pruebas"] }
+aplicacion_etiqueta = { workspace = true, features = ["pruebas"] }
 aplicacion_cliente = { workspace = true, features = ["pruebas"] }
 aplicacion_pedido = { workspace = true, features = ["pruebas"] }
 aplicacion_envio = { workspace = true, features = ["pruebas"] }
@@ -8433,6 +11107,7 @@ use poem::Endpoint;
 use poem_openapi::OpenApiService;
 use rest_cliente::rutas::ApiCliente;
 use rest_envio::rutas::ApiEnvio;
+use rest_etiqueta::rutas::ApiEtiqueta;
 use rest_pedido::rutas::ApiPedido;
 use rest_saludo::rutas::ApiSaludo;
 
@@ -8451,6 +11126,15 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     let casos_saludo = cableado::saludo::construir();
     let api_saludo = ApiSaludo {
         obtener_saludo: casos_saludo.obtener_saludo,
+    };
+
+    let casos_etiqueta = cableado::etiqueta::construir(&pool);
+    let api_etiqueta = ApiEtiqueta {
+        crear_etiqueta: casos_etiqueta.crear_etiqueta,
+        obtener_etiqueta: casos_etiqueta.obtener_etiqueta,
+        listar_etiquetas: casos_etiqueta.listar_etiquetas,
+        actualizar_etiqueta: casos_etiqueta.actualizar_etiqueta,
+        borrar_etiqueta: casos_etiqueta.borrar_etiqueta,
     };
 
     let casos_cliente = cableado::cliente::construir(&pool);
@@ -8487,7 +11171,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 
     // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
     Ok(crate::app::configurar(puerto_web::rutas(
-        servicio_openapi((api_saludo, api_cliente, api_pedido, api_envio)),
+        servicio_openapi((api_saludo, api_etiqueta, api_cliente, api_pedido, api_envio)),
         &config,
         disponible,
     )))
@@ -8514,6 +11198,11 @@ mod tests {
     use aplicacion_envio::crear_envio::dobles::MockCrearEnvio;
     use aplicacion_envio::listar_envios::dobles::MockListarEnvios;
     use aplicacion_envio::obtener_envio::dobles::MockObtenerEnvio;
+    use aplicacion_etiqueta::actualizar_etiqueta::dobles::MockActualizarEtiqueta;
+    use aplicacion_etiqueta::borrar_etiqueta::dobles::MockBorrarEtiqueta;
+    use aplicacion_etiqueta::crear_etiqueta::dobles::MockCrearEtiqueta;
+    use aplicacion_etiqueta::listar_etiquetas::dobles::MockListarEtiquetas;
+    use aplicacion_etiqueta::obtener_etiqueta::dobles::MockObtenerEtiqueta;
     use aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido;
     use aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido;
     use aplicacion_pedido::crear_pedido::dobles::MockCrearPedido;
@@ -8531,6 +11220,13 @@ mod tests {
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
             obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+        };
+        let api_etiqueta = ApiEtiqueta {
+            crear_etiqueta: Arc::new(MockCrearEtiqueta::new()),
+            obtener_etiqueta: Arc::new(MockObtenerEtiqueta::new()),
+            listar_etiquetas: Arc::new(MockListarEtiquetas::new()),
+            actualizar_etiqueta: Arc::new(MockActualizarEtiqueta::new()),
+            borrar_etiqueta: Arc::new(MockBorrarEtiqueta::new()),
         };
         let api_cliente = ApiCliente {
             crear_cliente: Arc::new(MockCrearCliente::new()),
@@ -8553,7 +11249,8 @@ mod tests {
             actualizar_envio: Arc::new(MockActualizarEnvio::new()),
             borrar_envio: Arc::new(MockBorrarEnvio::new()),
         };
-        let spec = servicio_openapi((api_saludo, api_cliente, api_pedido, api_envio)).spec();
+        let spec =
+            servicio_openapi((api_saludo, api_etiqueta, api_cliente, api_pedido, api_envio)).spec();
 
         let ruta = std::path::Path::new(OPENAPI_JSON);
         if std::env::var_os("UPDATE_OPENAPI").is_some() || !ruta.exists() {
@@ -8583,6 +11280,9 @@ edition = "2024"
 aplicacion_saludo = { workspace = true }
 dominio_saludo = { workspace = true }
 infra_saludo = { workspace = true }
+aplicacion_etiqueta = { workspace = true }
+dominio_etiqueta = { workspace = true }
+infra_etiqueta = { workspace = true }
 aplicacion_cliente = { workspace = true }
 dominio_cliente = { workspace = true }
 infra_cliente = { workspace = true }
@@ -8617,6 +11317,49 @@ pub mod saludo {
         let repositorio: Arc<dyn RepositorioSaludo> = Arc::new(RepositorioSaludoEnMemoria::new());
         CasosDeUso {
             obtener_saludo: Arc::new(ObtenerSaludoImpl {
+                repositorio: Arc::clone(&repositorio),
+            }),
+        }
+    }
+}
+
+pub mod etiqueta {
+    use std::sync::Arc;
+
+    use aplicacion_etiqueta::actualizar_etiqueta::{ActualizarEtiqueta, ActualizarEtiquetaImpl};
+    use aplicacion_etiqueta::borrar_etiqueta::{BorrarEtiqueta, BorrarEtiquetaImpl};
+    use aplicacion_etiqueta::crear_etiqueta::{CrearEtiqueta, CrearEtiquetaImpl};
+    use aplicacion_etiqueta::listar_etiquetas::{ListarEtiquetas, ListarEtiquetasImpl};
+    use aplicacion_etiqueta::obtener_etiqueta::{ObtenerEtiqueta, ObtenerEtiquetaImpl};
+    use dominio_etiqueta::repositorio::RepositorioEtiqueta;
+    use infra_etiqueta::repositorio::RepositorioEtiquetaPostgres;
+
+    /// Los casos de uso de `etiqueta`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_etiqueta: Arc<dyn CrearEtiqueta>,
+        pub obtener_etiqueta: Arc<dyn ObtenerEtiqueta>,
+        pub listar_etiquetas: Arc<dyn ListarEtiquetas>,
+        pub actualizar_etiqueta: Arc<dyn ActualizarEtiqueta>,
+        pub borrar_etiqueta: Arc<dyn BorrarEtiqueta>,
+    }
+
+    pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
+        let repositorio: Arc<dyn RepositorioEtiqueta> =
+            Arc::new(RepositorioEtiquetaPostgres::new(pool.clone()));
+        CasosDeUso {
+            crear_etiqueta: Arc::new(CrearEtiquetaImpl {
+                repositorio: Arc::clone(&repositorio),
+            }),
+            obtener_etiqueta: Arc::new(ObtenerEtiquetaImpl {
+                repositorio: Arc::clone(&repositorio),
+            }),
+            listar_etiquetas: Arc::new(ListarEtiquetasImpl {
+                repositorio: Arc::clone(&repositorio),
+            }),
+            actualizar_etiqueta: Arc::new(ActualizarEtiquetaImpl {
+                repositorio: Arc::clone(&repositorio),
+            }),
+            borrar_etiqueta: Arc::new(BorrarEtiquetaImpl {
                 repositorio: Arc::clone(&repositorio),
             }),
         }
@@ -8764,6 +11507,21 @@ casos_de_uso = ["obtener_saludo"]
 campos = []
 
 [[entidad]]
+nombre = "Etiqueta"
+casos_de_uso = [
+    "crear_etiqueta",
+    "obtener_etiqueta",
+    "listar_etiquetas",
+    "actualizar_etiqueta",
+    "borrar_etiqueta",
+]
+db = true
+
+[[entidad.campos]]
+nombre = "nombre"
+tipo = "String"
+
+[[entidad]]
 nombre = "Cliente"
 casos_de_uso = [
     "crear_cliente",
@@ -8817,6 +11575,16 @@ tipo = "i64"
 [[entidad.campos]]
 nombre = "origen_id"
 tipo = "Option<Uuid>"
+referencia = "Pedido"
+
+[[entidad.campos]]
+nombre = "etiquetas"
+tipo = "Vec<Uuid>"
+referencia = "Etiqueta"
+
+[[entidad.campos]]
+nombre = "relacionados"
+tipo = "Vec<Uuid>"
 referencia = "Pedido"
 
 [[entidad]]
@@ -10480,11 +13248,592 @@ export function VistaListaEnvio({
   );
 }
 
+=== web/src/contextos/etiqueta/contenedores/detalle-etiqueta.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionEtiqueta, MadreEtiqueta } from "../../../pruebas/etiqueta";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorDetalleEtiqueta } from "./detalle-etiqueta";
+
+describe("ContenedorDetalleEtiqueta", () => {
+  test("debería mostrar el detalle cuando existe", async () => {
+    // Preparar
+    const sembrado = MadreEtiqueta.aleatorio();
+    const api = apiFalsa([coleccionEtiqueta([sembrado])]);
+
+    const pantalla = <ContenedorDetalleEtiqueta id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Editar")).toBeTruthy();
+  });
+
+  test("debería mostrar el código de no encontrado cuando no existe", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionEtiqueta()]);
+    const pantalla = <ContenedorDetalleEtiqueta id={crypto.randomUUID()} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("etiqueta.no_encontrado");
+  });
+
+  test("debería borrar solo tras confirmar el borrado", async () => {
+    // Preparar
+    const sembrado = MadreEtiqueta.aleatorio();
+    const guardados = coleccionEtiqueta([sembrado]);
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorDetalleEtiqueta id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
+    expect(guardados.elementos.has(sembrado.id)).toBe(true);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe("/etiquetas"));
+    expect(guardados.elementos.has(sembrado.id)).toBe(false);
+  });
+});
+
+=== web/src/contextos/etiqueta/contenedores/detalle-etiqueta.tsx ===
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { desenvolver } from "../../../api/http";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaDetalleEtiqueta } from "../vistas/detalle-etiqueta";
+
+export function ContenedorDetalleEtiqueta({ id }: { id: string }) {
+  const { api } = useDependencias();
+  const etiquetaElemento = useCarga(
+    () => desenvolver(api.GET("/etiquetas/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const [, navegar] = useLocation();
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const borrar = async () => {
+    setConfirmando(false);
+    try {
+      await desenvolver(api.DELETE("/etiquetas/{id}", { params: { path: { id } } }));
+      navegar("/etiquetas");
+    } catch (error) {
+      setFallo(error);
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Etiqueta</h1>
+      {fallo !== null && <AlertaError error={fallo} />}
+      {etiquetaElemento.estado === "cargando" && <span className="loading loading-spinner" />}
+      {etiquetaElemento.estado === "error" && <AlertaError error={etiquetaElemento.error} />}
+      {etiquetaElemento.estado === "listo" && (
+        <div className="card bg-base-100">
+          <div className="card-body">
+            <VistaDetalleEtiqueta etiquetaElemento={etiquetaElemento.datos} />
+            <div className="card-actions justify-end">
+              <Link href={`/etiquetas/${id}/editar`} className="btn">
+                Editar
+              </Link>
+              <button type="button" className="btn btn-error" onClick={() => setConfirmando(true)}>
+                Borrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <Link href="/etiquetas" className="link">
+        Volver a etiquetas
+      </Link>
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Borrar etiqueta?"
+        alConfirmar={borrar}
+        alCancelar={() => setConfirmando(false)}
+      />
+    </section>
+  );
+}
+
+=== web/src/contextos/etiqueta/contenedores/formulario-etiqueta.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Esquemas } from "../../../api/cliente";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionEtiqueta, MadreEtiqueta } from "../../../pruebas/etiqueta";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { aProblema } from "../mensajes";
+import { ContenedorFormularioEtiqueta } from "./formulario-etiqueta";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+/** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
+async function rellenar(peticion: Esquemas["PeticionCrearEtiqueta"]) {
+  await screen.findByText("Guardar");
+  escribir("Nombre", peticion.nombre);
+}
+
+describe("ContenedorFormularioEtiqueta", () => {
+  test("debería crear con lo escrito e ir a su detalle", async () => {
+    // Preparar
+    const peticion = MadreEtiqueta.peticion();
+    const guardados = coleccionEtiqueta();
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorFormularioEtiqueta />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toStartWith("/etiquetas/"));
+    const [creado] = guardados.elementos.values();
+    expect(creado).toMatchObject(peticion);
+    expect(historial.at(-1)).toBe(`/etiquetas/${creado?.id}`);
+  });
+
+  test("debería guardar la edición cuando se envía el formulario", async () => {
+    // Preparar
+    const sembrado = MadreEtiqueta.aleatorio();
+    const guardados = coleccionEtiqueta([sembrado]);
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorFormularioEtiqueta id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+
+    // Actuar
+    fireEvent.click(await screen.findByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe(`/etiquetas/${sembrado.id}`));
+    expect(guardados.elementos.get(sembrado.id)).toEqual(sembrado);
+  });
+
+  test("debería mostrar el propio código cuando la API responde uno que el formulario no conoce", async () => {
+    // Preparar
+    const peticion = MadreEtiqueta.peticion();
+    const codigo = "etiqueta.validacion.invalido";
+    const fallos = { "POST /etiquetas": codigo };
+    const api = apiFalsa([coleccionEtiqueta()], fallos);
+    renderizarPantalla(<ContenedorFormularioEtiqueta />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(codigo);
+  });
+
+  test("debería decir que los valores ya están en uso cuando la API responde un duplicado", async () => {
+    // Preparar
+    const peticion = MadreEtiqueta.peticion();
+    const codigo = "etiqueta.duplicado";
+    const fallos = { "POST /etiquetas": codigo };
+    const api = apiFalsa([coleccionEtiqueta()], fallos);
+    renderizarPantalla(<ContenedorFormularioEtiqueta />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(aProblema(codigo).texto);
+  });
+
+  test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
+    // Preparar
+    const peticion = MadreEtiqueta.peticion();
+    const codigo = "etiqueta.validacion.nombre_vacio";
+    const fallos = { "POST /etiquetas": codigo };
+    const api = apiFalsa([coleccionEtiqueta()], fallos);
+    renderizarPantalla(<ContenedorFormularioEtiqueta />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect(await screen.findByText(aProblema(codigo).texto)).toBeTruthy();
+    const campo = screen.getByLabelText("Nombre");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+=== web/src/contextos/etiqueta/contenedores/formulario-etiqueta.tsx ===
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { desenvolver } from "../../../api/http";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+import {
+  aFormularioEtiqueta,
+  aPeticionEtiqueta,
+  VistaFormularioEtiqueta,
+} from "../vistas/formulario-etiqueta";
+
+type Etiqueta = Esquemas["DtoEtiqueta"];
+
+/** Crear, o editar con `id`: el formulario de etiquetas. */
+export function ContenedorFormularioEtiqueta({ id }: { id?: string }) {
+  const { api } = useDependencias();
+  const existente = useCarga(
+    () =>
+      id === undefined
+        ? Promise.resolve(null)
+        : desenvolver(api.GET("/etiquetas/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const titulo = id === undefined ? "Crear etiqueta" : "Editar etiqueta";
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">{titulo}</h1>
+      {existente.estado === "cargando" && <span className="loading loading-spinner" />}
+      {existente.estado === "error" && <AlertaError error={existente.error} />}
+      {existente.estado === "listo" && <FormularioEtiqueta existente={existente.datos} />}
+      <Link href={id === undefined ? "/etiquetas" : `/etiquetas/${id}`} className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+function FormularioEtiqueta({ existente }: { existente: Etiqueta | null }) {
+  const { api } = useDependencias();
+  const [, navegar] = useLocation();
+  const [valores, setValores] = useState(aFormularioEtiqueta(existente));
+  const [guardando, setGuardando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblema(codigoError(fallo));
+
+  const guardar = async () => {
+    setGuardando(true);
+    setFallo(null);
+    try {
+      const cuerpo = aPeticionEtiqueta(valores);
+      const guardado = await desenvolver(
+        existente === null
+          ? api.POST("/etiquetas", { body: cuerpo })
+          : api.PUT("/etiquetas/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
+      );
+      navegar(`/etiquetas/${guardado.id}`);
+    } catch (error) {
+      setFallo(error);
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body">
+        {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        <VistaFormularioEtiqueta
+          valores={valores}
+          guardando={guardando}
+          problema={problema}
+          alCambiar={setValores}
+          alEnviar={guardar}
+        />
+      </div>
+    </div>
+  );
+}
+
+=== web/src/contextos/etiqueta/contenedores/lista-etiqueta.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionEtiqueta, MadreEtiqueta } from "../../../pruebas/etiqueta";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorListaEtiqueta } from "./lista-etiqueta";
+
+describe("ContenedorListaEtiqueta", () => {
+  test("debería mostrar una fila por cada etiqueta", async () => {
+    // Preparar
+    const semilla = [MadreEtiqueta.aleatorio(), MadreEtiqueta.aleatorio()];
+    const api = apiFalsa([coleccionEtiqueta(semilla)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEtiqueta />, { api });
+
+    // Comprobar
+    expect(await screen.findAllByText("Ver")).toHaveLength(2);
+  });
+
+  test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreEtiqueta.aleatorio());
+    const api = apiFalsa([coleccionEtiqueta(semilla)]);
+    renderizarPantalla(<ContenedorListaEtiqueta />, { api });
+    expect(await screen.findAllByText("Ver")).toHaveLength(20);
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+    expect(screen.getAllByText("Ver")).toHaveLength(5);
+  });
+
+  test("debería abrir la página que nombra la URL", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreEtiqueta.aleatorio());
+    const api = apiFalsa([coleccionEtiqueta(semilla)]);
+    const ruta = "/etiquetas?pagina=2";
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEtiqueta />, { api }, ruta);
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando no hay etiquetas", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionEtiqueta()]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEtiqueta />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Todavía no hay etiquetas.")).toBeTruthy();
+  });
+
+  test("debería mostrar el código del error cuando la API no da la lista", async () => {
+    // Preparar
+    const fallos = { "GET /etiquetas": "etiqueta.repositorio" };
+    const api = apiFalsa([coleccionEtiqueta()], fallos);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEtiqueta />, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("etiqueta.repositorio");
+  });
+});
+
+=== web/src/contextos/etiqueta/contenedores/lista-etiqueta.tsx ===
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, TAMANO_PAGINA } from "../../../api/http";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
+import { SinElementos } from "../../../compartido/ui/sin-elementos";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaListaEtiqueta } from "../vistas/lista-etiqueta";
+
+/** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
+export function ContenedorListaEtiqueta() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const etiquetas = useCarga(
+    () => desenvolver(api.GET("/etiquetas", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Etiquetas</h1>
+        <Link href="/etiquetas/nuevo" className="btn btn-primary">
+          Crear etiqueta
+        </Link>
+      </div>
+      {etiquetas.estado === "cargando" && <span className="loading loading-spinner" />}
+      {etiquetas.estado === "error" && <AlertaError error={etiquetas.error} />}
+      {etiquetas.estado === "listo" &&
+        (etiquetas.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay etiquetas." />
+        ) : (
+          <>
+            <VistaListaEtiqueta etiquetas={etiquetas.datos.elementos} />
+            <Paginacion
+              total={etiquetas.datos.total}
+              limite={etiquetas.datos.limite}
+              desplazamiento={etiquetas.datos.desplazamiento}
+              alCambiarDesplazamiento={irA}
+            />
+          </>
+        ))}
+    </section>
+  );
+}
+
+=== web/src/contextos/etiqueta/mensajes.ts ===
+/** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
+export interface ProblemaEtiqueta {
+  campo: string | null;
+  texto: string;
+}
+
+/**
+ * Los mensajes de los códigos de `errores.rs` del backend, generados de la misma lista. Un código que
+ * no está aquí se muestra tal cual.
+ */
+const TEXTOS: Record<string, string> = {
+  "etiqueta.validacion.nombre_vacio": "Nombre: campo obligatorio",
+  "etiqueta.duplicado": "Estos valores ya están en uso",
+  "etiqueta.no_encontrado": "Ya no existe",
+  "etiqueta.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "etiqueta.desconocido": "Algo ha ido mal",
+};
+
+/** El input del que trata el código de cada campo. */
+const CAMPOS: Record<string, string> = {
+  "etiqueta.validacion.nombre_vacio": "nombre",
+};
+
+export function aProblema(codigo: string): ProblemaEtiqueta {
+  return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
+}
+
+=== web/src/contextos/etiqueta/vistas/detalle-etiqueta.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+
+type Etiqueta = Esquemas["DtoEtiqueta"];
+
+export function VistaDetalleEtiqueta({ etiquetaElemento }: { etiquetaElemento: Etiqueta }) {
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+      <dt className="font-semibold">Nombre</dt>
+      <dd>{etiquetaElemento.nombre}</dd>
+    </dl>
+  );
+}
+
+=== web/src/contextos/etiqueta/vistas/formulario-etiqueta.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import type { ProblemaEtiqueta } from "../mensajes";
+
+type Etiqueta = Esquemas["DtoEtiqueta"];
+type PeticionEtiqueta = Esquemas["PeticionCrearEtiqueta"];
+
+/** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
+export interface ValoresFormularioEtiqueta {
+  nombre: string;
+}
+
+/** Los inputs de `etiquetaElemento`, vacíos cuando todavía no hay ninguno. */
+export function aFormularioEtiqueta(etiquetaElemento: Etiqueta | null): ValoresFormularioEtiqueta {
+  if (etiquetaElemento === null) {
+    return {
+      nombre: "",
+    };
+  }
+  return {
+    nombre: etiquetaElemento.nombre,
+  };
+}
+
+/** Lo que mandan crear y actualizar: los mismos campos en los dos. */
+export function aPeticionEtiqueta(valores: ValoresFormularioEtiqueta): PeticionEtiqueta {
+  return {
+    nombre: valores.nombre,
+  };
+}
+
+export function VistaFormularioEtiqueta({
+  valores,
+  guardando,
+  problema,
+  alCambiar,
+  alEnviar,
+}: {
+  valores: ValoresFormularioEtiqueta;
+  guardando: boolean;
+  /** Lo que dijo la API del último envío: se muestra bajo su input. */
+  problema: ProblemaEtiqueta | null;
+  alCambiar: (valores: ValoresFormularioEtiqueta) => void;
+  alEnviar: () => void;
+}) {
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        alEnviar();
+      }}
+    >
+      <label className="fieldset">
+        <span className="fieldset-legend">Nombre</span>
+        <input
+          className="input w-full"
+          type="text"
+          aria-invalid={problema?.campo === "nombre"}
+          required
+          value={valores.nombre}
+          onChange={(event) => alCambiar({ ...valores, nombre: event.target.value })}
+        />
+      </label>
+      <ErrorCampo problema={problema} campo="nombre" />
+      <button type="submit" className="btn btn-primary" disabled={guardando}>
+        Guardar
+      </button>
+    </form>
+  );
+}
+
+=== web/src/contextos/etiqueta/vistas/lista-etiqueta.tsx ===
+import { Link } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+
+type Etiqueta = Esquemas["DtoEtiqueta"];
+
+export function VistaListaEtiqueta({ etiquetas }: { etiquetas: Etiqueta[] }) {
+  return (
+    <div className="overflow-x-auto rounded-box bg-base-100">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {etiquetas.map((etiquetaElemento) => (
+            <tr key={etiquetaElemento.id}>
+              <td>{etiquetaElemento.nombre}</td>
+              <td className="text-right">
+                <Link href={`/etiquetas/${etiquetaElemento.id}`} className="link">
+                  Ver
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 === web/src/contextos/pedido/contenedores/detalle-pedido.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
+import { coleccionEtiqueta, MadreEtiqueta } from "../../../pruebas/etiqueta";
 import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
 import { ContenedorDetallePedido } from "./detalle-pedido";
@@ -10543,6 +13892,34 @@ describe("ContenedorDetallePedido", () => {
     renderizarPantalla(pantalla, { api });
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/pedidos/${sembrado.origenId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería enlazar Etiquetas con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreEtiqueta.aleatorio();
+    const sembrado = MadrePedido.aleatorio({ etiquetas: [objetivo.id] });
+    const api = apiFalsa([coleccionPedido([sembrado]), coleccionEtiqueta([objetivo])]);
+    const pantalla = <ContenedorDetallePedido id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/etiquetas/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.nombre, { selector })).toBeTruthy();
+  });
+
+  test("debería enlazar Relacionados con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadrePedido.aleatorio();
+    const sembrado = MadrePedido.aleatorio({ relacionados: [objetivo.id] });
+    const api = apiFalsa([coleccionPedido([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetallePedido id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${objetivo.id}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
   });
 
@@ -10616,6 +13993,11 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
     const encontrado = await desenvolver(api.GET("/pedidos/{id}", { params }));
     return encontrado.id;
   };
+  const etiquetaEtiqueta = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/etiquetas/{id}", { params }));
+    return encontrado.nombre;
+  };
 
   return (
     <section className="space-y-4">
@@ -10630,6 +14012,7 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
               pedido={pedido.datos}
               etiquetaCliente={etiquetaCliente}
               etiquetaPedido={etiquetaPedido}
+              etiquetaEtiqueta={etiquetaEtiqueta}
             />
             <div className="card-actions justify-end">
               <Link href={`/pedidos/${id}/editar`} className="btn">
@@ -10657,11 +14040,12 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
 
 === web/src/contextos/pedido/contenedores/formulario-pedido.test.tsx ===
 import { describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
 import { textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
+import { coleccionEtiqueta, MadreEtiqueta } from "../../../pruebas/etiqueta";
 import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
 import { aProblema } from "../mensajes";
@@ -10685,6 +14069,7 @@ function referenciadosPor(dueno: Partial<Esquemas["DtoPedido"]>) {
       MadreCliente.aleatorio({ id: dueno.clienteId ?? crypto.randomUUID() }),
       MadreCliente.aleatorio({ id: dueno.reviewerId ?? crypto.randomUUID() }),
     ]),
+    coleccionEtiqueta([...(dueno.etiquetas ?? []).map((id) => MadreEtiqueta.aleatorio({ id }))]),
   ];
 }
 
@@ -10715,6 +14100,31 @@ describe("ContenedorFormularioPedido", () => {
     const [creado] = guardados.elementos.values();
     expect(creado).toMatchObject(peticion);
     expect(historial.at(-1)).toBe(`/pedidos/${creado?.id}`);
+  });
+
+  test("debería mandar en Etiquetas las casillas marcadas", async () => {
+    // Preparar: dos Etiqueta que elegir.
+    const peticion = MadrePedido.peticion();
+    const [primero, segundo] = [crypto.randomUUID(), crypto.randomUUID()];
+    const guardados = coleccionPedido();
+    const referenciados = referenciadosPor({ ...peticion, etiquetas: [primero, segundo] });
+    const api = apiFalsa([guardados, ...referenciados]);
+    renderizarPantalla(<ContenedorFormularioPedido />, { api });
+    await rellenar(peticion);
+    const grupo = screen.getByRole("group", { name: "Etiquetas" });
+    await waitFor(() => expect(within(grupo).getAllByRole("checkbox")).toHaveLength(2));
+    const casillas = within(grupo).getAllByRole("checkbox");
+
+    // Actuar: marca las dos y desmarca la primera.
+    for (const casilla of [casillas[0], casillas[1], casillas[0]]) {
+      if (casilla) fireEvent.click(casilla);
+    }
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(guardados.elementos.size).toBe(1));
+    const [creado] = guardados.elementos.values();
+    expect(creado?.etiquetas).toEqual([segundo]);
   });
 
   test("debería guardar la edición cuando se envía el formulario", async () => {
@@ -10807,6 +14217,22 @@ describe("ContenedorFormularioPedido", () => {
     expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
   });
 
+  test("debería quitar de Relacionados lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadrePedido.aleatorio();
+    const sembrado = MadrePedido.aleatorio();
+    const api = apiFalsa([coleccionPedido([sembrado, objetivo]), ...referenciadosPor(sembrado)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioPedido id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByRole("group", { name: "Relacionados" });
+    const selector = `input[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`input[value="${sembrado.id}"]`)).toBeNull();
+  });
+
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
     // Preparar
     const peticion = MadrePedido.peticion();
@@ -10891,6 +14317,7 @@ function FormularioPedido({ existente }: { existente: Pedido | null }) {
   const { api } = useDependencias();
   const clientes = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
   const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
+  const etiquetas = useCarga(() => desenvolver(api.GET("/etiquetas", PRIMERA_PAGINA)), [api]);
   const [, navegar] = useLocation();
   // 27.19: al crear, la referencia que trae la URL (`?clienteId=…`) llega elegida.
   const desdeUrl = new URLSearchParams(useSearch());
@@ -10902,6 +14329,8 @@ function FormularioPedido({ existente }: { existente: Pedido | null }) {
       clienteId: desdeUrl.get("clienteId") ?? iniciales.clienteId,
       reviewerId: desdeUrl.get("reviewerId") ?? iniciales.reviewerId,
       origenId: desdeUrl.get("origenId") ?? iniciales.origenId,
+      etiquetas: desdeUrl.getAll("etiquetas"),
+      relacionados: desdeUrl.getAll("relacionados"),
     };
   });
   const [guardando, setGuardando] = useState(false);
@@ -10931,6 +14360,7 @@ function FormularioPedido({ existente }: { existente: Pedido | null }) {
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
         {clientes.estado === "error" && <AlertaError error={clientes.error} />}
         {pedidos.estado === "error" && <AlertaError error={pedidos.error} />}
+        {etiquetas.estado === "error" && <AlertaError error={etiquetas.error} />}
         <VistaFormularioPedido
           valores={valores}
           opciones={{
@@ -10939,6 +14369,10 @@ function FormularioPedido({ existente }: { existente: Pedido | null }) {
             origenId: opcionesReferencia(pedidos, (pedido) => pedido.id).filter(
               (opcion) => opcion.id !== existente?.id,
             ),
+            relacionados: opcionesReferencia(pedidos, (pedido) => pedido.id).filter(
+              (opcion) => opcion.id !== existente?.id,
+            ),
+            etiquetas: opcionesReferencia(etiquetas, (etiquetaElemento) => etiquetaElemento.nombre),
           }}
           guardando={guardando}
           problema={problema}
@@ -10955,6 +14389,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, screen } from "@testing-library/react";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
+import { coleccionEtiqueta, MadreEtiqueta } from "../../../pruebas/etiqueta";
 import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
 import { ContenedorListaPedido } from "./lista-pedido";
@@ -11062,6 +14497,32 @@ describe("ContenedorListaPedido", () => {
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
   });
 
+  test("debería nombrar Etiquetas por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreEtiqueta.aleatorio();
+    const sembrado = MadrePedido.aleatorio({ etiquetas: [objetivo.id] });
+    const api = apiFalsa([coleccionPedido([sembrado]), coleccionEtiqueta([objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaPedido />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/etiquetas/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.nombre, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Relacionados por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadrePedido.aleatorio();
+    const sembrado = MadrePedido.aleatorio({ relacionados: [objetivo.id] });
+    const api = apiFalsa([coleccionPedido([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaPedido />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
   test("debería nombrar Cliente por su id cuando no se puede cargar", async () => {
     // Preparar: sin Cliente en la API falsa, su lista responde un 404.
     const sembrado = MadrePedido.aleatorio();
@@ -11105,6 +14566,8 @@ export function ContenedorListaPedido() {
   const etiquetasCliente = etiquetasReferencia(clientes, "name");
   const objetivos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
   const etiquetasPedido = etiquetasReferencia(objetivos, "id");
+  const etiquetas = useCarga(() => desenvolver(api.GET("/etiquetas", PRIMERA_PAGINA)), [api]);
+  const etiquetasEtiqueta = etiquetasReferencia(etiquetas, "nombre");
 
   return (
     <section className="space-y-4">
@@ -11125,6 +14588,7 @@ export function ContenedorListaPedido() {
               pedidos={pedidos.datos.elementos}
               etiquetasCliente={etiquetasCliente}
               etiquetasPedido={etiquetasPedido}
+              etiquetasEtiqueta={etiquetasEtiqueta}
             />
             <Paginacion
               total={pedidos.datos.total}
@@ -11153,6 +14617,12 @@ const TEXTOS: Record<string, string> = {
   "pedido.validacion.cliente_id_no_encontrado": "Cliente: no existe",
   "pedido.validacion.reviewer_id_no_encontrado": "Reviewer: no existe",
   "pedido.validacion.origen_id_no_encontrado": "Origen: no existe",
+  "pedido.validacion.etiquetas_no_encontrado": "Etiquetas: no existe",
+  "pedido.validacion.etiquetas_repetido": "Etiquetas: hay uno repetido",
+  "pedido.validacion.etiquetas_demasiados": "Etiquetas: demasiados",
+  "pedido.validacion.relacionados_no_encontrado": "Relacionados: no existe",
+  "pedido.validacion.relacionados_repetido": "Relacionados: hay uno repetido",
+  "pedido.validacion.relacionados_demasiados": "Relacionados: demasiados",
   "pedido.duplicado": "Estos valores ya están en uso",
   "pedido.no_encontrado": "Ya no existe",
   "pedido.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -11164,6 +14634,12 @@ const CAMPOS: Record<string, string> = {
   "pedido.validacion.cliente_id_no_encontrado": "clienteId",
   "pedido.validacion.reviewer_id_no_encontrado": "reviewerId",
   "pedido.validacion.origen_id_no_encontrado": "origenId",
+  "pedido.validacion.etiquetas_no_encontrado": "etiquetas",
+  "pedido.validacion.etiquetas_repetido": "etiquetas",
+  "pedido.validacion.etiquetas_demasiados": "etiquetas",
+  "pedido.validacion.relacionados_no_encontrado": "relacionados",
+  "pedido.validacion.relacionados_repetido": "relacionados",
+  "pedido.validacion.relacionados_demasiados": "relacionados",
 };
 
 export function aProblema(codigo: string): ProblemaPedido {
@@ -11181,10 +14657,12 @@ export function VistaDetallePedido({
   pedido,
   etiquetaCliente,
   etiquetaPedido,
+  etiquetaEtiqueta,
 }: {
   pedido: Pedido;
   etiquetaCliente: (id: string) => Promise<string>;
   etiquetaPedido: (id: string) => Promise<string>;
+  etiquetaEtiqueta: (id: string) => Promise<string>;
 }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
@@ -11201,6 +14679,18 @@ export function VistaDetallePedido({
       <dt className="font-semibold">Origen</dt>
       <dd>
         <EnlaceReferencia ruta="/pedidos" id={pedido.origenId} cargar={etiquetaPedido} />
+      </dd>
+      <dt className="font-semibold">Etiquetas</dt>
+      <dd className="space-x-2">
+        {pedido.etiquetas.map((id) => (
+          <EnlaceReferencia key={id} ruta="/etiquetas" id={id} cargar={etiquetaEtiqueta} />
+        ))}
+      </dd>
+      <dt className="font-semibold">Relacionados</dt>
+      <dd className="space-x-2">
+        {pedido.relacionados.map((id) => (
+          <EnlaceReferencia key={id} ruta="/pedidos" id={id} cargar={etiquetaPedido} />
+        ))}
       </dd>
     </dl>
   );
@@ -11221,6 +14711,8 @@ export interface ValoresFormularioPedido {
   reviewerId: string;
   total: string;
   origenId: string;
+  etiquetas: string[];
+  relacionados: string[];
 }
 
 /** Los inputs de `pedido`, vacíos cuando todavía no hay ninguno. */
@@ -11231,6 +14723,8 @@ export function aFormularioPedido(pedido: Pedido | null): ValoresFormularioPedid
       reviewerId: "",
       total: "",
       origenId: "",
+      etiquetas: [],
+      relacionados: [],
     };
   }
   return {
@@ -11238,6 +14732,8 @@ export function aFormularioPedido(pedido: Pedido | null): ValoresFormularioPedid
     reviewerId: textoDe(pedido.reviewerId),
     total: String(pedido.total),
     origenId: textoDe(pedido.origenId),
+    etiquetas: pedido.etiquetas,
+    relacionados: pedido.relacionados,
   };
 }
 
@@ -11246,6 +14742,8 @@ export interface OpcionesFormularioPedido {
   clienteId: OpcionReferencia[];
   reviewerId: OpcionReferencia[];
   origenId: OpcionReferencia[];
+  etiquetas: OpcionReferencia[];
+  relacionados: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
@@ -11255,6 +14753,8 @@ export function aPeticionPedido(valores: ValoresFormularioPedido): PeticionPedid
     reviewerId: textoOpcional(valores.reviewerId),
     total: Number(valores.total),
     origenId: textoOpcional(valores.origenId),
+    etiquetas: valores.etiquetas,
+    relacionados: valores.relacionados,
   };
 }
 
@@ -11346,6 +14846,52 @@ export function VistaFormularioPedido({
         </select>
       </label>
       <ErrorCampo problema={problema} campo="origenId" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Etiquetas</legend>
+        {opciones.etiquetas.map((opcion) => (
+          <label key={opcion.id} className="label">
+            <input
+              className="checkbox"
+              type="checkbox"
+              value={opcion.id}
+              checked={valores.etiquetas.includes(opcion.id)}
+              onChange={(event) =>
+                alCambiar({
+                  ...valores,
+                  etiquetas: event.target.checked
+                    ? [...valores.etiquetas, opcion.id]
+                    : valores.etiquetas.filter((id) => id !== opcion.id),
+                })
+              }
+            />
+            {opcion.etiqueta}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorCampo problema={problema} campo="etiquetas" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Relacionados</legend>
+        {opciones.relacionados.map((opcion) => (
+          <label key={opcion.id} className="label">
+            <input
+              className="checkbox"
+              type="checkbox"
+              value={opcion.id}
+              checked={valores.relacionados.includes(opcion.id)}
+              onChange={(event) =>
+                alCambiar({
+                  ...valores,
+                  relacionados: event.target.checked
+                    ? [...valores.relacionados, opcion.id]
+                    : valores.relacionados.filter((id) => id !== opcion.id),
+                })
+              }
+            />
+            {opcion.etiqueta}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorCampo problema={problema} campo="relacionados" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -11365,10 +14911,12 @@ export function VistaListaPedido({
   pedidos,
   etiquetasCliente,
   etiquetasPedido,
+  etiquetasEtiqueta,
 }: {
   pedidos: Pedido[];
   etiquetasCliente: Map<string, string>;
   etiquetasPedido: Map<string, string>;
+  etiquetasEtiqueta: Map<string, string>;
 }) {
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
@@ -11379,6 +14927,8 @@ export function VistaListaPedido({
             <th>Reviewer</th>
             <th>Total</th>
             <th>Origen</th>
+            <th>Etiquetas</th>
+            <th>Relacionados</th>
             <th />
           </tr>
         </thead>
@@ -11406,6 +14956,21 @@ export function VistaListaPedido({
                   id={pedido.origenId}
                   etiquetas={etiquetasPedido}
                 />
+              </td>
+              <td className="space-x-2">
+                {pedido.etiquetas.map((id) => (
+                  <EnlaceReferencia
+                    key={id}
+                    ruta="/etiquetas"
+                    id={id}
+                    etiquetas={etiquetasEtiqueta}
+                  />
+                ))}
+              </td>
+              <td className="space-x-2">
+                {pedido.relacionados.map((id) => (
+                  <EnlaceReferencia key={id} ruta="/pedidos" id={id} etiquetas={etiquetasPedido} />
+                ))}
               </td>
               <td className="text-right">
                 <Link href={`/pedidos/${pedido.id}`} className="link">
@@ -11449,6 +15014,9 @@ import { ContenedorListaCliente } from "../contextos/cliente/contenedores/lista-
 import { ContenedorDetalleEnvio } from "../contextos/envio/contenedores/detalle-envio";
 import { ContenedorFormularioEnvio } from "../contextos/envio/contenedores/formulario-envio";
 import { ContenedorListaEnvio } from "../contextos/envio/contenedores/lista-envio";
+import { ContenedorDetalleEtiqueta } from "../contextos/etiqueta/contenedores/detalle-etiqueta";
+import { ContenedorFormularioEtiqueta } from "../contextos/etiqueta/contenedores/formulario-etiqueta";
+import { ContenedorListaEtiqueta } from "../contextos/etiqueta/contenedores/lista-etiqueta";
 import { ContenedorDetallePedido } from "../contextos/pedido/contenedores/detalle-pedido";
 import { ContenedorFormularioPedido } from "../contextos/pedido/contenedores/formulario-pedido";
 import { ContenedorListaPedido } from "../contextos/pedido/contenedores/lista-pedido";
@@ -11469,6 +15037,11 @@ export const entradasMenu: EntradaMenu[] = [
     etiqueta: "Envios",
     href: "/envios",
     total: ({ api }) => contarTotal(api.GET("/envios", PAGINA_DE_UNO)),
+  },
+  {
+    etiqueta: "Etiquetas",
+    href: "/etiquetas",
+    total: ({ api }) => contarTotal(api.GET("/etiquetas", PAGINA_DE_UNO)),
   },
   {
     etiqueta: "Pedidos",
@@ -11504,6 +15077,18 @@ export function RutasApp() {
         {(params) => <ContenedorFormularioEnvio id={params.id} />}
       </Route>
       <Route path="/envios/:id">{(params) => <ContenedorDetalleEnvio id={params.id} />}</Route>
+      <Route path="/etiquetas">
+        <ContenedorListaEtiqueta />
+      </Route>
+      <Route path="/etiquetas/nuevo">
+        <ContenedorFormularioEtiqueta />
+      </Route>
+      <Route path="/etiquetas/:id/editar">
+        {(params) => <ContenedorFormularioEtiqueta id={params.id} />}
+      </Route>
+      <Route path="/etiquetas/:id">
+        {(params) => <ContenedorDetalleEtiqueta id={params.id} />}
+      </Route>
       <Route path="/pedidos">
         <ContenedorListaPedido />
       </Route>
@@ -11770,6 +15355,32 @@ export function coleccionEnvio(semilla: Envio[] = []) {
   return coleccion("/envios", "envio", semilla);
 }
 
+=== web/src/pruebas/etiqueta.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Etiqueta = Esquemas["DtoEtiqueta"];
+type PeticionEtiqueta = Esquemas["PeticionCrearEtiqueta"];
+
+/** Datos válidos de etiquetas; en `cambios`, los campos de los que trata el test. */
+export const MadreEtiqueta = {
+  peticion(cambios: Partial<PeticionEtiqueta> = {}): PeticionEtiqueta {
+    return {
+      nombre: "example",
+      ...cambios,
+    };
+  },
+
+  aleatorio(cambios: Partial<Etiqueta> = {}): Etiqueta {
+    return { id: crypto.randomUUID(), ...MadreEtiqueta.peticion(), ...cambios };
+  },
+};
+
+/** El `/etiquetas` de la API falsa, con `semilla`. */
+export function coleccionEtiqueta(semilla: Etiqueta[] = []) {
+  return coleccion("/etiquetas", "etiqueta", semilla);
+}
+
 === web/src/pruebas/pedido.ts ===
 import type { Esquemas } from "../api/cliente";
 import { coleccion } from "./api-falsa";
@@ -11784,6 +15395,8 @@ export const MadrePedido = {
       clienteId: crypto.randomUUID(),
       reviewerId: crypto.randomUUID(),
       total: 42,
+      etiquetas: [],
+      relacionados: [],
       ...cambios,
     };
   },

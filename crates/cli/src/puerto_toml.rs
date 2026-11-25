@@ -322,6 +322,8 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
     match parts[1..] {
         ["ref", target] => return Ok(reference(name, target, "Uuid", unique)),
         ["ref", "opt", target] => return Ok(reference(name, target, "Option<Uuid>", unique)),
+        // Fase 32: many to many, the ids of a set of rows, kept in a join table.
+        ["vec", "ref", target] => return Ok(reference(name, target, "Vec<Uuid>", unique)),
         _ => {}
     }
     match parts.len() {

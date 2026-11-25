@@ -11,8 +11,9 @@ use crate::generators::naming::{
 use crate::generators::render::{RenderError, render};
 use crate::generators::scaffold::EntityShape;
 use crate::generators::types::{
-    FieldCtx, columns, field_ctx, is_enum_vo, is_reference, is_value_object, literal_names_vo,
-    reference_id, resolve_type, seed_literal, unique_seed, vo_import_path,
+    FieldCtx, columns, field_ctx, is_enum_vo, is_reference, is_value_object, is_vec_reference,
+    join_table, literal_names_vo, reference_id, resolve_type, seed_literal, unique_seed,
+    vo_import_path,
 };
 use crate::puerto_toml::{Field, ValueObjectDefinition};
 
@@ -68,15 +69,25 @@ fn sql_params_list(n: usize) -> String {
 
 /// The `WHERE` of the list's page (`first` = 3, after `LIMIT` and `OFFSET`) or of its `COUNT`
 /// (`first` = 1): live rows, then one `($n::uuid IS NULL OR field = $n)` per reference (18.4) and
-/// for the owner (27.18), in field order.
-fn sql_list_where(eff: &[Field], first: usize) -> String {
+/// for the owner (27.18), in field order. A `vec:ref` (Fase 32) matches a row whose set holds the
+/// id: an `EXISTS` on its join table, whose target column is indexed.
+fn sql_list_where(snake: &str, eff: &[Field], first: usize) -> String {
+    let table = pluralize(snake);
     let filters: String = eff
         .iter()
         .filter(|f| is_reference(f) || f.owner)
         .enumerate()
         .map(|(i, f)| {
             let n = first + i;
-            format!(" AND (${n}::uuid IS NULL OR {} = ${n})", f.name)
+            if is_vec_reference(f) {
+                let join = join_table(snake, f);
+                format!(
+                    " AND (${n}::uuid IS NULL OR EXISTS (SELECT 1 FROM {} WHERE {} = {table}.id AND {} = ${n}))",
+                    join.table, join.owner_column, join.target_column
+                )
+            } else {
+                format!(" AND (${n}::uuid IS NULL OR {} = ${n})", f.name)
+            }
         })
         .collect();
     format!("borrado = false{filters}")
@@ -170,9 +181,10 @@ fn pg_crud_ctx(
         .filter(|f| seeds_its_own_value(f, groups))
         .map(|f| f.name.clone())
         .collect();
+    // A `vec:ref` (Fase 32) is seeded empty: an empty set is valid.
     for f in field_ctxs
         .iter_mut()
-        .filter(|f| f.is_ref && !f.field_type.starts_with("Option<"))
+        .filter(|f| f.is_ref && !f.is_vec_ref && !f.field_type.starts_with("Option<"))
     {
         f.seed_literal = format!(
             "infra_{}::pruebas::siembra::sembrar(pool).await.id",
@@ -190,11 +202,17 @@ fn pg_crud_ctx(
         .filter(|f| is_reference(f))
         .map(|f| {
             serde_json::json!({
-                "constraint": foreign_key_name(&table, &f.name),
+                // A `vec:ref`'s (Fase 32) is its join table's, to the target.
+                "constraint": if is_vec_reference(f) {
+                    join_table(snake, f).target_constraint
+                } else {
+                    foreign_key_name(&table, &f.name)
+                },
                 "field": f.name,
                 "id": reference_id(f),
                 "import": crate::generators::types::reference_import(f),
                 "optional": f.field_type.starts_with("Option<"),
+                "set": is_vec_reference(f),
             })
         })
         .collect();
@@ -204,8 +222,9 @@ fn pg_crud_ctx(
     ctx.insert("reference_imports", &reference_imports);
     ctx.insert(
         "seeds_references",
-        &eff.iter()
-            .any(|f| is_reference(f) && !f.field_type.starts_with("Option<")),
+        &eff.iter().any(|f| {
+            is_reference(f) && !is_vec_reference(f) && !f.field_type.starts_with("Option<")
+        }),
     );
     // The VO the update test sets, when the field it updates is one (the seed's own imports are
     // `pruebas::siembra`'s).
@@ -220,15 +239,50 @@ fn pg_crud_ctx(
         .flatten()
         .map(|f| vo_import_path(f, snake, shared_vos, false));
     ctx.insert("update_vo_import", &update_vo_import);
-    // The SQL names columns: a composite value object (Fase 31) is one per part.
-    let cols: Vec<Field> = eff.iter().flat_map(columns).collect();
+    // The SQL names columns: a composite value object (Fase 31) is one per part, a `vec:ref`
+    // (Fase 32) none — it is read from its join table, and written to it after the row.
+    let cols: Vec<Field> = eff
+        .iter()
+        .flat_map(columns)
+        .filter(|f| !is_vec_reference(f))
+        .collect();
+    let vec_refs: Vec<serde_json::Value> = eff
+        .iter()
+        .filter(|f| is_vec_reference(f))
+        .map(|f| {
+            let join = join_table(snake, f);
+            serde_json::json!({
+                "name": f.name,
+                "target_snake": pascal_to_snake(f.references.as_deref().unwrap_or_default()),
+                "table": join.table,
+                "owner_column": join.owner_column,
+                "target_column": join.target_column,
+            })
+        })
+        .collect();
+    let sets: String = eff
+        .iter()
+        .filter(|f| is_vec_reference(f))
+        .map(|f| {
+            let join = join_table(snake, f);
+            // Inside the query's string literal, hence the escaped quotes.
+            format!(
+                r#", ARRAY(SELECT {target} FROM {join_table} WHERE {owner} = {table}.id ORDER BY {target}) AS \"{name}!\""#,
+                target = join.target_column,
+                join_table = join.table,
+                owner = join.owner_column,
+                name = f.name,
+            )
+        })
+        .collect();
+    ctx.insert("vec_refs", &vec_refs);
     ctx.insert("all_cols", &sql_col_list(&cols));
-    ctx.insert("select_cols", &sql_select_list(&cols));
+    ctx.insert("select_cols", &format!("{}{sets}", sql_select_list(&cols)));
     ctx.insert("has_map", &cols.iter().any(|f| f.field_type == MAP_TYPE));
     ctx.insert("all_params", &sql_params_list(5 + cols.len()));
     ctx.insert("all_updates", &sql_conflict_set(&cols));
-    ctx.insert("page_where", &sql_list_where(&eff, 3));
-    ctx.insert("count_where", &sql_list_where(&eff, 1));
+    ctx.insert("page_where", &sql_list_where(snake, &eff, 3));
+    ctx.insert("count_where", &sql_list_where(snake, &eff, 1));
     ctx
 }
 
@@ -477,10 +531,11 @@ pub fn create_table_sql(snake: &str, fields: &[Field]) -> String {
 pub fn create_table_sql_with(snake: &str, fields: &[Field], groups: &[Vec<String>]) -> String {
     let eff = effective_fields(fields);
     let table = pluralize(snake);
-    // A composite value object (Fase 31) is one column per part.
+    // A composite value object (Fase 31) is one column per part; a `vec:ref` (Fase 32), none.
     let custom_cols: String = eff
         .iter()
         .flat_map(columns)
+        .filter(|f| !is_vec_reference(f))
         .map(|f| match f.references.as_deref() {
             // ADR-0022: the database checks the target exists, under a name the repository maps.
             Some(target) => format!(
@@ -525,13 +580,28 @@ pub fn create_table_sql_with(snake: &str, fields: &[Field], groups: &[Vec<String
     // A reference is what its entity is looked up by; a unique one already has its index.
     let reference_indexes: String = eff
         .iter()
-        .filter(|f| f.references.is_some() && !f.unique)
+        .filter(|f| f.references.is_some() && !f.unique && !is_vec_reference(f))
         .map(|f| {
             let name = &f.name;
             format!("\nCREATE INDEX {table}_{name}_idx ON {table} ({name});\n")
         })
         .collect();
     sql.push_str(&reference_indexes);
+    // Fase 32: a `vec:ref` is a set, so a join table with both foreign keys, a primary key that
+    // keeps an id from appearing twice, and an index on the target, which the list filters by.
+    for f in eff.iter().filter(|f| is_vec_reference(f)) {
+        let join = join_table(snake, f);
+        sql.push_str(&format!(
+            "\nCREATE TABLE {jt} (\n    {owner} UUID NOT NULL CONSTRAINT {owner_fk} REFERENCES {table} (id),\n    {target} UUID NOT NULL CONSTRAINT {target_fk} REFERENCES {target_table} (id),\n    PRIMARY KEY ({owner}, {target})\n);\n\nCREATE INDEX {index} ON {jt} ({target});\n",
+            jt = join.table,
+            owner = join.owner_column,
+            owner_fk = join.owner_constraint,
+            target = join.target_column,
+            target_fk = join.target_constraint,
+            target_table = join.target_table,
+            index = join.index,
+        ));
+    }
     sql
 }
 

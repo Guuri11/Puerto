@@ -206,6 +206,9 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
             }
             seen_fields.push(field.name.clone());
 
+            if let Err(e) = crate::generators::types::plain_vec_of_ids(field) {
+                errors.push(format!("entidad '{}': {e}", entity.name));
+            }
             // A composite value object (Fase 31) has no registry type: its parts do.
             if let Err(e) = resolve_type(&field.field_type).map(|_| ()).or_else(|e| {
                 if is_composite_vo(field) {

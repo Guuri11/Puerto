@@ -512,6 +512,8 @@ pub(super) const WEB_EVERY_TYPE: Scenario = Scenario {
 /// (`Envio` → `Pedido`, `Cliente`). Fase 29: self references, alone (`Cliente`) and beside
 /// another target (`Pedido`), on an entity others reference.
 const REFERENCE_ENTITIES: &[(&str, &[&str])] = &[
+    // Fase 32: the target of a set.
+    ("Etiqueta", &["nombre:String"]),
     (
         "Cliente",
         &[
@@ -527,6 +529,9 @@ const REFERENCE_ENTITIES: &[(&str, &[&str])] = &[
             "reviewer_id:ref:opt:Cliente",
             "total:i64",
             "origen_id:ref:opt:Pedido",
+            // Fase 32: a set of another entity's rows, and of its own.
+            "etiquetas:vec:ref:Etiqueta",
+            "relacionados:vec:ref:Pedido",
         ],
     ),
     (
@@ -588,6 +593,9 @@ pub(super) const REFERENCES_EVENTS: Scenario = Scenario {
                 "approver_id:ref:opt:Proveedor",
                 "total:i64",
                 "origen_id:ref:opt:Compra",
+                // Fase 32: sets, written by the unit of work.
+                "proveedores:vec:ref:Proveedor",
+                "relacionadas:vec:ref:Compra",
             ],
         ),
         (
@@ -925,7 +933,15 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     consumers: &[],
     // Fase 30: a team's manager is a user, a player's scout may be one.
     entities: &[
-        ("Equipo", &["nombre:String", "responsable_id:ref:Usuario"]),
+        (
+            "Equipo",
+            &[
+                "nombre:String",
+                "responsable_id:ref:Usuario",
+                // Fase 32: a set of users.
+                "miembros:vec:ref:Usuario",
+            ],
+        ),
         (
             "Jugador",
             &[

@@ -295,6 +295,8 @@ struct WebTargetCtx {
     is_user: bool,
     /// The references to it, in field order (camelCase) — their selects share its options.
     fields: Vec<String>,
+    /// How many of them are a `<select>`: a set's (Fase 32) are checkboxes.
+    selects: usize,
     /// Each reference's `camel: opcionesReferencia(…),` line in the form, and whether it fits.
     option_lines: Vec<OptionLineCtx>,
     /// The form test's `findAllByRole("option", { name: … })` fits on one line.
@@ -348,6 +350,11 @@ struct WebReferenceCtx {
     /// does its `const api = apiFalsa([…]);`.
     target_inline: bool,
     api_inline: bool,
+    /// A `vec:ref` (Fase 32): one link per id; each `<EnlaceReferencia key={id} … />` fits on one
+    /// line in the detail, and in the list.
+    is_set: bool,
+    set_link_inline: bool,
+    set_list_link_inline: bool,
 }
 
 /// The entities `fields` (of `own`) reference, in the order they are first named. `config` gives
@@ -359,9 +366,13 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
             continue;
         };
         let camel = snake_to_camel(&f.name);
-        // A Mother's reference is present; `??` only satisfies `Partial`.
-        let seed =
-            format!("Madre{target}.aleatorio({{ id: dueno.{camel} ?? crypto.randomUUID() }})");
+        // A Mother's reference is present; `??` only satisfies `Partial`. A set (Fase 32), one per
+        // id it holds.
+        let seed = if crate::generators::types::is_vec_reference(f) {
+            format!("...(dueno.{camel} ?? []).map((id) => Madre{target}.aleatorio({{ id }}))")
+        } else {
+            format!("Madre{target}.aleatorio({{ id: dueno.{camel} ?? crypto.randomUUID() }})")
+        };
         let option_line =
             |camel: &str, t_plural: &str, ident: &str, label_of: &str| OptionLineCtx {
                 camel: camel.to_string(),
@@ -377,6 +388,7 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
                 &known.label_of,
             ));
             known.fields.push(camel);
+            known.selects += usize::from(!crate::generators::types::is_vec_reference(f));
             known.seeds.push(seed);
             continue;
         }
@@ -440,6 +452,7 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
             option_lines,
             option_test_inline,
             fields: vec![camel],
+            selects: usize::from(!crate::generators::types::is_vec_reference(f)),
             is_self,
             load_ident,
             load_inline,
@@ -485,7 +498,16 @@ fn web_references(
             } else {
                 format!("ruta=\"{}\" ", web.ref_path)
             };
+            let is_set = crate::generators::types::is_vec_reference(field);
             Some(WebReferenceCtx {
+                is_set,
+                set_link_inline: fits(&format!(
+                    "          <EnlaceReferencia key={{id}} {ruta}id={{id}} cargar={{{loader}}} />"
+                )),
+                set_list_link_inline: fits(&format!(
+                    "                  <EnlaceReferencia key={{id}} {ruta}id={{id}} etiquetas={{etiquetas{}}} />",
+                    target.entity.pascal
+                )),
                 link_inline: fits(&format!(
                     "        <EnlaceReferencia {ruta}id={{{}.{}}} cargar={{{loader}}} />",
                     entity.ident, web.camel
@@ -496,10 +518,12 @@ fn web_references(
                 )),
                 // A self reference's row points at the target, both in the entity's own
                 // collection; its `apiFalsa([…])` always fits.
-                target_inline: fits(&if target.is_self {
+                target_inline: fits(&if target.is_self || is_set {
                     format!(
-                        "    const sembrado = Madre{}.aleatorio({{ {}: objetivo.id }});",
-                        entity.pascal, web.camel
+                        "    const sembrado = Madre{}.aleatorio({{ {}: {} }});",
+                        entity.pascal,
+                        web.camel,
+                        if is_set { "[objetivo.id]" } else { "objetivo.id" }
                     )
                 } else {
                     format!(
@@ -544,7 +568,9 @@ fn entity_template_ctx(
     // A self reference (Fase 29): the Mother's row is a first one, without a parent — left out,
     // as the form sends an empty select.
     for (field, web) in eff.iter().zip(&mut web_fields) {
-        if field.references.as_deref() == Some(pascal) {
+        if field.references.as_deref() == Some(pascal)
+            && !crate::generators::types::is_vec_reference(field)
+        {
             web.mother = String::new();
         }
         // The auth project's user has no page to link to (Fase 30).
@@ -703,6 +729,26 @@ fn entity_template_ctx(
         &web_references(&entity, &web_fields, &eff, &targets),
     );
     ctx.insert("fields", &web_fields);
+    // `elegir`, the form tests' helper for a reference's `<select>`: a set (Fase 32) has none.
+    ctx.insert(
+        "selects",
+        &web_fields.iter().any(|f| f.input == "reference"),
+    );
+    ctx.insert(
+        "sets",
+        &web_fields
+            .iter()
+            .zip(&eff)
+            .filter(|(w, f)| w.input == "references" && f.references.as_deref() != Some(pascal))
+            .map(|(w, f)| {
+                serde_json::json!({
+                    "camel": w.camel,
+                    "label": w.label,
+                    "target_pascal": f.references,
+                })
+            })
+            .collect::<Vec<_>>(),
+    );
     // 27.17: what the form edits (not a generated field) and what creating sends.
     let form_fields: Vec<&WebFieldCtx> = web_fields.iter().filter(|f| !f.generated).collect();
     let create_fields: Vec<&WebFieldCtx> = form_fields
@@ -781,6 +827,16 @@ fn web_problems(
             add(
                 format!("{snake}.validacion.{}_no_encontrado", f.name),
                 format!("{}: no existe", web.label),
+            );
+        }
+        if crate::generators::types::is_vec_reference(f) {
+            add(
+                format!("{snake}.validacion.{}_repetido", f.name),
+                format!("{}: hay uno repetido", web.label),
+            );
+            add(
+                format!("{snake}.validacion.{}_demasiados", f.name),
+                format!("{}: demasiados", web.label),
             );
         }
         if let Some(vo) = &f.value_object {

@@ -153,7 +153,22 @@ const TYPE_REGISTRY: &[TypeMapping] = &[
     },
 ];
 
+/// A `vec:ref`'s type (Fase 32): only with `referencia`, so not in [`TYPE_REGISTRY`]'s list. Its
+/// SQL type is never a column: the ids live in a join table.
+const VEC_REFERENCE: TypeMapping = TypeMapping {
+    rust_type: "Vec<Uuid>",
+    sql_type: "UUID[]",
+    sql_nullable: false,
+    openapi_type: "array",
+    openapi_format: None,
+    default_expr: "vec![]",
+    needs_import: None,
+};
+
 pub fn resolve_type(field_type: &str) -> Result<&'static TypeMapping, String> {
+    if field_type == VEC_REFERENCE.rust_type {
+        return Ok(&VEC_REFERENCE);
+    }
     TYPE_REGISTRY
         .iter()
         .find(|m| m.rust_type == field_type)
@@ -171,6 +186,19 @@ pub fn validate_fields(fields: &[Field]) -> Result<(), String> {
     // A composite value object (Fase 31) has no registry type: its parts do.
     for field in fields.iter().filter(|f| !is_composite_vo(f)) {
         resolve_type(&field.field_type)?;
+        plain_vec_of_ids(field)?;
+    }
+    Ok(())
+}
+
+/// A `Vec<Uuid>` is a `vec:ref` (Fase 32), never a plain field.
+pub fn plain_vec_of_ids(field: &Field) -> Result<(), String> {
+    if field.field_type == VEC_REFERENCE.rust_type && field.references.is_none() {
+        return Err(format!(
+            "el campo '{}' es un Vec<Uuid> sin referencia: una lista de ids es un \
+             vec:ref:<Entidad>, que los guarda en una tabla intermedia",
+            field.name
+        ));
     }
     Ok(())
 }
@@ -233,6 +261,44 @@ pub fn is_shared_vo(field: &Field, shared_vos: &[ValueObjectDefinition]) -> bool
 /// A reference to another entity (ADR-0022): its id is what the field holds.
 pub fn is_reference(field: &Field) -> bool {
     field.references.is_some()
+}
+
+/// A `vec:ref` (Fase 32): the ids of a set of rows of its target, in a join table, not a column.
+pub fn is_vec_reference(field: &Field) -> bool {
+    is_reference(field) && field.field_type.starts_with("Vec<")
+}
+
+/// The join table of a `vec:ref` (Fase 32) and the names the repository maps back to its field:
+/// `pedidos_etiquetas (pedido_id, etiqueta_id)`; a self reference's are `origen_id`, `destino_id`.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct JoinTable {
+    pub table: String,
+    pub owner_column: String,
+    pub target_column: String,
+    pub target_table: String,
+    pub owner_constraint: String,
+    pub target_constraint: String,
+    pub index: String,
+}
+
+pub fn join_table(entity_snake: &str, field: &Field) -> JoinTable {
+    use crate::generators::naming::{pascal_to_snake, pluralize};
+    let target = pascal_to_snake(field.references.as_deref().unwrap_or_default());
+    let table = format!("{}_{}", pluralize(entity_snake), field.name);
+    let (owner_column, target_column) = if target == entity_snake {
+        ("origen_id".to_string(), "destino_id".to_string())
+    } else {
+        (format!("{entity_snake}_id"), format!("{target}_id"))
+    };
+    JoinTable {
+        owner_constraint: format!("{table}_{owner_column}_fkey"),
+        target_constraint: format!("{table}_{target_column}_fkey"),
+        index: format!("{table}_{target_column}_idx"),
+        target_table: pluralize(&target),
+        table,
+        owner_column,
+        target_column,
+    }
 }
 
 /// The id type a reference holds — `CustomerId` for `references = "Customer"`.
@@ -319,6 +385,8 @@ pub fn field_rust_type(field: &Field) -> String {
     if let Some(id) = reference_id(field) {
         return if field.field_type.starts_with("Option<") {
             format!("Option<{id}>")
+        } else if field.field_type.starts_with("Vec<") {
+            format!("Vec<{id}>")
         } else {
             id
         };
@@ -394,6 +462,8 @@ pub struct FieldCtx {
     pub from_body: String,
     /// A reference (ADR-0022): the target entity (`""` otherwise) and its snake_case form.
     pub is_ref: bool,
+    /// A `vec:ref` (Fase 32): a set of ids in a join table, not a column.
+    pub is_vec_ref: bool,
     pub ref_target: String,
     pub ref_target_snake: String,
     /// An enum VO's first variant (`""` otherwise): the valid value tests pass for it.
@@ -522,6 +592,10 @@ pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinitio
             Some(id) if field.field_type.starts_with("Option<") => {
                 format!("cuerpo.{}.map({id}::from_uuid)", field.name)
             }
+            Some(id) if is_vec_reference(field) => format!(
+                "cuerpo.{}.iter().copied().map({id}::from_uuid).collect()",
+                field.name
+            ),
             Some(id) => format!("{id}::from_uuid(cuerpo.{})", field.name),
             None if field_needs_clone(&field.field_type) => {
                 format!("cuerpo.{}.clone()", field.name)
@@ -529,6 +603,7 @@ pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinitio
             None => format!("cuerpo.{}", field.name),
         },
         is_ref: is_reference(field),
+        is_vec_ref: is_vec_reference(field),
         ref_target_snake: crate::generators::naming::pascal_to_snake(&ref_target),
         ref_target,
         unique: field.unique,
@@ -557,6 +632,11 @@ pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinitio
         } else if let Some(id) = reference_id(field) {
             if field.field_type.starts_with("Option<") {
                 format!("fila.{}.map({id}::from_uuid)", field.name)
+            } else if is_vec_reference(field) {
+                format!(
+                    "fila.{}.into_iter().map({id}::from_uuid).collect()",
+                    field.name
+                )
             } else {
                 format!("{id}::from_uuid(fila.{})", field.name)
             }
@@ -623,7 +703,9 @@ pub fn insert_field_lists(ctx: &mut tera::Context, fields: &[FieldCtx]) {
 /// The Object Mother stores every field as `Option<…>`, so an `Option` primitive is stored as its
 /// inner type and an `Option<Vo>` as the VO.
 fn mother_storage(field: &Field) -> String {
-    if let Some(id) = reference_id(field) {
+    if is_vec_reference(field) {
+        field_rust_type(field)
+    } else if let Some(id) = reference_id(field) {
         id
     } else if is_value_object(field) && !is_vec_vo(field) {
         field.value_object.clone().unwrap_or_default()
@@ -643,7 +725,7 @@ fn mother_build(field: &Field) -> String {
     if field.field_type.starts_with("Option<") {
         return slot;
     }
-    if is_vec_vo(field) {
+    if is_vec_vo(field) || is_vec_reference(field) {
         return format!("{slot}.unwrap_or_default()");
     }
     if let Some(id) = reference_id(field) {
@@ -785,6 +867,8 @@ fn literal_with(field: &Field, value: impl Fn(&str) -> String) -> String {
     if let Some(id) = reference_id(field) {
         if field.field_type.starts_with("Option<") {
             "None".to_string()
+        } else if is_vec_reference(field) {
+            "vec![]".to_string()
         } else {
             format!("{id}::generar()")
         }
@@ -830,6 +914,8 @@ pub fn field_value_accessor(field: &Field, owner: &str) -> String {
     if is_reference(field) {
         if field.field_type.starts_with("Option<") {
             format!("{access}.map(|v| v.valor())")
+        } else if is_vec_reference(field) {
+            format!("{access}.iter().map(|v| v.valor()).collect()")
         } else {
             format!("{access}.valor()")
         }
@@ -1133,9 +1219,47 @@ fn web_composite_ctx(field: &Field, entity_ident: &str) -> WebFieldCtx {
     }
 }
 
+/// [`web_field_ctx`] of a `vec:ref` (Fase 32): a checkbox per option of its target, in a
+/// `<fieldset>`. The form holds the ids it ticks, as the request does.
+fn web_set_ctx(field: &Field, entity_ident: &str) -> WebFieldCtx {
+    use crate::generators::naming::{etiqueta, pascal_to_snake, pluralize, snake_to_camel};
+    let camel = snake_to_camel(&field.name);
+    let target = pluralize(&pascal_to_snake(
+        field.references.as_deref().unwrap_or_default(),
+    ));
+    WebFieldCtx {
+        label: field.label.clone().unwrap_or_else(|| etiqueta(&field.name)),
+        input: "references",
+        decimal: false,
+        required: false,
+        options: vec![],
+        placeholder: String::new(),
+        is_enum: false,
+        texts_const: String::new(),
+        empty_form: "[]".to_string(),
+        to_form: format!("{entity_ident}.{camel}"),
+        request_to_form: format!("peticion.{camel}"),
+        from_form: format!("valores.{camel}"),
+        display: String::new(),
+        mother: "[]".to_string(),
+        to_form_helpers: vec![],
+        from_form_helpers: vec![],
+        display_helpers: vec![],
+        ref_path: format!("/{target}"),
+        defaulted: false,
+        generated: false,
+        is_composite: false,
+        parts: vec![],
+        camel,
+    }
+}
+
 pub fn web_field_ctx(field: &Field, entity_ident: &str) -> WebFieldCtx {
     if is_composite_vo(field) {
         return web_composite_ctx(field, entity_ident);
+    }
+    if is_vec_reference(field) {
+        return web_set_ctx(field, entity_ident);
     }
     let camel = crate::generators::naming::snake_to_camel(&field.name);
     // A reference is named after what it points to: `customer_id` is the `Customer` input.

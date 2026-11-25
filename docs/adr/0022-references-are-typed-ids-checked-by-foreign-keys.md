@@ -64,7 +64,8 @@ for a customer that never existed was stored, and a `CustomerId` could be passed
 - Seeding a row in a Pg integration test needs its targets: the generated tests seed them first,
   through the targets' own repository (or unit of work), transitively.
 - Many-to-many (`vec:ref:`, a join table), expanding a reference in a response, and an owner
-  filled from the caller's `Principal` are not part of this decision — each is a later spec.
+  filled from the caller's `Principal` are not part of this decision — each is a later spec
+  (many-to-many: Fase 32, below; the owner: 27.18).
 - A filter by reference on the list (`GET /orders?customerId=`) is generated: it is the one query
   every reference is wanted for, and its `WHERE` is the indexed column.
 
@@ -93,3 +94,25 @@ Sergio:
 La web no enlaza a un usuario (no tiene página) y busca su etiqueta, el email, en la primera
 página de `/usuarios`, sin un `GET /usuarios/{id}`: con más de `LIMITE_PAGINA_MAXIMO` usuarios,
 uno de fuera de esa página sale con su id, como en el `<select>`.
+
+## Muchos a muchos (Fase 32, 2026-11-25)
+
+`etiquetas:vec:ref:Etiqueta` guarda los ids de un conjunto de filas de otra entidad (de la propia o,
+con auth, de `Usuario`): `Vec<IdEtiqueta>` en el dominio, `Vec<Uuid>` en la fila, el DTO y el
+snapshot. Decidido con Sergio:
+
+- **Una tabla intermedia, no un `UUID[]`.** Postgres no pone claves foráneas en los elementos de un
+  array, y la integridad es el motivo de esta ADR. `pedidos_etiquetas (pedido_id, etiqueta_id)`,
+  con las dos claves foráneas, la clave primaria compuesta y un índice sobre el objetivo; en una
+  autorreferencia las columnas son `origen_id` y `destino_id`, que no piden sacar el singular del
+  campo. La fila no tiene columna: los `SELECT` leen el conjunto con un `ARRAY(…)` ordenado por id,
+  y escribir es una transacción — el upsert, el `DELETE` de los enlaces y un `INSERT … unnest` (la
+  del repositorio sin eventos, o la de la unidad de trabajo).
+- **Un conjunto.** Sin orden ni repetidos: un repetido es `<campo>_repetido` (422), y más de
+  `LIMITE_PAGINA_MAXIMO` ids, `<campo>_demasiados` — la petición es una frontera de confianza, y
+  es lo que el formulario puede ofrecer. Los comprueba la entidad, en `validar`.
+- **El filtro de la lista**, `?etiquetas=<uuid>`, es un `EXISTS` sobre la tabla intermedia.
+
+Un enlace con datos propios (una cantidad, una fecha) sigue siendo una entidad intermedia. La web
+ofrece una casilla por opción (los primeros `LIMITE_PAGINA_MAXIMO`, como el `<select>`), y el
+detalle y la lista, un enlace por id.

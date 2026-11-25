@@ -53,6 +53,25 @@ export function VistaDetalle{{ pascal }}({ {{ ident }} }: { {{ ident }}: {{ pasc
 {%- endif %}
       </dd>
 {%- endif %}{% endfor %}
+{%- elif f.input == "references" %}
+{%- for r in references %}{% if r.camel == f.camel %}
+      <dd className="space-x-2">
+        {{ "{" }}{{ ident }}.{{ r.camel }}.map((id) =>
+{%- if r.set_link_inline %} (
+          <EnlaceReferencia key={id} {% if r.ref_path %}ruta="{{ r.ref_path }}" {% endif %}id={id} cargar={{ "{" }}{{ r.loader }}} />
+{%- else %} (
+          <EnlaceReferencia
+            key={id}
+{%- if r.ref_path %}
+            ruta="{{ r.ref_path }}"
+{%- endif %}
+            id={id}
+            cargar={{ "{" }}{{ r.loader }}}
+          />
+{%- endif %}
+        ))}
+      </dd>
+{%- endif %}{% endfor %}
 {%- else %}
       <dd>{{ "{" }}{{ f.display }}}</dd>
 {%- endif %}

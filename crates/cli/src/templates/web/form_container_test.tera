@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor{% if sets %}, within{% endif %} } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
 {%- if fill_helpers %}
 import { {{ fill_helpers | join(sep=", ") }} } from "../../../compartido/formularios";
@@ -19,7 +19,7 @@ import { ContenedorFormulario{{ pascal }} } from "./formulario-{{ kebab }}";
 function escribir(etiqueta: string, valor: string) {
   fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
 }
-{%- if targets %}
+{%- if selects %}
 
 /** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
 async function elegir(etiqueta: string, id: string) {
@@ -68,6 +68,7 @@ async function rellenar(peticion: Esquemas["PeticionCrear{{ pascal }}"]) {
   if (peticion.{{ f.camel }}) fireEvent.click(screen.getByLabelText("{{ f.label }}"));
 {%- elif f.input == "reference" %}
   await elegir("{{ f.label }}", {{ f.request_to_form }});
+{%- elif f.input == "references" %}
 {%- else %}
   escribir("{{ f.label }}", {{ f.request_to_form }});
 {%- endif %}
@@ -111,6 +112,33 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     await waitFor(() => expect(historial.at(-1)).toBe("{% if access.list_roles %}/?guardado{% else %}/{{ plural }}{% endif %}"));
   });
 {%- endif %}
+{%- for s in sets %}
+
+  test("debería mandar en {{ s.label }} las casillas marcadas", async () => {
+    // Preparar: dos {{ s.target_pascal }} que elegir.
+    const peticion = Madre{{ pascal }}.peticion();
+    const [primero, segundo] = [crypto.randomUUID(), crypto.randomUUID()];
+    const guardados = coleccion{{ pascal }}();
+    const referenciados = referenciadosPor({ ...peticion, {{ s.camel }}: [primero, segundo] });
+    const api = apiFalsa([guardados, ...referenciados]);
+    renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
+    await rellenar(peticion);
+    const grupo = screen.getByRole("group", { name: "{{ s.label }}" });
+    await waitFor(() => expect(within(grupo).getAllByRole("checkbox")).toHaveLength(2));
+    const casillas = within(grupo).getAllByRole("checkbox");
+
+    // Actuar: marca las dos y desmarca la primera.
+    for (const casilla of [casillas[0], casillas[1], casillas[0]]) {
+      if (casilla) fireEvent.click(casilla);
+    }
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(guardados.elementos.size).toBe(1));
+    const [creado] = guardados.elementos.values();
+    expect(creado?.{{ s.camel }}).toEqual([segundo]);
+  });
+{%- endfor %}
 {%- for f in create_fields %}{% if f.is_enum and f.required %}
 
   test("debería traer elegida la primera variante de {{ f.label }}", async () => {
@@ -196,7 +224,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(aProblema(codigo).texto);
   });
 {%- endif %}
-{%- for t in targets %}
+{%- for t in targets %}{% if t.selects > 0 %}
 
   test("debería ofrecer cada {{ t.words }} en sus selects", async () => {
     // Preparar
@@ -214,9 +242,9 @@ describe("ContenedorFormulario{{ pascal }}", () => {
       name: {{ t.label_of }},
     });
 {%- endif %}
-    expect(opciones).toHaveLength({{ t.fields | length }});
+    expect(opciones).toHaveLength({{ t.selects }});
   });
-{%- endfor %}
+{%- endif %}{% endfor %}
 {%- for r in references | filter(attribute="is_self", value=true) %}
 
   test("debería quitar de {{ r.label }} lo que se edita", async () => {
@@ -229,10 +257,17 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     renderizarPantalla(<ContenedorFormulario{{ pascal }} id={sembrado.id} />, { api });
 
     // Comprobar
+{%- if r.is_set %}
+    const select = await screen.findByRole("group", { name: "{{ r.label }}" });
+    const selector = `input[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`input[value="${sembrado.id}"]`)).toBeNull();
+{%- else %}
     const select = await screen.findByLabelText("{{ r.label }}");
     const selector = `option[value="${objetivo.id}"]`;
     await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
     expect(select.querySelector(`option[value="${sembrado.id}"]`)).toBeNull();
+{%- endif %}
   });
 {%- endfor %}
 {%- if field_problem %}

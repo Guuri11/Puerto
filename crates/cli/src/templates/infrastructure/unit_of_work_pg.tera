@@ -42,6 +42,19 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
     async fn guardar(&mut self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = Fila{{ pascal }}::from(entidad);
+{%- if vec_refs %}
+        let rechazado = |e| {
+            let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
+{%- endif %}
         sqlx::query!(
             "INSERT INTO {{ plural }} ({{ all_cols }})
              VALUES ({{ all_params }})
@@ -53,11 +66,11 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
             db.borrado,
             db.borrado_en,
 {% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            db.{{ c.name }},
-{% endfor %}{% else %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
+{% endfor %}{% elif not f.is_vec_ref %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
 {% endif %}{% endfor %}        )
         .execute(self.tx.tx())
         .await
-        .map_err(|e| {
+        .map_err({% if vec_refs %}rechazado{% else %}|e| {
             let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
             match error {
                 // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
@@ -67,7 +80,21 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
                 _ => tracing::error!(error = %e, "guardar falló"),
             }
             error
-        })?;
+        }{% endif %})?;{% for v in vec_refs %}
+        // `{{ v.name }}` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!("DELETE FROM {{ v.table }} WHERE {{ v.owner_column }} = $1", db.id)
+            .execute(self.tx.tx())
+            .await
+            .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO {{ v.table }} ({{ v.owner_column }}, {{ v.target_column }}) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.{{ v.name }}
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
+{%- endfor %}
         Ok(())
     }
 
@@ -208,7 +235,7 @@ mod pruebas_integracion {
     async fn deberia_rechazar_{{ r.field }}_inexistente(pool: PgPool) {
         // Preparar: un valor de {{ r.field }} que no tiene ninguna fila.
         let mut entidad = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
-        entidad.{{ r.field }} = {% if r.optional %}Some({{ r.id }}::generar()){% else %}{{ r.id }}::generar(){% endif %};
+        entidad.{{ r.field }} = {% if r.set %}vec![{{ r.id }}::generar()]{% elif r.optional %}Some({{ r.id }}::generar()){% else %}{{ r.id }}::generar(){% endif %};
 
         // Actuar
         let resultado = crear(&pool, &entidad).await;

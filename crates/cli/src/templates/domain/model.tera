@@ -93,14 +93,21 @@ impl {{ pascal }} {
 
     /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
     /// se escribe solo aquí.
-    fn validar({% if fields | filter(attribute="required_string", value=true) %}props{% else %}_props{% endif %}: &Props{{ pascal }}) -> Result<(), Error{{ pascal }}> {
+    fn validar({% if fields | filter(attribute="required_string", value=true) or fields | filter(attribute="is_vec_ref", value=true) %}props{% else %}_props{% endif %}: &Props{{ pascal }}) -> Result<(), Error{{ pascal }}> {
 {% for f in fields | filter(attribute="required_string", value=true) %}        if props.{{ f.name }}.trim().is_empty() {
             return Err(Error{{ pascal }}::Validacion("{{ f.name }}_vacio".into()));
+        }
+{% endfor %}{% for f in fields | filter(attribute="is_vec_ref", value=true) %}        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.{{ f.name }}.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(Error{{ pascal }}::Validacion("{{ f.name }}_demasiados".into()));
+        }
+        if props.{{ f.name }}.iter().enumerate().any(|(i, id)| props.{{ f.name }}[..i].contains(id)) {
+            return Err(Error{{ pascal }}::Validacion("{{ f.name }}_repetido".into()));
         }
 {% endfor %}        Ok(())
     }
 }
-{% set required = fields | filter(attribute="required_string", value=true) %}{% set string_vos = fields | filter(attribute="string_vo", value=true) %}{% set enum_vos = fields | filter(attribute="is_enum_vo", value=true) %}
+{% set required = fields | filter(attribute="required_string", value=true) %}{% set string_vos = fields | filter(attribute="string_vo", value=true) %}{% set enum_vos = fields | filter(attribute="is_enum_vo", value=true) %}{% set vec_refs = fields | filter(attribute="is_vec_ref", value=true) %}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,8 +122,28 @@ mod tests {
             Madre{{ pascal }}::new().construir_props().{{ required.0.name }}
         );{% else %}
         assert!(resultado.is_ok());{% endif %}
-    }{% if required or string_vos or enum_vos %}
-{% endif %}{% for sf in required %}
+    }{% if required or string_vos or enum_vos or vec_refs %}
+{% endif %}{% for f in vec_refs %}
+
+    #[test]
+    fn deberia_rechazar_{{ snake }}_cuando_{{ f.name }}_repite_un_id() {
+        let id = Id{{ f.ref_target }}::generar();
+        let resultado = {{ pascal }}::new(Madre{{ pascal }}::new().con_{{ f.name }}(vec![id, id]).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "{{ snake }}.validacion.{{ f.name }}_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_{{ snake }}_cuando_{{ f.name }}_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO).map(|_| Id{{ f.ref_target }}::generar()).collect();
+        let resultado = {{ pascal }}::new(Madre{{ pascal }}::new().con_{{ f.name }}(ids).construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "{{ snake }}.validacion.{{ f.name }}_demasiados"
+        );
+    }{% endfor %}{% for sf in required %}
 
     #[test]
     fn deberia_rechazar_{{ snake }}_cuando_{{ sf.name }}_es_una_cadena_vacia() {

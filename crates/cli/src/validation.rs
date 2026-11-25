@@ -745,10 +745,13 @@ fn validate_reference_shape(field: &Field) -> Result<(), String> {
             "el campo '{name}' referencia '{target}': un nombre de entidad va en PascalCase"
         ));
     }
-    if !matches!(field.field_type.as_str(), "Uuid" | "Option<Uuid>") {
+    if !matches!(
+        field.field_type.as_str(),
+        "Uuid" | "Option<Uuid>" | "Vec<Uuid>"
+    ) {
         return Err(format!(
             "el campo '{name}' referencia {target}, pero su tipo es '{}': una referencia guarda un \
-             id, Uuid u Option<Uuid>",
+             id, Uuid, Option<Uuid> o Vec<Uuid>",
             field.field_type
         ));
     }
@@ -761,6 +764,19 @@ fn validate_reference_shape(field: &Field) -> Result<(), String> {
     if field.unique && field.field_type.starts_with("Option<") {
         return Err(format!(
             "el campo '{name}' es una referencia opcional y no puede ser único"
+        ));
+    }
+    if field.unique && field.field_type.starts_with("Vec<") {
+        return Err(format!(
+            "el campo '{name}' es un vec:ref, un conjunto de ids: no puede ser único"
+        ));
+    }
+    if field.field_type.starts_with("Vec<")
+        && (field.private || field.generated || field.owner || field.default.is_some())
+    {
+        return Err(format!(
+            "el campo '{name}' es un vec:ref: no es privado, ni lo pone el servidor, ni es el \
+             propietario"
         ));
     }
     Ok(())
@@ -785,7 +801,8 @@ pub fn validate_references(
         // A self reference (Fase 29): the entity is the one being written, and its first row has
         // no parent.
         if target == pascal {
-            if !field.field_type.starts_with("Option<") {
+            // A `vec:ref` (Fase 32) to itself is an empty set on the first row.
+            if field.field_type == "Uuid" {
                 errors.push(format!(
                     "el campo '{name}' referencia a su propia entidad, {target}: una autorreferencia \
                      es opcional, porque la primera fila no tiene a quién apuntar — \
@@ -825,6 +842,43 @@ pub fn validate_references(
              las referencias",
             cycle.join(" → ")
         ));
+    }
+    // Fase 32: a join table's names are Postgres identifiers, which it truncates past 63 bytes —
+    // and a truncated constraint no longer matches its `ClaveForanea`.
+    if config.project.db {
+        use crate::generators::naming::pluralize;
+        let snake = pascal_to_snake(pascal);
+        let tables: Vec<String> = config
+            .entity
+            .iter()
+            .map(|e| pluralize(&pascal_to_snake(&e.name)))
+            .collect();
+        for field in fields
+            .iter()
+            .filter(|f| crate::generators::types::is_vec_reference(f))
+        {
+            let join = crate::generators::types::join_table(&snake, field);
+            for id in [
+                &join.table,
+                &join.owner_constraint,
+                &join.target_constraint,
+                &join.index,
+            ] {
+                if id.len() > 63 {
+                    errors.push(format!(
+                        "el campo '{}': '{id}' pasa de 63 bytes, lo más largo que admite Postgres \
+                         en un nombre: acorta el campo",
+                        field.name
+                    ));
+                }
+            }
+            if tables.contains(&join.table) {
+                errors.push(format!(
+                    "el campo '{}': su tabla intermedia, '{}', es la tabla de otra entidad",
+                    field.name, join.table
+                ));
+            }
+        }
     }
     errors
 }

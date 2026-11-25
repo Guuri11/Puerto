@@ -93,6 +93,21 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
     async fn guardar(&self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = Fila{{ pascal }}::from(entidad);
+{%- if vec_refs %}
+        let rechazado = |e| {
+            let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
+        // La fila y sus conjuntos (`vec:ref`) se guardan juntos o nada.
+        let mut tx = self.pool.begin().await.map_err(rechazado)?;
+{%- endif %}
         sqlx::query!(
             "INSERT INTO {{ plural }} ({{ all_cols }})
              VALUES ({{ all_params }})
@@ -104,11 +119,11 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
             db.borrado,
             db.borrado_en,
 {% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            db.{{ c.name }},
-{% endfor %}{% else %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
+{% endfor %}{% elif not f.is_vec_ref %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
 {% endif %}{% endfor %}        )
-        .execute(&self.pool)
+        .execute({% if vec_refs %}&mut *tx{% else %}&self.pool{% endif %})
         .await
-        .map_err(|e| {
+        .map_err({% if vec_refs %}rechazado{% else %}|e| {
             let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
             match error {
                 // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
@@ -118,7 +133,24 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
                 _ => tracing::error!(error = %e, "guardar falló"),
             }
             error
-        })?;
+        }{% endif %})?;{% for v in vec_refs %}
+        // `{{ v.name }}` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
+        sqlx::query!("DELETE FROM {{ v.table }} WHERE {{ v.owner_column }} = $1", db.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(rechazado)?;
+        sqlx::query!(
+            "INSERT INTO {{ v.table }} ({{ v.owner_column }}, {{ v.target_column }}) SELECT $1, unnest($2::uuid[])",
+            db.id,
+            &db.{{ v.name }}
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(rechazado)?;
+{%- endfor %}
+{%- if vec_refs %}
+        tx.commit().await.map_err(rechazado)?;
+{%- endif %}
         Ok(())
     }
 {% endif %}}
@@ -251,7 +283,7 @@ mod pruebas_integracion {
     async fn deberia_rechazar_{{ r.field }}_inexistente(pool: PgPool) {
         // Preparar: un valor de {{ r.field }} que no tiene ninguna fila.
         let mut entidad = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
-        entidad.{{ r.field }} = {% if r.optional %}Some({{ r.id }}::generar()){% else %}{{ r.id }}::generar(){% endif %};
+        entidad.{{ r.field }} = {% if r.set %}vec![{{ r.id }}::generar()]{% elif r.optional %}Some({{ r.id }}::generar()){% else %}{{ r.id }}::generar(){% endif %};
 
         // Actuar
         let resultado = repositorio_de_prueba(pool).guardar(&entidad).await;
@@ -261,12 +293,30 @@ mod pruebas_integracion {
     }
 {% endfor %}{% endif %}{% for r in refs %}
 
-    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+{% if r.is_vec_ref %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_reemplazar_{{ r.name }}_cuando_se_vuelve_a_guardar(pool: PgPool) {
+        // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
+        let primero = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
+        let segundo = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
+        let mut entidad = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
+        entidad.{{ r.name }} = vec![primero.id, segundo.id];
+        {% if events %}guardar(&pool, &entidad).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&entidad).await.unwrap();{% endif %}
+
+        // Actuar
+        entidad.{{ r.name }} = vec![segundo.id];
+        {% if events %}guardar(&pool, &entidad).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&entidad).await.unwrap();{% endif %}
+
+        // Comprobar
+        let guardado = repositorio_de_prueba(pool).buscar_por_id(entidad.id).await.unwrap();
+        assert_eq!(guardado.map(|e| e.{{ r.name }}), Some(vec![segundo.id]));
+    }
+
+{% endif %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_listar_solo_{{ plural }}_con_ese_valor_de_{{ r.name }}(pool: PgPool) {
         // Preparar: una entidad {{ snake }} con este valor de {{ r.name }} y otra sin él.
         let destino = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
         let mut esperado = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
-        esperado.{{ r.name }} = {% if r.field_type is starting_with("Option<") %}Some(destino.id){% else %}destino.id{% endif %};
+        esperado.{{ r.name }} = {% if r.is_vec_ref %}vec![destino.id]{% elif r.field_type is starting_with("Option<") %}Some(destino.id){% else %}destino.id{% endif %};
         {% if events %}guardar(&pool, &esperado).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&esperado).await.unwrap();{% endif %}
         sembrar(&pool).await;
 

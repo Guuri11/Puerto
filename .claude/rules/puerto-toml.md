@@ -89,7 +89,8 @@ tipo = "Vec<String>"     # campo array
 
 [[entidad.campos]]
 nombre = "cliente_id"
-tipo = "Uuid"            # "Option<Uuid>" para una referencia opcional
+tipo = "Uuid"            # "Option<Uuid>" para una referencia opcional; "Vec<Uuid>" para un conjunto
+                         # (Fase 32, etiquetas:vec:ref:Etiqueta: la tabla intermedia pedidos_etiquetas)
 referencia = "Cliente"   # ADR-0022: otra entidad CRUD declarada, esta si es opcional (Fase 29:
                          # padre_id:ref:opt:Categoria) o, en proyectos con auth, Usuario (Fase 30:
                          # responsable_id:ref:Usuario; ni Me ni Auth), sin objeto_valor; en la CLI cliente_id:ref:Cliente,

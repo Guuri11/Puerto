@@ -1412,3 +1412,258 @@ fn should_offer_a_self_reference_every_row_but_the_one_being_edited() {
     );
     cleanup(&dir);
 }
+
+// ── Fase 32: many to many, `etiquetas:vec:ref:Etiqueta` ─────────────────────
+
+#[test]
+fn should_parse_a_set_of_references_as_a_vec_of_uuids() {
+    let field = puerto_toml::parse_field_arg("etiquetas:vec:ref:Cliente").unwrap();
+
+    assert_eq!(field.field_type, "Vec<Uuid>");
+    assert_eq!(field.references.as_deref(), Some("Cliente"));
+}
+
+#[test]
+fn should_reject_an_optional_or_unique_set_of_references() {
+    for arg in [
+        "etiquetas:vec:ref:opt:Cliente",
+        "etiquetas:vec:ref:Cliente!",
+    ] {
+        assert!(puerto_toml::parse_field_arg(arg).is_err(), "{arg}");
+    }
+}
+
+#[test]
+fn should_refuse_a_plain_vec_of_uuids() {
+    let result = validate_pedido_with(
+        "references_set_plain",
+        "",
+        "nombre = \"ids\"\ntipo = \"Vec<Uuid>\"",
+    );
+
+    assert!(result.unwrap_err().contains("vec:ref"));
+}
+
+#[test]
+fn should_validate_a_set_of_another_entity_of_itself_and_of_the_user() {
+    for (target, extra) in [
+        ("Cliente", ""),
+        ("Pedido", ""),
+        ("Usuario", "auth = \"oidc\""),
+    ] {
+        let result = validate_pedido_with(
+            "references_set_ok",
+            extra,
+            &format!("nombre = \"etiquetas\"\ntipo = \"Vec<Uuid>\"\nreferencia = \"{target}\""),
+        );
+
+        assert!(result.is_ok(), "{target}: {result:?}");
+    }
+}
+
+#[test]
+fn should_refuse_a_set_whose_join_table_name_is_too_long_for_postgres() {
+    let long = "un_nombre_de_campo_muy_largo_para_una_tabla_intermedia_de_pedidos";
+    let result = validate_pedido_with(
+        "references_set_long",
+        "db = true",
+        &format!("nombre = \"{long}\"\ntipo = \"Vec<Uuid>\"\nreferencia = \"Cliente\""),
+    );
+
+    assert!(result.unwrap_err().contains("63 bytes"));
+}
+
+#[test]
+fn should_refuse_a_private_set() {
+    // `propietario` is the entity's, and a plain `Uuid` (27.18): `validate_owner` refuses a set.
+    let result = validate_pedido_with(
+        "references_set_private",
+        "auth = \"oidc\"",
+        "nombre = \"etiquetas\"\ntipo = \"Vec<Uuid>\"\nreferencia = \"Cliente\"\nprivado = true",
+    );
+
+    assert!(result.unwrap_err().contains("vec:ref"));
+}
+
+/// A `--db` project (with events: `[proyecto] eventos = "db"`) with a CRUD `Cliente` and a
+/// `Pedido` holding `etiquetas:vec:ref:Cliente` and `relacionados:vec:ref:Pedido`.
+fn set_project(name: &str, db: bool, events: bool) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project_non_interactive(Some("shop".into()), db, &dir).unwrap();
+    if events {
+        let manifest = output.join("puerto.toml");
+        let toml = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            toml.replace("db = true", "db = true\neventos = \"db\""),
+        )
+        .unwrap();
+    }
+    scaffold::run_scaffold("Cliente", &output, &[], OverwritePolicy::Ask).unwrap();
+    let fields = vec![
+        puerto_toml::parse_field_arg("nombre:String").unwrap(),
+        puerto_toml::parse_field_arg("etiquetas:vec:ref:Cliente").unwrap(),
+        puerto_toml::parse_field_arg("relacionados:vec:ref:Pedido").unwrap(),
+    ];
+    scaffold::run_scaffold("Pedido", &output, &fields, OverwritePolicy::Ask).unwrap();
+    (dir, output)
+}
+
+#[test]
+fn should_keep_a_set_in_a_join_table_with_both_foreign_keys() {
+    let (dir, output) = set_project("references_set_migration", true, false);
+
+    let migration = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.to_string_lossy().ends_with("_crear_tabla_pedido.sql"))
+        .map(|p| fs::read_to_string(p).unwrap())
+        .unwrap();
+    assert!(!migration.contains("    etiquetas "), "{migration}");
+    assert!(
+        migration.contains(
+            "CREATE TABLE pedidos_etiquetas (\n    pedido_id UUID NOT NULL CONSTRAINT \
+             pedidos_etiquetas_pedido_id_fkey REFERENCES pedidos (id),\n    cliente_id UUID NOT \
+             NULL CONSTRAINT pedidos_etiquetas_cliente_id_fkey REFERENCES clientes (id),\n    \
+             PRIMARY KEY (pedido_id, cliente_id)\n);"
+        ),
+        "{migration}"
+    );
+    assert!(
+        migration.contains(
+            "CREATE INDEX pedidos_etiquetas_cliente_id_idx ON pedidos_etiquetas (cliente_id);"
+        ),
+        "{migration}"
+    );
+    // A self reference's columns would share a name: `origen_id`, `destino_id`.
+    assert!(
+        migration.contains("PRIMARY KEY (origen_id, destino_id)"),
+        "{migration}"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_read_a_set_from_its_join_table_and_replace_it_with_the_row() {
+    let (dir, output) = set_project("references_set_repo", true, false);
+
+    let repo = read(
+        &output,
+        "contextos/pedido/infraestructura/src/repositorio.rs",
+    );
+    assert!(
+        repo.contains(
+            r#"ARRAY(SELECT cliente_id FROM pedidos_etiquetas WHERE pedido_id = pedidos.id ORDER BY cliente_id) AS \"etiquetas!\""#
+        ),
+        "{repo}"
+    );
+    assert!(repo.contains("let mut tx = self.pool.begin()"), "{repo}");
+    assert!(
+        repo.contains("\"DELETE FROM pedidos_etiquetas WHERE pedido_id = $1\""),
+        "{repo}"
+    );
+    assert!(repo.contains("SELECT $1, unnest($2::uuid[])"), "{repo}");
+    assert!(repo.contains("tx.commit().await"), "{repo}");
+    assert!(
+        repo.contains("restriccion: \"pedidos_etiquetas_cliente_id_fkey\","),
+        "{repo}"
+    );
+    assert!(
+        repo.contains(
+            "EXISTS (SELECT 1 FROM pedidos_etiquetas WHERE pedido_id = pedidos.id AND cliente_id = $3)"
+        ),
+        "{repo}"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_replace_a_set_inside_the_unit_of_work_of_an_events_project() {
+    let (dir, output) = set_project("references_set_uow", true, true);
+
+    let uow = read(
+        &output,
+        "contextos/pedido/infraestructura/src/unit_of_work.rs",
+    );
+    assert!(
+        uow.contains("\"DELETE FROM pedidos_etiquetas WHERE pedido_id = $1\""),
+        "{uow}"
+    );
+    assert!(uow.contains(".execute(self.tx.tx())"), "{uow}");
+    let repo = read(
+        &output,
+        "contextos/pedido/infraestructura/src/repositorio.rs",
+    );
+    assert!(!repo.contains("DELETE FROM"), "{repo}");
+    cleanup(&dir);
+}
+
+#[test]
+fn should_reject_a_repeated_id_and_too_many_in_the_domain() {
+    let (dir, output) = set_project("references_set_domain", false, false);
+
+    let model = read(&output, "contextos/pedido/dominio/src/modelo.rs");
+    assert!(model.contains("pub etiquetas: Vec<IdCliente>,"), "{model}");
+    assert!(
+        model.contains("Validacion(\"etiquetas_demasiados\".into())"),
+        "{model}"
+    );
+    assert!(
+        model.contains("Validacion(\"etiquetas_repetido\".into())"),
+        "{model}"
+    );
+    assert!(
+        model.contains("fn deberia_rechazar_pedido_cuando_etiquetas_repite_un_id()"),
+        "{model}"
+    );
+    let memory = read(
+        &output,
+        "contextos/pedido/infraestructura/src/repositorio.rs",
+    );
+    assert!(
+        memory.contains("filtro.etiquetas.is_none_or(|id| fila.etiquetas.contains(&id))"),
+        "{memory}"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_tick_a_set_in_a_fieldset_of_checkboxes() {
+    let (dir, output) = set_project("references_set_web", false, false);
+
+    let form = read(
+        &output,
+        "web/src/contextos/pedido/vistas/formulario-pedido.tsx",
+    );
+    assert!(form.contains("  etiquetas: string[];"), "{form}");
+    assert!(
+        form.contains("{opciones.etiquetas.map((opcion) => ("),
+        "{form}"
+    );
+    assert!(form.contains("type=\"checkbox\""), "{form}");
+    let messages = read(&output, "web/src/contextos/pedido/mensajes.ts");
+    for code in ["no_encontrado", "repetido", "demasiados"] {
+        assert!(
+            messages.contains(&format!(
+                "\"pedido.validacion.etiquetas_{code}\": \"etiquetas\""
+            )),
+            "{code}: {messages}"
+        );
+    }
+    let test = read(
+        &output,
+        "web/src/contextos/pedido/contenedores/formulario-pedido.test.tsx",
+    );
+    assert!(
+        test.contains("test(\"debería mandar en Etiquetas las casillas marcadas\""),
+        "{test}"
+    );
+    let detail = read(
+        &output,
+        "web/src/contextos/pedido/vistas/detalle-pedido.tsx",
+    );
+    assert!(detail.contains("{pedido.etiquetas.map((id) =>"), "{detail}");
+    cleanup(&dir);
+}

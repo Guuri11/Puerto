@@ -4343,7 +4343,7 @@ matrix: `Direccion` en `shared_vo` (en memoria, web), `postgres_every_type` y `e
 
 ## Fase 32 — Muchos a muchos: `etiquetas:vec:ref:Etiqueta` (ADR-0022)
 
-**Estado:** por empezar, tras la Fase 31. Un agregado guarda los ids de varias filas de
+**Estado:** hecha. Un agregado guarda los ids de varias filas de
 otra entidad: un `Pedido` con sus `Etiqueta`. Hoy se hace con una entidad intermedia
 (`PedidoEtiqueta`), que sigue siendo lo que toca cuando el enlace lleva datos propios (una cantidad,
 una fecha). Decidido con Sergio el 2026-11-25:
@@ -4405,7 +4405,8 @@ referencia = "Etiqueta"
   ```
 
   Las columnas son `<entidad>_id` y `<objetivo>_id` (`usuario_id` con `vec:ref:Usuario`). En una
-  autorreferencia serían la misma: ver § Por decidir.
+  autorreferencia serían la misma: son `origen_id` y `destino_id` (decidido el 2026-11-25), que no
+  necesitan el singular del campo (Puerto no sabe sacarlo).
 - **Infraestructura.** `Fila<Entidad>` lleva `etiquetas: Vec<Uuid>`, que los `SELECT` leen con
   `ARRAY(SELECT etiqueta_id FROM pedidos_etiquetas WHERE pedido_id = pedidos.id ORDER BY
   etiqueta_id) AS "etiquetas!"`. Escribir es una transacción: el upsert de la fila, el `DELETE` de
@@ -4423,16 +4424,9 @@ referencia = "Etiqueta"
   (`checkbox`) por opción de `opcionesReferencia`: los primeros `LIMITE_PAGINA_MAXIMO`, cargados una
   vez por objetivo como los del `<select>`; la autorreferencia quita la fila que se edita, y
   `Usuario` sale de `/usuarios` por su email. `mensajes.ts` pone los tres códigos bajo el fieldset.
-  El detalle, un `<EnlaceReferencia>` por id (sin `ruta` para `Usuario`); la lista, las etiquetas
-  separadas por comas. La madre de la web, `[]`.
+  El detalle y la lista, un `<EnlaceReferencia>` por id (sin `ruta` para `Usuario`). La madre de
+  la web, `[]`; `?etiquetas=` en la URL de crear (27.19) llega marcado (`getAll`).
 - **Correo.** `generar correo --tras` no lo cuenta entre los campos imprimibles.
-
-### Por decidir
-
-- **Las columnas de una autorreferencia** (`relacionados:vec:ref:Pedido`): `pedido_id` y
-  `pedido_id` chocan. Propuesta: `origen_id` y `destino_id`, que no necesitan el singular del campo
-  (Puerto no sabe sacarlo). La alternativa, `pedido_id` y `relacionado_id`, pediría un
-  singularizador.
 
 Fuera: el orden y los datos propios del enlace (para eso, una entidad intermedia); filtrar por
 varios ids a la vez; ver o buscar más de `LIMITE_PAGINA_MAXIMO` opciones en el formulario; expandir

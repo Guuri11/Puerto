@@ -71,7 +71,11 @@ function Formulario{{ pascal }}({ existente }: { existente: {{ pascal }} | null 
     return {
       ...iniciales,
 {%- for r in references %}
+{%- if r.is_set %}
+      {{ r.camel }}: desdeUrl.getAll("{{ r.camel }}"),
+{%- else %}
       {{ r.camel }}: desdeUrl.get("{{ r.camel }}") ?? iniciales.{{ r.camel }},
+{%- endif %}
 {%- endfor %}
     };
   });

@@ -416,8 +416,10 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | sus restricciones y su índice | `<tabla intermedia>_<columna>_fkey`, `<tabla intermedia>_<objetivo>_id_idx` |
 | un id repetido | `<entidad>.validacion.<campo>_repetido` (422) |
 | más de `LIMITE_PAGINA_MAXIMO` ids | `<entidad>.validacion.<campo>_demasiados` (422) |
+| las columnas de una autorreferencia (`relacionados:vec:ref:Pedido`) | `origen_id`, `destino_id` |
+| lo que dicen los formularios | «`<Etiqueta>`: hay uno repetido», «`<Etiqueta>`: demasiados» |
+| sus tests de formulario | «debería mandar en `<Campo>` las casillas marcadas» |
 
 ## Pendiente
 
-- Las columnas de la tabla intermedia de una autorreferencia (`relacionados:vec:ref:Pedido`), donde
-  `<entidad>_id` y `<objetivo>_id` chocan: propuesta, `origen_id` y `destino_id` (PLAN.md § Fase 32).
+Nada por ahora. Una palabra nueva se pregunta antes de usarla.

@@ -11,7 +11,7 @@ pub struct ParamsListar{{ plural_pascal }} {
     /// se decide aquí, sobre él, y responde `Prohibido`.
     pub actor: Principal,
 {% endif %}    pub pagina: PeticionPagina,
-{% for r in fields | filter(attribute="is_ref", value=true) %}    /// Si se indica, solo {{ plural }} con este `{{ r.name }}`.
+{% for r in fields | filter(attribute="is_ref", value=true) %}    /// Si se indica, solo {{ plural }} {% if r.is_vec_ref %}que tienen este id en `{{ r.name }}`{% else %}con este `{{ r.name }}`{% endif %}.
     pub {{ r.name }}: Option<Id{{ r.ref_target }}>,
 {% endfor %}}
 

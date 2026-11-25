@@ -65,6 +65,25 @@ export function VistaLista{{ pascal }}({ {{ plural_ident }} }: { {{ plural_ident
 {%- endif %}
               </td>
 {%- endif %}{% endfor %}
+{%- elif f.input == "references" %}
+{%- for r in references %}{% if r.camel == f.camel %}
+              <td className="space-x-2">
+                {{ "{" }}{{ ident }}.{{ r.camel }}.map((id) =>
+{%- if r.set_list_link_inline %} (
+                  <EnlaceReferencia key={id} {% if r.ref_path %}ruta="{{ r.ref_path }}" {% endif %}id={id} etiquetas={etiquetas{{ r.target_pascal }}} />
+{%- else %} (
+                  <EnlaceReferencia
+                    key={id}
+{%- if r.ref_path %}
+                    ruta="{{ r.ref_path }}"
+{%- endif %}
+                    id={id}
+                    etiquetas={etiquetas{{ r.target_pascal }}}
+                  />
+{%- endif %}
+                ))}
+              </td>
+{%- endif %}{% endfor %}
 {%- else %}
               <td>{{ "{" }}{{ f.display }}}</td>
 {%- endif %}
