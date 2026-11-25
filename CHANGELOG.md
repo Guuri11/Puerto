@@ -1,3 +1,65 @@
+## [0.29.0] - 2026-11-25
+
+Lo que faltaba en el modelo de datos (PLAN Fases 29–32): una entidad apunta a otra fila suya, a un
+usuario o a un conjunto de filas, y un campo puede ser un objeto valor con varios campos.
+
+### Added
+
+- **Autorreferencias** (Fase 29): `padre_id:ref:opt:Categoria`, siempre opcional. La clave foránea
+  va a su propia tabla, ningún crate depende de sí mismo, y el `<select>` del formulario quita la
+  fila que se edita.
+- **Referencias al usuario** (Fase 30, proyectos con auth): `responsable_id:ref:Usuario` apunta a
+  la fila `Usuario` (con OIDC existe tras su primer login; si no, la clave foránea da el 422).
+  `puerto nuevo --auth` escribe `listar_usuarios` y `GET /usuarios` (cualquiera con sesión; el
+  proyecto lo cierra con un `#[requiere_rol]`), y la web nombra a cada usuario por su email, sin
+  enlace.
+- **Objetos valor compuestos** (Fase 31): `puerto generar objeto-valor Direccion -- calle:String
+  ciudad:String cp:opt:String` declara un compartido con campos (`[[objeto_valor.campos]]`), que un
+  campo usa con `direccion:Direccion`. `Direccion::new` recorta y rechaza vacío cada `String`
+  obligatorio (`<entidad>.validacion.direccion_calle_vacio`, 422); una columna por campo
+  (`direccion_calle`), `Dto<Vo><Entidad>` anidado en la API y en el snapshot de los eventos, y en
+  la web un `<fieldset>` con un input por campo. `compartido/formularios.ts` gana `unirCampos`.
+- **Muchos a muchos** (Fase 32): `etiquetas:vec:ref:Etiqueta` guarda un conjunto de ids en la
+  tabla intermedia `pedidos_etiquetas (pedido_id, etiqueta_id)`, con las dos claves foráneas
+  (`origen_id`/`destino_id` en una autorreferencia; también `vec:ref:Usuario`). Se lee con un
+  `ARRAY(…)` y se reescribe en la transacción de la fila; un id repetido y más de
+  `LIMITE_PAGINA_MAXIMO` son 422 (`<campo>_repetido`, `<campo>_demasiados`); `?etiquetas=<uuid>`
+  filtra la lista; la web lo edita con una casilla por opción.
+
+### Changed
+
+- Un proyecto con auth gana `listar_usuarios` (`aplicacion_usuario`, un crate nuevo en los proyectos
+  OIDC) y `ApiUsuario` (`GET /usuarios`), que `bootstrap.rs` monta.
+- El `guardar` de los repositorios y las unidades de trabajo Postgres traduce los errores del driver
+  con un solo cierre, `rechazado`, en todas sus sentencias.
+- Un `listar` con cinco referencias o más lleva `#[allow(clippy::too_many_arguments)]`: un
+  parámetro de consulta por filtro.
+
+### Breaking
+
+- `bootstrap.rs` monta `ApiUsuario` sobre `aplicacion_usuario::listar_usuarios`: un proyecto con
+  auth generado con la 0.28 o antes no los tiene, porque `puerto nuevo --auth` escribe el contexto
+  `usuario` una vez, así que deja de compilar en cuanto un `scaffold` o `generar bootstrap` de la
+  0.29 regenera el bootstrap.
+
+### Migration Guide
+
+Un proyecto con auth de la 0.28 o anterior, antes de regenerar nada con la 0.29: genera uno nuevo
+con las mismas opciones (`puerto nuevo --nombre tmp --db --auth <oidc|local>`) y copia de él a tu
+proyecto lo que añadió la Fase 30, sin pisar lo que hayas cambiado en `contextos/usuario/`:
+
+- `contextos/usuario/aplicacion/src/listar_usuarios.rs` y su `pub mod` (con OIDC, el crate
+  `contextos/usuario/aplicacion/` entero, y `aplicacion_usuario` en el `[workspace.dependencies]`
+  raíz y en el `Cargo.toml` de `presentacion/api`, también en `[dev-dependencies]` con
+  `features = ["pruebas"]`);
+- `contextos/usuario/rest/src/{dto,rutas}.rs` y sus `pub mod`;
+- `buscar_todos` en `contextos/usuario/dominio/src/repositorio.rs` (el puerto y su doble) y en
+  `contextos/usuario/infraestructura/src/repositorio.rs`;
+- con `--db`, `contextos/usuario/infraestructura/src/pruebas/siembra.rs`, su módulo y la feature
+  `pruebas` de `infra_usuario`.
+
+Después, `puerto generar bootstrap`.
+
 ## [0.28.0] - 2026-11-20
 
 Lo que encontró Aforo (una venta de entradas para salas pequeñas, hecha con la 0.27 para
