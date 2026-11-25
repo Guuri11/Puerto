@@ -766,9 +766,12 @@ fn postgres_references_project_answers_422_on_the_field_of_a_missing_reference()
     wait_until("the API to be ready", || {
         http(port, "GET", "/health/ready", "").is_some_and(|(s, _)| s == 200)
     });
-    let pedido = |cliente: &str, reviewer: &str| {
-        format!(r#"{{"clienteId":"{cliente}","reviewerId":{reviewer},"total":42}}"#)
+    let pedido_con = |cliente: &str, reviewer: &str, etiquetas: &str| {
+        format!(
+            r#"{{"clienteId":"{cliente}","reviewerId":{reviewer},"total":42,"etiquetas":{etiquetas},"relacionados":[]}}"#
+        )
     };
+    let pedido = |cliente: &str, reviewer: &str| pedido_con(cliente, reviewer, "[]");
     let missing = "00000000-0000-4000-8000-000000000000";
 
     // A cliente nobody created: the foreign key refuses it, on its field.
@@ -826,6 +829,63 @@ fn postgres_references_project_answers_422_on_the_field_of_a_missing_reference()
     assert_eq!(
         page["elementos"][0]["clienteId"],
         cliente.as_str(),
+        "{body}"
+    );
+
+    // Fase 32: a set's unknown id is refused by its join table's foreign key, on its field; a
+    // repeated one by the entity; a known one is kept and filters the list.
+    let unknown = format!(r#"["{missing}"]"#);
+    let (status, body) = http(
+        port,
+        "POST",
+        "/api/pedidos",
+        &pedido_con(&cliente, "null", &unknown),
+    )
+    .unwrap();
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        body.contains("\"codigo\":\"pedido.validacion.etiquetas_no_encontrado\""),
+        "{body}"
+    );
+    let (status, body) = http(port, "POST", "/api/etiquetas", r#"{"nombre":"Urgente"}"#).unwrap();
+    assert_eq!(status, 201, "{body}");
+    let etiqueta: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let etiqueta = etiqueta["id"].as_str().unwrap().to_string();
+    let twice = format!(r#"["{etiqueta}","{etiqueta}"]"#);
+    let (status, body) = http(
+        port,
+        "POST",
+        "/api/pedidos",
+        &pedido_con(&cliente, "null", &twice),
+    )
+    .unwrap();
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        body.contains("\"codigo\":\"pedido.validacion.etiquetas_repetido\""),
+        "{body}"
+    );
+    let once = format!(r#"["{etiqueta}"]"#);
+    let (status, body) = http(
+        port,
+        "POST",
+        "/api/pedidos",
+        &pedido_con(&other, "null", &once),
+    )
+    .unwrap();
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = http(
+        port,
+        "GET",
+        &format!("/api/pedidos?etiquetas={etiqueta}"),
+        "",
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let page: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(page["total"], 1, "{body}");
+    assert_eq!(
+        page["elementos"][0]["etiquetas"][0],
+        etiqueta.as_str(),
         "{body}"
     );
 

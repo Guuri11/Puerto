@@ -113,7 +113,7 @@ pub(super) fn logged(path: &Path, needles: &[&str]) -> bool {
 
 fn producto_body(sku: &str) -> String {
     format!(
-        r#"{{"name":"Desk lamp","sku":"{sku}","price":2500,"status":"Draft","tags":[],"meta":{{}}}}"#
+        r#"{{"name":"Desk lamp","sku":"{sku}","price":2500,"status":"Draft","tags":[],"meta":{{}},"origin":{{"calle":"Mayor 1","ciudad":"Madrid","numero":3}}}}"#
     )
 }
 
