@@ -196,6 +196,10 @@ alerta como `auth.prohibido`.
 Esas páginas van fuera del menú de la app, en una página de acceso con la marca del proyecto. Con
 la sesión iniciada, el menú de usuario lleva a `/perfil`, que muestra lo que responde `GET /me`.
 
+`GET /usuarios` lista los usuarios (su id, su email y su nombre) a cualquiera con sesión: es lo que
+lee el `<select>` de una referencia a un usuario (`responsable_id:ref:Usuario`, o un conjunto,
+`miembros:vec:ref:Usuario`). La ruta es del proyecto: para cerrarla, ponle un `#[requiere_rol]`.
+
 <Aside type="caution" title="Tier 1">
 Las comprobaciones de autenticación y autorización están en el Tier 1 del `AGENTS.md` generado:
 una persona lee el diff entero antes del commit, por muy verdes que estén los tests.

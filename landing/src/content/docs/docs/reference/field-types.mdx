@@ -51,9 +51,11 @@ y nada puede pasar una cadena suelta donde va un `Email`. Mira
 | `etiquetas:Etiqueta:vec:String` | `Vec<Etiqueta>` | `string[]` |
 | `estado:Estado:enum:Borrador/Pagado` | `enum Estado { Borrador, Pagado }` | `string` (un `<select>` con `Borrador` y `Pagado`) |
 | `email:Email` | el `Email` compartido | su tipo interno |
+| `direccion:Direccion` | el `Direccion` compuesto, con sus campos | un objeto: `{ "calle": …, "ciudad": … }` |
 
-La última fila usa un objeto valor **compartido**, declarado una vez con
-`puerto generar objeto-valor Email String` y que cualquier entidad puede usar.
+Las dos últimas filas usan un objeto valor **compartido**, declarado una vez con
+`puerto generar objeto-valor Email String` (o, compuesto, `puerto generar objeto-valor Direccion --
+calle:String ciudad:String cp:opt:String`) y que cualquier entidad puede usar.
 
 ## Referencias
 
@@ -65,9 +67,12 @@ Un campo puede guardar el id de otra entidad
 |---|---|---|---|---|
 | `cliente_id:ref:Cliente` | `IdCliente` | `UUID NOT NULL REFERENCES clientes (id)` | `string` (uuid) | `<select>` de clientes |
 | `revisor_id:ref:opt:Cliente` | `Option<IdCliente>` | `UUID REFERENCES clientes (id)` | `string`, opcional | `<select>` con una opción vacía |
+| `padre_id:ref:opt:Categoria` | `Option<IdCategoria>` | `UUID REFERENCES categorias (id)`, su propia tabla | `string`, opcional | `<select>` sin la fila que se edita |
+| `responsable_id:ref:Usuario` | `IdUsuario` | `UUID NOT NULL REFERENCES usuarios (id)` | `string` (uuid) | `<select>` de usuarios, por su email |
+| `etiquetas:vec:ref:Etiqueta` | `Vec<IdEtiqueta>` | la tabla intermedia `pedidos_etiquetas` | `string[]` | una casilla por etiqueta |
 
-- El objetivo tiene que ser una entidad CRUD ya generada, y no la propia entidad. `!` (uno a uno)
-  vale en `ref:`, no en `ref:opt:`.
+- El objetivo tiene que ser una entidad CRUD ya generada. `!` (uno a uno) vale en `ref:`, no en
+  `ref:opt:` ni en `vec:ref:`.
 - El dominio guarda el tipo de id del objetivo, así que un `IdProducto` no puede ir donde se
   espera un `IdCliente`, y `dominio_pedido` depende de `dominio_cliente`. Las filas y los DTO
   guardan un `Uuid`. Dos contextos que se referencian entre sí serían un ciclo entre crates, así
@@ -80,7 +85,24 @@ Un campo puede guardar el id de otra entidad
 - El borrado es lógico, así que un pedido sigue apuntando a su cliente borrado: rechazar el
   borrado o propagarlo es decisión del proyecto.
 
-Todavía no: una referencia a la propia entidad, muchos a muchos (`vec:ref:`) y `ref:Usuario`.
+**Autorreferencias.** `padre_id:ref:opt:Categoria` apunta a otra fila de la misma entidad, y es
+siempre opcional: la primera fila no tiene a quién apuntar. La clave foránea va a su propia tabla,
+y el `<select>` quita la fila que se edita. Las consultas de árbol (hijos, ancestros) y los ciclos
+en los datos siguen siendo del proyecto.
+
+**El usuario.** En un proyecto con auth, `responsable_id:ref:Usuario` apunta al `Usuario` que
+escribió `puerto nuevo --auth`. Con OIDC, un usuario existe a partir de su primer login: apuntar a
+quien nunca ha entrado es el `422` de siempre. El `<select>` lista `GET /usuarios` y nombra a cada
+uno por su email, sin enlace, porque un usuario no tiene página. Para «quien lo crea», usa
+`--propietario`.
+
+**Conjuntos (muchos a muchos).** `etiquetas:vec:ref:Etiqueta` guarda un conjunto de ids en la tabla
+intermedia `pedidos_etiquetas (pedido_id, etiqueta_id)`, con una clave foránea a cada lado
+(`origen_id` y `destino_id` si apunta a su propia entidad). No admite un id repetido ni más de 100:
+los dos son un `422` (`pedido.validacion.etiquetas_repetido`, `…_demasiados`).
+`GET /pedidos?etiquetas=…` lista los que tienen esa etiqueta. El formulario ofrece una casilla por
+etiqueta, y la lista y el detalle, un enlace a cada una. Si el enlace lleva datos propios (una
+cantidad, una fecha), usa una entidad intermedia.
 
 ## Únicos
 

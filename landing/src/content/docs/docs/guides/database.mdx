@@ -98,6 +98,23 @@ cliente_id UUID NOT NULL CONSTRAINT pedidos_cliente_id_fkey REFERENCES clientes 
 CREATE INDEX pedidos_cliente_id_idx ON pedidos (cliente_id);
 ```
 
+Un conjunto, `etiquetas:vec:ref:Etiqueta`, no es una columna: es una tabla intermedia con una clave
+foránea a cada lado. Los `SELECT` del repositorio lo leen con un `ARRAY(…)`, y `guardar` lo
+reescribe en la misma transacción que la fila (en los proyectos con eventos, la de la unidad de
+trabajo):
+
+```sql title="migraciones/…_crear_tabla_pedido.sql (fragmento)"
+CREATE TABLE pedidos_etiquetas (
+    pedido_id UUID NOT NULL CONSTRAINT pedidos_etiquetas_pedido_id_fkey REFERENCES pedidos (id),
+    etiqueta_id UUID NOT NULL CONSTRAINT pedidos_etiquetas_etiqueta_id_fkey REFERENCES etiquetas (id),
+    PRIMARY KEY (pedido_id, etiqueta_id)
+);
+CREATE INDEX pedidos_etiquetas_etiqueta_id_idx ON pedidos_etiquetas (etiqueta_id);
+```
+
+Un objeto valor compuesto (`direccion:Direccion`) es una columna por campo: `direccion_calle`,
+`direccion_ciudad`…
+
 Que el cliente existe lo comprueba la base de datos, no el caso de uso
 ([ADR-0022](/docs/decisions/adr/0022-references-are-typed-ids-checked-by-foreign-keys/)).
 

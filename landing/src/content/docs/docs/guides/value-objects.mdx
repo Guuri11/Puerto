@@ -139,6 +139,31 @@ Cada entidad lo sigue contando en sus términos: un email inválido en un client
 Un compartido también puede tener clase, `puerto generar objeto-valor Email email`, y sus campos la
 reciben (`[[objeto_valor]] clase = "email"`).
 
+## Objetos valor compuestos
+
+Una dirección son varios campos que van juntos. Se declara con ellos tras `--`, y un campo la usa
+por su nombre:
+
+```bash
+puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:opt:String
+puerto generar scaffold Cliente -- nombre:String direccion:Direccion
+```
+
+```toml
+[[objeto_valor]]
+nombre = "Direccion"
+
+[[objeto_valor.campos]]
+nombre = "calle"
+tipo = "String"
+```
+
+Sus campos son primitivos (`String`, `i64`, `bool`, `f64`) o su `opt:`. `Direccion::new` recorta
+cada `String` obligatorio y lo rechaza vacío, y la entidad lo cuenta en el campo:
+`cliente.validacion.direccion_calle_vacio`, un `422` que la web muestra bajo su input. Los params y
+la tabla llevan una columna por campo (`direccion_calle`); la API y los eventos, un objeto anidado
+(`DtoDireccionCliente`). Un compuesto es obligatorio: ni `opt:`, ni `vec:`, ni `!`.
+
 ## El valor de los tests
 
 Los tests generados construyen cada campo con un valor válido: `"example"` en un `String`, `42` en

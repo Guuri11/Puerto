@@ -173,7 +173,12 @@ pedido de un cliente que no existe lo rechaza Postgres y se responde `422` con
 `pedido.validacion.cliente_id_no_encontrado`. `GET /pedidos?clienteId=` lista los pedidos de un
 cliente, y el formulario web elige el cliente en un `<select>`
 ([ADR-0022](/docs/decisions/adr/0022-references-are-typed-ids-checked-by-foreign-keys/)). El
-objetivo tiene que estar generado antes. Mira [Referencias](/docs/reference/field-types/#referencias).
+objetivo tiene que estar generado antes.
+
+Una entidad también puede apuntar a otra fila suya (`padre_id:ref:opt:Categoria`), a un usuario en
+un proyecto con auth (`responsable_id:ref:Usuario`) o a un conjunto de filas de otra
+(`etiquetas:vec:ref:Etiqueta`, en una tabla intermedia). Mira
+[Referencias](/docs/reference/field-types/#referencias).
 
 ## Tras el scaffold, los ficheros son tuyos
 

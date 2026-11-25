@@ -137,6 +137,8 @@ verdad, una regla o una orquestación, escríbela a mano donde corresponda.
 | objeto valor `email` | `string` | `<input type="email">` |
 | objeto valor `dinero` | `number` (céntimos) | texto en euros con coma («12,50»); se muestra con `euros()` («12,50 €») |
 | `ref:Cliente` | `string` | `<select>` con los 100 primeros clientes; en la lista y el detalle, la etiqueta del cliente. `/pedidos/nuevo?clienteId=…` abre el formulario con ese cliente elegido |
+| `vec:ref:Etiqueta` | `string[]` | un `<fieldset>` con una casilla por etiqueta (las 100 primeras); en la lista y el detalle, un enlace a cada una |
+| objeto valor compuesto | un objeto | un `<fieldset>` con un input por campo; en la lista y el detalle, sus campos separados por comas (`unirCampos`) |
 
 Cada control lleva la etiqueta del campo con sus tildes (`codigo_postal` → Código postal), o la
 que le des en `[[entidad.campos]] etiqueta`. Un campo `--generado` no aparece en el formulario, y

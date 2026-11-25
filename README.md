@@ -188,6 +188,10 @@ puerto generar scaffold Cliente -- email:Email:String apodo:Apodo:opt:String eti
 # Objetos valor compartidos: se declaran una vez y los usan varias entidades
 puerto generar objeto-valor Email String
 puerto generar scaffold Cliente -- email:Email   # el tipo sale de la declaración compartida
+
+# Un compuesto: varios campos que van juntos, una columna cada uno
+puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:opt:String
+puerto generar scaffold Cliente -- direccion:Direccion
 ```
 
 Cada objeto valor genera un struct de dominio con el valor interno privado, un `new()` que
@@ -209,6 +213,11 @@ puerto generar scaffold Pedido -- cliente_id:ref:Cliente revisor_id:ref:opt:Clie
 Con `--db`, la columna tiene una clave foránea: un pedido de un cliente que no existe es un `422`
 en `cliente_id`. La lista filtra por ella (`GET /pedidos?clienteId=`), y el formulario web elige el
 cliente en un `<select>`.
+
+Una entidad también puede apuntar a otra fila suya (`padre_id:ref:opt:Categoria`), a un usuario en
+un proyecto con auth (`responsable_id:ref:Usuario`) o a un conjunto de filas
+(`etiquetas:vec:ref:Etiqueta`): los ids van en una tabla intermedia con una clave foránea a cada
+lado, y el formulario los elige con casillas.
 
 ### Eventos de dominio
 

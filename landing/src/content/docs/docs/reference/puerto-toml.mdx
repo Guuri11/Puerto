@@ -153,14 +153,16 @@ tras = ["cliente_creado"]
 | `objeto_valor` | string | El objeto valor que lo envuelve, local o compartido |
 | `clase_objeto_valor` | `"enum"` \| `"email"` \| `"dinero"` | Un objeto valor con forma: un enum (`tipo` es `String`), un email (`String`, `usuario@dominio.tld`) o dinero (`i64` de céntimos, nunca negativo). Mira [Objetos valor](/docs/guides/value-objects/) |
 | `variantes` | string[] | Sus variantes en PascalCase |
-| `referencia` | string | Otra entidad CRUD cuyo id guarda este campo; entonces `tipo` es `Uuid` u `Option<Uuid>`. Una clave foránea en los proyectos `db`. Mira [Referencias](/docs/reference/field-types/#referencias) |
+| `referencia` | string | Otra entidad CRUD cuyo id guarda este campo (la propia si es opcional; `Usuario` en un proyecto con auth); entonces `tipo` es `Uuid`, `Option<Uuid>` o, un conjunto en una tabla intermedia, `Vec<Uuid>`. Una clave foránea en los proyectos `db`. Mira [Referencias](/docs/reference/field-types/#referencias) |
 
 ## `[[objeto_valor]]`
 
 Los objetos valor compartidos, que declara `generar objeto-valor`: `nombre` (en PascalCase),
 `tipo` (su primitivo interno), `clase` (`email` o `dinero`, si tiene una) y `ejemplo` (el valor
 válido que usan los tests de sus campos, `--ejemplo`). Viven en el crate `nucleo`. Un campo que
-nombra uno sin tipo usa este, y recibe su clase y su ejemplo.
+nombra uno sin tipo usa este, y recibe su clase y su ejemplo. Uno compuesto no tiene `tipo` sino
+`[[objeto_valor.campos]]`, cada uno con `nombre`, `tipo` (un primitivo o su `Option`) y, si quieres,
+`etiqueta`.
 
 ## `[[consumidor]]`
 
@@ -181,8 +183,10 @@ Lo escribe `generar correo`: `nombre`, y `tras` cuando el worker lo envía tras 
 - La coherencia: `eventos` y `auth = "local"` necesitan `db`; cada entidad, consumidor y correo
   declarados tiene sus ficheros; en los proyectos con web, cada entidad CRUD tiene sus pantallas;
   en los proyectos con auth, el `BearerAuth` y el `#[requiere_rol]` de cada ruta coinciden con
-  `publicos` y `roles`; cada `referencia` nombra otra entidad CRUD declarada, es un `Uuid` u
-  `Option<Uuid>` y no cierra un ciclo entre contextos; cada grupo de `unicos` y cada clave de
+  `publicos` y `roles`; cada `referencia` nombra otra entidad CRUD declarada (o la propia si es
+  opcional, o `Usuario` con auth), es un `Uuid`, `Option<Uuid>` o `Vec<Uuid>`, y no cierra un ciclo
+  entre contextos; los nombres de la tabla intermedia de un conjunto caben en los 63 bytes de
+  Postgres; cada grupo de `unicos` y cada clave de
   `orden` nombran campos simples y obligatorios de la entidad; `privado` solo en campos de texto
   de un proyecto con auth; `por_defecto` es una variante o un valor de su tipo, y `generado` va en
   un `String` único; `propietario` es un campo `Uuid` de un proyecto con auth; cada `ejemplo` se
