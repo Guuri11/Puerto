@@ -10092,6 +10092,8 @@ impl ApiPedido {
 
     /// Lista Pedidos, página a página (el dominio acota `limite`)
     #[oai(path = "/pedidos", method = "get", tag = "ApiTags::Pedido")]
+    // Un filtro por referencia: los parámetros de la consulta son los de la ruta.
+    #[allow(clippy::too_many_arguments)]
     async fn listar(
         &self,
         limite: Query<Option<u32>>,
@@ -14040,7 +14042,7 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
 
 === web/src/contextos/pedido/contenedores/formulario-pedido.test.tsx ===
 import { describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
 import { textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
@@ -14111,13 +14113,15 @@ describe("ContenedorFormularioPedido", () => {
     const api = apiFalsa([guardados, ...referenciados]);
     renderizarPantalla(<ContenedorFormularioPedido />, { api });
     await rellenar(peticion);
+    // Las casillas, por su id: el objetivo de otra referencia también es una opción.
     const grupo = screen.getByRole("group", { name: "Etiquetas" });
-    await waitFor(() => expect(within(grupo).getAllByRole("checkbox")).toHaveLength(2));
-    const casillas = within(grupo).getAllByRole("checkbox");
+    const casilla = (id: string) => grupo.querySelector(`input[value="${id}"]`);
+    await waitFor(() => expect(casilla(segundo)).not.toBeNull());
 
     // Actuar: marca las dos y desmarca la primera.
-    for (const casilla of [casillas[0], casillas[1], casillas[0]]) {
-      if (casilla) fireEvent.click(casilla);
+    for (const id of [primero, segundo, primero]) {
+      const marcada = casilla(id);
+      if (marcada) fireEvent.click(marcada);
     }
     fireEvent.click(screen.getByText("Guardar"));
 

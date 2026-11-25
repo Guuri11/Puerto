@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor{% if sets %}, within{% endif %} } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
 {%- if fill_helpers %}
 import { {{ fill_helpers | join(sep=", ") }} } from "../../../compartido/formularios";
@@ -123,13 +123,15 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const api = apiFalsa([guardados, ...referenciados]);
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
+    // Las casillas, por su id: el objetivo de otra referencia también es una opción.
     const grupo = screen.getByRole("group", { name: "{{ s.label }}" });
-    await waitFor(() => expect(within(grupo).getAllByRole("checkbox")).toHaveLength(2));
-    const casillas = within(grupo).getAllByRole("checkbox");
+    const casilla = (id: string) => grupo.querySelector(`input[value="${id}"]`);
+    await waitFor(() => expect(casilla(segundo)).not.toBeNull());
 
     // Actuar: marca las dos y desmarca la primera.
-    for (const casilla of [casillas[0], casillas[1], casillas[0]]) {
-      if (casilla) fireEvent.click(casilla);
+    for (const id of [primero, segundo, primero]) {
+      const marcada = casilla(id);
+      if (marcada) fireEvent.click(marcada);
     }
     fireEvent.click(screen.getByText("Guardar"));
 

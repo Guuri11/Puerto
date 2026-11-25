@@ -90,7 +90,9 @@ impl Api{{ pascal }} {
 
     /// Lista {{ plural_pascal }}, página a página (el dominio acota `limite`)
     #[oai(path = "/{{ plural }}", method = "get", tag = "ApiTags::{{ pascal }}")]
-{% for role in access.list.roles %}    #[requiere_rol("{{ role }}")]
+{% if refs | length > 4 or (refs | length > 3 and (access.list.protected or access.list.optional)) %}    // Un filtro por referencia: los parámetros de la consulta son los de la ruta.
+    #[allow(clippy::too_many_arguments)]
+{% endif %}{% for role in access.list.roles %}    #[requiere_rol("{{ role }}")]
 {% endfor %}    async fn listar(&self, {% if access.list.protected %}auth: BearerAuth, {% elif access.list.optional %}auth: BearerAuthOpcional, {% endif %}limite: Query<Option<u32>>, desplazamiento: Query<Option<u32>>{% for r in refs %}, #[oai(name = "{{ r.camel }}")] {{ r.name }}: Query<Option<Uuid>>{% endfor %}) -> RespuestaListar{{ plural_pascal }} {
         match self
             .listar_{{ plural }}
