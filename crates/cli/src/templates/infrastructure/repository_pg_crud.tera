@@ -93,18 +93,8 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
     async fn guardar(&self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = Fila{{ pascal }}::from(entidad);
+{% include "infrastructure/guardar_rechazado.tera" %}
 {%- if vec_refs %}
-        let rechazado = |e| {
-            let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        };
         // La fila y sus conjuntos (`vec:ref`) se guardan juntos o nada.
         let mut tx = self.pool.begin().await.map_err(rechazado)?;
 {%- endif %}
@@ -123,17 +113,7 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
 {% endif %}{% endfor %}        )
         .execute({% if vec_refs %}&mut *tx{% else %}&self.pool{% endif %})
         .await
-        .map_err({% if vec_refs %}rechazado{% else %}|e| {
-            let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        }{% endif %})?;{% for v in vec_refs %}
+        .map_err(rechazado)?;{% for v in vec_refs %}
         // `{{ v.name }}` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
         sqlx::query!("DELETE FROM {{ v.table }} WHERE {{ v.owner_column }} = $1", db.id)
             .execute(&mut *tx)

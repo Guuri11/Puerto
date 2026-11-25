@@ -589,6 +589,8 @@ fn escaparate_project(name: &str) -> (PathBuf, PathBuf) {
             "lote:Uuid",
             "sala_reserva_id:ref:opt:Sala",
             "sala_ensayo_id:ref:Sala",
+            // Fase 32: a set has no room on a card.
+            "salas_gira:vec:ref:Sala",
         ]),
         &["listar_conciertos", "obtener_concierto"],
     );
@@ -644,6 +646,7 @@ fn the_escaparate_shows_the_first_of_a_public_list_and_joins_the_portada() {
         !section.contains("salaReservaId"),
         "an optional reference: {section}"
     );
+    assert!(!section.contains("salasGira"), "a set: {section}");
     assert!(read(&output, "web/src/portada/escaparate.test.tsx").contains("SeccionEscaparate"));
     let page = read(&output, "web/src/paginas/portada.tsx");
     assert!(

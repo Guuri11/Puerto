@@ -1218,6 +1218,8 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
     for (f, w) in eff.iter().zip(&web_fields) {
         let bare_uuid = f.references.is_none() && vo_inner(f) == "Uuid";
         let optional_ref = f.references.is_some() && f.field_type.starts_with("Option<");
+        // A set (Fase 32) is a list of ids: a card has no room for one link per id.
+        let set = crate::generators::types::is_vec_reference(f);
         // `GET /usuarios` needs a session the portada has not (Fase 30).
         let user_ref =
             access.is_auth() && f.references.as_deref() == Some(crate::validation::USER_ENTITY);
@@ -1225,6 +1227,7 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
             || f.owner
             || bare_uuid
             || optional_ref
+            || set
             || user_ref
             || Some(&f.name) == title.as_ref()
         {

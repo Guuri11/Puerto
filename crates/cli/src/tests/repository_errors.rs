@@ -190,22 +190,30 @@ fn shared_value_objects_are_declared_in_shared_rs_without_mod_rs() {
 fn postgres_writes_log_a_callers_conflict_as_a_warning_and_the_rest_as_an_error() {
     // 27.10: a duplicate or a missing reference ends as a 409 / 422 — the caller's doing, not the
     // server's — and logged as ERROR it would page someone in production.
-    for (name, template) in [
-        (
-            "repository",
-            include_str!("../templates/infrastructure/repository_pg_crud.tera"),
-        ),
-        (
-            "unit of work",
-            include_str!("../templates/infrastructure/unit_of_work_pg.tera"),
-        ),
-        (
-            "user repository",
-            include_str!("../templates/auth/user_repository_pg.tera"),
-        ),
+    // The repository and the unit of work share one closure for every statement of the write.
+    for template in [
+        include_str!("../templates/infrastructure/repository_pg_crud.tera"),
+        include_str!("../templates/infrastructure/unit_of_work_pg.tera"),
     ] {
         let save = &template[template.find("async fn guardar").unwrap()..];
         let save = &save[..save.find("Ok(())").unwrap()];
+        assert!(
+            save.contains("{% include \"infrastructure/guardar_rechazado.tera\" %}"),
+            "{save}"
+        );
+        assert!(save.contains(".map_err(rechazado)?;"), "{save}");
+    }
+    for (name, save) in [
+        (
+            "repository and unit of work",
+            include_str!("../templates/infrastructure/guardar_rechazado.tera"),
+        ),
+        ("user repository", {
+            let template = include_str!("../templates/auth/user_repository_pg.tera");
+            let save = &template[template.find("async fn guardar").unwrap()..];
+            &save[..save.find("Ok(())").unwrap()]
+        }),
+    ] {
         assert!(
             save.contains(
                 "ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {\n                    tracing::warn!(error = %e, \"guardar rechazado\")"

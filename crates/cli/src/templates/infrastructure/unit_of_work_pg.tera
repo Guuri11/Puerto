@@ -42,19 +42,7 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
     async fn guardar(&mut self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = Fila{{ pascal }}::from(entidad);
-{%- if vec_refs %}
-        let rechazado = |e| {
-            let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        };
-{%- endif %}
+{% include "infrastructure/guardar_rechazado.tera" %}
         sqlx::query!(
             "INSERT INTO {{ plural }} ({{ all_cols }})
              VALUES ({{ all_params }})
@@ -70,17 +58,7 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
 {% endif %}{% endfor %}        )
         .execute(self.tx.tx())
         .await
-        .map_err({% if vec_refs %}rechazado{% else %}|e| {
-            let error = {% if references %}mapear_error_sqlx_con(&e, REFERENCES){% else %}mapear_error_sqlx(&e){% endif %};
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        }{% endif %})?;{% for v in vec_refs %}
+        .map_err(rechazado)?;{% for v in vec_refs %}
         // `{{ v.name }}` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
         sqlx::query!("DELETE FROM {{ v.table }} WHERE {{ v.owner_column }} = $1", db.id)
             .execute(self.tx.tx())

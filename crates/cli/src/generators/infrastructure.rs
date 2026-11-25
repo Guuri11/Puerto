@@ -253,7 +253,6 @@ fn pg_crud_ctx(
             let join = join_table(snake, f);
             serde_json::json!({
                 "name": f.name,
-                "target_snake": pascal_to_snake(f.references.as_deref().unwrap_or_default()),
                 "table": join.table,
                 "owner_column": join.owner_column,
                 "target_column": join.target_column,

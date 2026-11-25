@@ -4858,6 +4858,17 @@ impl RepositorioJugador for RepositorioJugadorPostgres {
     async fn guardar(&self, entidad: &Jugador) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaJugador::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx_con(&e, REFERENCES);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
         sqlx::query!(
             "INSERT INTO jugadores (id, creado_en, actualizado_en, borrado, borrado_en, equipo_id, dorsal, email, ojeador_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -4875,17 +4886,7 @@ impl RepositorioJugador for RepositorioJugadorPostgres {
         )
         .execute(&self.pool)
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx_con(&e, REFERENCES);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
         Ok(())
     }
 }

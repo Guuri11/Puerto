@@ -1698,6 +1698,17 @@ impl RepositorioBillete for RepositorioBilletePostgres {
     async fn guardar(&self, entidad: &Billete) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaBillete::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx(&e);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
         sqlx::query!(
             "INSERT INTO billetes (id, creado_en, actualizado_en, borrado, borrado_en, state)
              VALUES ($1, $2, $3, $4, $5, $6)
@@ -1712,17 +1723,7 @@ impl RepositorioBillete for RepositorioBilletePostgres {
         )
         .execute(&self.pool)
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx(&e);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
         Ok(())
     }
 }
@@ -4672,6 +4673,17 @@ impl RepositorioCliente for RepositorioClientePostgres {
     async fn guardar(&self, entidad: &Cliente) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaCliente::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx(&e);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
         sqlx::query!(
             "INSERT INTO clientes (id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, address_calle, address_ciudad, address_cp, address_numero, status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
@@ -4698,17 +4710,7 @@ impl RepositorioCliente for RepositorioClientePostgres {
         )
         .execute(&self.pool)
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx(&e);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
         Ok(())
     }
 }
@@ -7418,6 +7420,17 @@ impl RepositorioProducto for RepositorioProductoPostgres {
     async fn guardar(&self, entidad: &Producto) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaProducto::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx(&e);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
         sqlx::query!(
             "INSERT INTO productos (id, creado_en, actualizado_en, borrado, borrado_en, title, sku, price, rating, active, ref_id, published_at, summary, views, expires_at, tags, scores, meta)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
@@ -7444,17 +7457,7 @@ impl RepositorioProducto for RepositorioProductoPostgres {
         )
         .execute(&self.pool)
         .await
-        .map_err(|e| {
-            let error = mapear_error_sqlx(&e);
-            match error {
-                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
-                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
-                    tracing::warn!(error = %e, "guardar rechazado")
-                }
-                _ => tracing::error!(error = %e, "guardar falló"),
-            }
-            error
-        })?;
+        .map_err(rechazado)?;
         Ok(())
     }
 }
