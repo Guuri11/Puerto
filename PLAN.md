@@ -4268,3 +4268,113 @@ escribe `listar_usuarios`, `GET /usuarios` y la siembra (`--db`);
 (e `infra_usuario` en las siembras), crea la clave foránea a `usuarios`, y la web etiqueta por
 email sin enlace. Compile matrix: `Equipo` con `responsable_id:ref:Usuario` en `references_auth`
 y `references_auth_db`.
+
+## Fase 32 — Muchos a muchos: `etiquetas:vec:ref:Etiqueta` (ADR-0022)
+
+**Estado:** por empezar, tras la Fase 31. Un agregado guarda los ids de varias filas de
+otra entidad: un `Pedido` con sus `Etiqueta`. Hoy se hace con una entidad intermedia
+(`PedidoEtiqueta`), que sigue siendo lo que toca cuando el enlace lleva datos propios (una cantidad,
+una fecha). Decidido con Sergio el 2026-11-25:
+
+- **Una tabla intermedia, no un `UUID[]`.** Postgres no pone claves foráneas en los elementos de un
+  array; la tabla sí, y un id que no existe es el 422 de siempre
+  (`<entidad>.validacion.<campo>_no_encontrado`).
+- **Un conjunto.** Sin orden ni repetidos: un id repetido es
+  `<entidad>.validacion.<campo>_repetido` (422). Se lee ordenado por id, para que dos lecturas den
+  lo mismo.
+- **El campo, en plural y sin `_id`:** `etiquetas:vec:ref:Etiqueta` → `"etiquetas": [uuid, …]` en el
+  JSON, `?etiquetas=` en la lista, la tabla `pedidos_etiquetas`. Es la convención de los ejemplos y
+  de la documentación, no una regla: el nombre lo elige quien escribe el campo, como en una
+  referencia.
+- **Como mucho `LIMITE_PAGINA_MAXIMO` (100) ids** por campo: más es
+  `<entidad>.validacion.<campo>_demasiados` (422). Es una frontera de confianza (sin tope, el array
+  llega entero al `INSERT`) y lo que el formulario puede ofrecer.
+- **Entran el filtro de la lista, `vec:ref:Usuario` (sobre la Fase 30) y la autorreferencia (sobre
+  la 29).**
+
+### `puerto.toml` y la CLI
+
+```toml
+[[entidad.campos]]
+nombre = "etiquetas"
+tipo = "Vec<Uuid>"
+referencia = "Etiqueta"
+```
+
+- `etiquetas:vec:ref:Etiqueta` en `scaffold` y `dominio`. `Vec<Uuid>` solo existe con
+  `referencia`: no entra en el registro de tipos como primitivo.
+- Las reglas de la ADR-0022: otra entidad CRUD con código, la propia o, con auth, `Usuario`; sin
+  `objeto_valor`; un `vec:ref` cuenta para los ciclos entre contextos. Se rechazan `!`,
+  `vec:ref:opt:` y el campo en `--unico`, `--orden`, `--por-defecto`, `--generado`, `--privado` y
+  `--propietario`.
+- Con `--db`, los nombres que salen del campo (la tabla `<tabla>_<campo>`, sus restricciones y su
+  índice) no pasan de 63 bytes: Postgres trunca en silencio un identificador más largo, y la
+  restricción truncada ya no casaría con su `ClaveForanea`. La tabla tampoco choca con otra del
+  proyecto. `validar` comprueba lo mismo.
+
+### Lo generado
+
+- **Dominio.** Los props y la entidad: `etiquetas: Vec<IdEtiqueta>`. `new` y `actualizar` rechazan
+  un repetido y más de `LIMITE_PAGINA_MAXIMO` (`Validacion("etiquetas_repetido")`,
+  `Validacion("etiquetas_demasiados")`), con un test cada uno. Cargo, la madre
+  (`con_etiquetas(Vec<IdEtiqueta>)`, por defecto `vec![]`) y el import del id, como una referencia;
+  la autorreferencia, como en la Fase 29. `Filtro<Entidad>` gana `etiquetas: Option<IdEtiqueta>`.
+- **Aplicación.** Los Params de crear y actualizar, `etiquetas: Vec<IdEtiqueta>`; los de listar,
+  `etiquetas: Option<IdEtiqueta>`.
+- **Migración.** En la de la entidad, tras su `CREATE TABLE`:
+
+  ```sql
+  CREATE TABLE pedidos_etiquetas (
+      pedido_id UUID NOT NULL CONSTRAINT pedidos_etiquetas_pedido_id_fkey REFERENCES pedidos (id),
+      etiqueta_id UUID NOT NULL CONSTRAINT pedidos_etiquetas_etiqueta_id_fkey REFERENCES etiquetas (id),
+      PRIMARY KEY (pedido_id, etiqueta_id)
+  );
+  CREATE INDEX pedidos_etiquetas_etiqueta_id_idx ON pedidos_etiquetas (etiqueta_id);
+  ```
+
+  Las columnas son `<entidad>_id` y `<objetivo>_id` (`usuario_id` con `vec:ref:Usuario`). En una
+  autorreferencia serían la misma: ver § Por decidir.
+- **Infraestructura.** `Fila<Entidad>` lleva `etiquetas: Vec<Uuid>`, que los `SELECT` leen con
+  `ARRAY(SELECT etiqueta_id FROM pedidos_etiquetas WHERE pedido_id = pedidos.id ORDER BY
+  etiqueta_id) AS "etiquetas!"`. Escribir es una transacción: el upsert de la fila, el `DELETE` de
+  sus enlaces y un `INSERT … SELECT $1, unnest($2::uuid[])`. El repositorio Postgres sin eventos
+  abre la suya; con eventos, la unidad de trabajo lo hace dentro de la suya. Las `REFERENCES` del
+  repositorio (o de la unidad de trabajo) ganan la restricción del objetivo
+  (`pedidos_etiquetas_etiqueta_id_fkey` → `"etiquetas"`). El filtro, en la página y en su `COUNT`:
+  `AND ($n::uuid IS NULL OR EXISTS (SELECT 1 FROM pedidos_etiquetas WHERE pedido_id = pedidos.id
+  AND etiqueta_id = $n))`. En memoria, `contains`, sin comprobar que existen. La siembra no siembra
+  nada: un `vec:ref` vacío vale.
+- **REST.** Las peticiones, el DTO y el snapshot de los eventos: `etiquetas: Vec<Uuid>`, como un
+  `Vec<String>`. `GET /pedidos?etiquetas=<uuid>`. `errores.rs` y los tests de rutas cubren los
+  tres códigos (`_no_encontrado`, `_repetido`, `_demasiados`).
+- **Web.** El formulario, un `<fieldset>` con la etiqueta del campo como `<legend>` y una casilla
+  (`checkbox`) por opción de `opcionesReferencia`: los primeros `LIMITE_PAGINA_MAXIMO`, cargados una
+  vez por objetivo como los del `<select>`; la autorreferencia quita la fila que se edita, y
+  `Usuario` sale de `/usuarios` por su email. `mensajes.ts` pone los tres códigos bajo el fieldset.
+  El detalle, un `<EnlaceReferencia>` por id (sin `ruta` para `Usuario`); la lista, las etiquetas
+  separadas por comas. La madre de la web, `[]`.
+- **Correo.** `generar correo --tras` no lo cuenta entre los campos imprimibles.
+
+### Por decidir
+
+- **Las columnas de una autorreferencia** (`relacionados:vec:ref:Pedido`): `pedido_id` y
+  `pedido_id` chocan. Propuesta: `origen_id` y `destino_id`, que no necesitan el singular del campo
+  (Puerto no sabe sacarlo). La alternativa, `pedido_id` y `relacionado_id`, pediría un
+  singularizador.
+
+Fuera: el orden y los datos propios del enlace (para eso, una entidad intermedia); filtrar por
+varios ids a la vez; ver o buscar más de `LIMITE_PAGINA_MAXIMO` opciones en el formulario; expandir
+los objetivos en la respuesta; un `vec:ref` en un objeto valor compuesto o en un correo.
+
+Escenarios de test: `parse_field_arg` lee `vec:ref:` y rechaza `vec:ref:opt:` y `!`; `validar`
+acepta `vec:ref:` a otra entidad, a la propia y a `Usuario` (con auth), y rechaza el que cierra un
+ciclo, un nombre de más de 63 bytes y el campo en `--unico`/`--orden`/`--privado`/`--propietario`;
+`scaffold` escribe la tabla intermedia con sus dos claves foráneas y su índice, el `ARRAY(…)` en los
+`SELECT`, el `DELETE` + `INSERT` en la misma transacción (repositorio y unidad de trabajo), la
+`ClaveForanea` del objetivo, las dos reglas en `new` y `actualizar`, el filtro en memoria y en
+Postgres, y las casillas (marcar y desmarcar envían los ids; un código, bajo el fieldset).
+`make test/db`: guardar y releer, reemplazar el conjunto al actualizar, un id inexistente →
+`ReferenciaInexistente("etiquetas")`, el filtro. Compile matrix: `Etiqueta` y `Pedido` con
+`etiquetas:vec:ref:Etiqueta` y `relacionados:vec:ref:Pedido` en `references` y `references_db`;
+lo mismo en `Compra` en `references_events`; `Equipo` con `miembros:vec:ref:Usuario` en
+`references_auth` y `references_auth_db`. La ADR-0022 deja de listar `vec:ref:` como pendiente.

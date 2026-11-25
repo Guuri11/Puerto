@@ -397,6 +397,18 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | los tests de las pantallas | `MadreUsuario`, `coleccionUsuario` (`web/src/pruebas/usuario.ts`) |
 | su test de detalle | «debería nombrar <Campo> por su etiqueta» (sin enlace) |
 
+## Fase 32 — muchos a muchos (decidido el 2026-11-25)
+
+| Dónde | Nombre |
+|---|---|
+| el campo, en los ejemplos y la documentación | el plural del objetivo, sin `_id`: `etiquetas:vec:ref:Etiqueta` (`"etiquetas"` en el JSON, `?etiquetas=` en la lista) |
+| la tabla intermedia | `<tabla>_<campo>`: `pedidos_etiquetas` |
+| sus columnas | `<entidad>_id`, `<objetivo>_id`: `pedido_id`, `etiqueta_id` |
+| sus restricciones y su índice | `<tabla intermedia>_<columna>_fkey`, `<tabla intermedia>_<objetivo>_id_idx` |
+| un id repetido | `<entidad>.validacion.<campo>_repetido` (422) |
+| más de `LIMITE_PAGINA_MAXIMO` ids | `<entidad>.validacion.<campo>_demasiados` (422) |
+
 ## Pendiente
 
-Nada por ahora. Una palabra nueva se pregunta antes de usarla.
+- Las columnas de la tabla intermedia de una autorreferencia (`relacionados:vec:ref:Pedido`), donde
+  `<entidad>_id` y `<objetivo>_id` chocan: propuesta, `origen_id` y `destino_id` (PLAN.md § Fase 32).
