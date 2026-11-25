@@ -11,8 +11,8 @@ use crate::generators::naming::{
 use crate::generators::render::{RenderError, render};
 use crate::generators::scaffold::EntityShape;
 use crate::generators::types::{
-    FieldCtx, field_ctx, is_enum_vo, is_reference, is_value_object, literal_names_vo, reference_id,
-    resolve_type, seed_literal, unique_seed, vo_import_path,
+    FieldCtx, columns, field_ctx, is_enum_vo, is_reference, is_value_object, literal_names_vo,
+    reference_id, resolve_type, seed_literal, unique_seed, vo_import_path,
 };
 use crate::puerto_toml::{Field, ValueObjectDefinition};
 
@@ -220,11 +220,13 @@ fn pg_crud_ctx(
         .flatten()
         .map(|f| vo_import_path(f, snake, shared_vos, false));
     ctx.insert("update_vo_import", &update_vo_import);
-    ctx.insert("all_cols", &sql_col_list(&eff));
-    ctx.insert("select_cols", &sql_select_list(&eff));
-    ctx.insert("has_map", &eff.iter().any(|f| f.field_type == MAP_TYPE));
-    ctx.insert("all_params", &sql_params_list(5 + eff.len()));
-    ctx.insert("all_updates", &sql_conflict_set(&eff));
+    // The SQL names columns: a composite value object (Fase 31) is one per part.
+    let cols: Vec<Field> = eff.iter().flat_map(columns).collect();
+    ctx.insert("all_cols", &sql_col_list(&cols));
+    ctx.insert("select_cols", &sql_select_list(&cols));
+    ctx.insert("has_map", &cols.iter().any(|f| f.field_type == MAP_TYPE));
+    ctx.insert("all_params", &sql_params_list(5 + cols.len()));
+    ctx.insert("all_updates", &sql_conflict_set(&cols));
     ctx.insert("page_where", &sql_list_where(&eff, 3));
     ctx.insert("count_where", &sql_list_where(&eff, 1));
     ctx
@@ -475,8 +477,10 @@ pub fn create_table_sql(snake: &str, fields: &[Field]) -> String {
 pub fn create_table_sql_with(snake: &str, fields: &[Field], groups: &[Vec<String>]) -> String {
     let eff = effective_fields(fields);
     let table = pluralize(snake);
+    // A composite value object (Fase 31) is one column per part.
     let custom_cols: String = eff
         .iter()
+        .flat_map(columns)
         .map(|f| match f.references.as_deref() {
             // ADR-0022: the database checks the target exists, under a name the repository maps.
             Some(target) => format!(

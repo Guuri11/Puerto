@@ -55,7 +55,8 @@ pub struct Consumer {
 pub struct ValueObjectDefinition {
     #[serde(rename = "nombre")]
     pub name: String,
-    #[serde(rename = "tipo")]
+    /// The primitive it wraps; empty for a composite one (Fase 31), which has `fields` instead.
+    #[serde(default, skip_serializing_if = "String::is_empty", rename = "tipo")]
     pub inner_type: String,
     /// The valid value its fields' tests use instead of the registry's (27.15): `ana@ejemplo.es`.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "ejemplo")]
@@ -63,6 +64,10 @@ pub struct ValueObjectDefinition {
     /// A class with a rule (27.16): `email` (a `String`) or `dinero` (an `i64` of cents).
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "clase")]
     pub class: Option<String>,
+    /// A composite value object's fields (Fase 31: `Direccion { calle, ciudad, cp }`), one column
+    /// each. Last: TOML writes its tables after the values above.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "campos")]
+    pub fields: Vec<Field>,
 }
 
 /// The value object classes with a rule (27.16), and the primitive each wraps.
@@ -264,6 +269,10 @@ pub struct Field {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "textos")]
     pub texts: Option<BTreeMap<String, String>>,
+    /// Its composite value object's fields (Fase 31), never written: [`read`] and
+    /// [`apply_shared_vo_inference`] give them, as they give `example`.
+    #[serde(skip)]
+    pub parts: Vec<Field>,
 }
 
 /// Parse a CLI field argument into a `Field`.
@@ -479,6 +488,7 @@ fn give_examples(fields: &mut [Field], shared_vos: &[ValueObjectDefinition]) {
             .as_ref()
             .and_then(|vo| shared_vos.iter().find(|s| &s.name == vo));
         field.example = shared.and_then(|s| s.example.clone());
+        field.parts = shared.map(|s| s.fields.clone()).unwrap_or_default();
         if field.value_object_kind.is_none() {
             field.value_object_kind = shared.and_then(|s| s.class.clone());
         }
@@ -544,9 +554,26 @@ pub fn apply_shared_vo_inference(
         .map(|f| {
             if f.value_object.is_none() {
                 if let Some(svo) = shared_vos.iter().find(|v| v.name == f.field_type) {
+                    // A composite one (Fase 31) has no primitive: its type is its name.
+                    let field_type = if svo.fields.is_empty() {
+                        svo.inner_type.clone()
+                    } else {
+                        svo.name.clone()
+                    };
                     return Field {
-                        field_type: svo.inner_type.clone(),
+                        field_type,
                         value_object: Some(svo.name.clone()),
+                        ..f
+                    };
+                }
+                // `opt:Direccion` / `vec:Direccion`: named, so `validate_vo_coherence` says why not.
+                let inner = crate::generators::types::vo_inner_type(&f);
+                if shared_vos
+                    .iter()
+                    .any(|v| v.name == inner && !v.fields.is_empty())
+                {
+                    return Field {
+                        value_object: Some(inner),
                         ..f
                     };
                 }

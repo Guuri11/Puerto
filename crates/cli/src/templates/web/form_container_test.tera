@@ -56,7 +56,15 @@ function referenciadosPor(dueno: Partial<Esquemas["Dto{{ pascal }}"]>) {
 async function rellenar(peticion: Esquemas["PeticionCrear{{ pascal }}"]) {
   await screen.findByText("Guardar");
 {%- for f in create_fields %}
-{%- if f.input == "checkbox" %}
+{%- if f.is_composite %}
+{%- for p in f.parts %}
+{%- if p.input == "checkbox" %}
+  if ({{ p.request_to_form }}) fireEvent.click(screen.getByLabelText("{{ p.label }}"));
+{%- else %}
+  escribir("{{ p.label }}", {{ p.request_to_form }});
+{%- endif %}
+{%- endfor %}
+{%- elif f.input == "checkbox" %}
   if (peticion.{{ f.camel }}) fireEvent.click(screen.getByLabelText("{{ f.label }}"));
 {%- elif f.input == "reference" %}
   await elegir("{{ f.label }}", {{ f.request_to_form }});

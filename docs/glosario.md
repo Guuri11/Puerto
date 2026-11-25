@@ -397,6 +397,15 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | los tests de las pantallas | `MadreUsuario`, `coleccionUsuario` (`web/src/pruebas/usuario.ts`) |
 | su test de detalle | «debería nombrar <Campo> por su etiqueta» (sin enlace) |
 
+## Fase 31 — objetos valor compuestos (decidido el 2026-11-21)
+
+| Dónde | Nombre |
+|---|---|
+| un campo obligatorio vacío | `Error<Vo>::Vacio("<campo>")`, `nucleo.<vo>.<campo>_vacio`; en la entidad, `<entidad>.validacion.<campo>_<interior>_vacio` (422) |
+| sus columnas, los Params y los inputs | `<campo>_<interior>` (`direccion_calle`; `direccionCalle` en el formulario) |
+| la API y el snapshot | `Dto<Vo><Entidad>` (`DtoDireccionCliente`), `Snapshot<Vo><Entidad>` |
+| la lista y el detalle | `unirCampos(…)` (`compartido/formularios.ts`): sus campos separados por comas |
+
 ## Fase 32 — muchos a muchos (decidido el 2026-11-25)
 
 | Dónde | Nombre |

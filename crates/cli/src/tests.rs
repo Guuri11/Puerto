@@ -53,6 +53,7 @@ mod bootstrap_gen;
 mod canasta_gaps;
 mod cli_surface;
 mod compile_matrix;
+mod composite_value_objects;
 mod conventions;
 mod domain_events;
 mod field_args;

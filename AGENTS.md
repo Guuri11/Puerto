@@ -280,6 +280,7 @@ puerto generar scaffold Pedido -- cliente_id:ref:Cliente revisor_id:ref:opt:Clie
 puerto generar objeto-valor <Nombre> <tipo>         # Declara un objeto valor compartido en puerto.toml (p. ej. Email String; vale DateTime)
 puerto generar objeto-valor Email String --ejemplo ana@ejemplo.es   # + el valor válido que usan los tests de sus campos (27.15)
 puerto generar objeto-valor Precio dinero           # Una clase con regla (27.16): email | dinero; en un campo, contacto:Email:email, precio:Precio:dinero
+puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:opt:String   # Un compuesto (Fase 31): en un campo, direccion:Direccion; una columna por campo
 puerto generar transicion Concierto cancelar [--evento concierto_cancelado] [--rol admin]   # Un cambio de estado de punta a punta (27.12)
 puerto generar transicion Concierto agotar --interno   # Sin ruta ni botón: la llama el worker (27.13; también `caso-de-uso … --interno`)
 puerto generar evento <Entidad> <nombre>            # Proyectos con eventos: un evento propio (producto_publicado) + regenera eventos.rs

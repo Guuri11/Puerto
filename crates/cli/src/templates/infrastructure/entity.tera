@@ -16,8 +16,9 @@ pub struct Fila{{ pascal }} {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
-{% for f in fields %}    pub {{ f.name }}: {% if f.is_map %}Json<{{ f.field_type }}>{% else %}{{ f.field_type }}{% endif %},
-{% endfor %}}
+{% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}    pub {{ c.name }}: {{ c.field_type }},
+{% endfor %}{% else %}    pub {{ f.name }}: {% if f.is_map %}Json<{{ f.field_type }}>{% else %}{{ f.field_type }}{% endif %},
+{% endif %}{% endfor %}}
 
 impl TryFrom<Fila{{ pascal }}> for {{ pascal }} {
     type Error = Error{{ pascal }};
@@ -42,7 +43,8 @@ impl From<&{{ pascal }}> for Fila{{ pascal }} {
             actualizado_en: entidad.actualizado_en,
             borrado: entidad.borrado,
             borrado_en: entidad.borrado_en,
-{% for f in fields %}            {{ f.name }}: {% if f.is_map %}Json({{ f.accessor }}){% else %}{{ f.accessor }}{% endif %},
-{% endfor %}        }
+{% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            {{ c.name }}: {{ c.accessor }},
+{% endfor %}{% else %}            {{ f.name }}: {% if f.is_map %}Json({{ f.accessor }}){% else %}{{ f.accessor }}{% endif %},
+{% endif %}{% endfor %}        }
     }
 }

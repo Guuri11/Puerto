@@ -168,10 +168,34 @@ pub fn resolve_type(field_type: &str) -> Result<&'static TypeMapping, String> {
 }
 
 pub fn validate_fields(fields: &[Field]) -> Result<(), String> {
-    for field in fields {
+    // A composite value object (Fase 31) has no registry type: its parts do.
+    for field in fields.iter().filter(|f| !is_composite_vo(f)) {
         resolve_type(&field.field_type)?;
     }
     Ok(())
+}
+
+/// A field of a composite value object (Fase 31): its parts, one column each.
+pub fn is_composite_vo(field: &Field) -> bool {
+    !field.parts.is_empty()
+}
+
+/// The columns a field is stored in: itself, or one per part of a composite value object (Fase 31),
+/// `<campo>_<parte>` of the part's type. What the rows, the migration and the Params hold.
+pub fn columns(field: &Field) -> Vec<Field> {
+    if !is_composite_vo(field) {
+        return vec![field.clone()];
+    }
+    field
+        .parts
+        .iter()
+        .map(|part| Field {
+            name: format!("{}_{}", field.name, part.name),
+            field_type: part.field_type.clone(),
+            label: part.label.clone(),
+            ..Default::default()
+        })
+        .collect()
 }
 
 pub fn is_value_object(field: &Field) -> bool {
@@ -393,6 +417,39 @@ pub struct FieldCtx {
     /// The domain value `crear` gives a field it does not ask for: its default
     /// (`EstadoEntrada::Pendiente`) or `<Entity>::generar_<field>()`, in its value object.
     pub server_value: String,
+    /// A composite value object (Fase 31): its columns, one per part — what the rows, the Params
+    /// and the SQL hold (empty for any other field, which is its own column) — and the DTO type,
+    /// `Dto<Vo><Entity>`, that the API nests it in (the primitive for any other field).
+    pub is_composite: bool,
+    pub columns: Vec<FieldCtx>,
+    pub dto_type: String,
+    /// A column of a composite value object: the part's own name (`calle`); `""` otherwise.
+    pub part: String,
+}
+
+/// One column of a composite value object (Fase 31): a primitive field, read out of the entity's
+/// value object by its getter and out of a request body's nested DTO.
+fn composite_column(field: &Field, part: &Field, column: &Field, pascal: &str) -> FieldCtx {
+    let getter = |owner: &str| {
+        let read = format!("{owner}.{}.{}()", field.name, part.name);
+        match part.field_type.as_str() {
+            "String" => format!("{read}.to_string()"),
+            "Option<String>" => format!("{read}.map(str::to_string)"),
+            _ => read,
+        }
+    };
+    let body = format!("cuerpo.{}.{}", field.name, part.name);
+    FieldCtx {
+        accessor: getter("entidad"),
+        from_props: getter("props"),
+        from_body: if field_needs_clone(&part.field_type) {
+            format!("{body}.clone()")
+        } else {
+            body
+        },
+        part: part.name.clone(),
+        ..field_ctx(column, pascal, &[])
+    }
 }
 
 /// [`FieldCtx::server_value`] (27.17); `""` for a field `crear` asks for.
@@ -433,11 +490,21 @@ fn server_value(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinition
 pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinition]) -> FieldCtx {
     let vo = field.value_object.clone().unwrap_or_default();
     let is_map = field.field_type == "HashMap<String, String>";
-    let default_literal = example_literal(field, &field.field_type).unwrap_or_else(|| {
-        resolve_type(&field.field_type)
-            .map_or("", |m| m.default_expr)
-            .to_string()
-    });
+    let default_literal = if is_composite_vo(field) {
+        // Fase 31: the API's nested DTO, each part with the registry's value.
+        let parts: Vec<String> = field
+            .parts
+            .iter()
+            .map(|p| format!("{}: {}", p.name, field_ctx(p, pascal, &[]).default_literal))
+            .collect();
+        format!("Dto{vo}{pascal} {{ {} }}", parts.join(", "))
+    } else {
+        example_literal(field, &field.field_type).unwrap_or_else(|| {
+            resolve_type(&field.field_type)
+                .map_or("", |m| m.default_expr)
+                .to_string()
+        })
+    };
     let ref_target = field.references.clone().unwrap_or_default();
     FieldCtx {
         camel: crate::generators::naming::snake_to_camel(&field.name),
@@ -504,7 +571,7 @@ pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinitio
         is_enum_vo: is_enum_vo(field),
         is_shared_vo: is_shared_vo(field, shared_vos),
         vo_snake: crate::generators::naming::pascal_to_snake(&vo),
-        vo,
+        vo: vo.clone(),
         required_string: field.field_type == "String" && !is_value_object(field),
         string_vo: is_value_object(field) && field.field_type == "String" && !is_enum_vo(field),
         props_literal: props_literal(field),
@@ -528,6 +595,19 @@ pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinitio
         in_update: !field.generated && !field.owner,
         generated: field.generated,
         server_value: server_value(field, pascal, shared_vos),
+        is_composite: is_composite_vo(field),
+        columns: field
+            .parts
+            .iter()
+            .zip(columns(field))
+            .map(|(part, column)| composite_column(field, part, &column, pascal))
+            .collect(),
+        dto_type: if is_composite_vo(field) {
+            format!("Dto{vo}{pascal}")
+        } else {
+            field.field_type.clone()
+        },
+        part: String::new(),
     }
 }
 
@@ -715,6 +795,12 @@ fn literal_with(field: &Field, value: impl Fn(&str) -> String) -> String {
     } else if is_enum_vo(field) {
         let first = field.enum_variants.as_deref().and_then(<[String]>::first);
         format!("{vo}::{}", first.map_or("", String::as_str))
+    } else if is_composite_vo(field) {
+        let parts: Vec<String> = field.parts.iter().map(|p| value(&p.field_type)).collect();
+        format!(
+            "{vo}::new({}).expect(\"{vo}::new rechazó el valor de ejemplo\")",
+            parts.join(", ")
+        )
     } else if is_value_object(field) {
         format!(
             "{vo}::new({}).expect(\"{vo}::new rechazó el valor de ejemplo\")",
@@ -788,6 +874,19 @@ pub fn field_vo_conversion(
     let Some(vo) = field.value_object.as_deref() else {
         return value;
     };
+    // Fase 31: from its columns, and the part it rejects is the entity's validation code.
+    if is_composite_vo(field) {
+        let columns: Vec<String> = columns(field)
+            .iter()
+            .map(|c| format!("{source}{}", c.name))
+            .collect();
+        return format!(
+            "{vo}::new({}).map_err(|nucleo::errores::Error{vo}::Vacio(campo)| \
+             Error{pascal}::Validacion(format!(\"{}_{{campo}}_vacio\")))?",
+            columns.join(", "),
+            field.name
+        );
+    }
     let conversion = if is_enum_vo(field) {
         format!("{value}.parse::<{vo}>()")
     } else if is_option_vo(field) {
@@ -858,6 +957,10 @@ pub struct WebFieldCtx {
     /// 27.17: a `por_defecto` field is hidden when creating; a `generado` one is in no form.
     pub defaulted: bool,
     pub generated: bool,
+    /// A composite value object (Fase 31): one input per part in a `<fieldset>`. The form holds each
+    /// part flat (`direccionCalle`); the request, the screens and the Mother nest them.
+    pub is_composite: bool,
+    pub parts: Vec<WebFieldCtx>,
 }
 
 /// A JSON string literal (double quotes, as Biome writes them).
@@ -957,7 +1060,83 @@ fn web_display(shape: WebShape, optional: bool, access: &str) -> (String, Vec<&'
     }
 }
 
+/// [`web_field_ctx`] of a composite value object (Fase 31): its parts are the columns, read out of
+/// and into the nested object (`cliente.direccion.calle`).
+fn web_composite_ctx(field: &Field, entity_ident: &str) -> WebFieldCtx {
+    use crate::generators::naming::{etiqueta, snake_to_camel};
+    let camel = snake_to_camel(&field.name);
+    let parts: Vec<WebFieldCtx> = field
+        .parts
+        .iter()
+        .map(|part| {
+            let column = Field {
+                name: format!("{}_{}", field.name, part.name),
+                field_type: part.field_type.clone(),
+                label: Some(part.label.clone().unwrap_or_else(|| etiqueta(&part.name))),
+                ..Default::default()
+            };
+            let shape = web_shape(&column);
+            let optional = column.field_type.starts_with("Option<");
+            let nested = |owner: &str| format!("{owner}.{camel}.{}", snake_to_camel(&part.name));
+            let (to_form, to_form_helpers) =
+                web_to_form(shape, optional, false, &nested(entity_ident));
+            let (request_to_form, _) = web_to_form(shape, optional, false, &nested("peticion"));
+            WebFieldCtx {
+                to_form,
+                to_form_helpers,
+                request_to_form,
+                ..web_field_ctx(&column, entity_ident)
+            }
+        })
+        .collect();
+    let union = |pick: fn(&WebFieldCtx) -> &Vec<&'static str>| {
+        let mut names: Vec<&'static str> =
+            parts.iter().flat_map(|p| pick(p).iter().copied()).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    };
+    // Expanded, one part per line: Biome keeps an object it finds expanded, and these are long.
+    let nest = |value: fn(&WebFieldCtx) -> &String, indent: &str| {
+        let lines: Vec<String> = parts
+            .iter()
+            .zip(&field.parts)
+            .map(|(w, p)| format!("{indent}  {}: {},", snake_to_camel(&p.name), value(w)))
+            .collect();
+        format!("{{\n{}\n{indent}}}", lines.join("\n"))
+    };
+    WebFieldCtx {
+        label: field.label.clone().unwrap_or_else(|| etiqueta(&field.name)),
+        input: "composite",
+        decimal: false,
+        required: false,
+        options: vec![],
+        placeholder: String::new(),
+        is_enum: false,
+        texts_const: String::new(),
+        empty_form: String::new(),
+        to_form: String::new(),
+        request_to_form: String::new(),
+        // `aPeticion<Entidad>` writes it at 4 spaces, the Mother's `peticion` at 6.
+        from_form: nest(|w| &w.from_form, "    "),
+        mother: nest(|w| &w.mother, "      "),
+        display: format!("unirCampos({entity_ident}.{camel})"),
+        to_form_helpers: union(|p| &p.to_form_helpers),
+        from_form_helpers: union(|p| &p.from_form_helpers),
+        display_helpers: vec!["unirCampos"],
+        ref_path: String::new(),
+        defaulted: false,
+        generated: false,
+        is_composite: true,
+        parts,
+        camel,
+    }
+}
+
 pub fn web_field_ctx(field: &Field, entity_ident: &str) -> WebFieldCtx {
+    if is_composite_vo(field) {
+        return web_composite_ctx(field, entity_ident);
+    }
     let camel = crate::generators::naming::snake_to_camel(&field.name);
     // A reference is named after what it points to: `customer_id` is the `Customer` input.
     let named = match field.references {
@@ -1125,6 +1304,8 @@ pub fn web_field_ctx(field: &Field, entity_ident: &str) -> WebFieldCtx {
         ref_path: target
             .as_ref()
             .map_or_else(String::new, |plural| format!("/{plural}")),
+        is_composite: false,
+        parts: vec![],
         camel,
     }
 }
@@ -1203,6 +1384,7 @@ mod tests {
                 default: None,
                 generated: false,
                 owner: false,
+                parts: vec![],
             },
             Field {
                 name: "price".into(),
@@ -1219,6 +1401,7 @@ mod tests {
                 default: None,
                 generated: false,
                 owner: false,
+                parts: vec![],
             },
         ];
         assert!(validate_fields(&fields).is_ok());
@@ -1243,6 +1426,7 @@ mod tests {
                 default: None,
                 generated: false,
                 owner: false,
+                parts: vec![],
             },
             Field {
                 name: "bad".into(),
@@ -1259,6 +1443,7 @@ mod tests {
                 default: None,
                 generated: false,
                 owner: false,
+                parts: vec![],
             },
         ];
         let err = validate_fields(&fields).unwrap_err();

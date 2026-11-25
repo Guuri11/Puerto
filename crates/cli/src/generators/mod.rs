@@ -44,6 +44,7 @@ pub fn effective_fields(fields: &[Field]) -> Vec<Field> {
             default: None,
             generated: false,
             owner: false,
+            parts: vec![],
         }]
     } else {
         fields.to_vec()

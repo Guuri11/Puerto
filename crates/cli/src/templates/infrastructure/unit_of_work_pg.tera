@@ -52,8 +52,9 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
             db.actualizado_en,
             db.borrado,
             db.borrado_en,
-{% for f in fields %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
-{% endfor %}        )
+{% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            db.{{ c.name }},
+{% endfor %}{% else %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
+{% endif %}{% endfor %}        )
         .execute(self.tx.tx())
         .await
         .map_err(|e| {

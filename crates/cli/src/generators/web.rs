@@ -743,6 +743,21 @@ fn web_problems(
     let snake = &entity.snake;
     let mut problems: Vec<WebProblemCtx> = vec![];
     for (f, web) in eff.iter().zip(web_fields) {
+        // A composite value object (Fase 31): each required text part's own code, under its input.
+        if web.is_composite {
+            for (part, input) in f.parts.iter().zip(&web.parts) {
+                let code = format!("{snake}.validacion.{}_{}_vacio", f.name, part.name);
+                if part.field_type == "String" && !problems.iter().any(|p| p.code == code) {
+                    problems.push(WebProblemCtx {
+                        code,
+                        field: Some(input.camel.clone()),
+                        label: input.label.clone(),
+                        text: format!("{}: campo obligatorio", input.label),
+                    });
+                }
+            }
+            continue;
+        }
         // A checkbox has no message under it; its code (a bool VO never fails) goes to the alert, and
         // so do a generated field's (27.17), which has no input.
         let field = (web.input != "checkbox" && !web.generated).then(|| web.camel.clone());

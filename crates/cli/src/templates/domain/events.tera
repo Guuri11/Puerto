@@ -16,14 +16,23 @@ pub const {{ e.constant }}: &str = "{{ e.event_type }}";{% endfor %}
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot{{ pascal }} {
     pub id: Uuid,
-{% for f in fields %}    pub {{ f.name }}: {{ f.field_type }},
+{% for f in fields %}    pub {{ f.name }}: {% if f.is_composite %}Snapshot{{ f.vo }}{{ pascal }}{% else %}{{ f.field_type }}{% endif %},
 {% endfor %}}
-
+{% for f in fields | filter(attribute="is_composite", value=true) %}
+/// `{{ f.name }}`, un objeto valor compuesto, anidado en el snapshot como en la API.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot{{ f.vo }}{{ pascal }} {
+{% for c in f.columns %}    pub {{ c.part }}: {{ c.field_type }},
+{% endfor %}}
+{% endfor %}
 impl Snapshot{{ pascal }} {
     pub fn from_entidad(entidad: &{{ pascal }}) -> Self {
         Self {
             id: entidad.id.valor(),
-{% for f in fields %}            {{ f.name }}: {{ f.accessor }},
+{% for f in fields %}            {{ f.name }}: {% if f.is_composite %}Snapshot{{ f.vo }}{{ pascal }} {
+{% for c in f.columns %}                {{ c.part }}: {{ c.accessor }},
+{% endfor %}            }{% else %}{{ f.accessor }}{% endif %},
 {% endfor %}        }
     }
 }

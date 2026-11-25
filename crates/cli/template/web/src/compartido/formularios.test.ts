@@ -17,6 +17,7 @@ import {
   separarNumeros,
   textoDe,
   textoOpcional,
+  unirCampos,
 } from "./formularios";
 
 describe("formularios", () => {
@@ -113,5 +114,11 @@ describe("formularios", () => {
 
   test("debería mostrar unos céntimos en euros, en castellano", () => {
     expect(euros(1250).replace(/\s/g, " ")).toBe("12,50 €");
+  });
+
+  test("debería unir los campos de un objeto valor compuesto sin los que faltan", () => {
+    expect(unirCampos({ calle: "Mayor 1", ciudad: "Madrid", cp: undefined, numero: 3 })).toBe(
+      "Mayor 1, Madrid, 3",
+    );
   });
 });

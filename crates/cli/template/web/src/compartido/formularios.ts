@@ -95,6 +95,19 @@ export function euros(centimos: number): string {
   return (centimos / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
 }
 
+/**
+ * Un objeto valor compuesto (una dirección) en una línea: sus campos separados por comas, sin los
+ * que faltan.
+ */
+export function unirCampos(
+  campos: Record<string, string | number | boolean | null | undefined>,
+): string {
+  return Object.values(campos)
+    .filter((valor) => valor != null && valor !== "")
+    .map((valor) => (typeof valor === "boolean" ? (valor ? "Sí" : "No") : String(valor)))
+    .join(", ");
+}
+
 /** Una opción del `<select>` de una referencia: el id que manda y lo que muestra. */
 export interface OpcionReferencia {
   id: string;

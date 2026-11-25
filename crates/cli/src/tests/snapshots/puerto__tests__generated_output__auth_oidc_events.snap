@@ -421,6 +421,7 @@ puerto-eventos = "0.28"
 puerto-auth = "0.28"
 
 # Los crates de este proyecto: cada `Cargo.toml` los nombra con `{ workspace = true }`.
+nucleo = { path = "nucleo" }
 cableado = { path = "presentacion/cableado" }
 dominio_saludo = { path = "contextos/saludo/dominio" }
 aplicacion_saludo = { path = "contextos/saludo/aplicacion" }
@@ -678,6 +679,7 @@ edition = "2024"
 [dependencies]
 dominio_producto = { workspace = true }
 puerto-nucleo = { workspace = true }
+nucleo = { workspace = true }
 async-trait = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
@@ -704,6 +706,7 @@ use dominio_producto::modelo::{IdProducto, Producto, PropsProducto};
 use dominio_producto::repositorio::RepositorioProducto;
 use dominio_producto::unit_of_work::UnitOfWorkFactoryProducto;
 use dominio_producto::valores::{Name, Sku, Status};
+use nucleo::valores::Direccion;
 use puerto_nucleo::auth::Principal;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -721,6 +724,10 @@ pub struct ParamsActualizarProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin_calle: String,
+    pub origin_ciudad: String,
+    pub origin_cp: Option<String>,
+    pub origin_numero: i64,
 }
 
 #[async_trait]
@@ -761,6 +768,15 @@ impl ActualizarProducto for ActualizarProductoImpl {
         let name = Name::new(params.name)?;
         let sku = Sku::new(params.sku)?;
         let status = params.status.parse::<Status>()?;
+        let origin = Direccion::new(
+            params.origin_calle,
+            params.origin_ciudad,
+            params.origin_cp,
+            params.origin_numero,
+        )
+        .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+            ErrorProducto::Validacion(format!("origin_{campo}_vacio"))
+        })?;
         let evento = entidad.actualizar(PropsProducto {
             name,
             sku,
@@ -769,6 +785,7 @@ impl ActualizarProducto for ActualizarProductoImpl {
             tags: params.tags,
             released_at: params.released_at,
             meta: params.meta,
+            origin,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -818,6 +835,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -856,6 +877,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -891,6 +916,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -924,6 +953,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1381,6 +1414,7 @@ use dominio_producto::errores::ErrorProducto;
 use dominio_producto::modelo::{Producto, PropsProducto};
 use dominio_producto::unit_of_work::UnitOfWorkFactoryProducto;
 use dominio_producto::valores::{Name, Sku, Status};
+use nucleo::valores::Direccion;
 use puerto_nucleo::auth::Principal;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -1397,6 +1431,10 @@ pub struct ParamsCrearProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin_calle: String,
+    pub origin_ciudad: String,
+    pub origin_cp: Option<String>,
+    pub origin_numero: i64,
 }
 
 #[async_trait]
@@ -1431,6 +1469,15 @@ impl CrearProducto for CrearProductoImpl {
         let name = Name::new(params.name)?;
         let sku = Sku::new(params.sku)?;
         let status = params.status.parse::<Status>()?;
+        let origin = Direccion::new(
+            params.origin_calle,
+            params.origin_ciudad,
+            params.origin_cp,
+            params.origin_numero,
+        )
+        .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+            ErrorProducto::Validacion(format!("origin_{campo}_vacio"))
+        })?;
         let (entidad, evento) = Producto::crear(PropsProducto {
             name,
             sku,
@@ -1439,6 +1486,7 @@ impl CrearProducto for CrearProductoImpl {
             tags: params.tags,
             released_at: params.released_at,
             meta: params.meta,
+            origin,
         })?;
         self.uow_factory.guardar(&entidad, evento).await?;
         Ok(entidad)
@@ -1474,6 +1522,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1512,6 +1564,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1546,6 +1602,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1575,6 +1635,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1604,6 +1668,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1633,6 +1701,10 @@ mod tests {
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
+                origin_calle: props.origin.calle().to_string(),
+                origin_ciudad: props.origin.ciudad().to_string(),
+                origin_cp: props.origin.cp().map(str::to_string),
+                origin_numero: props.origin.numero(),
             })
             .await;
 
@@ -1997,6 +2069,7 @@ edition = "2024"
 
 [dependencies]
 puerto-nucleo = { workspace = true }
+nucleo = { workspace = true }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
@@ -2230,6 +2303,17 @@ pub struct SnapshotProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin: SnapshotDireccionProducto,
+}
+
+/// `origin`, un objeto valor compuesto, anidado en el snapshot como en la API.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotDireccionProducto {
+    pub calle: String,
+    pub ciudad: String,
+    pub cp: Option<String>,
+    pub numero: i64,
 }
 
 impl SnapshotProducto {
@@ -2243,6 +2327,12 @@ impl SnapshotProducto {
             tags: entidad.tags.clone(),
             released_at: entidad.released_at,
             meta: entidad.meta.clone(),
+            origin: SnapshotDireccionProducto {
+                calle: entidad.origin.calle().to_string(),
+                ciudad: entidad.origin.ciudad().to_string(),
+                cp: entidad.origin.cp().map(str::to_string),
+                numero: entidad.origin.numero(),
+            },
         }
     }
 }
@@ -2360,6 +2450,7 @@ mod tests {
                 "id",
                 "meta",
                 "name",
+                "origin",
                 "price",
                 "releasedAt",
                 "sku",
@@ -2394,6 +2485,7 @@ use crate::valores::Name;
 use crate::valores::Sku;
 use crate::valores::Status;
 use chrono::{DateTime, Utc};
+use nucleo::valores::Direccion;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -2437,6 +2529,7 @@ pub struct PropsProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin: Direccion,
 }
 
 #[derive(Debug, Clone)]
@@ -2453,6 +2546,7 @@ pub struct Producto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin: Direccion,
 }
 
 impl Producto {
@@ -2472,6 +2566,7 @@ impl Producto {
             tags: props.tags,
             released_at: props.released_at,
             meta: props.meta,
+            origin: props.origin,
         })
     }
 
@@ -2493,6 +2588,7 @@ impl Producto {
         self.tags = props.tags;
         self.released_at = props.released_at;
         self.meta = props.meta;
+        self.origin = props.origin;
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoProducto::Actualizado(SnapshotProducto::from_entidad(
             self,
@@ -2612,6 +2708,7 @@ use crate::valores::Name;
 use crate::valores::Sku;
 use crate::valores::Status;
 use chrono::{DateTime, Utc};
+use nucleo::valores::Direccion;
 use std::collections::HashMap;
 
 pub struct MadreProducto {
@@ -2622,6 +2719,7 @@ pub struct MadreProducto {
     tags: Option<Vec<String>>,
     released_at: Option<DateTime<Utc>>,
     meta: Option<HashMap<String, String>>,
+    origin: Option<Direccion>,
 }
 
 impl MadreProducto {
@@ -2634,6 +2732,7 @@ impl MadreProducto {
             tags: None,
             released_at: None,
             meta: None,
+            origin: None,
         }
     }
 
@@ -2672,6 +2771,11 @@ impl MadreProducto {
         self
     }
 
+    pub fn con_origin(mut self, origin: Direccion) -> Self {
+        self.origin = Some(origin);
+        self
+    }
+
     pub fn construir(self) -> Producto {
         Producto::new(PropsProducto {
             name: self.name.unwrap_or_else(|| {
@@ -2685,6 +2789,10 @@ impl MadreProducto {
             tags: self.tags.unwrap_or_default(),
             released_at: self.released_at,
             meta: self.meta.unwrap_or_default(),
+            origin: self.origin.unwrap_or_else(|| {
+                Direccion::new("example".to_string(), "example".to_string(), None, 42)
+                    .expect("Direccion::new rechazó el valor de ejemplo")
+            }),
         })
         .expect("MadreProducto: Producto::new rechazó los props")
     }
@@ -2702,6 +2810,10 @@ impl MadreProducto {
             tags: self.tags.unwrap_or_default(),
             released_at: self.released_at,
             meta: self.meta.unwrap_or_default(),
+            origin: self.origin.unwrap_or_else(|| {
+                Direccion::new("example".to_string(), "example".to_string(), None, 42)
+                    .expect("Direccion::new rechazó el valor de ejemplo")
+            }),
         }
     }
 
@@ -2969,6 +3081,7 @@ edition = "2024"
 [dependencies]
 dominio_producto = { workspace = true }
 puerto-nucleo = { workspace = true }
+nucleo = { workspace = true }
 puerto-sqlx = { workspace = true }
 serde = { workspace = true }
 sqlx = { workspace = true }
@@ -2993,6 +3106,7 @@ use chrono::{DateTime, Utc};
 use dominio_producto::valores::Name;
 use dominio_producto::valores::Sku;
 use dominio_producto::valores::Status;
+use nucleo::valores::Direccion;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use sqlx::types::Json;
@@ -3018,6 +3132,10 @@ pub struct FilaProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: Json<HashMap<String, String>>,
+    pub origin_calle: String,
+    pub origin_ciudad: String,
+    pub origin_cp: Option<String>,
+    pub origin_numero: i64,
 }
 
 impl TryFrom<FilaProducto> for Producto {
@@ -3037,6 +3155,15 @@ impl TryFrom<FilaProducto> for Producto {
             tags: fila.tags,
             released_at: fila.released_at,
             meta: fila.meta.0,
+            origin: Direccion::new(
+                fila.origin_calle,
+                fila.origin_ciudad,
+                fila.origin_cp,
+                fila.origin_numero,
+            )
+            .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+                ErrorProducto::Validacion(format!("origin_{campo}_vacio"))
+            })?,
         }))
     }
 }
@@ -3056,6 +3183,10 @@ impl From<&Producto> for FilaProducto {
             tags: entidad.tags.clone(),
             released_at: entidad.released_at,
             meta: Json(entidad.meta.clone()),
+            origin_calle: entidad.origin.calle().to_string(),
+            origin_ciudad: entidad.origin.ciudad().to_string(),
+            origin_cp: entidad.origin.cp().map(str::to_string),
+            origin_numero: entidad.origin.numero(),
         }
     }
 }
@@ -3159,7 +3290,7 @@ impl RepositorioProducto for RepositorioProductoPostgres {
         );
         let filas = sqlx::query_as!(
             FilaProducto,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta as \"meta: Json<HashMap<String, String>>\"
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta as \"meta: Json<HashMap<String, String>>\", origin_calle, origin_ciudad, origin_cp, origin_numero
              FROM productos WHERE borrado = false
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
@@ -3194,7 +3325,7 @@ impl RepositorioProducto for RepositorioProductoPostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaProducto,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta as \"meta: Json<HashMap<String, String>>\"
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta as \"meta: Json<HashMap<String, String>>\", origin_calle, origin_ciudad, origin_cp, origin_numero
              FROM productos WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -3239,6 +3370,7 @@ mod pruebas_integracion {
         assert_eq!(encontrado.tags, entidad.tags);
         assert_eq!(encontrado.released_at, entidad.released_at);
         assert_eq!(encontrado.meta, entidad.meta);
+        assert_eq!(encontrado.origin, entidad.origin);
         assert!(!encontrado.borrado);
     }
 
@@ -3339,10 +3471,10 @@ impl UnitOfWorkProducto for UnitOfWorkProductoPostgres {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaProducto::from(entidad);
         sqlx::query!(
-            "INSERT INTO productos (id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            "INSERT INTO productos (id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta, origin_calle, origin_ciudad, origin_cp, origin_numero)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, sku = $7, price = $8, status = $9, tags = $10, released_at = $11, meta = $12",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, sku = $7, price = $8, status = $9, tags = $10, released_at = $11, meta = $12, origin_calle = $13, origin_ciudad = $14, origin_cp = $15, origin_numero = $16",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -3355,6 +3487,10 @@ impl UnitOfWorkProducto for UnitOfWorkProductoPostgres {
             &db.tags,
             db.released_at,
             db.meta as _,
+            db.origin_calle,
+            db.origin_ciudad,
+            db.origin_cp,
+            db.origin_numero,
         )
         .execute(self.tx.tx())
         .await
@@ -3768,6 +3904,7 @@ pub struct DtoProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin: DtoDireccionProducto,
 }
 
 impl DtoProducto {
@@ -3781,8 +3918,24 @@ impl DtoProducto {
             tags: entidad.tags.clone(),
             released_at: entidad.released_at,
             meta: entidad.meta.clone(),
+            origin: DtoDireccionProducto {
+                calle: entidad.origin.calle().to_string(),
+                ciudad: entidad.origin.ciudad().to_string(),
+                cp: entidad.origin.cp().map(str::to_string),
+                numero: entidad.origin.numero(),
+            },
         }
     }
+}
+
+/// `origin`, un objeto valor compuesto: en `DtoProducto` y en las peticiones.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoDireccionProducto {
+    pub calle: String,
+    pub ciudad: String,
+    pub cp: Option<String>,
+    pub numero: i64,
 }
 
 #[derive(Debug, Object)]
@@ -3795,6 +3948,7 @@ pub struct PeticionCrearProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin: DtoDireccionProducto,
 }
 
 /// Una página de Productos: `total` es el recuento completo y `limite`, el que aplicó
@@ -3833,6 +3987,7 @@ pub struct PeticionActualizarProducto {
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
+    pub origin: DtoDireccionProducto,
 }
 
 === contextos/producto/rest/src/errores.rs ===
@@ -4190,6 +4345,10 @@ impl ApiProducto {
                 tags: cuerpo.tags.clone(),
                 released_at: cuerpo.released_at,
                 meta: cuerpo.meta.clone(),
+                origin_calle: cuerpo.origin.calle.clone(),
+                origin_ciudad: cuerpo.origin.ciudad.clone(),
+                origin_cp: cuerpo.origin.cp.clone(),
+                origin_numero: cuerpo.origin.numero,
             })
             .await
         {
@@ -4269,6 +4428,10 @@ impl ApiProducto {
                 tags: cuerpo.tags.clone(),
                 released_at: cuerpo.released_at,
                 meta: cuerpo.meta.clone(),
+                origin_calle: cuerpo.origin.calle.clone(),
+                origin_ciudad: cuerpo.origin.ciudad.clone(),
+                origin_cp: cuerpo.origin.cp.clone(),
+                origin_numero: cuerpo.origin.numero,
             })
             .await
         {
@@ -4307,6 +4470,7 @@ impl ApiProducto {
 
 #[cfg(test)]
 mod tests {
+    use crate::dto::DtoDireccionProducto;
     use aplicacion_producto::{
         actualizar_producto::dobles::MockActualizarProducto,
         borrar_producto::dobles::MockBorrarProducto, crear_producto::dobles::MockCrearProducto,
@@ -4386,6 +4550,12 @@ mod tests {
             tags: vec![],
             released_at: None,
             meta: HashMap::new(),
+            origin: DtoDireccionProducto {
+                calle: "example".to_string(),
+                ciudad: "example".to_string(),
+                cp: None,
+                numero: 42,
+            },
         }
     }
 
@@ -4398,6 +4568,12 @@ mod tests {
             tags: vec![],
             released_at: None,
             meta: HashMap::new(),
+            origin: DtoDireccionProducto {
+                calle: "example".to_string(),
+                ciudad: "example".to_string(),
+                cp: None,
+                numero: 42,
+            },
         }
     }
 
@@ -6389,6 +6565,10 @@ CREATE TABLE productos (
     tags TEXT[] NOT NULL DEFAULT '{}',
     released_at TIMESTAMPTZ,
     meta JSONB NOT NULL DEFAULT '{}',
+    origin_calle TEXT NOT NULL,
+    origin_ciudad TEXT NOT NULL,
+    origin_cp TEXT,
+    origin_numero BIGINT NOT NULL,
     creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     borrado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -6482,6 +6662,104 @@ fn main() {
 //! `#[sqlx::test(migrator = "migrador::MIGRADOR")]` (ADR-0023 § 6 de Puerto).
 
 pub static MIGRADOR: sqlx::migrate::Migrator = sqlx::migrate!("../migraciones");
+
+=== nucleo/src/errores.rs ===
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorDireccion {
+    /// Un campo obligatorio vacío: su nombre.
+    #[error("nucleo.direccion.{0}_vacio")]
+    Vacio(&'static str),
+}
+
+=== nucleo/src/lib.rs ===
+//! Lo que comparten todos los contextos: los objetos valor declarados con
+//! `puerto generar objeto-valor` (ADR-0023 de Puerto). Sin E/S y sin depender de ningún contexto.
+
+pub mod errores;
+pub mod valores;
+
+=== nucleo/src/valores.rs ===
+use crate::errores::ErrorDireccion;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Direccion {
+    calle: String,
+    ciudad: String,
+    cp: Option<String>,
+    numero: i64,
+}
+
+impl Direccion {
+    /// Recorta `calle` y `ciudad`, y rechaza vacío cualquiera de ellos.
+    pub fn new(
+        calle: String,
+        ciudad: String,
+        cp: Option<String>,
+        numero: i64,
+    ) -> Result<Self, ErrorDireccion> {
+        let calle = calle.trim().to_string();
+        if calle.is_empty() {
+            return Err(ErrorDireccion::Vacio("calle"));
+        }
+        let ciudad = ciudad.trim().to_string();
+        if ciudad.is_empty() {
+            return Err(ErrorDireccion::Vacio("ciudad"));
+        }
+        Ok(Self {
+            calle,
+            ciudad,
+            cp,
+            numero,
+        })
+    }
+
+    pub fn calle(&self) -> &str {
+        &self.calle
+    }
+
+    pub fn ciudad(&self) -> &str {
+        &self.ciudad
+    }
+
+    pub fn cp(&self) -> Option<&str> {
+        self.cp.as_deref()
+    }
+
+    pub fn numero(&self) -> i64 {
+        self.numero
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_recortar_direccion_cuando_sus_campos_son_validos() {
+        let resultado = Direccion::new(" example ".to_string(), "example".to_string(), None, 42);
+
+        assert_eq!(
+            resultado.map(|v| v.calle().to_string()).ok().as_deref(),
+            Some("example")
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_direccion_cuando_calle_esta_vacio() {
+        let resultado = Direccion::new("  ".to_string(), "example".to_string(), None, 42);
+
+        assert!(matches!(resultado, Err(ErrorDireccion::Vacio("calle"))));
+    }
+
+    #[test]
+    fn deberia_rechazar_direccion_cuando_ciudad_esta_vacio() {
+        let resultado = Direccion::new("example".to_string(), "  ".to_string(), None, 42);
+
+        assert!(matches!(resultado, Err(ErrorDireccion::Vacio("ciudad"))));
+    }
+}
 
 === presentacion/api/Cargo.toml ===
 [package]
@@ -7184,6 +7462,30 @@ tipo = "Option<DateTime<Utc>>"
 [[entidad.campos]]
 nombre = "meta"
 tipo = "HashMap<String, String>"
+
+[[entidad.campos]]
+nombre = "origin"
+tipo = "Direccion"
+objeto_valor = "Direccion"
+
+[[objeto_valor]]
+nombre = "Direccion"
+
+[[objeto_valor.campos]]
+nombre = "calle"
+tipo = "String"
+
+[[objeto_valor.campos]]
+nombre = "ciudad"
+tipo = "String"
+
+[[objeto_valor.campos]]
+nombre = "cp"
+tipo = "Option<String>"
+
+[[objeto_valor.campos]]
+nombre = "numero"
+tipo = "i64"
 
 [[consumidor]]
 nombre = "notify_new_producto"
@@ -8414,7 +8716,7 @@ export function ContenedorDetalleProducto({ id }: { id: string }) {
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
-import { aFechaHoraLocal, formatearEntradas } from "../../../compartido/formularios";
+import { aFechaHoraLocal, formatearEntradas, textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionProducto, MadreProducto } from "../../../pruebas/producto";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
@@ -8435,6 +8737,10 @@ async function rellenar(peticion: Esquemas["PeticionCrearProducto"]) {
   escribir("Tags", peticion.tags.join(", "));
   escribir("Released at", aFechaHoraLocal(peticion.releasedAt));
   escribir("Meta", formatearEntradas(peticion.meta));
+  escribir("Calle", peticion.origin.calle);
+  escribir("Ciudad", peticion.origin.ciudad);
+  escribir("Cp", textoDe(peticion.origin.cp));
+  escribir("Número", String(peticion.origin.numero));
 }
 
 describe("ContenedorFormularioProducto", () => {
@@ -8762,6 +9068,8 @@ const TEXTOS: Record<string, string> = {
   "producto.name_invalido": "Name: no válido",
   "producto.sku_invalido": "Sku: no válido",
   "producto.status_invalido": "Status: no válido",
+  "producto.validacion.origin_calle_vacio": "Calle: campo obligatorio",
+  "producto.validacion.origin_ciudad_vacio": "Ciudad: campo obligatorio",
   "producto.duplicado": "Sku: ya está en uso",
   "producto.no_encontrado": "Ya no existe",
   "producto.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -8774,6 +9082,8 @@ const CAMPOS: Record<string, string> = {
   "producto.name_invalido": "name",
   "producto.sku_invalido": "sku",
   "producto.status_invalido": "status",
+  "producto.validacion.origin_calle_vacio": "originCalle",
+  "producto.validacion.origin_ciudad_vacio": "originCiudad",
   "producto.duplicado": "sku",
 };
 
@@ -8783,7 +9093,7 @@ export function aProblema(codigo: string): ProblemaProducto {
 
 === web/src/contextos/producto/vistas/detalle-producto.tsx ===
 import type { Esquemas } from "../../../api/cliente";
-import { formatearEntradas, formatearFechaHora } from "../../../compartido/formularios";
+import { formatearEntradas, formatearFechaHora, unirCampos } from "../../../compartido/formularios";
 
 type Producto = Esquemas["DtoProducto"];
 
@@ -8810,6 +9120,8 @@ export function VistaDetalleProducto({ producto }: { producto: Producto }) {
       <dd>{producto.releasedAt == null ? "—" : formatearFechaHora(producto.releasedAt)}</dd>
       <dt className="font-semibold">Meta</dt>
       <dd>{formatearEntradas(producto.meta, ", ")}</dd>
+      <dt className="font-semibold">Origin</dt>
+      <dd>{unirCampos(producto.origin)}</dd>
     </dl>
   );
 }
@@ -8822,6 +9134,8 @@ import {
   formatearEntradas,
   leerEntradas,
   separarLista,
+  textoDe,
+  textoOpcional,
 } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
 import type { ProblemaProducto } from "../mensajes";
@@ -8838,6 +9152,10 @@ export interface ValoresFormularioProducto {
   tags: string;
   releasedAt: string;
   meta: string;
+  originCalle: string;
+  originCiudad: string;
+  originCp: string;
+  originNumero: string;
 }
 
 /** Los inputs de `producto`, vacíos cuando todavía no hay ninguno. */
@@ -8851,6 +9169,10 @@ export function aFormularioProducto(producto: Producto | null): ValoresFormulari
       tags: "",
       releasedAt: "",
       meta: "",
+      originCalle: "",
+      originCiudad: "",
+      originCp: "",
+      originNumero: "",
     };
   }
   return {
@@ -8861,6 +9183,10 @@ export function aFormularioProducto(producto: Producto | null): ValoresFormulari
     tags: producto.tags.join(", "),
     releasedAt: aFechaHoraLocal(producto.releasedAt),
     meta: formatearEntradas(producto.meta),
+    originCalle: producto.origin.calle,
+    originCiudad: producto.origin.ciudad,
+    originCp: textoDe(producto.origin.cp),
+    originNumero: String(producto.origin.numero),
   };
 }
 
@@ -8874,6 +9200,12 @@ export function aPeticionProducto(valores: ValoresFormularioProducto): PeticionP
     tags: separarLista(valores.tags),
     releasedAt: fechaHoraOpcional(valores.releasedAt),
     meta: leerEntradas(valores.meta),
+    origin: {
+      calle: valores.originCalle,
+      ciudad: valores.originCiudad,
+      cp: textoOpcional(valores.originCp),
+      numero: Number(valores.originNumero),
+    },
   };
 }
 
@@ -8982,6 +9314,56 @@ export function VistaFormularioProducto({
         />
       </label>
       <ErrorCampo problema={problema} campo="meta" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Origin</legend>
+        <label className="fieldset">
+          <span className="fieldset-legend">Calle</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "originCalle"}
+            required
+            value={valores.originCalle}
+            onChange={(event) => alCambiar({ ...valores, originCalle: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="originCalle" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Ciudad</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "originCiudad"}
+            required
+            value={valores.originCiudad}
+            onChange={(event) => alCambiar({ ...valores, originCiudad: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="originCiudad" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Cp</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "originCp"}
+            value={valores.originCp}
+            onChange={(event) => alCambiar({ ...valores, originCp: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="originCp" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Número</span>
+          <input
+            className="input w-full"
+            type="number"
+            aria-invalid={problema?.campo === "originNumero"}
+            required
+            value={valores.originNumero}
+            onChange={(event) => alCambiar({ ...valores, originNumero: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="originNumero" />
+      </fieldset>
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -8992,7 +9374,7 @@ export function VistaFormularioProducto({
 === web/src/contextos/producto/vistas/lista-producto.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
-import { formatearEntradas, formatearFechaHora } from "../../../compartido/formularios";
+import { formatearEntradas, formatearFechaHora, unirCampos } from "../../../compartido/formularios";
 
 type Producto = Esquemas["DtoProducto"];
 
@@ -9015,6 +9397,7 @@ export function VistaListaProducto({ productos }: { productos: Producto[] }) {
             <th>Tags</th>
             <th>Released at</th>
             <th>Meta</th>
+            <th>Origin</th>
             <th />
           </tr>
         </thead>
@@ -9028,6 +9411,7 @@ export function VistaListaProducto({ productos }: { productos: Producto[] }) {
               <td>{producto.tags.join(", ")}</td>
               <td>{producto.releasedAt == null ? "—" : formatearFechaHora(producto.releasedAt)}</td>
               <td>{formatearEntradas(producto.meta, ", ")}</td>
+              <td>{unirCampos(producto.origin)}</td>
               <td className="text-right">
                 <Link href={`/productos/${producto.id}`} className="link">
                   Ver
@@ -9607,6 +9991,12 @@ export const MadreProducto = {
       tags: ["example"],
       releasedAt: "2026-01-01T10:00:00.000Z",
       meta: { key: "value" },
+      origin: {
+        calle: "example",
+        ciudad: "example",
+        cp: "example",
+        numero: 42,
+      },
       ...cambios,
     };
   },

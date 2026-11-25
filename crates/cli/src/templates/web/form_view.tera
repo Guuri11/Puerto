@@ -10,9 +10,11 @@ type Peticion{{ pascal }} = Esquemas["{% if defaulted %}PeticionActualizar{% els
 
 /** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
 export interface ValoresFormulario{{ pascal }} {
-{%- for f in form_fields %}
+{%- for f in form_fields %}{% if f.is_composite %}{% for p in f.parts %}
+  {{ p.camel }}: {% if p.input == "checkbox" %}boolean{% else %}string{% endif %};
+{%- endfor %}{% else %}
   {{ f.camel }}: {% if f.input == "checkbox" %}boolean{% else %}string{% endif %};
-{%- endfor %}
+{%- endif %}{% endfor %}
 }
 
 /** Los inputs de `{{ ident }}`, vacíos cuando todavía no hay ninguno. */
@@ -25,15 +27,19 @@ export function aFormulario{{ pascal }}(
 {%- endif %}
   if ({{ ident }} === null) {
     return {
-{%- for f in form_fields %}
+{%- for f in form_fields %}{% if f.is_composite %}{% for p in f.parts %}
+      {{ p.camel }}: {{ p.empty_form }},
+{%- endfor %}{% else %}
       {{ f.camel }}: {{ f.empty_form }},
-{%- endfor %}
+{%- endif %}{% endfor %}
     };
   }
   return {
-{%- for f in form_fields %}
+{%- for f in form_fields %}{% if f.is_composite %}{% for p in f.parts %}
+    {{ p.camel }}: {{ p.to_form }},
+{%- endfor %}{% else %}
     {{ f.camel }}: {{ f.to_form }},
-{%- endfor %}
+{%- endif %}{% endfor %}
   };
 }
 
@@ -97,7 +103,56 @@ export function VistaFormulario{{ pascal }}({
       }}
     >
 {%- for f in form_fields %}
-{%- if f.input == "checkbox" %}
+{%- if f.is_composite %}
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">{{ f.label }}</legend>
+{%- for p in f.parts %}
+{%- if p.input == "checkbox" %}
+        <label className="label">
+          <input
+            className="checkbox"
+            type="checkbox"
+            checked={valores.{{ p.camel }}}
+            onChange={(event) => alCambiar({ ...valores, {{ p.camel }}: event.target.checked })}
+          />
+          {{ p.label }}
+        </label>
+{%- elif p.input == "select" %}
+        <label className="fieldset">
+          <span className="fieldset-legend">{{ p.label }}</span>
+          <select
+            className="select w-full"
+            value={valores.{{ p.camel }}}
+            onChange={(event) => alCambiar({ ...valores, {{ p.camel }}: event.target.value })}
+          >
+            <option value="">{{ p.placeholder }}</option>
+{%- for o in p.options %}
+            <option value="{{ o.value }}">{{ o.label }}</option>
+{%- endfor %}
+          </select>
+        </label>
+{%- else %}
+        <label className="fieldset">
+          <span className="fieldset-legend">{{ p.label }}</span>
+          <input
+            className="input w-full"
+            type="{{ p.input }}"
+            aria-invalid={problema?.campo === "{{ p.camel }}"}
+{%- if p.decimal %}
+            step="any"
+{%- endif %}
+{%- if p.required %}
+            required
+{%- endif %}
+            value={valores.{{ p.camel }}}
+            onChange={(event) => alCambiar({ ...valores, {{ p.camel }}: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="{{ p.camel }}" />
+{%- endif %}
+{%- endfor %}
+      </fieldset>
+{%- elif f.input == "checkbox" %}
       <label className="label"{% if f.defaulted %} hidden={creando}{% endif %}>
         <input
           className="checkbox"

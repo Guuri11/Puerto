@@ -2588,7 +2588,7 @@ use dominio_cliente::errores::ErrorCliente;
 use dominio_cliente::modelo::{Cliente, IdCliente, PropsCliente};
 use dominio_cliente::repositorio::RepositorioCliente;
 use dominio_cliente::valores::{Age, Alert, Code, Joined, Label, MiddleName, Name, Status};
-use nucleo::valores::Email;
+use nucleo::valores::{Direccion, Email};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -2602,6 +2602,10 @@ pub struct ParamsActualizarCliente {
     pub joined: DateTime<Utc>,
     pub middle: Option<String>,
     pub labels: Vec<String>,
+    pub address_calle: String,
+    pub address_ciudad: String,
+    pub address_cp: Option<String>,
+    pub address_numero: i64,
     pub status: String,
 }
 
@@ -2651,6 +2655,15 @@ impl ActualizarCliente for ActualizarClienteImpl {
             .into_iter()
             .map(Label::new)
             .collect::<Result<Vec<_>, _>>()?;
+        let address = Direccion::new(
+            params.address_calle,
+            params.address_ciudad,
+            params.address_cp,
+            params.address_numero,
+        )
+        .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+            ErrorCliente::Validacion(format!("address_{campo}_vacio"))
+        })?;
         let status = params.status.parse::<Status>()?;
         entidad.actualizar(PropsCliente {
             email,
@@ -2661,6 +2674,7 @@ impl ActualizarCliente for ActualizarClienteImpl {
             joined,
             middle,
             labels,
+            address,
             status,
         })?;
         self.repositorio.guardar(&entidad).await?;
@@ -2707,6 +2721,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -2743,6 +2761,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -2782,6 +2804,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -2821,6 +2847,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -2860,6 +2890,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -2899,6 +2933,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3017,7 +3055,7 @@ use dominio_cliente::errores::ErrorCliente;
 use dominio_cliente::modelo::{Cliente, PropsCliente};
 use dominio_cliente::repositorio::RepositorioCliente;
 use dominio_cliente::valores::{Age, Alert, Code, Joined, Label, MiddleName, Name, Status};
-use nucleo::valores::Email;
+use nucleo::valores::{Direccion, Email};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -3030,6 +3068,10 @@ pub struct ParamsCrearCliente {
     pub joined: DateTime<Utc>,
     pub middle: Option<String>,
     pub labels: Vec<String>,
+    pub address_calle: String,
+    pub address_ciudad: String,
+    pub address_cp: Option<String>,
+    pub address_numero: i64,
     pub status: String,
 }
 
@@ -3074,6 +3116,15 @@ impl CrearCliente for CrearClienteImpl {
             .into_iter()
             .map(Label::new)
             .collect::<Result<Vec<_>, _>>()?;
+        let address = Direccion::new(
+            params.address_calle,
+            params.address_ciudad,
+            params.address_cp,
+            params.address_numero,
+        )
+        .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+            ErrorCliente::Validacion(format!("address_{campo}_vacio"))
+        })?;
         let status = params.status.parse::<Status>()?;
         let entidad = Cliente::new(PropsCliente {
             email,
@@ -3084,6 +3135,7 @@ impl CrearCliente for CrearClienteImpl {
             joined,
             middle,
             labels,
+            address,
             status,
         })?;
         self.repositorio.guardar(&entidad).await?;
@@ -3123,6 +3175,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3162,6 +3218,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3195,6 +3255,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3228,6 +3292,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3261,6 +3329,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3294,6 +3366,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: props.status.as_str().to_string(),
             })
             .await;
@@ -3327,6 +3403,10 @@ mod tests {
                     .iter()
                     .map(|v| v.valor().to_string())
                     .collect::<Vec<_>>(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
                 status: "".to_string(),
             })
             .await;
@@ -3706,6 +3786,7 @@ use crate::valores::MiddleName;
 use crate::valores::Name;
 use crate::valores::Status;
 use chrono::{DateTime, Utc};
+use nucleo::valores::Direccion;
 use nucleo::valores::Email;
 use uuid::Uuid;
 
@@ -3749,6 +3830,7 @@ pub struct PropsCliente {
     pub joined: Joined,
     pub middle: Option<MiddleName>,
     pub labels: Vec<Label>,
+    pub address: Direccion,
     pub status: Status,
 }
 
@@ -3767,6 +3849,7 @@ pub struct Cliente {
     pub joined: Joined,
     pub middle: Option<MiddleName>,
     pub labels: Vec<Label>,
+    pub address: Direccion,
     pub status: Status,
 }
 
@@ -3788,6 +3871,7 @@ impl Cliente {
             joined: props.joined,
             middle: props.middle,
             labels: props.labels,
+            address: props.address,
             status: props.status,
         })
     }
@@ -3803,6 +3887,7 @@ impl Cliente {
         self.joined = props.joined;
         self.middle = props.middle;
         self.labels = props.labels;
+        self.address = props.address;
         self.status = props.status;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -3902,6 +3987,7 @@ use crate::valores::MiddleName;
 use crate::valores::Name;
 use crate::valores::Status;
 use chrono::Utc;
+use nucleo::valores::Direccion;
 use nucleo::valores::Email;
 
 pub struct MadreCliente {
@@ -3913,6 +3999,7 @@ pub struct MadreCliente {
     joined: Option<Joined>,
     middle: Option<MiddleName>,
     labels: Option<Vec<Label>>,
+    address: Option<Direccion>,
     status: Option<Status>,
 }
 
@@ -3927,6 +4014,7 @@ impl MadreCliente {
             joined: None,
             middle: None,
             labels: None,
+            address: None,
             status: None,
         }
     }
@@ -3971,6 +4059,11 @@ impl MadreCliente {
         self
     }
 
+    pub fn con_address(mut self, address: Direccion) -> Self {
+        self.address = Some(address);
+        self
+    }
+
     pub fn con_status(mut self, status: Status) -> Self {
         self.status = Some(status);
         self
@@ -4000,6 +4093,10 @@ impl MadreCliente {
             }),
             middle: self.middle,
             labels: self.labels.unwrap_or_default(),
+            address: self.address.unwrap_or_else(|| {
+                Direccion::new("example".to_string(), "example".to_string(), None, 42)
+                    .expect("Direccion::new rechazó el valor de ejemplo")
+            }),
             status: self.status.unwrap_or(Status::Active),
         })
         .expect("MadreCliente: Cliente::new rechazó los props")
@@ -4029,6 +4126,10 @@ impl MadreCliente {
             }),
             middle: self.middle,
             labels: self.labels.unwrap_or_default(),
+            address: self.address.unwrap_or_else(|| {
+                Direccion::new("example".to_string(), "example".to_string(), None, 42)
+                    .expect("Direccion::new rechazó el valor de ejemplo")
+            }),
             status: self.status.unwrap_or(Status::Active),
         }
     }
@@ -4326,6 +4427,7 @@ use dominio_cliente::valores::Label;
 use dominio_cliente::valores::MiddleName;
 use dominio_cliente::valores::Name;
 use dominio_cliente::valores::Status;
+use nucleo::valores::Direccion;
 use nucleo::valores::Email;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -4351,6 +4453,10 @@ pub struct FilaCliente {
     pub joined: DateTime<Utc>,
     pub middle: Option<String>,
     pub labels: Vec<String>,
+    pub address_calle: String,
+    pub address_ciudad: String,
+    pub address_cp: Option<String>,
+    pub address_numero: i64,
     pub status: String,
 }
 
@@ -4376,6 +4482,15 @@ impl TryFrom<FilaCliente> for Cliente {
                 .into_iter()
                 .map(Label::new)
                 .collect::<Result<Vec<_>, _>>()?,
+            address: Direccion::new(
+                fila.address_calle,
+                fila.address_ciudad,
+                fila.address_cp,
+                fila.address_numero,
+            )
+            .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+                ErrorCliente::Validacion(format!("address_{campo}_vacio"))
+            })?,
             status: fila.status.parse::<Status>()?,
         }))
     }
@@ -4401,6 +4516,10 @@ impl From<&Cliente> for FilaCliente {
                 .iter()
                 .map(|v| v.valor().to_string())
                 .collect::<Vec<_>>(),
+            address_calle: entidad.address.calle().to_string(),
+            address_ciudad: entidad.address.ciudad().to_string(),
+            address_cp: entidad.address.cp().map(str::to_string),
+            address_numero: entidad.address.numero(),
             status: entidad.status.as_str().to_string(),
         }
     }
@@ -4501,7 +4620,7 @@ impl RepositorioCliente for RepositorioClientePostgres {
         );
         let filas = sqlx::query_as!(
             FilaCliente,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, status
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, address_calle, address_ciudad, address_cp, address_numero, status
              FROM clientes WHERE borrado = false
              ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
@@ -4536,7 +4655,7 @@ impl RepositorioCliente for RepositorioClientePostgres {
         tracing::debug!(%id, "buscar_por_id");
         let fila = sqlx::query_as!(
             FilaCliente,
-            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, status
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, address_calle, address_ciudad, address_cp, address_numero, status
              FROM clientes WHERE id = $1 AND borrado = false",
             id.valor()
         )
@@ -4554,10 +4673,10 @@ impl RepositorioCliente for RepositorioClientePostgres {
         tracing::debug!(id = %entidad.id, "guardar");
         let db = FilaCliente::from(entidad);
         sqlx::query!(
-            "INSERT INTO clientes (id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+            "INSERT INTO clientes (id, creado_en, actualizado_en, borrado, borrado_en, email, name, code, alert, age, joined, middle, labels, address_calle, address_ciudad, address_cp, address_numero, status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, email = $6, name = $7, code = $8, alert = $9, age = $10, joined = $11, middle = $12, labels = $13, status = $14",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, email = $6, name = $7, code = $8, alert = $9, age = $10, joined = $11, middle = $12, labels = $13, address_calle = $14, address_ciudad = $15, address_cp = $16, address_numero = $17, status = $18",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -4571,6 +4690,10 @@ impl RepositorioCliente for RepositorioClientePostgres {
             db.joined,
             db.middle,
             &db.labels,
+            db.address_calle,
+            db.address_ciudad,
+            db.address_cp,
+            db.address_numero,
             db.status,
         )
         .execute(&self.pool)
@@ -4622,6 +4745,7 @@ mod pruebas_integracion {
         assert_eq!(encontrado.joined, entidad.joined);
         assert_eq!(encontrado.middle, entidad.middle);
         assert_eq!(encontrado.labels, entidad.labels);
+        assert_eq!(encontrado.address, entidad.address);
         assert_eq!(encontrado.status, entidad.status);
         assert!(!encontrado.borrado);
     }
@@ -4759,6 +4883,7 @@ pub struct DtoCliente {
     pub joined: DateTime<Utc>,
     pub middle: Option<String>,
     pub labels: Vec<String>,
+    pub address: DtoDireccionCliente,
     pub status: String,
 }
 
@@ -4778,9 +4903,25 @@ impl DtoCliente {
                 .iter()
                 .map(|v| v.valor().to_string())
                 .collect::<Vec<_>>(),
+            address: DtoDireccionCliente {
+                calle: entidad.address.calle().to_string(),
+                ciudad: entidad.address.ciudad().to_string(),
+                cp: entidad.address.cp().map(str::to_string),
+                numero: entidad.address.numero(),
+            },
             status: entidad.status.as_str().to_string(),
         }
     }
+}
+
+/// `address`, un objeto valor compuesto: en `DtoCliente` y en las peticiones.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoDireccionCliente {
+    pub calle: String,
+    pub ciudad: String,
+    pub cp: Option<String>,
+    pub numero: i64,
 }
 
 #[derive(Debug, Object)]
@@ -4794,6 +4935,7 @@ pub struct PeticionCrearCliente {
     pub joined: DateTime<Utc>,
     pub middle: Option<String>,
     pub labels: Vec<String>,
+    pub address: DtoDireccionCliente,
     pub status: String,
 }
 
@@ -4834,6 +4976,7 @@ pub struct PeticionActualizarCliente {
     pub joined: DateTime<Utc>,
     pub middle: Option<String>,
     pub labels: Vec<String>,
+    pub address: DtoDireccionCliente,
     pub status: String,
 }
 
@@ -5218,6 +5361,10 @@ impl ApiCliente {
                 joined: cuerpo.joined,
                 middle: cuerpo.middle.clone(),
                 labels: cuerpo.labels.clone(),
+                address_calle: cuerpo.address.calle.clone(),
+                address_ciudad: cuerpo.address.ciudad.clone(),
+                address_cp: cuerpo.address.cp.clone(),
+                address_numero: cuerpo.address.numero,
                 status: cuerpo.status.clone(),
             })
             .await
@@ -5294,6 +5441,10 @@ impl ApiCliente {
                 joined: cuerpo.joined,
                 middle: cuerpo.middle.clone(),
                 labels: cuerpo.labels.clone(),
+                address_calle: cuerpo.address.calle.clone(),
+                address_ciudad: cuerpo.address.ciudad.clone(),
+                address_cp: cuerpo.address.cp.clone(),
+                address_numero: cuerpo.address.numero,
                 status: cuerpo.status.clone(),
             })
             .await
@@ -5329,6 +5480,7 @@ impl ApiCliente {
 
 #[cfg(test)]
 mod tests {
+    use crate::dto::DtoDireccionCliente;
     use aplicacion_cliente::{
         actualizar_cliente::dobles::MockActualizarCliente,
         borrar_cliente::dobles::MockBorrarCliente, crear_cliente::dobles::MockCrearCliente,
@@ -5377,6 +5529,12 @@ mod tests {
             joined: Utc::now(),
             middle: None,
             labels: vec![],
+            address: DtoDireccionCliente {
+                calle: "example".to_string(),
+                ciudad: "example".to_string(),
+                cp: None,
+                numero: 42,
+            },
             status: "example".to_string(),
         }
     }
@@ -5391,6 +5549,12 @@ mod tests {
             joined: Utc::now(),
             middle: None,
             labels: vec![],
+            address: DtoDireccionCliente {
+                calle: "example".to_string(),
+                ciudad: "example".to_string(),
+                cp: None,
+                numero: 42,
+            },
             status: "example".to_string(),
         }
     }
@@ -8520,6 +8684,10 @@ CREATE TABLE clientes (
     joined TIMESTAMPTZ NOT NULL,
     middle TEXT,
     labels TEXT[] NOT NULL DEFAULT '{}',
+    address_calle TEXT NOT NULL,
+    address_ciudad TEXT NOT NULL,
+    address_cp TEXT,
+    address_numero BIGINT NOT NULL,
     status TEXT NOT NULL,
     creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -8590,6 +8758,13 @@ pub enum ErrorEmail {
     Invalido,
 }
 
+#[derive(Debug, Error)]
+pub enum ErrorDireccion {
+    /// Un campo obligatorio vacío: su nombre.
+    #[error("nucleo.direccion.{0}_vacio")]
+    Vacio(&'static str),
+}
+
 === nucleo/src/lib.rs ===
 //! Lo que comparten todos los contextos: los objetos valor declarados con
 //! `puerto generar objeto-valor` (ADR-0023 de Puerto). Sin E/S y sin depender de ningún contexto.
@@ -8616,6 +8791,86 @@ impl Email {
 
     pub fn valor(&self) -> &str {
         &self.valor
+    }
+}
+
+use crate::errores::ErrorDireccion;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Direccion {
+    calle: String,
+    ciudad: String,
+    cp: Option<String>,
+    numero: i64,
+}
+
+impl Direccion {
+    /// Recorta `calle` y `ciudad`, y rechaza vacío cualquiera de ellos.
+    pub fn new(
+        calle: String,
+        ciudad: String,
+        cp: Option<String>,
+        numero: i64,
+    ) -> Result<Self, ErrorDireccion> {
+        let calle = calle.trim().to_string();
+        if calle.is_empty() {
+            return Err(ErrorDireccion::Vacio("calle"));
+        }
+        let ciudad = ciudad.trim().to_string();
+        if ciudad.is_empty() {
+            return Err(ErrorDireccion::Vacio("ciudad"));
+        }
+        Ok(Self {
+            calle,
+            ciudad,
+            cp,
+            numero,
+        })
+    }
+
+    pub fn calle(&self) -> &str {
+        &self.calle
+    }
+
+    pub fn ciudad(&self) -> &str {
+        &self.ciudad
+    }
+
+    pub fn cp(&self) -> Option<&str> {
+        self.cp.as_deref()
+    }
+
+    pub fn numero(&self) -> i64 {
+        self.numero
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_recortar_direccion_cuando_sus_campos_son_validos() {
+        let resultado = Direccion::new(" example ".to_string(), "example".to_string(), None, 42);
+
+        assert_eq!(
+            resultado.map(|v| v.calle().to_string()).ok().as_deref(),
+            Some("example")
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_direccion_cuando_calle_esta_vacio() {
+        let resultado = Direccion::new("  ".to_string(), "example".to_string(), None, 42);
+
+        assert!(matches!(resultado, Err(ErrorDireccion::Vacio("calle"))));
+    }
+
+    #[test]
+    fn deberia_rechazar_direccion_cuando_ciudad_esta_vacio() {
+        let resultado = Direccion::new("example".to_string(), "  ".to_string(), None, 42);
+
+        assert!(matches!(resultado, Err(ErrorDireccion::Vacio("ciudad"))));
     }
 }
 
@@ -9120,6 +9375,11 @@ tipo = "Vec<String>"
 objeto_valor = "Label"
 
 [[entidad.campos]]
+nombre = "address"
+tipo = "Direccion"
+objeto_valor = "Direccion"
+
+[[entidad.campos]]
 nombre = "status"
 tipo = "String"
 objeto_valor = "Status"
@@ -9154,6 +9414,25 @@ variantes = [
 nombre = "Email"
 tipo = "String"
 ejemplo = "ana@ejemplo.es"
+
+[[objeto_valor]]
+nombre = "Direccion"
+
+[[objeto_valor.campos]]
+nombre = "calle"
+tipo = "String"
+
+[[objeto_valor.campos]]
+nombre = "ciudad"
+tipo = "String"
+
+[[objeto_valor.campos]]
+nombre = "cp"
+tipo = "Option<String>"
+
+[[objeto_valor.campos]]
+nombre = "numero"
+tipo = "i64"
 
 === web/src/api/cliente.ts ===
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
@@ -9921,6 +10200,10 @@ async function rellenar(peticion: Esquemas["PeticionCrearCliente"]) {
   escribir("Joined", aFechaHoraLocal(peticion.joined));
   escribir("Middle", textoDe(peticion.middle));
   escribir("Labels", peticion.labels.join(", "));
+  escribir("Calle", peticion.address.calle);
+  escribir("Ciudad", peticion.address.ciudad);
+  escribir("Cp", textoDe(peticion.address.cp));
+  escribir("Número", String(peticion.address.numero));
   escribir("Status", peticion.status);
 }
 
@@ -10251,6 +10534,8 @@ const TEXTOS: Record<string, string> = {
   "cliente.joined_invalido": "Joined: no válido",
   "cliente.middle_name_invalido": "Middle: no válido",
   "cliente.label_invalido": "Labels: no válido",
+  "cliente.validacion.address_calle_vacio": "Calle: campo obligatorio",
+  "cliente.validacion.address_ciudad_vacio": "Ciudad: campo obligatorio",
   "cliente.status_invalido": "Status: no válido",
   "cliente.duplicado": "Estos valores ya están en uso",
   "cliente.no_encontrado": "Ya no existe",
@@ -10268,6 +10553,8 @@ const CAMPOS: Record<string, string> = {
   "cliente.joined_invalido": "joined",
   "cliente.middle_name_invalido": "middle",
   "cliente.label_invalido": "labels",
+  "cliente.validacion.address_calle_vacio": "addressCalle",
+  "cliente.validacion.address_ciudad_vacio": "addressCiudad",
   "cliente.status_invalido": "status",
 };
 
@@ -10277,7 +10564,7 @@ export function aProblema(codigo: string): ProblemaCliente {
 
 === web/src/contextos/cliente/vistas/detalle-cliente.tsx ===
 import type { Esquemas } from "../../../api/cliente";
-import { formatearFechaHora } from "../../../compartido/formularios";
+import { formatearFechaHora, unirCampos } from "../../../compartido/formularios";
 
 type Cliente = Esquemas["DtoCliente"];
 
@@ -10306,6 +10593,8 @@ export function VistaDetalleCliente({ cliente }: { cliente: Cliente }) {
       <dd>{cliente.middle ?? "—"}</dd>
       <dt className="font-semibold">Labels</dt>
       <dd>{cliente.labels.join(", ")}</dd>
+      <dt className="font-semibold">Address</dt>
+      <dd>{unirCampos(cliente.address)}</dd>
       <dt className="font-semibold">Status</dt>
       <dd>{TEXTOS_STATUS[cliente.status] ?? cliente.status}</dd>
     </dl>
@@ -10337,6 +10626,10 @@ export interface ValoresFormularioCliente {
   joined: string;
   middle: string;
   labels: string;
+  addressCalle: string;
+  addressCiudad: string;
+  addressCp: string;
+  addressNumero: string;
   status: string;
 }
 
@@ -10352,6 +10645,10 @@ export function aFormularioCliente(cliente: Cliente | null): ValoresFormularioCl
       joined: "",
       middle: "",
       labels: "",
+      addressCalle: "",
+      addressCiudad: "",
+      addressCp: "",
+      addressNumero: "",
       status: "Active",
     };
   }
@@ -10364,6 +10661,10 @@ export function aFormularioCliente(cliente: Cliente | null): ValoresFormularioCl
     joined: aFechaHoraLocal(cliente.joined),
     middle: textoDe(cliente.middle),
     labels: cliente.labels.join(", "),
+    addressCalle: cliente.address.calle,
+    addressCiudad: cliente.address.ciudad,
+    addressCp: textoDe(cliente.address.cp),
+    addressNumero: String(cliente.address.numero),
     status: cliente.status,
   };
 }
@@ -10379,6 +10680,12 @@ export function aPeticionCliente(valores: ValoresFormularioCliente): PeticionCli
     joined: deFechaHoraLocal(valores.joined),
     middle: textoOpcional(valores.middle),
     labels: separarLista(valores.labels),
+    address: {
+      calle: valores.addressCalle,
+      ciudad: valores.addressCiudad,
+      cp: textoOpcional(valores.addressCp),
+      numero: Number(valores.addressNumero),
+    },
     status: valores.status,
   };
 }
@@ -10499,6 +10806,56 @@ export function VistaFormularioCliente({
         />
       </label>
       <ErrorCampo problema={problema} campo="labels" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Address</legend>
+        <label className="fieldset">
+          <span className="fieldset-legend">Calle</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "addressCalle"}
+            required
+            value={valores.addressCalle}
+            onChange={(event) => alCambiar({ ...valores, addressCalle: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressCalle" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Ciudad</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "addressCiudad"}
+            required
+            value={valores.addressCiudad}
+            onChange={(event) => alCambiar({ ...valores, addressCiudad: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressCiudad" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Cp</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "addressCp"}
+            value={valores.addressCp}
+            onChange={(event) => alCambiar({ ...valores, addressCp: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressCp" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Número</span>
+          <input
+            className="input w-full"
+            type="number"
+            aria-invalid={problema?.campo === "addressNumero"}
+            required
+            value={valores.addressNumero}
+            onChange={(event) => alCambiar({ ...valores, addressNumero: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressNumero" />
+      </fieldset>
       <label className="fieldset">
         <span className="fieldset-legend">Status</span>
         <select
@@ -10523,7 +10880,7 @@ export function VistaFormularioCliente({
 === web/src/contextos/cliente/vistas/lista-cliente.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
-import { formatearFechaHora } from "../../../compartido/formularios";
+import { formatearFechaHora, unirCampos } from "../../../compartido/formularios";
 
 type Cliente = Esquemas["DtoCliente"];
 
@@ -10547,6 +10904,7 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
             <th>Joined</th>
             <th>Middle</th>
             <th>Labels</th>
+            <th>Address</th>
             <th>Status</th>
             <th />
           </tr>
@@ -10562,6 +10920,7 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
               <td>{formatearFechaHora(cliente.joined)}</td>
               <td>{cliente.middle ?? "—"}</td>
               <td>{cliente.labels.join(", ")}</td>
+              <td>{unirCampos(cliente.address)}</td>
               <td>{TEXTOS_STATUS[cliente.status] ?? cliente.status}</td>
               <td className="text-right">
                 <Link href={`/clientes/${cliente.id}`} className="link">
@@ -11743,6 +12102,12 @@ export const MadreCliente = {
       joined: "2026-01-01T10:00:00.000Z",
       middle: "example",
       labels: ["example"],
+      address: {
+        calle: "example",
+        ciudad: "example",
+        cp: "example",
+        numero: 42,
+      },
       status: "Active",
       ...cambios,
     };

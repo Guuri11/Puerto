@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::generators::types::{
-    is_enum_vo, is_option_vo, is_value_object, is_vec_vo, resolve_type,
+    is_composite_vo, is_enum_vo, is_option_vo, is_value_object, is_vec_vo, resolve_type,
 };
 use crate::puerto_toml;
 
@@ -191,8 +191,10 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 errors.push(format!("entidad '{}': {}", entity.name, e));
             }
             if config.project.db {
-                if let Err(e) = crate::validation::validate_sql_field_name(&field.name) {
-                    errors.push(format!("entidad '{}': {}", entity.name, e));
+                for column in crate::generators::types::columns(field) {
+                    if let Err(e) = crate::validation::validate_sql_field_name(&column.name) {
+                        errors.push(format!("entidad '{}': {}", entity.name, e));
+                    }
                 }
             }
 
@@ -204,7 +206,14 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
             }
             seen_fields.push(field.name.clone());
 
-            if let Err(e) = resolve_type(&field.field_type) {
+            // A composite value object (Fase 31) has no registry type: its parts do.
+            if let Err(e) = resolve_type(&field.field_type).map(|_| ()).or_else(|e| {
+                if is_composite_vo(field) {
+                    Ok(())
+                } else {
+                    Err(e)
+                }
+            }) {
                 errors.push(format!(
                     "entidad '{}': el campo '{}' tiene {}",
                     entity.name, field.name, e
@@ -256,6 +265,8 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
                             ));
                         }
                     }
+                } else if is_composite_vo(field) {
+                    // Fase 31: its shape is `validate_vo_coherence`'s, its parts the declaration's.
                 } else {
                     if !VO_ALLOWED_INNER_TYPES.contains(&field.field_type.as_str()) {
                         errors.push(format!(
@@ -329,12 +340,14 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
         if let Err(e) = crate::validation::validate_vo_name(&vo_def.name) {
             errors.push(format!("objeto_valor compartido '{}': {}", vo_def.name, e));
         }
-        if let Some(class) = &vo_def.class {
+        // A composite one's class and example are its own error, below.
+        let simple = vo_def.fields.is_empty();
+        if let Some(class) = vo_def.class.as_ref().filter(|_| simple) {
             if let Err(e) = crate::validation::validate_vo_class(class, &vo_def.inner_type) {
                 errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
             }
         }
-        if let Some(example) = &vo_def.example {
+        if let Some(example) = vo_def.example.as_ref().filter(|_| simple) {
             if let Err(e) = crate::validation::validate_vo_example(&vo_def.inner_type, example) {
                 errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
             }
@@ -346,6 +359,12 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
             ));
         }
         seen_shared_vo_names.push(vo_def.name.clone());
+        if !simple {
+            for e in crate::validation::validate_composite_vo(vo_def) {
+                errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
+            }
+            continue;
+        }
         if !SHARED_VO_ALLOWED_INNER_TYPES.contains(&vo_def.inner_type.as_str()) {
             errors.push(format!(
                 "objeto_valor compartido '{}': el tipo interno '{}' no vale (valen: {})",

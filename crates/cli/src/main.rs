@@ -352,13 +352,18 @@ enum GenerateAction {
         /// Nombre del objeto valor en PascalCase (p. ej. Email, Dinero)
         #[arg(value_name = "NOMBRE")]
         name: String,
-        /// El tipo primitivo interno: String, i64, bool, f64, Uuid, DateTime
-        #[arg(value_name = "TIPO")]
-        inner_type: String,
+        /// El tipo primitivo interno: String, i64, bool, f64, Uuid, DateTime. Sin él, sus campos
+        /// tras --
+        #[arg(value_name = "TIPO", required_unless_present = "fields")]
+        inner_type: Option<String>,
         /// Un valor válido (String, i64, f64 o bool) que usan los tests de sus campos en vez de
         /// "example": p. ej. ana@ejemplo.es para un Email con regla de formato
         #[arg(value_name = "VALOR", long = "ejemplo")]
         example: Option<String>,
+        /// Un objeto valor compuesto, en vez de un tipo: sus campos tras --, una columna cada uno
+        /// (p. ej. -- calle:String ciudad:String cp:String). Primitivos y opt:<tipo>
+        #[arg(value_name = "CAMPOS", raw = true, conflicts_with = "inner_type")]
+        fields: Vec<String>,
     },
 }
 
@@ -811,11 +816,17 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     name,
                     inner_type,
                     example,
+                    fields,
                 },
         } => {
             let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd).and_then(|_| {
-                scaffold::run_value_object(&name, &inner_type, example.as_deref(), &cwd)
+            commands::list::require_puerto_project(&cwd).and_then(|_| match inner_type {
+                Some(inner_type) => {
+                    scaffold::run_value_object(&name, &inner_type, example.as_deref(), &cwd)
+                }
+                None => {
+                    scaffold::run_composite_value_object(&name, &fields, example.as_deref(), &cwd)
+                }
             })
         }
         Commands::List => {

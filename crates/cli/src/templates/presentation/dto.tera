@@ -11,14 +11,16 @@ use {{ import }};{% endfor %}
 {% for f in fields %}{% if f.private %}    /// Privado: una ruta pública no lo da a quien llama sin sesión.
     #[oai(skip_serializing_if_is_none)]
     pub {{ f.name }}: {% if f.field_type is starting_with("Option<") %}{{ f.field_type }}{% else %}Option<{{ f.field_type }}>{% endif %},
-{% else %}    pub {{ f.name }}: {{ f.field_type }},
+{% else %}    pub {{ f.name }}: {{ f.dto_type }},
 {% endif %}{% endfor %}}
 
 impl Dto{{ pascal }} {
     pub fn from_dominio(entidad: &{{ pascal }}) -> Self {
         Self {
             id: entidad.id.valor(),
-{% for f in fields %}            {{ f.name }}: {% if f.private and not f.field_type is starting_with("Option<") %}Some({{ f.accessor }}){% else %}{{ f.accessor }}{% endif %},
+{% for f in fields %}            {{ f.name }}: {% if f.is_composite %}{{ f.dto_type }} {
+{% for c in f.columns %}                {{ c.part }}: {{ c.accessor }},
+{% endfor %}            }{% elif f.private and not f.field_type is starting_with("Option<") %}Some({{ f.accessor }}){% else %}{{ f.accessor }}{% endif %},
 {% endfor %}        }
     }
 {% if private_fields %}
@@ -30,11 +32,18 @@ impl Dto{{ pascal }} {
         }
     }
 {% endif %}}
-
+{% for f in fields | filter(attribute="is_composite", value=true) %}
+/// `{{ f.name }}`, un objeto valor compuesto: en `Dto{{ pascal }}` y en las peticiones.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct {{ f.dto_type }} {
+{% for c in f.columns %}    pub {{ c.part }}: {{ c.field_type }},
+{% endfor %}}
+{% endfor %}
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
 pub struct PeticionCrear{{ pascal }} {
-{% for f in create_fields %}    pub {{ f.name }}: {{ f.field_type }},
+{% for f in create_fields %}    pub {{ f.name }}: {{ f.dto_type }},
 {% endfor %}}
 {% if is_crud %}
 
@@ -71,6 +80,6 @@ impl DtoPagina{{ pascal }} {
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
 pub struct PeticionActualizar{{ pascal }} {
-{% for f in update_fields %}    pub {{ f.name }}: {{ f.field_type }},
+{% for f in update_fields %}    pub {{ f.name }}: {{ f.dto_type }},
 {% endfor %}}
 {% endif %}

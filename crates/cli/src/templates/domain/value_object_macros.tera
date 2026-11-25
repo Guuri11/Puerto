@@ -56,12 +56,72 @@ impl {{ vo }} {
     }
 }{% endif %}{% endmacro value_object %}
 
-{# The tests of the value objects with a rule (27.16): what each accepts and what it rejects. #}
-{% macro rule_tests(vos) %}{% set ruled = vos | filter(attribute="ruled", value=true) %}{% if ruled %}
+{# A composite value object (Fase 31): private fields, one getter each; `new` trims each required
+   `String` and rejects it empty, naming it in `Vacio`. #}
+{% macro composite(v) %}{% set required = v.parts | filter(attribute="required_string", value=true) %}#[derive(Debug, Clone, PartialEq)]
+pub struct {{ v.vo }} {
+{%- for p in v.parts %}
+    {{ p.name }}: {{ p.ty }},
+{%- endfor %}
+}
+
+impl {{ v.vo }} {
+{%- if required %}
+    /// Recorta {% for p in required %}{% if not loop.first %}{% if loop.last %} y {% else %}, {% endif %}{% endif %}`{{ p.name }}`{% endfor %}, y {% if required | length == 1 %}lo rechaza vacío{% else %}rechaza vacío cualquiera de ellos{% endif %}.
+{%- endif %}
+{%- if v.parts | length > 7 %}
+    #[allow(clippy::too_many_arguments)]
+{%- endif %}
+    pub fn new({% for p in v.parts %}{% if not loop.first %}, {% endif %}{{ p.name }}: {{ p.ty }}{% endfor %}) -> Result<Self, Error{{ v.vo }}> {
+{%- for p in required %}
+        let {{ p.name }} = {{ p.name }}.trim().to_string();
+        if {{ p.name }}.is_empty() {
+            return Err(Error{{ v.vo }}::Vacio("{{ p.name }}"));
+        }
+{%- endfor %}
+        Ok(Self { {% for p in v.parts %}{% if not loop.first %}, {% endif %}{{ p.name }}{% endfor %} })
+    }
+{%- for p in v.parts %}
+
+    pub fn {{ p.name }}(&self) -> {{ p.getter_type }} {
+        {{ p.getter_body }}
+    }
+{%- endfor %}
+}{% endmacro composite %}
+
+{# The tests of the value objects with a rule (27.16), and of the composite ones (Fase 31): what
+   each accepts and what it rejects. #}
+{% macro rule_tests(vos) %}{% set ruled = vos | filter(attribute="ruled", value=true) %}{% set composites = vos | filter(attribute="composite", value=true) %}{% if ruled or composites %}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+{%- for v in composites %}{% set required = v.parts | filter(attribute="required_string", value=true) %}
+{%- if required %}
+
+    #[test]
+    fn deberia_recortar_{{ v.vo_snake }}_cuando_sus_campos_son_validos() {
+        let resultado = {{ v.vo }}::new({% for p in v.parts %}{% if not loop.first %}, {% endif %}{% if p.name == required.0.name %}" example ".to_string(){% else %}{{ p.literal }}{% endif %}{% endfor %});
+
+        assert_eq!(resultado.map(|v| v.{{ required.0.name }}().to_string()).ok().as_deref(), Some("example"));
+    }
+{%- for r in required %}
+
+    #[test]
+    fn deberia_rechazar_{{ v.vo_snake }}_cuando_{{ r.name }}_esta_vacio() {
+        let resultado = {{ v.vo }}::new({% for p in v.parts %}{% if not loop.first %}, {% endif %}{% if p.name == r.name %}"  ".to_string(){% else %}{{ p.literal }}{% endif %}{% endfor %});
+
+        assert!(matches!(resultado, Err(Error{{ v.vo }}::Vacio("{{ r.name }}"))));
+    }
+{%- endfor %}
+{%- else %}
+
+    #[test]
+    fn deberia_crear_{{ v.vo_snake }}_cuando_sus_campos_son_validos() {
+        assert!({{ v.vo }}::new({% for p in v.parts %}{% if not loop.first %}, {% endif %}{{ p.literal }}{% endfor %}).is_ok());
+    }
+{%- endif %}
+{%- endfor %}
 {%- for v in ruled %}
 {%- if v.class == "email" %}
 

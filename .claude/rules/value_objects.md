@@ -75,6 +75,24 @@ muestra con `euros()`.
 no único y la madre de la web. Un campo no lo guarda: `puerto_toml::read` y
 `apply_shared_vo_inference` se lo dan (`Field::example`, `#[serde(skip)]`).
 
+### Objetos valor compuestos (Fase 31)
+
+`puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:opt:String` declara un
+compartido con campos (`[[objeto_valor.campos]]`, sin `tipo`, sin `ejemplo` ni `clase`): primitivos
+`String`, `i64`, `bool`, `f64` o su `opt:`. Un campo lo usa tal cual y obligatorio
+(`direccion:Direccion` → `tipo = "Direccion"`); `read` le da sus partes (`Field::parts`,
+`#[serde(skip)]`) y `types::columns(field)` lo reparte en `direccion_calle`, `direccion_ciudad`…
+
+- `nucleo`: `Direccion` con campos privados, `new(calle, ciudad, cp)` (recorta y rechaza vacío cada
+  `String` obligatorio: `ErrorDireccion::Vacio("calle")`, `nucleo.direccion.calle_vacio`) y un
+  getter por campo. Sin variante en `Error<Entidad>`: crear y actualizar lo convierten en
+  `Validacion("direccion_calle_vacio")` (422)
+- Los Params, `Fila<Entidad>`, la migración y el SQL, una columna por campo (`direccion_calle`)
+- La API anida `Dto<Vo><Entidad>` (`DtoDireccionCliente`) en el DTO y en las dos peticiones; el
+  snapshot de los eventos, `Snapshot<Vo><Entidad>`
+- La web: un `<fieldset>` con un input por campo (`valores.direccionCalle`), el código bajo el suyo;
+  la lista y el detalle, `unirCampos(cliente.direccion)` (`compartido/formularios.ts`)
+
 ## Esquema de puerto.toml
 
 ```toml
@@ -564,6 +582,8 @@ Se generan en `nucleo/src/valores.rs`. Cada uno tiene su propio tipo de error en
 - ✅ **Deducción del tipo de un VO compartido**: si el VO de un campo coincide con un
   `[[objeto_valor]]` declarado, el tipo interno se deduce — `email:Email` en vez de
   `email:Email:String`
+- ✅ **Objetos valor compuestos** (Fase 31): `Direccion { calle, ciudad, cp }`, compartidos,
+  obligatorios, una columna por campo
 
 ## Más adelante (V3+)
 

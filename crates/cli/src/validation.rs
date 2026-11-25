@@ -330,6 +330,73 @@ pub fn validate_shared_vo_inner_type(inner_type: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What a composite value object's field may be, or its `Option`: what `nucleo` names without a
+/// dependency of its own (it has only `thiserror`).
+pub const COMPOSITE_PART_TYPES: &[&str] = &["String", "i64", "bool", "f64"];
+
+/// A composite value object (Fase 31: `Direccion { calle, ciudad, cp }`): its fields and nothing
+/// else. Each is a plain or `opt:` primitive — one column — with only a name, a type and a label,
+/// and no two share a name. `new` is its constructor, so no field's getter may take that name.
+pub fn validate_composite_vo(vo: &ValueObjectDefinition) -> Vec<String> {
+    let mut errors = vec![];
+    if !vo.inner_type.is_empty() {
+        errors.push(format!(
+            "tiene campos y el tipo '{}': un objeto valor compuesto no tiene tipo",
+            vo.inner_type
+        ));
+    }
+    if vo.class.is_some() || vo.example.is_some() {
+        errors.push(
+            "un objeto valor compuesto no lleva clase ni ejemplo: sus tests usan los valores del \
+             registro de cada campo"
+                .to_string(),
+        );
+    }
+    for (i, f) in vo.fields.iter().enumerate() {
+        if let Err(e) = validate_field_name(&f.name) {
+            errors.push(e);
+        }
+        if f.name == "new" {
+            errors.push(
+                "un campo no puede llamarse 'new': es el constructor del objeto valor".to_string(),
+            );
+        }
+        let base = f
+            .field_type
+            .strip_prefix("Option<")
+            .and_then(|t| t.strip_suffix('>'))
+            .unwrap_or(&f.field_type);
+        if !COMPOSITE_PART_TYPES.contains(&base) {
+            errors.push(format!(
+                "el campo '{}' es un '{}': un campo de un objeto valor compuesto es un primitivo \
+                 ({}) o su opt:",
+                f.name,
+                f.field_type,
+                COMPOSITE_PART_TYPES.join(", ")
+            ));
+        }
+        if f.unique
+            || f.private
+            || f.generated
+            || f.value_object.is_some()
+            || f.references.is_some()
+            || f.default.is_some()
+            || f.texts.is_some()
+        {
+            errors.push(format!(
+                "el campo '{}' solo lleva nombre, tipo y etiqueta: un campo de un objeto valor \
+                 compuesto no es único, ni privado, ni un objeto valor, ni una referencia, ni lo \
+                 pone el servidor",
+                f.name
+            ));
+        }
+        if vo.fields[..i].iter().any(|g| g.name == f.name) {
+            errors.push(format!("el campo '{}' está repetido", f.name));
+        }
+    }
+    errors
+}
+
 /// An entity's owner (27.18): a plain `Uuid` field of an auth project, and none of the use cases that
 /// write or read one row is public — there would be no caller to compare with.
 pub fn validate_owner(
@@ -561,6 +628,38 @@ pub fn validate_vo_coherence(
         } else {
             field.field_type.as_str()
         };
+
+        // Fase 31: a composite one is used as it is, required, and its columns name no other
+        // field.
+        if !field.parts.is_empty() {
+            if field.field_type != vo_name {
+                errors.push(format!(
+                    "el campo '{}' es un '{}': un objeto valor compuesto es obligatorio y se usa tal \
+                     cual, {}:{vo_name}",
+                    field.name, field.field_type, field.name
+                ));
+            }
+            if field.unique {
+                errors.push(format!(
+                    "el campo '{}' es un objeto valor compuesto: no puede ser único",
+                    field.name
+                ));
+            }
+            for column in crate::generators::types::columns(field) {
+                let taken = fields
+                    .iter()
+                    .filter(|other| other.name != field.name)
+                    .flat_map(crate::generators::types::columns)
+                    .any(|c| c.name == column.name);
+                if taken {
+                    errors.push(format!(
+                        "la columna '{}' del campo '{}' ya es el nombre de otro campo",
+                        column.name, field.name
+                    ));
+                }
+            }
+            continue;
+        }
 
         if let Some((_, previous)) = declared.iter().find(|(n, _)| *n == vo_name) {
             if *previous != inner {
@@ -961,7 +1060,8 @@ pub fn validate_entity_shape(entity: &crate::puerto_toml::Entity) -> Vec<String>
                 Some(f)
                     if f.field_type.starts_with("Option<")
                         || f.field_type.starts_with("Vec<")
-                        || f.field_type.starts_with("HashMap<") =>
+                        || f.field_type.starts_with("HashMap<")
+                        || crate::generators::types::is_composite_vo(f) =>
                 {
                     errors.push(format!(
                         "unicos: '{name}' es un {}: un único lleva campos simples y obligatorios",
@@ -1003,7 +1103,8 @@ pub fn validate_entity_shape(entity: &crate::puerto_toml::Entity) -> Vec<String>
             Some(f)
                 if f.field_type.starts_with("Option<")
                     || f.field_type.starts_with("Vec<")
-                    || f.field_type.starts_with("HashMap<") =>
+                    || f.field_type.starts_with("HashMap<")
+                    || crate::generators::types::is_composite_vo(f) =>
             {
                 errors.push(format!(
                     "orden: '{name}' es un {}: una lista se ordena por campos simples y obligatorios",

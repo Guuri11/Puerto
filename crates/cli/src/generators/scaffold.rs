@@ -425,8 +425,8 @@ pub fn run_scaffold_with_options(
     }
     crate::validation::validate_unique_field_names(&fields)?;
     if db {
-        for f in &fields {
-            crate::validation::validate_sql_field_name(&f.name)?;
+        for c in fields.iter().flat_map(crate::generators::types::columns) {
+            crate::validation::validate_sql_field_name(&c.name)?;
         }
     }
     let vo_conflicts = crate::validation::validate_vo_coherence(&fields, &shared_vos);
@@ -522,5 +522,42 @@ pub fn run_value_object(
         crate::puerto_toml::write(base, &config)?;
     }
     println!("✓ Objeto valor compartido '{name}' añadido a puerto.toml");
+    Ok(())
+}
+
+/// CLI entry point for `puerto generar objeto-valor <Name> -- campo:Tipo …` (Fase 31): a composite
+/// value object, one column per field. Validated here, like [`run_value_object`].
+pub fn run_composite_value_object(
+    name: &str,
+    raw_fields: &[String],
+    example: Option<&str>,
+    base: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    crate::validation::validate_vo_name(name)?;
+    let fields: Vec<crate::puerto_toml::Field> = raw_fields
+        .iter()
+        .map(|arg| crate::puerto_toml::parse_field_arg(arg))
+        .collect::<Result<_, _>>()?;
+    let vo = crate::puerto_toml::ValueObjectDefinition {
+        name: name.to_string(),
+        example: example.map(str::to_string),
+        fields,
+        ..Default::default()
+    };
+    let errors = crate::validation::validate_composite_vo(&vo);
+    if !errors.is_empty() {
+        return Err(errors.join("\n  ").into());
+    }
+
+    let mut config = crate::puerto_toml::read(base)?;
+    if config.value_object.iter().any(|v| v.name == name) {
+        return Err(format!(
+            "el objeto valor compartido '{name}' ya está declarado en puerto.toml"
+        )
+        .into());
+    }
+    config.value_object.push(vo);
+    crate::puerto_toml::write(base, &config)?;
+    println!("✓ Objeto valor compuesto '{name}' añadido a puerto.toml");
     Ok(())
 }

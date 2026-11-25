@@ -4269,6 +4269,78 @@ escribe `listar_usuarios`, `GET /usuarios` y la siembra (`--db`);
 email sin enlace. Compile matrix: `Equipo` con `responsable_id:ref:Usuario` en `references_auth`
 y `references_auth_db`.
 
+## Fase 31 — Objetos valor compuestos: `Direccion { calle, ciudad, cp }`
+
+**Estado:** hecha. Un campo con varios campos interiores. Decidido con Sergio el 2026-11-21:
+
+- **En columnas, no en JSONB.** `direccion_calle`, `direccion_ciudad`, `direccion_cp`: se pueden
+  indexar y filtrar (filtrar por ellas queda fuera de esta fase).
+- **Un objeto valor compartido**, en `nucleo`: lo reutilizan varias entidades.
+- **Solo obligatorio.** `opt:Direccion`, `vec:` y `!` se rechazan; un campo interior sí puede ser
+  `opt:`.
+- **Un código por campo interior**: `cliente.validacion.direccion_calle_vacio` (422), bajo su
+  input.
+
+### Declararlo
+
+`puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:String`:
+
+```toml
+[[objeto_valor]]
+nombre = "Direccion"
+
+[[objeto_valor.campos]]
+nombre = "calle"
+tipo = "String"
+```
+
+Sin `tipo`, sin `--ejemplo` y sin clase. Los campos interiores: al menos uno, snake_case, sin
+repetir, sin palabras clave de Rust ni `new`; `String`, `i64`, `bool`, `f64` y sus `opt:` (lo que
+`nucleo` nombra sin más dependencia que `thiserror`); ni `!`, ni objetos valor, ni `vec:`/`map`, ni
+`ref:`. `etiqueta` (27.5) vale.
+
+Un campo lo usa como cualquier compartido, `direccion:Direccion` → `tipo = "Direccion"`,
+`objeto_valor = "Direccion"`. Ni `--unico`, ni `--orden`, ni `--por-defecto`, ni `--generado`, ni
+`--privado`, ni `--propietario`. Con `--db`, ninguna columna `<campo>_<interior>` es una palabra
+reservada de PostgreSQL ni repite el nombre de otro campo. `validar` comprueba lo mismo.
+
+### Lo generado
+
+- **`nucleo`.** `valores.rs`: `pub struct Direccion { calle: String, … }` (privados),
+  `Direccion::new(calle, ciudad, cp) -> Result<Self, ErrorDireccion>`, que recorta los `String`
+  obligatorios y los rechaza vacíos, y un getter por campo (`calle() -> &str`, `Option<&str>`, el
+  primitivo por valor). `errores.rs`: `ErrorDireccion::Vacio(&'static str)`
+  (`nucleo.direccion.<campo>_vacio`). Sus tests, en `valores.rs`.
+- **Dominio.** Los props y la entidad llevan `Direccion`; `validar` no lo mira. Sin variante nueva
+  en `Error<Entidad>`: `Direccion::new(…).map_err(|ErrorDireccion::Vacio(campo)|
+  ErrorCliente::Validacion(format!("direccion_{campo}_vacio")))?`. La madre: `con_direccion(Direccion)`;
+  por defecto, los valores del registro.
+- **Aplicación.** Los Params, planos y con los nombres de las columnas:
+  `direccion_calle: String, direccion_ciudad: String, direccion_cp: String`.
+- **Infraestructura.** `Fila<Entidad>`, la migración, el repositorio Postgres y la unidad de
+  trabajo: una columna por campo interior (`direccion_calle TEXT NOT NULL`; nullable la de un
+  `opt:`). La siembra, con la madre.
+- **REST.** `Dto<Vo><Entidad>` (`DtoDireccionCliente`, camelCase) en `dto.rs`, en `Dto<Entidad>` y
+  en las dos peticiones: `"direccion": { "calle": … }`. Un nombre por entidad: poem-openapi rechaza
+  dos tipos con el mismo nombre en una especificación. El 422 es el de `Validacion`.
+- **Eventos.** `Snapshot<Entidad>` lo lleva anidado, en `Snapshot<Vo><Entidad>` (serde camelCase).
+  `generar correo --tras` no lo cuenta entre los campos imprimibles.
+- **Web.** El formulario, un `<fieldset>` con la etiqueta del campo como `<legend>` y un input por
+  campo interior (`valores.direccionCalle`); `mensajes.ts` pone `direccion_calle_vacio` bajo el
+  suyo. La lista y el detalle lo muestran en una celda, los campos interiores separados por comas
+  (`unirCampos`, en `compartido/formularios.ts`, sin los que faltan).
+  La madre de la web, el objeto anidado.
+
+Fuera: `opt:` y `vec:` de un compuesto, un compuesto dentro de otro, objetos valor dentro, filtrar
+la lista por un campo interior, un índice sobre ellos, un compuesto local (en el contexto).
+
+Escenarios de test: `objeto-valor` con `--` escribe `[[objeto_valor.campos]]` y rechaza `tipo` y
+campos a la vez, sin campos, repetidos, `!`, `vec:`, un objeto valor dentro y `--ejemplo`; `validar`
+rechaza un campo `opt:Direccion` o `unico`, y una columna `<campo>_<interior>` que choca;
+`scaffold` escribe el struct y su error en `nucleo`, el `map_err` en crear y actualizar, los Params
+planos, las columnas en la fila y en la migración, `DtoDireccionCliente` y el fieldset. Compile
+matrix: `Direccion` en `shared_vo` (en memoria, web), `postgres_every_type` y `events_db`.
+
 ## Fase 32 — Muchos a muchos: `etiquetas:vec:ref:Etiqueta` (ADR-0022)
 
 **Estado:** por empezar, tras la Fase 31. Un agregado guarda los ids de varias filas de

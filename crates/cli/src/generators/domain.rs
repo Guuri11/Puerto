@@ -240,18 +240,24 @@ pub(crate) fn generate_use_case_trait(
         })
         .collect();
     let mut extra_imports: Vec<String> = vec![];
-    for imp in eff.iter().filter_map(type_import) {
+    for imp in eff
+        .iter()
+        .flat_map(crate::generators::types::columns)
+        .filter_map(|f| type_import(&f))
+    {
         if !template_imports.contains(&imp) && !extra_imports.iter().any(|i| i == imp) {
             extra_imports.push(imp.to_string());
         }
     }
     push_reference_imports(&mut extra_imports, &eff, None);
     // Params hold primitives — but a reference's id type, like the entity's own id.
+    // A composite value object (Fase 31), one primitive per column: `direccion_calle: String`.
     let params_fields: Vec<serde_json::Value> = eff
         .iter()
+        .flat_map(crate::generators::types::columns)
         .map(|f| {
-            let ty = if is_reference(f) {
-                field_rust_type(f)
+            let ty = if is_reference(&f) {
+                field_rust_type(&f)
             } else {
                 f.field_type.clone()
             };
@@ -290,12 +296,41 @@ fn render_shared(template: &str, vos: &[ValueObjectDefinition]) -> Result<String
                 "inner": v.inner_type,
                 "class": class,
                 "ruled": !class.is_empty(),
+                "composite": !v.fields.is_empty(),
+                "parts": v.fields.iter().map(composite_part).collect::<Vec<_>>(),
             })
         })
         .collect();
     let mut ctx = tera::Context::new();
     ctx.insert("vos", &vos);
     render(template, &ctx)
+}
+
+/// One field of a composite value object (Fase 31) in `nucleo`: its type, its getter, whether
+/// `new` trims and rejects it empty, and the valid value its tests pass.
+fn composite_part(part: &Field) -> serde_json::Value {
+    let ty = part.field_type.as_str();
+    let (getter_type, getter_body) = match ty {
+        "String" => ("&str".to_string(), format!("&self.{}", part.name)),
+        "Option<String>" => (
+            "Option<&str>".to_string(),
+            format!("self.{}.as_deref()", part.name),
+        ),
+        _ => (ty.to_string(), format!("self.{}", part.name)),
+    };
+    let literal = if ty.starts_with("Option<") {
+        "None".to_string()
+    } else {
+        crate::generators::types::props_literal(part)
+    };
+    json!({
+        "name": part.name,
+        "ty": ty,
+        "getter_type": getter_type,
+        "getter_body": getter_body,
+        "required_string": ty == "String",
+        "literal": literal,
+    })
 }
 
 /// `nucleo/src/{valores,errores}.rs` from the declared shared value objects, and `nucleo`'s
@@ -338,8 +373,10 @@ pub fn write_domain_files(
     };
 
     let eff = effective_fields(fields);
+    // A composite value object (Fase 31) rejects through `Validacion`: no variant of its own.
     let vo_fields: Vec<serde_json::Value> = eff
         .iter()
+        .filter(|f| !crate::generators::types::is_composite_vo(f))
         .filter_map(|f| f.value_object.as_deref())
         .map(|vo| json!({ "vo_pascal": vo, "vo_snake": pascal_to_snake(vo) }))
         .collect();
@@ -475,8 +512,8 @@ pub fn run_generate_domain_with(
 
     crate::validation::validate_unique_field_names(&fields)?;
     if config.project.db {
-        for f in &fields {
-            crate::validation::validate_sql_field_name(&f.name)?;
+        for c in fields.iter().flat_map(crate::generators::types::columns) {
+            crate::validation::validate_sql_field_name(&c.name)?;
         }
     }
 

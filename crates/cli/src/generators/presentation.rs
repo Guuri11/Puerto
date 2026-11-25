@@ -45,7 +45,12 @@ pub(crate) fn build_dto_ctx(
 pub(crate) fn build_error_mapper_ctx(pascal: &str, snake: &str, fields: &[Field]) -> tera::Context {
     let eff = effective_fields(fields);
     let mut vos: Vec<serde_json::Value> = vec![];
-    for vo in eff.iter().filter_map(|f| f.value_object.as_deref()) {
+    // A composite value object (Fase 31) is a `Validacion`: no variant of its own.
+    for vo in eff
+        .iter()
+        .filter(|f| !crate::generators::types::is_composite_vo(f))
+        .filter_map(|f| f.value_object.as_deref())
+    {
         let entry = json!({ "vo": vo, "vo_snake": pascal_to_snake(vo) });
         if !vos.contains(&entry) {
             vos.push(entry);

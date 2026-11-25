@@ -344,7 +344,7 @@ use async_trait::async_trait;
 use dominio_cliente::errores::ErrorCliente;
 use dominio_cliente::modelo::{Cliente, IdCliente, PropsCliente};
 use dominio_cliente::repositorio::RepositorioCliente;
-use nucleo::valores::{Amount, Email, Money};
+use nucleo::valores::{Amount, Direccion, Email, Money};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -354,6 +354,10 @@ pub struct ParamsActualizarCliente {
     pub email: String,
     pub credit: i64,
     pub total: i64,
+    pub address_calle: String,
+    pub address_ciudad: String,
+    pub address_cp: Option<String>,
+    pub address_numero: i64,
 }
 
 #[async_trait]
@@ -393,11 +397,21 @@ impl ActualizarCliente for ActualizarClienteImpl {
         let email = Email::new(params.email).map_err(|_| ErrorCliente::EmailInvalido)?;
         let credit = Money::new(params.credit).map_err(|_| ErrorCliente::MoneyInvalido)?;
         let total = Amount::new(params.total).map_err(|_| ErrorCliente::AmountInvalido)?;
+        let address = Direccion::new(
+            params.address_calle,
+            params.address_ciudad,
+            params.address_cp,
+            params.address_numero,
+        )
+        .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+            ErrorCliente::Validacion(format!("address_{campo}_vacio"))
+        })?;
         entidad.actualizar(PropsCliente {
             name: params.name,
             email,
             credit,
             total,
+            address,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -437,6 +451,10 @@ mod tests {
                 email: props.email.valor().to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -467,6 +485,10 @@ mod tests {
                 email: props.email.valor().to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -497,6 +519,10 @@ mod tests {
                 email: props.email.valor().to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -530,6 +556,10 @@ mod tests {
                 email: "".to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -645,7 +675,7 @@ use async_trait::async_trait;
 use dominio_cliente::errores::ErrorCliente;
 use dominio_cliente::modelo::{Cliente, PropsCliente};
 use dominio_cliente::repositorio::RepositorioCliente;
-use nucleo::valores::{Amount, Email, Money};
+use nucleo::valores::{Amount, Direccion, Email, Money};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -654,6 +684,10 @@ pub struct ParamsCrearCliente {
     pub email: String,
     pub credit: i64,
     pub total: i64,
+    pub address_calle: String,
+    pub address_ciudad: String,
+    pub address_cp: Option<String>,
+    pub address_numero: i64,
 }
 
 #[async_trait]
@@ -688,11 +722,21 @@ impl CrearCliente for CrearClienteImpl {
         let email = Email::new(params.email).map_err(|_| ErrorCliente::EmailInvalido)?;
         let credit = Money::new(params.credit).map_err(|_| ErrorCliente::MoneyInvalido)?;
         let total = Amount::new(params.total).map_err(|_| ErrorCliente::AmountInvalido)?;
+        let address = Direccion::new(
+            params.address_calle,
+            params.address_ciudad,
+            params.address_cp,
+            params.address_numero,
+        )
+        .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
+            ErrorCliente::Validacion(format!("address_{campo}_vacio"))
+        })?;
         let entidad = Cliente::new(PropsCliente {
             name: params.name,
             email,
             credit,
             total,
+            address,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -723,6 +767,10 @@ mod tests {
                 email: props.email.valor().to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -753,6 +801,10 @@ mod tests {
                 email: props.email.valor().to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -777,6 +829,10 @@ mod tests {
                 email: props.email.valor().to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -804,6 +860,10 @@ mod tests {
                 email: "".to_string(),
                 credit: props.credit.valor(),
                 total: props.total.valor(),
+                address_calle: props.address.calle().to_string(),
+                address_ciudad: props.address.ciudad().to_string(),
+                address_cp: props.address.cp().map(str::to_string),
+                address_numero: props.address.numero(),
             })
             .await;
 
@@ -1159,6 +1219,7 @@ pub mod pruebas {
 === contextos/cliente/dominio/src/modelo.rs ===
 use chrono::{DateTime, Utc};
 use nucleo::valores::Amount;
+use nucleo::valores::Direccion;
 use nucleo::valores::Email;
 use nucleo::valores::Money;
 use uuid::Uuid;
@@ -1199,6 +1260,7 @@ pub struct PropsCliente {
     pub email: Email,
     pub credit: Money,
     pub total: Amount,
+    pub address: Direccion,
 }
 
 #[derive(Debug, Clone)]
@@ -1212,6 +1274,7 @@ pub struct Cliente {
     pub email: Email,
     pub credit: Money,
     pub total: Amount,
+    pub address: Direccion,
 }
 
 impl Cliente {
@@ -1228,6 +1291,7 @@ impl Cliente {
             email: props.email,
             credit: props.credit,
             total: props.total,
+            address: props.address,
         })
     }
 
@@ -1238,6 +1302,7 @@ impl Cliente {
         self.email = props.email;
         self.credit = props.credit;
         self.total = props.total;
+        self.address = props.address;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -1329,6 +1394,7 @@ mod tests {
 use crate::modelo::Cliente;
 use crate::modelo::PropsCliente;
 use nucleo::valores::Amount;
+use nucleo::valores::Direccion;
 use nucleo::valores::Email;
 use nucleo::valores::Money;
 
@@ -1337,6 +1403,7 @@ pub struct MadreCliente {
     email: Option<Email>,
     credit: Option<Money>,
     total: Option<Amount>,
+    address: Option<Direccion>,
 }
 
 impl MadreCliente {
@@ -1346,6 +1413,7 @@ impl MadreCliente {
             email: None,
             credit: None,
             total: None,
+            address: None,
         }
     }
 
@@ -1369,6 +1437,11 @@ impl MadreCliente {
         self
     }
 
+    pub fn con_address(mut self, address: Direccion) -> Self {
+        self.address = Some(address);
+        self
+    }
+
     pub fn con_name_vacio(mut self) -> Self {
         self.name = Some(String::new());
         self
@@ -1387,6 +1460,10 @@ impl MadreCliente {
             total: self.total.unwrap_or_else(|| {
                 Amount::new(42).expect("Amount::new rechazó el valor de ejemplo")
             }),
+            address: self.address.unwrap_or_else(|| {
+                Direccion::new("example".to_string(), "example".to_string(), None, 42)
+                    .expect("Direccion::new rechazó el valor de ejemplo")
+            }),
         })
         .expect("MadreCliente: Cliente::new rechazó los props")
     }
@@ -1403,6 +1480,10 @@ impl MadreCliente {
             }),
             total: self.total.unwrap_or_else(|| {
                 Amount::new(42).expect("Amount::new rechazó el valor de ejemplo")
+            }),
+            address: self.address.unwrap_or_else(|| {
+                Direccion::new("example".to_string(), "example".to_string(), None, 42)
+                    .expect("Direccion::new rechazó el valor de ejemplo")
             }),
         }
     }
@@ -1680,6 +1761,7 @@ pub struct DtoCliente {
     pub email: String,
     pub credit: i64,
     pub total: i64,
+    pub address: DtoDireccionCliente,
 }
 
 impl DtoCliente {
@@ -1690,8 +1772,24 @@ impl DtoCliente {
             email: entidad.email.valor().to_string(),
             credit: entidad.credit.valor(),
             total: entidad.total.valor(),
+            address: DtoDireccionCliente {
+                calle: entidad.address.calle().to_string(),
+                ciudad: entidad.address.ciudad().to_string(),
+                cp: entidad.address.cp().map(str::to_string),
+                numero: entidad.address.numero(),
+            },
         }
     }
+}
+
+/// `address`, un objeto valor compuesto: en `DtoCliente` y en las peticiones.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoDireccionCliente {
+    pub calle: String,
+    pub ciudad: String,
+    pub cp: Option<String>,
+    pub numero: i64,
 }
 
 #[derive(Debug, Object)]
@@ -1701,6 +1799,7 @@ pub struct PeticionCrearCliente {
     pub email: String,
     pub credit: i64,
     pub total: i64,
+    pub address: DtoDireccionCliente,
 }
 
 /// Una página de Clientes: `total` es el recuento completo y `limite`, el que aplicó
@@ -1736,6 +1835,7 @@ pub struct PeticionActualizarCliente {
     pub email: String,
     pub credit: i64,
     pub total: i64,
+    pub address: DtoDireccionCliente,
 }
 
 === contextos/cliente/rest/src/errores.rs ===
@@ -2049,6 +2149,10 @@ impl ApiCliente {
                 email: cuerpo.email.clone(),
                 credit: cuerpo.credit,
                 total: cuerpo.total,
+                address_calle: cuerpo.address.calle.clone(),
+                address_ciudad: cuerpo.address.ciudad.clone(),
+                address_cp: cuerpo.address.cp.clone(),
+                address_numero: cuerpo.address.numero,
             })
             .await
         {
@@ -2120,6 +2224,10 @@ impl ApiCliente {
                 email: cuerpo.email.clone(),
                 credit: cuerpo.credit,
                 total: cuerpo.total,
+                address_calle: cuerpo.address.calle.clone(),
+                address_ciudad: cuerpo.address.ciudad.clone(),
+                address_cp: cuerpo.address.cp.clone(),
+                address_numero: cuerpo.address.numero,
             })
             .await
         {
@@ -2154,6 +2262,7 @@ impl ApiCliente {
 
 #[cfg(test)]
 mod tests {
+    use crate::dto::DtoDireccionCliente;
     use aplicacion_cliente::{
         actualizar_cliente::dobles::MockActualizarCliente,
         borrar_cliente::dobles::MockBorrarCliente, crear_cliente::dobles::MockCrearCliente,
@@ -2197,6 +2306,12 @@ mod tests {
             email: "ana@ejemplo.es".to_string(),
             credit: 1250,
             total: 42,
+            address: DtoDireccionCliente {
+                calle: "example".to_string(),
+                ciudad: "example".to_string(),
+                cp: None,
+                numero: 42,
+            },
         }
     }
 
@@ -2206,6 +2321,12 @@ mod tests {
             email: "ana@ejemplo.es".to_string(),
             credit: 1250,
             total: 42,
+            address: DtoDireccionCliente {
+                calle: "example".to_string(),
+                ciudad: "example".to_string(),
+                cp: None,
+                numero: 42,
+            },
         }
     }
 
@@ -2665,6 +2786,13 @@ pub enum ErrorAmount {
     Invalido,
 }
 
+#[derive(Debug, Error)]
+pub enum ErrorDireccion {
+    /// Un campo obligatorio vacío: su nombre.
+    #[error("nucleo.direccion.{0}_vacio")]
+    Vacio(&'static str),
+}
+
 === nucleo/src/lib.rs ===
 //! Lo que comparten todos los contextos: los objetos valor declarados con
 //! `puerto generar objeto-valor` (ADR-0023 de Puerto). Sin E/S y sin depender de ningún contexto.
@@ -2728,9 +2856,84 @@ impl Amount {
     }
 }
 
+use crate::errores::ErrorDireccion;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Direccion {
+    calle: String,
+    ciudad: String,
+    cp: Option<String>,
+    numero: i64,
+}
+
+impl Direccion {
+    /// Recorta `calle` y `ciudad`, y rechaza vacío cualquiera de ellos.
+    pub fn new(
+        calle: String,
+        ciudad: String,
+        cp: Option<String>,
+        numero: i64,
+    ) -> Result<Self, ErrorDireccion> {
+        let calle = calle.trim().to_string();
+        if calle.is_empty() {
+            return Err(ErrorDireccion::Vacio("calle"));
+        }
+        let ciudad = ciudad.trim().to_string();
+        if ciudad.is_empty() {
+            return Err(ErrorDireccion::Vacio("ciudad"));
+        }
+        Ok(Self {
+            calle,
+            ciudad,
+            cp,
+            numero,
+        })
+    }
+
+    pub fn calle(&self) -> &str {
+        &self.calle
+    }
+
+    pub fn ciudad(&self) -> &str {
+        &self.ciudad
+    }
+
+    pub fn cp(&self) -> Option<&str> {
+        self.cp.as_deref()
+    }
+
+    pub fn numero(&self) -> i64 {
+        self.numero
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deberia_recortar_direccion_cuando_sus_campos_son_validos() {
+        let resultado = Direccion::new(" example ".to_string(), "example".to_string(), None, 42);
+
+        assert_eq!(
+            resultado.map(|v| v.calle().to_string()).ok().as_deref(),
+            Some("example")
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_direccion_cuando_calle_esta_vacio() {
+        let resultado = Direccion::new("  ".to_string(), "example".to_string(), None, 42);
+
+        assert!(matches!(resultado, Err(ErrorDireccion::Vacio("calle"))));
+    }
+
+    #[test]
+    fn deberia_rechazar_direccion_cuando_ciudad_esta_vacio() {
+        let resultado = Direccion::new("example".to_string(), "  ".to_string(), None, 42);
+
+        assert!(matches!(resultado, Err(ErrorDireccion::Vacio("ciudad"))));
+    }
 
     #[test]
     fn deberia_aceptar_amount_cuando_es_cero_o_positivo() {
@@ -2985,6 +3188,11 @@ tipo = "i64"
 objeto_valor = "Amount"
 clase_objeto_valor = "dinero"
 
+[[entidad.campos]]
+nombre = "address"
+tipo = "Direccion"
+objeto_valor = "Direccion"
+
 [[objeto_valor]]
 nombre = "Email"
 tipo = "String"
@@ -2999,6 +3207,25 @@ ejemplo = "1250"
 nombre = "Amount"
 tipo = "i64"
 clase = "dinero"
+
+[[objeto_valor]]
+nombre = "Direccion"
+
+[[objeto_valor.campos]]
+nombre = "calle"
+tipo = "String"
+
+[[objeto_valor.campos]]
+nombre = "ciudad"
+tipo = "String"
+
+[[objeto_valor.campos]]
+nombre = "cp"
+tipo = "Option<String>"
+
+[[objeto_valor.campos]]
+nombre = "numero"
+tipo = "i64"
 
 === web/src/api/cliente.ts ===
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
@@ -3137,7 +3364,7 @@ export function ContenedorDetalleCliente({ id }: { id: string }) {
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
-import { aImporte } from "../../../compartido/formularios";
+import { aImporte, textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
@@ -3155,6 +3382,10 @@ async function rellenar(peticion: Esquemas["PeticionCrearCliente"]) {
   escribir("Email", peticion.email);
   escribir("Credit", String(peticion.credit));
   escribir("Total", aImporte(peticion.total));
+  escribir("Calle", peticion.address.calle);
+  escribir("Ciudad", peticion.address.ciudad);
+  escribir("Cp", textoDe(peticion.address.cp));
+  escribir("Número", String(peticion.address.numero));
 }
 
 describe("ContenedorFormularioCliente", () => {
@@ -3467,6 +3698,8 @@ const TEXTOS: Record<string, string> = {
   "cliente.email_invalido": "Email: no válido",
   "cliente.money_invalido": "Credit: no válido",
   "cliente.amount_invalido": "Total: no válido",
+  "cliente.validacion.address_calle_vacio": "Calle: campo obligatorio",
+  "cliente.validacion.address_ciudad_vacio": "Ciudad: campo obligatorio",
   "cliente.duplicado": "Estos valores ya están en uso",
   "cliente.no_encontrado": "Ya no existe",
   "cliente.repositorio": "No se ha podido guardar; inténtalo más tarde",
@@ -3479,6 +3712,8 @@ const CAMPOS: Record<string, string> = {
   "cliente.email_invalido": "email",
   "cliente.money_invalido": "credit",
   "cliente.amount_invalido": "total",
+  "cliente.validacion.address_calle_vacio": "addressCalle",
+  "cliente.validacion.address_ciudad_vacio": "addressCiudad",
 };
 
 export function aProblema(codigo: string): ProblemaCliente {
@@ -3487,7 +3722,7 @@ export function aProblema(codigo: string): ProblemaCliente {
 
 === web/src/contextos/cliente/vistas/detalle-cliente.tsx ===
 import type { Esquemas } from "../../../api/cliente";
-import { euros } from "../../../compartido/formularios";
+import { euros, unirCampos } from "../../../compartido/formularios";
 
 type Cliente = Esquemas["DtoCliente"];
 
@@ -3502,13 +3737,15 @@ export function VistaDetalleCliente({ cliente }: { cliente: Cliente }) {
       <dd>{cliente.credit}</dd>
       <dt className="font-semibold">Total</dt>
       <dd>{euros(cliente.total)}</dd>
+      <dt className="font-semibold">Address</dt>
+      <dd>{unirCampos(cliente.address)}</dd>
     </dl>
   );
 }
 
 === web/src/contextos/cliente/vistas/formulario-cliente.tsx ===
 import type { Esquemas } from "../../../api/cliente";
-import { aImporte, deImporte } from "../../../compartido/formularios";
+import { aImporte, deImporte, textoDe, textoOpcional } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
 import type { ProblemaCliente } from "../mensajes";
 
@@ -3521,6 +3758,10 @@ export interface ValoresFormularioCliente {
   email: string;
   credit: string;
   total: string;
+  addressCalle: string;
+  addressCiudad: string;
+  addressCp: string;
+  addressNumero: string;
 }
 
 /** Los inputs de `cliente`, vacíos cuando todavía no hay ninguno. */
@@ -3531,6 +3772,10 @@ export function aFormularioCliente(cliente: Cliente | null): ValoresFormularioCl
       email: "",
       credit: "",
       total: "",
+      addressCalle: "",
+      addressCiudad: "",
+      addressCp: "",
+      addressNumero: "",
     };
   }
   return {
@@ -3538,6 +3783,10 @@ export function aFormularioCliente(cliente: Cliente | null): ValoresFormularioCl
     email: cliente.email,
     credit: String(cliente.credit),
     total: aImporte(cliente.total),
+    addressCalle: cliente.address.calle,
+    addressCiudad: cliente.address.ciudad,
+    addressCp: textoDe(cliente.address.cp),
+    addressNumero: String(cliente.address.numero),
   };
 }
 
@@ -3548,6 +3797,12 @@ export function aPeticionCliente(valores: ValoresFormularioCliente): PeticionCli
     email: valores.email,
     credit: Number(valores.credit),
     total: deImporte(valores.total),
+    address: {
+      calle: valores.addressCalle,
+      ciudad: valores.addressCiudad,
+      cp: textoOpcional(valores.addressCp),
+      numero: Number(valores.addressNumero),
+    },
   };
 }
 
@@ -3621,6 +3876,56 @@ export function VistaFormularioCliente({
         />
       </label>
       <ErrorCampo problema={problema} campo="total" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Address</legend>
+        <label className="fieldset">
+          <span className="fieldset-legend">Calle</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "addressCalle"}
+            required
+            value={valores.addressCalle}
+            onChange={(event) => alCambiar({ ...valores, addressCalle: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressCalle" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Ciudad</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "addressCiudad"}
+            required
+            value={valores.addressCiudad}
+            onChange={(event) => alCambiar({ ...valores, addressCiudad: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressCiudad" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Cp</span>
+          <input
+            className="input w-full"
+            type="text"
+            aria-invalid={problema?.campo === "addressCp"}
+            value={valores.addressCp}
+            onChange={(event) => alCambiar({ ...valores, addressCp: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressCp" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Número</span>
+          <input
+            className="input w-full"
+            type="number"
+            aria-invalid={problema?.campo === "addressNumero"}
+            required
+            value={valores.addressNumero}
+            onChange={(event) => alCambiar({ ...valores, addressNumero: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="addressNumero" />
+      </fieldset>
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -3631,7 +3936,7 @@ export function VistaFormularioCliente({
 === web/src/contextos/cliente/vistas/lista-cliente.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
-import { euros } from "../../../compartido/formularios";
+import { euros, unirCampos } from "../../../compartido/formularios";
 
 type Cliente = Esquemas["DtoCliente"];
 
@@ -3645,6 +3950,7 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
             <th>Email</th>
             <th>Credit</th>
             <th>Total</th>
+            <th>Address</th>
             <th />
           </tr>
         </thead>
@@ -3655,6 +3961,7 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
               <td>{cliente.email}</td>
               <td>{cliente.credit}</td>
               <td>{euros(cliente.total)}</td>
+              <td>{unirCampos(cliente.address)}</td>
               <td className="text-right">
                 <Link href={`/clientes/${cliente.id}`} className="link">
                   Ver
@@ -3942,6 +4249,12 @@ export const MadreCliente = {
       email: "ana@ejemplo.es",
       credit: 1250,
       total: 1250,
+      address: {
+        calle: "example",
+        ciudad: "example",
+        cp: "example",
+        numero: 42,
+      },
       ...cambios,
     };
   },

@@ -23,7 +23,8 @@ pub(super) struct Scenario<'a> {
     pub(super) no_demo: bool,
     /// Strip the web frontend (`puerto nuevo --sin-web`).
     pub(super) no_web: bool,
-    /// Shared VOs declared in puerto.toml before any scaffold (`(name, inner_type, --ejemplo)`).
+    /// Shared VOs declared in puerto.toml before any scaffold (`(name, inner_type, --ejemplo)`). An
+    /// `inner_type` with a `:` is a composite one's fields (Fase 31): `"calle:String cp:opt:String"`.
     pub(super) shared_vos: &'a [(&'a str, &'a str, Option<&'a str>)],
     /// Entities to scaffold: `(PascalName, CLI field args)`.
     pub(super) entities: &'a [(&'a str, &'a [&'a str])],
@@ -291,6 +292,12 @@ pub(super) const SHARED_VO: Scenario = Scenario {
         ("Money", "i64", Some("1250")),
         // 27.16: a shared class with a rule; its field takes it from here.
         ("Amount", "dinero", None),
+        // Fase 31: a composite one, one column per field.
+        (
+            "Direccion",
+            "calle:String ciudad:String cp:opt:String numero:i64",
+            None,
+        ),
     ],
     mails: &[],
     use_cases: &[],
@@ -300,7 +307,13 @@ pub(super) const SHARED_VO: Scenario = Scenario {
     consumers: &[],
     entities: &[(
         "Cliente",
-        &["name:String", "email:Email", "credit:Money", "total:Amount"],
+        &[
+            "name:String",
+            "email:Email",
+            "credit:Money",
+            "total:Amount",
+            "address:Direccion",
+        ],
     )],
     shapes: &[],
     portada: None,
@@ -597,7 +610,15 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     access: &[],
     no_demo: false,
     no_web: false,
-    shared_vos: &[("Email", "String", Some("ana@ejemplo.es"))],
+    shared_vos: &[
+        ("Email", "String", Some("ana@ejemplo.es")),
+        // Fase 31: a composite one, one column per field.
+        (
+            "Direccion",
+            "calle:String ciudad:String cp:opt:String numero:i64",
+            None,
+        ),
+    ],
     mails: &[],
     use_cases: &[("Producto", "archive_producto")],
     transitions: &[],
@@ -635,6 +656,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
                 "joined:Joined:DateTime",
                 "middle:MiddleName:opt:String",
                 "labels:Label:vec:String",
+                "address:Direccion",
                 "status:Status:enum:Active/Inactive",
             ],
         ),
@@ -662,7 +684,14 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
     access: &[],
     no_demo: false,
     no_web: false,
-    shared_vos: &[],
+    shared_vos: &[
+        // Fase 31: a composite one, one column per field.
+        (
+            "Direccion",
+            "calle:String ciudad:String cp:opt:String numero:i64",
+            None,
+        ),
+    ],
     mails: &[],
     use_cases: &[("Producto", "publish_producto")],
     transitions: &[],
@@ -684,6 +713,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
             "tags:vec:String",
             "released_at:opt:DateTime",
             "meta:map",
+            "origin:Direccion",
         ],
     )],
     shapes: &[],
@@ -1046,7 +1076,12 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
     format();
 
     for (vo_name, inner, example) in scenario.shared_vos {
-        scaffold::run_value_object(vo_name, inner, *example, output).unwrap();
+        if inner.contains(':') {
+            let fields: Vec<String> = inner.split_whitespace().map(str::to_string).collect();
+            scaffold::run_composite_value_object(vo_name, &fields, *example, output).unwrap();
+        } else {
+            scaffold::run_value_object(vo_name, inner, *example, output).unwrap();
+        }
     }
 
     let shared_vos = puerto_toml::read(output).unwrap().value_object;

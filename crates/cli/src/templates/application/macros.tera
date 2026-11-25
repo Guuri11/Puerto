@@ -1,7 +1,9 @@
 {# Un literal `Params…` con los valores de la madre: `props` es `Madre<Entidad>::new().construir_props()`,
-   así que una regla nueva del modelo solo pide cambiar la madre. `empty` nombra el campo que va a "". #}
-{% macro params_madre(fields, empty="") %}{% for f in fields %}            {{ f.name }}: {% if f.name == empty %}"".to_string(){% else %}{{ f.from_props }}{% endif %},
-{% endfor %}{% endmacro params_madre %}
+   así que una regla nueva del modelo solo pide cambiar la madre. `empty` nombra el campo que va a "".
+   Un objeto valor compuesto (Fase 31), una línea por columna. #}
+{% macro params_madre(fields, empty="") %}{% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            {{ c.name }}: {{ c.from_props }},
+{% endfor %}{% else %}            {{ f.name }}: {% if f.name == empty %}"".to_string(){% else %}{{ f.from_props }}{% endif %},
+{% endif %}{% endfor %}{% endmacro params_madre %}
 
 {# 27.18: the use case of an owned entity lets through only its owner, or who holds every role of
    the route. `check` goes right after the entity is found. #}
