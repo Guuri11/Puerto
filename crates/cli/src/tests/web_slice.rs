@@ -329,9 +329,9 @@ fn generate_web_is_the_last_step_of_the_layered_flow() {
     let (dir, output) = web_project("web_generate_web");
     let factura = fields(&["amount:i64"]);
     scaffold::run_generate_domain("Factura", &output, &factura).unwrap();
-    scaffold::run_generate_application("Factura", &output).unwrap();
-    scaffold::run_generate_repository("Factura", &output).unwrap();
-    scaffold::run_generate_presentation("Factura", &output).unwrap();
+    scaffold::run_generate_application("Factura", &output, OverwritePolicy::Ask).unwrap();
+    scaffold::run_generate_repository("Factura", &output, OverwritePolicy::Ask).unwrap();
+    scaffold::run_generate_presentation("Factura", &output, OverwritePolicy::Ask).unwrap();
     assert!(
         validate::run_validate(&output).is_err(),
         "the screens are missing"

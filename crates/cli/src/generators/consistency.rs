@@ -19,6 +19,9 @@ use crate::puerto_toml::{Entity, PuertoConfig};
 pub struct EntityDrift {
     pub entity: String,
     pub missing: Vec<PathBuf>,
+    /// Some missing file sits in a directory that is on disk: it was deleted, not yet generated.
+    /// Regenerating its layer would overwrite the files next to it (Fase 33.1).
+    pub deleted: bool,
 }
 
 /// The files `bootstrap.rs` will import for this entity.
@@ -78,9 +81,13 @@ pub fn missing_entity_files(base: &Path, config: &PuertoConfig) -> Vec<EntityDri
                 .into_iter()
                 .filter(|f| !base.join(f).exists())
                 .collect();
+            let deleted = missing
+                .iter()
+                .any(|f| base.join(f).parent().is_some_and(Path::is_dir));
             (!missing.is_empty()).then(|| EntityDrift {
                 entity: entity.name.clone(),
                 missing,
+                deleted,
             })
         })
         .collect()
@@ -192,11 +199,17 @@ pub fn drift_lines(drifts: &[EntityDrift]) -> Vec<String> {
         .iter()
         .map(|d| {
             let paths: Vec<String> = d.missing.iter().map(|p| p.display().to_string()).collect();
+            let fix = if d.deleted {
+                "Recupéralo; o, si lo quitaste a propósito, quítalo también de puerto.toml (de \
+                 `casos_de_uso`, si es un caso de uso) y ejecuta `puerto generar bootstrap`"
+                    .to_string()
+            } else {
+                format!("Ejecuta `{}`", suggested_command(&d.entity, &d.missing))
+            };
             format!(
-                "la entidad '{}' está en puerto.toml, pero falta su código ({}). Ejecuta `{}`",
+                "la entidad '{}' está en puerto.toml, pero falta su código ({}). {fix}",
                 d.entity,
                 paths.join(", "),
-                suggested_command(&d.entity, &d.missing)
             )
         })
         .collect()

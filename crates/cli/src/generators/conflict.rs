@@ -59,6 +59,16 @@ pub fn entity_files(snake: &str, db: bool, web: bool) -> Vec<PathBuf> {
     files
 }
 
+/// The files `generar aplicacion|repositorio|presentacion` writes: those of [`entity_files`] in
+/// that layer's crate.
+pub fn layer_files(snake: &str, layer: layout::Layer, db: bool) -> Vec<PathBuf> {
+    let dir = layout::crate_dir(snake, layer);
+    entity_files(snake, db, false)
+        .into_iter()
+        .filter(|f| f.starts_with(&dir))
+        .collect()
+}
+
 /// Which of `files` already exist under `base`.
 pub fn existing(base: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     files

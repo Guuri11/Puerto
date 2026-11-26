@@ -275,7 +275,13 @@ pub fn write_application_files(
     )
 }
 
-pub fn run_generate_application(name: &str, base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+/// `puerto generar aplicacion <Name>`: refuses to overwrite a layer already on disk unless
+/// `overwrite` is `Force` (Fase 33.1).
+pub fn run_generate_application(
+    name: &str,
+    base: &Path,
+    overwrite: crate::generators::conflict::OverwritePolicy,
+) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
     let snake = pascal_to_snake(&pascal);
@@ -295,6 +301,12 @@ pub fn run_generate_application(name: &str, base: &Path) -> Result<(), Box<dyn s
         .unwrap_or_default();
     let shared_vos = config.value_object.clone();
 
+    crate::generators::conflict::guard_files_overwrite(
+        base,
+        &snake,
+        &crate::generators::conflict::layer_files(&snake, Layer::Application, config.project.db),
+        overwrite,
+    )?;
     write_application_files(&pascal, &snake, base, &fields, &shared_vos)?;
 
     println!(

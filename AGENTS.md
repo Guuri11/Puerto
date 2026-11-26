@@ -294,6 +294,7 @@ puerto generar dominio <Nombre> -- precio:i64 estado:Estado:enum:Borrador/Pagado
 puerto generar aplicacion <Nombre>                  # Solo el crate de aplicación: los casos de uso
 puerto generar repositorio <Nombre>                 # Solo el crate de infraestructura: en memoria o Postgres (deducido de puerto.toml)
 puerto generar presentacion <Nombre>                # Solo el crate REST + regenera el cableado; se niega hasta que existe la aplicación
+                                                    # (los tres: sobre una capa que ya existe, preguntan o se niegan; --forzar la reescribe)
 puerto generar web <Nombre>                         # Proyectos con web: solo el slice del frontend (+ core/generated/*); --forzar sobrescribe
 puerto generar web-bloque                           # Proyectos con web: el catálogo de bloques (otras pantallas, la portada, temas)
 puerto generar web-bloque marco/superior --forzar   # Instala un bloque: el fichero de su hueco, nada más

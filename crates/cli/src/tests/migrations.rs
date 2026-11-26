@@ -193,7 +193,8 @@ fn generate_repository_writes_no_create_table_when_one_exists() {
     setup_puerto_stubs_with_project_db(&dir);
     scaffold::run_scaffold("Categoria", &dir, &[], OverwritePolicy::Ask).unwrap();
 
-    scaffold::run_generate_repository("Categoria", &dir).unwrap();
+    // Fase 33.1: over a layer on disk it needs --forzar.
+    scaffold::run_generate_repository("Categoria", &dir, OverwritePolicy::Force).unwrap();
 
     assert_eq!(table_migrations(&dir, "categoria").len(), 1);
     cleanup(&dir);

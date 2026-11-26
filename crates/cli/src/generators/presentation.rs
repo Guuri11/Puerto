@@ -212,9 +212,12 @@ pub fn write_presentation_files(
     crate::generators::crates::finish(base, snake, Layer::Rest, &ContextDeps::read(base, fields))
 }
 
+/// `puerto generar presentacion <Name>`: refuses to overwrite a layer already on disk unless
+/// `overwrite` is `Force` (Fase 33.1).
 pub fn run_generate_presentation(
     name: &str,
     base: &Path,
+    overwrite: crate::generators::conflict::OverwritePolicy,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
@@ -246,6 +249,12 @@ pub fn run_generate_presentation(
         .map(|e| e.fields.clone())
         .unwrap_or_default();
 
+    crate::generators::conflict::guard_files_overwrite(
+        base,
+        &snake,
+        &crate::generators::conflict::layer_files(&snake, Layer::Rest, config.project.db),
+        overwrite,
+    )?;
     write_presentation_files(&pascal, &snake, base, &fields)?;
     crate::patchers::routes_rs::patch_routes_from_manifest(base, &pascal, &snake)?;
     println!(

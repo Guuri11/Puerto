@@ -1396,11 +1396,11 @@ fn compiles_with_domain_first_layered_flow_and_fields() {
     format();
     scaffold::run_generate_domain("Factura", &output, &fields).unwrap();
     format();
-    scaffold::run_generate_application("Factura", &output).unwrap();
+    scaffold::run_generate_application("Factura", &output, OverwritePolicy::Ask).unwrap();
     format();
-    scaffold::run_generate_repository("Factura", &output).unwrap();
+    scaffold::run_generate_repository("Factura", &output, OverwritePolicy::Ask).unwrap();
     format();
-    scaffold::run_generate_presentation("Factura", &output).unwrap();
+    scaffold::run_generate_presentation("Factura", &output, OverwritePolicy::Ask).unwrap();
     format();
     // The flow's last step in a web project: `generated/*` already routes Factura.
     scaffold::run_generate_web("Factura", &output, OverwritePolicy::Ask).unwrap();

@@ -306,6 +306,9 @@ enum GenerateAction {
         /// Nombre de la entidad en PascalCase (p. ej. Producto)
         #[arg(value_name = "NOMBRE")]
         name: String,
+        /// Sobrescribe los ficheros de la capa que ya existen, y pierde lo cambiado a mano
+        #[arg(long = "forzar")]
+        force: bool,
     },
     /// Solo la capa del repositorio (infraestructura) de una entidad que ya existe
     #[command(name = "repositorio")]
@@ -313,6 +316,9 @@ enum GenerateAction {
         /// Nombre de la entidad en PascalCase (p. ej. Producto)
         #[arg(value_name = "NOMBRE")]
         name: String,
+        /// Sobrescribe los ficheros de la capa que ya existen, y pierde lo cambiado a mano
+        #[arg(long = "forzar")]
+        force: bool,
     },
     /// Solo la capa de presentación de una entidad que ya existe (regenera bootstrap.rs)
     #[command(name = "presentacion")]
@@ -320,6 +326,9 @@ enum GenerateAction {
         /// Nombre de la entidad en PascalCase (p. ej. Producto)
         #[arg(value_name = "NOMBRE")]
         name: String,
+        /// Sobrescribe los ficheros de la capa que ya existen, y pierde lo cambiado a mano
+        #[arg(long = "forzar")]
+        force: bool,
     },
     /// Solo las pantallas web de una entidad CRUD que ya existe (proyectos con web; regenera
     /// web/src/generado/)
@@ -736,27 +745,42 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 .map(|()| format_after_generation(&cwd))
         }
         Commands::Generate {
-            action: GenerateAction::Application { name },
+            action: GenerateAction::Application { name, force },
         } => {
             let cwd = std::env::current_dir()?;
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
             commands::list::require_puerto_project(&cwd)
-                .and_then(|_| scaffold::run_generate_application(&name, &cwd))
+                .and_then(|_| scaffold::run_generate_application(&name, &cwd, policy))
                 .map(|()| format_after_generation(&cwd))
         }
         Commands::Generate {
-            action: GenerateAction::Repository { name },
+            action: GenerateAction::Repository { name, force },
         } => {
             let cwd = std::env::current_dir()?;
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
             commands::list::require_puerto_project(&cwd)
-                .and_then(|_| scaffold::run_generate_repository(&name, &cwd))
+                .and_then(|_| scaffold::run_generate_repository(&name, &cwd, policy))
                 .map(|()| format_after_generation(&cwd))
         }
         Commands::Generate {
-            action: GenerateAction::Presentation { name },
+            action: GenerateAction::Presentation { name, force },
         } => {
             let cwd = std::env::current_dir()?;
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
             commands::list::require_puerto_project(&cwd)
-                .and_then(|_| scaffold::run_generate_presentation(&name, &cwd))
+                .and_then(|_| scaffold::run_generate_presentation(&name, &cwd, policy))
                 .map(|()| format_after_generation(&cwd))
         }
         Commands::Generate {

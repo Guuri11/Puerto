@@ -667,7 +667,13 @@ pub fn write_repository_files(
     )
 }
 
-pub fn run_generate_repository(name: &str, base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+/// `puerto generar repositorio <Name>`: refuses to overwrite a layer already on disk unless
+/// `overwrite` is `Force` (Fase 33.1).
+pub fn run_generate_repository(
+    name: &str,
+    base: &Path,
+    overwrite: crate::generators::conflict::OverwritePolicy,
+) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
     let snake = pascal_to_snake(&pascal);
@@ -688,6 +694,12 @@ pub fn run_generate_repository(name: &str, base: &Path) -> Result<(), Box<dyn st
         .map(|e| e.fields.clone())
         .unwrap_or_default();
 
+    crate::generators::conflict::guard_files_overwrite(
+        base,
+        &snake,
+        &crate::generators::conflict::layer_files(&snake, Layer::Infrastructure, db),
+        overwrite,
+    )?;
     write_repository_files(&pascal, &snake, base, db, &fields, &shared_vos)?;
 
     if db {
