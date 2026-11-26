@@ -4255,7 +4255,7 @@ Escenarios: `cantidad:Cantidad:i64` con `--ejemplo cantidad=3` → la madre usa 
 Escenarios: el flag y sus rechazos; `textos.ts` con cada enum; las vistas lo importan; cambiar
 `textos` y `generar bootstrap` cambia `textos.ts` y nada más.
 
-### 28.5 — El botón de una transición, solo cuando se puede: `puede_<verbo>`
+### 28.5 — El botón de una transición, solo cuando se puede: `puede_<verbo>` ✅
 
 - `dominio/src/<verbo>.rs`: la regla pasa a `pub fn puede_<verbo>(&self) -> Result<(), Error<E>>`
   (`Ok(())` hasta que la escribes) y `<verbo>` la llama primero. Su test ignorado comprueba las dos.

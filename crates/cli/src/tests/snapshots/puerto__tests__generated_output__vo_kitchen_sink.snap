@@ -4974,6 +4974,6 @@ export const MadreCuenta = {
 
 /** El `/cuentas` de la API falsa, con `semilla`. */
 export function coleccionCuenta(semilla: Cuenta[] = []) {
-  // Lo que actualizar conserva: los campos que genera la API (27.17).
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
   return coleccion("/cuentas", "cuenta", semilla, {}, ["sku"]);
 }

@@ -39,7 +39,24 @@ pub(crate) fn build_dto_ctx(
     let mut ctx = simple_ctx(pascal, snake, &eff);
     ctx.insert("is_crud", &is_crud);
     ctx.insert("imports", &imports);
+    ctx.insert("transitions", &Vec::<String>::new());
     ctx
+}
+
+/// The verbs of the entity's transitions with a route (28.5): one `puede_<verbo>` each in its DTO.
+pub(crate) fn routed_transitions(base: &Path, pascal: &str) -> Vec<String> {
+    crate::puerto_toml::read(base)
+        .ok()
+        .and_then(|config| config.entity.into_iter().find(|e| e.name == pascal))
+        .map(|e| {
+            e.transitions
+                .iter()
+                .zip(e.transition_use_cases())
+                .filter(|(_, uc)| !e.internal.contains(uc))
+                .map(|(verb, _)| verb.clone())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn build_error_mapper_ctx(pascal: &str, snake: &str, fields: &[Field]) -> tera::Context {
@@ -187,12 +204,11 @@ pub fn write_presentation_files(
     let mut error_mapper_ctx = build_error_mapper_ctx(pascal, snake, fields);
     // `{Entity}Error::Forbidden` exists in every CRUD entity of an auth project.
     error_mapper_ctx.insert("auth", &access.is_auth());
+    let mut dto_ctx = build_dto_ctx(pascal, snake, fields, true);
+    dto_ctx.insert("transitions", &routed_transitions(base, pascal));
     write_file(
         &base.join(layout::rest_file(snake, "dto")),
-        &render(
-            "presentation/dto.tera",
-            &build_dto_ctx(pascal, snake, fields, true),
-        )?,
+        &render("presentation/dto.tera", &dto_ctx)?,
     )?;
     write_file(
         &base.join(layout::rest_file(snake, "respuestas")),

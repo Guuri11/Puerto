@@ -725,3 +725,91 @@ fn the_escaparate_takes_the_texts_from_generado() {
     cleanup(&dir);
 }
 
+// ── 28.5: the button of a transition, only when it can be made — `puede_<verbo>` ──
+
+fn scaffold_concierto(output: &Path) {
+    let fields: Vec<puerto_toml::Field> = CONCIERTO_ARGS
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    scaffold::run_scaffold("Concierto", output, &fields, OverwritePolicy::Force).unwrap();
+}
+
+fn transicion_concierto(output: &Path, verb: &str, internal: bool) {
+    scaffold::run_generate_transition("Concierto", verb, None, &[], internal, false, output)
+        .unwrap();
+}
+
+#[test]
+fn the_rule_of_a_transition_is_puede_verbo_and_the_dto_says_it() {
+    let (dir, output) = web_project("aforo_puede");
+    scaffold_concierto(&output);
+
+    transicion_concierto(&output, "cancelar", false);
+    transicion_concierto(&output, "agotar", true);
+
+    let domain = read(&output, "contextos/concierto/dominio/src/cancelar.rs");
+    assert!(
+        domain.contains("pub fn puede_cancelar(&self) -> Result<(), ErrorConcierto> {"),
+        "{domain}"
+    );
+    assert!(domain.contains("self.puede_cancelar()?;"), "{domain}");
+    assert!(
+        domain.contains("entidad.puede_cancelar()"),
+        "its tests check it: {domain}"
+    );
+    let dto = read(&output, "contextos/concierto/rest/src/dto.rs");
+    assert!(dto.contains("pub puede_cancelar: bool,"), "{dto}");
+    assert!(
+        dto.contains("puede_cancelar: entidad.puede_cancelar().is_ok(),"),
+        "{dto}"
+    );
+    assert!(
+        !dto.contains("puede_agotar"),
+        "an internal one has no button: {dto}"
+    );
+    let mother = read(&output, "web/src/pruebas/concierto.ts");
+    assert!(mother.contains("puedeCancelar: true,"), "{mother}");
+    let button = read(
+        &output,
+        "web/src/contextos/concierto/contenedores/cancelar-concierto.tsx",
+    );
+    assert!(
+        button.contains("if (!concierto.puedeCancelar) return null;"),
+        "{button}"
+    );
+    let test = read(
+        &output,
+        "web/src/contextos/concierto/contenedores/cancelar-concierto.test.tsx",
+    );
+    assert!(test.contains("puedeCancelar: false"), "{test}");
+
+    // A re-scaffold writes the same, from `transiciones`.
+    scaffold_concierto(&output);
+    assert_eq!(read(&output, "contextos/concierto/rest/src/dto.rs"), dto);
+    assert_eq!(read(&output, "web/src/pruebas/concierto.ts"), mother);
+    cleanup(&dir);
+}
+
+#[test]
+fn generar_transicion_adds_puede_verbo_to_a_dto_changed_by_hand() {
+    let (dir, output) = web_project("aforo_puede_hand");
+    scaffold_concierto(&output);
+    let dto_path = output.join("contextos/concierto/rest/src/dto.rs");
+    let dto = read(&output, "contextos/concierto/rest/src/dto.rs").replace(
+        "pub struct DtoConcierto {",
+        "/// Mío.\npub struct DtoConcierto {",
+    );
+    fs::write(&dto_path, &dto).unwrap();
+
+    transicion_concierto(&output, "cancelar", false);
+
+    let dto = read(&output, "contextos/concierto/rest/src/dto.rs");
+    assert!(dto.contains("/// Mío."), "{dto}");
+    assert!(dto.contains("pub puede_cancelar: bool,"), "{dto}");
+    assert!(
+        dto.contains("puede_cancelar: entidad.puede_cancelar().is_ok(),"),
+        "{dto}"
+    );
+    cleanup(&dir);
+}

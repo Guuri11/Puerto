@@ -2047,11 +2047,18 @@ use crate::modelo::Pedido;
 /// La transición `pagar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Pedido {
-    pub fn pagar(&mut self) -> Result<(), ErrorPedido> {
-        // La regla: cuándo no se puede pagar. La API responde 422 con este código:
+    /// La regla: si ahora se puede pagar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoPedido.puede_pagar`).
+    pub fn puede_pagar(&self) -> Result<(), ErrorPedido> {
+        // Cuándo no se puede pagar:
         // if <no se puede> {
         //     return Err(ErrorPedido::Validacion("no_se_puede_pagar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn pagar(&mut self) -> Result<(), ErrorPedido> {
+        self.puede_pagar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -2066,6 +2073,7 @@ mod tests {
     fn deberia_pagar_pedido_cuando_se_puede() {
         // Preparar
         let mut entidad = MadrePedido::aleatorio();
+        assert!(entidad.puede_pagar().is_ok());
 
         // Actuar
         let resultado = entidad.pagar();
@@ -2084,6 +2092,7 @@ mod tests {
         let resultado = entidad.pagar();
 
         // Comprobar
+        assert!(entidad.puede_pagar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "pedido.validacion.no_se_puede_pagar"),
             Ok(_) => panic!("pagar debería rechazarlo"),
@@ -2156,11 +2165,18 @@ use crate::modelo::Pedido;
 /// La transición `reembolsar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Pedido {
-    pub fn reembolsar(&mut self) -> Result<(), ErrorPedido> {
-        // La regla: cuándo no se puede reembolsar. La API responde 422 con este código:
+    /// La regla: si ahora se puede reembolsar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoPedido.puede_reembolsar`).
+    pub fn puede_reembolsar(&self) -> Result<(), ErrorPedido> {
+        // Cuándo no se puede reembolsar:
         // if <no se puede> {
         //     return Err(ErrorPedido::Validacion("no_se_puede_reembolsar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn reembolsar(&mut self) -> Result<(), ErrorPedido> {
+        self.puede_reembolsar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -2175,6 +2191,7 @@ mod tests {
     fn deberia_reembolsar_pedido_cuando_se_puede() {
         // Preparar
         let mut entidad = MadrePedido::aleatorio();
+        assert!(entidad.puede_reembolsar().is_ok());
 
         // Actuar
         let resultado = entidad.reembolsar();
@@ -2193,6 +2210,7 @@ mod tests {
         let resultado = entidad.reembolsar();
 
         // Comprobar
+        assert!(entidad.puede_reembolsar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "pedido.validacion.no_se_puede_reembolsar"),
             Ok(_) => panic!("reembolsar debería rechazarlo"),
@@ -2631,6 +2649,10 @@ pub struct DtoPedido {
     pub id: Uuid,
     pub total: i64,
     pub comprador_id: Uuid,
+    /// Si ahora se puede pagar (`Pedido::puede_pagar`): la web oculta su botón si no.
+    pub puede_pagar: bool,
+    /// Si ahora se puede reembolsar (`Pedido::puede_reembolsar`): la web oculta su botón si no.
+    pub puede_reembolsar: bool,
 }
 
 impl DtoPedido {
@@ -2639,6 +2661,8 @@ impl DtoPedido {
             id: entidad.id.valor(),
             total: entidad.total,
             comprador_id: entidad.comprador_id,
+            puede_pagar: entidad.puede_pagar().is_ok(),
+            puede_reembolsar: entidad.puede_reembolsar().is_ok(),
         }
     }
 }
@@ -5421,11 +5445,18 @@ use crate::modelo::Producto;
 /// La transición `retirar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Producto {
-    pub fn retirar(&mut self) -> Result<(), ErrorProducto> {
-        // La regla: cuándo no se puede retirar. La API responde 422 con este código:
+    /// La regla: si ahora se puede retirar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoProducto.puede_retirar`).
+    pub fn puede_retirar(&self) -> Result<(), ErrorProducto> {
+        // Cuándo no se puede retirar:
         // if <no se puede> {
         //     return Err(ErrorProducto::Validacion("no_se_puede_retirar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn retirar(&mut self) -> Result<(), ErrorProducto> {
+        self.puede_retirar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -5440,6 +5471,7 @@ mod tests {
     fn deberia_retirar_producto_cuando_se_puede() {
         // Preparar
         let mut entidad = MadreProducto::aleatorio();
+        assert!(entidad.puede_retirar().is_ok());
 
         // Actuar
         let resultado = entidad.retirar();
@@ -5458,6 +5490,7 @@ mod tests {
         let resultado = entidad.retirar();
 
         // Comprobar
+        assert!(entidad.puede_retirar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "producto.validacion.no_se_puede_retirar"),
             Ok(_) => panic!("retirar debería rechazarlo"),
@@ -5933,6 +5966,8 @@ pub struct DtoProducto {
     pub sku: String,
     pub price: i64,
     pub status: String,
+    /// Si ahora se puede retirar (`Producto::puede_retirar`): la web oculta su botón si no.
+    pub puede_retirar: bool,
 }
 
 impl DtoProducto {
@@ -5943,6 +5978,7 @@ impl DtoProducto {
             sku: entidad.sku.clone(),
             price: entidad.price,
             status: entidad.status.as_str().to_string(),
+            puede_retirar: entidad.puede_retirar().is_ok(),
         }
     }
 }

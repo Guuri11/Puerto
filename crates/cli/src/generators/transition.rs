@@ -174,13 +174,18 @@ pub fn run_generate_transition(
     regenerate_bootstrap(base)?;
 
     let mut missing = vec![];
+    if !internal {
+        missing.extend(add_puede_to_dto(base, &pascal, &snake, verb)?);
+    }
     let has_screens = !internal
         && base
             .join(crate::generators::web::web_required_files(&snake)[1].clone())
             .exists();
     if config.project.web && has_screens {
         let config = crate::puerto_toml::read(base)?;
-        missing = crate::generators::web::add_transition_to_web(base, &config, &pascal, verb)?;
+        missing.extend(crate::generators::web::add_transition_to_web(
+            base, &config, &pascal, verb,
+        )?);
     }
 
     println!("✓ Transición '{verb}' añadida a {pascal}:");
@@ -201,4 +206,77 @@ pub fn run_generate_transition(
         layout::domain_file(&snake, verb)
     );
     Ok(())
+}
+
+/// 28.5: `puede_<verb>` in the entity's `Dto<Entity>` — the field at the end of the struct, its
+/// line at the end of `from_dominio` — where `dto.tera` puts them, so a later `scaffold --forzar`
+/// writes the same. Returns what it could not place: the user's file lacks the anchor.
+fn add_puede_to_dto(
+    base: &Path,
+    pascal: &str,
+    snake: &str,
+    verb: &str,
+) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let rel = layout::rest_file(snake, "dto");
+    let path = base.join(&rel);
+    let Ok(src) = std::fs::read_to_string(&path) else {
+        return Ok(None);
+    };
+    let field = format!(
+        "    /// Si ahora se puede {verb} (`{pascal}::puede_{verb}`): la web oculta su botón si no.\n    \
+         pub puede_{verb}: bool,\n"
+    );
+    let line = format!("            puede_{verb}: entidad.puede_{verb}().is_ok(),\n");
+    match with_puede(&src, pascal, &field, &line) {
+        Some(patched) => {
+            write_file(&path, &patched)?;
+            Ok(None)
+        }
+        None => Ok(Some(format!(
+            "{rel}: no encuentro `pub struct Dto{pascal}` o su `from_dominio`; añade el campo \
+             `pub puede_{verb}: bool` y `puede_{verb}: entidad.puede_{verb}().is_ok()`"
+        ))),
+    }
+}
+
+/// `src` with `field` before the end of `pub struct Dto<pascal> {` and `line` before the end of
+/// the `Self {` of its `from_dominio`; `None` without either. Unchanged when it has them.
+fn with_puede(src: &str, pascal: &str, field: &str, line: &str) -> Option<String> {
+    if src.contains(field.lines().nth(1)?.trim()) {
+        return Some(src.to_string());
+    }
+    let start = src.find(&format!("pub struct Dto{pascal} {{\n"))?;
+    let close = start + src[start..].find("\n}\n")? + 1;
+    let mut out = src.to_string();
+    out.insert_str(close, field);
+    let from = out.find(&format!(
+        "pub fn from_dominio(entidad: &{pascal}) -> Self {{\n"
+    ))?;
+    let end = from + out[from..].find("\n        }\n    }\n")? + 1;
+    out.insert_str(end, line);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_add_puede_to_the_dto_and_its_from_dominio_once() {
+        let dto = "pub struct DtoConcierto {\n    pub id: Uuid,\n}\n\nimpl DtoConcierto {\n    pub fn from_dominio(entidad: &Concierto) -> Self {\n        Self {\n            id: entidad.id.valor(),\n        }\n    }\n}\n";
+        let field = "    /// Doc.\n    pub puede_cancelar: bool,\n";
+        let line = "            puede_cancelar: entidad.puede_cancelar().is_ok(),\n";
+
+        let patched = with_puede(dto, "Concierto", field, line).unwrap();
+
+        assert_eq!(
+            patched,
+            "pub struct DtoConcierto {\n    pub id: Uuid,\n    /// Doc.\n    pub puede_cancelar: bool,\n}\n\nimpl DtoConcierto {\n    pub fn from_dominio(entidad: &Concierto) -> Self {\n        Self {\n            id: entidad.id.valor(),\n            puede_cancelar: entidad.puede_cancelar().is_ok(),\n        }\n    }\n}\n"
+        );
+        assert_eq!(
+            with_puede(&patched, "Concierto", field, line).unwrap(),
+            patched
+        );
+        assert!(with_puede("pub struct Otro {}\n", "Concierto", field, line).is_none());
+    }
 }

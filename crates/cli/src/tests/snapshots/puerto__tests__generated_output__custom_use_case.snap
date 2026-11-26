@@ -1229,11 +1229,18 @@ use crate::modelo::Producto;
 /// La transición `archivar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Producto {
-    pub fn archivar(&mut self) -> Result<(), ErrorProducto> {
-        // La regla: cuándo no se puede archivar. La API responde 422 con este código:
+    /// La regla: si ahora se puede archivar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoProducto.puede_archivar`).
+    pub fn puede_archivar(&self) -> Result<(), ErrorProducto> {
+        // Cuándo no se puede archivar:
         // if <no se puede> {
         //     return Err(ErrorProducto::Validacion("no_se_puede_archivar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn archivar(&mut self) -> Result<(), ErrorProducto> {
+        self.puede_archivar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -1248,6 +1255,7 @@ mod tests {
     fn deberia_archivar_producto_cuando_se_puede() {
         // Preparar
         let mut entidad = MadreProducto::aleatorio();
+        assert!(entidad.puede_archivar().is_ok());
 
         // Actuar
         let resultado = entidad.archivar();
@@ -1266,6 +1274,7 @@ mod tests {
         let resultado = entidad.archivar();
 
         // Comprobar
+        assert!(entidad.puede_archivar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "producto.validacion.no_se_puede_archivar"),
             Ok(_) => panic!("archivar debería rechazarlo"),
@@ -1966,6 +1975,8 @@ pub struct DtoProducto {
     pub id: Uuid,
     pub title: String,
     pub price: i64,
+    /// Si ahora se puede archivar (`Producto::puede_archivar`): la web oculta su botón si no.
+    pub puede_archivar: bool,
 }
 
 impl DtoProducto {
@@ -1974,6 +1985,7 @@ impl DtoProducto {
             id: entidad.id.valor(),
             title: entidad.title.clone(),
             price: entidad.price,
+            puede_archivar: entidad.puede_archivar().is_ok(),
         }
     }
 }
@@ -3314,6 +3326,25 @@ describe("BotonArchivarProducto", () => {
     expect(alerta.textContent).toBe(aProblema(codigo).texto);
     expect(alTerminar).not.toHaveBeenCalled();
   });
+
+  test("no debería ofrecer archivar producto cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadreProducto.aleatorio({ puedeArchivar: false });
+    const api = apiFalsa([coleccion("/productos", "producto", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonArchivarProducto producto={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Archivar producto")).toBeNull();
+  });
 });
 
 === web/src/contextos/producto/contenedores/archivar-producto.tsx ===
@@ -3358,6 +3389,9 @@ export function BotonArchivarProducto({
     setConfirmando(false);
     setFallo(null);
   };
+
+  // 28.5: la regla del dominio (`puede_archivar`) dice si ahora se puede.
+  if (!producto.puedeArchivar) return null;
 
   return (
     <>
@@ -4263,11 +4297,17 @@ export const MadreProducto = {
   },
 
   aleatorio(cambios: Partial<Producto> = {}): Producto {
-    return { id: crypto.randomUUID(), ...MadreProducto.peticion(), ...cambios };
+    return {
+      id: crypto.randomUUID(),
+      ...MadreProducto.peticion(),
+      puedeArchivar: true,
+      ...cambios,
+    };
   },
 };
 
 /** El `/productos` de la API falsa, con `semilla`. */
 export function coleccionProducto(semilla: Producto[] = []) {
-  return coleccion("/productos", "producto", semilla);
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/productos", "producto", semilla, {}, ["puedeArchivar"]);
 }

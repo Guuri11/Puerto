@@ -12375,6 +12375,6 @@ export const MadreProducto = {
 
 /** El `/productos` de la API falsa, con `semilla`. */
 export function coleccionProducto(semilla: Producto[] = []) {
-  // Lo que actualizar conserva: los campos que genera la API (27.17).
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
   return coleccion("/productos", "producto", semilla, {}, ["sku"]);
 }

@@ -68,6 +68,25 @@ describe("Boton{{ uc_pascal }}", () => {
     expect(alerta.textContent).toBe(aProblema(codigo).texto);
     expect(alTerminar).not.toHaveBeenCalled();
   });
+
+  test("no debería ofrecer {{ label_lower }} cuando la regla no lo deja", async () => {
+    // Preparar
+{{ cannot_seed }}
+    const api = apiFalsa([coleccion("/{{ plural }}", "{{ snake }}", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <Boton{{ uc_pascal }} {{ ident }}={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api }{% if owner_camel %}, "/", { usuario: PROPIETARIO }{% endif %});
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("{{ label }}")).toBeNull();
+  });
 {%- if protected %}
 
   test("no debería ofrecer {{ label_lower }} {% if owner_camel %}a quien no es su propietario{% if roles %} ni tiene su rol{% endif %}{% elif roles %}a quien no tiene su rol{% else %}sin sesión{% endif %}", async () => {

@@ -636,6 +636,18 @@ fn entity_template_ctx(
         })
         .unwrap_or_default();
     let problems = web_problems(&entity, &eff, &web_fields, &groups, &verbs);
+    // What the fake API's `PUT` keeps (27.17, 28.5): what the API sets, not the request.
+    let kept: Vec<String> = web_fields
+        .iter()
+        .filter(|f| f.generated)
+        .map(|f| f.camel.clone())
+        .chain(
+            verbs
+                .iter()
+                .map(|verb| snake_to_camel(&format!("puede_{verb}"))),
+        )
+        .collect();
+    ctx.insert("coleccion_body", &coleccion_body(&entity, &kept));
     ctx.insert(
         "transitions",
         &verbs
@@ -969,6 +981,10 @@ struct WebTransitionCtx {
     owner_camel: String,
     /// The entity the button gets, as the detail holds it (`entrada`).
     ident: String,
+    /// 28.5: the DTO says whether it can be made now (`puedeCancelar`); the button hides if not.
+    puede_camel: String,
+    /// The seed of its test that cannot be made, on one line or on several.
+    cannot_seed: String,
     /// Its line(s) in the detail's `card-actions`, indented.
     element: String,
     signature_inline: bool,
@@ -1010,6 +1026,32 @@ fn web_transition_ctx(
             String::new()
         },
         ident: ident.clone(),
+        puede_camel: snake_to_camel(&format!("puede_{verb}")),
+        cannot_seed: {
+            let owner = if access.checks_owner(&uc) {
+                format!("{owner_camel}: PROPIETARIO.id, ")
+            } else {
+                String::new()
+            };
+            let puede = snake_to_camel(&format!("puede_{verb}"));
+            let inline = format!(
+                "    const sembrado = Madre{}.aleatorio({{ {owner}{puede}: false }});",
+                entity.pascal
+            );
+            if fits(&inline) {
+                inline
+            } else {
+                let props: String = owner
+                    .split(", ")
+                    .filter(|p| !p.is_empty())
+                    .map(|p| format!("      {p},\n"))
+                    .collect();
+                format!(
+                    "    const sembrado = Madre{}.aleatorio({{\n{props}      {puede}: false,\n    }});",
+                    entity.pascal
+                )
+            }
+        },
         element,
         signature_inline: fits(&format!(
             "export function Boton{uc_pascal}({{ {ident}, alTerminar }}: {{ {ident}: {}; alTerminar: () => void }}) {{",
@@ -1150,7 +1192,80 @@ pub fn add_transition_to_web(
             )),
         }
     }
+    // 28.5: the mother's rows can be made, so the tests that press the button find it, and the
+    // fake API keeps it on a `PUT`.
+    let mother = base.join(format!("web/src/pruebas/{k}.ts"));
+    let body = ctx
+        .get("coleccion_body")
+        .and_then(|b| b.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if let Ok(src) = std::fs::read_to_string(&mother) {
+        let patched = with_puede_in_mother(&src, &web.pascal, &t.puede_camel)
+            .and_then(|src| with_coleccion_body(&src, &web.pascal, &body));
+        match patched {
+            Some(patched) if patched != src => write_file(&mother, &patched)?,
+            Some(_) => {}
+            None => missing.push(format!(
+                "{}: no encuentro el `...cambios` de `aleatorio`; añade `{}: true,` a lo que devuelve",
+                mother.strip_prefix(base).unwrap_or(&mother).display(),
+                t.puede_camel
+            )),
+        }
+    }
     Ok(missing)
+}
+
+/// The body of the web mother's `coleccion<Entity>`: the fake API's collection, keeping on a `PUT`
+/// the fields in `kept`, on one line or with the list hugged as Biome writes it.
+fn coleccion_body(entity: &WebEntityCtx, kept: &[String]) -> String {
+    let call = format!(
+        "  return coleccion(\"/{}\", \"{}\", semilla",
+        entity.plural, entity.snake
+    );
+    if kept.is_empty() {
+        return format!("{call});");
+    }
+    let quoted: Vec<String> = kept.iter().map(|k| format!("\"{k}\"")).collect();
+    let comment =
+        "  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).";
+    let inline = format!("{call}, {{}}, [{}]);", quoted.join(", "));
+    if fits(&inline) {
+        return format!("{comment}\n{inline}");
+    }
+    let items: String = quoted.iter().map(|q| format!("    {q},\n")).collect();
+    format!("{comment}\n{call}, {{}}, [\n{items}  ]);")
+}
+
+/// The web mother with `body` as its `coleccion<pascal>`'s; `None` without that function.
+fn with_coleccion_body(src: &str, pascal: &str, body: &str) -> Option<String> {
+    let head = format!("export function coleccion{pascal}(semilla: {pascal}[] = []) {{\n");
+    let start = src.find(&head)? + head.len();
+    let end = start + src[start..].find("\n}")?;
+    Some(format!("{}{body}{}", &src[..start], &src[end..]))
+}
+
+/// The web mother with `<puede>: true` in what `aleatorio` returns, last before `...cambios`, as
+/// `test_support.tera` writes it; `None` without that `...cambios`. Unchanged when it is there.
+fn with_puede_in_mother(src: &str, pascal: &str, puede: &str) -> Option<String> {
+    let line = format!("      {puede}: true,\n");
+    if src.contains(&line) {
+        return Some(src.to_string());
+    }
+    let start = src.find("  aleatorio(")?;
+    let one_line = format!(
+        "    return {{ id: crypto.randomUUID(), ...Madre{pascal}.peticion(), ...cambios }};\n"
+    );
+    if src[start..].starts_with("  aleatorio(") && src[start..].contains(&one_line) {
+        let multi = format!(
+            "    return {{\n      id: crypto.randomUUID(),\n      ...Madre{pascal}.peticion(),\n{line}      ...cambios,\n    }};\n"
+        );
+        return Some(src.replacen(&one_line, &multi, 1));
+    }
+    let at = start + src[start..].find("      ...cambios,\n")?;
+    let mut out = src.to_string();
+    out.insert_str(at, &line);
+    Some(out)
 }
 
 /// The detail with `element` in its `card-actions`, after the buttons of the transitions already
@@ -1810,6 +1925,22 @@ pub fn organize_imports(ts: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_add_puede_to_what_the_mother_returns_once() {
+        let short = "  aleatorio(cambios: Partial<C> = {}): C {\n    return { id: crypto.randomUUID(), ...MadreC.peticion(), ...cambios };\n  },\n";
+        let long = with_puede_in_mother(short, "C", "puedeCancelar").unwrap();
+        assert_eq!(
+            long,
+            "  aleatorio(cambios: Partial<C> = {}): C {\n    return {\n      id: crypto.randomUUID(),\n      ...MadreC.peticion(),\n      puedeCancelar: true,\n      ...cambios,\n    };\n  },\n"
+        );
+        let two = with_puede_in_mother(&long, "C", "puedeAgotar").unwrap();
+        assert!(
+            two.contains("      puedeCancelar: true,\n      puedeAgotar: true,\n      ...cambios,")
+        );
+        assert_eq!(with_puede_in_mother(&two, "C", "puedeAgotar").unwrap(), two);
+        assert!(with_puede_in_mother("export {};\n", "C", "puedeAgotar").is_none());
+    }
 
     #[test]
     fn should_sort_relative_imports_by_distance_then_path() {

@@ -12,7 +12,9 @@ use {{ import }};{% endfor %}
     #[oai(skip_serializing_if_is_none)]
     pub {{ f.name }}: {% if f.field_type is starting_with("Option<") %}{{ f.field_type }}{% else %}Option<{{ f.field_type }}>{% endif %},
 {% else %}    pub {{ f.name }}: {{ f.dto_type }},
-{% endif %}{% endfor %}}
+{% endif %}{% endfor %}{% for t in transitions %}    /// Si ahora se puede {{ t }} (`{{ pascal }}::puede_{{ t }}`): la web oculta su botón si no.
+    pub puede_{{ t }}: bool,
+{% endfor %}}
 
 impl Dto{{ pascal }} {
     pub fn from_dominio(entidad: &{{ pascal }}) -> Self {
@@ -21,6 +23,7 @@ impl Dto{{ pascal }} {
 {% for f in fields %}            {{ f.name }}: {% if f.is_composite %}{{ f.dto_type }} {
 {% for c in f.columns %}                {{ c.part }}: {{ c.accessor }},
 {% endfor %}            }{% elif f.private and not f.field_type is starting_with("Option<") %}Some({{ f.accessor }}){% else %}{{ f.accessor }}{% endif %},
+{% endfor %}{% for t in transitions %}            puede_{{ t }}: entidad.puede_{{ t }}().is_ok(),
 {% endfor %}        }
     }
 {% if private_fields %}

@@ -2107,11 +2107,17 @@ use crate::modelo::Producto;
 /// La transición `agotar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Producto {
-    pub fn agotar(&mut self) -> Result<EventoProducto, ErrorProducto> {
-        // La regla: cuándo no se puede agotar. Quien la llama recibe este código:
+    /// La regla: si ahora se puede agotar.
+    pub fn puede_agotar(&self) -> Result<(), ErrorProducto> {
+        // Cuándo no se puede agotar:
         // if <no se puede> {
         //     return Err(ErrorProducto::Validacion("no_se_puede_agotar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn agotar(&mut self) -> Result<EventoProducto, ErrorProducto> {
+        self.puede_agotar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoProducto::Actualizado(SnapshotProducto::from_entidad(
@@ -2129,6 +2135,7 @@ mod tests {
     fn deberia_agotar_producto_cuando_se_puede() {
         // Preparar
         let mut entidad = MadreProducto::aleatorio();
+        assert!(entidad.puede_agotar().is_ok());
 
         // Actuar
         let resultado = entidad.agotar();
@@ -2153,6 +2160,7 @@ mod tests {
         let resultado = entidad.agotar();
 
         // Comprobar
+        assert!(entidad.puede_agotar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "producto.validacion.no_se_puede_agotar"),
             Ok(_) => panic!("agotar debería rechazarlo"),
@@ -2168,11 +2176,18 @@ use crate::modelo::Producto;
 /// La transición `cancelar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Producto {
-    pub fn cancelar(&mut self) -> Result<EventoProducto, ErrorProducto> {
-        // La regla: cuándo no se puede cancelar. La API responde 422 con este código:
+    /// La regla: si ahora se puede cancelar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoProducto.puede_cancelar`).
+    pub fn puede_cancelar(&self) -> Result<(), ErrorProducto> {
+        // Cuándo no se puede cancelar:
         // if <no se puede> {
         //     return Err(ErrorProducto::Validacion("no_se_puede_cancelar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn cancelar(&mut self) -> Result<EventoProducto, ErrorProducto> {
+        self.puede_cancelar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoProducto::Cancelado(SnapshotProducto::from_entidad(
@@ -2190,6 +2205,7 @@ mod tests {
     fn deberia_cancelar_producto_cuando_se_puede() {
         // Preparar
         let mut entidad = MadreProducto::aleatorio();
+        assert!(entidad.puede_cancelar().is_ok());
 
         // Actuar
         let resultado = entidad.cancelar();
@@ -2214,6 +2230,7 @@ mod tests {
         let resultado = entidad.cancelar();
 
         // Comprobar
+        assert!(entidad.puede_cancelar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "producto.validacion.no_se_puede_cancelar"),
             Ok(_) => panic!("cancelar debería rechazarlo"),
@@ -3916,6 +3933,8 @@ pub struct DtoProducto {
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
     pub origin: DtoDireccionProducto,
+    /// Si ahora se puede cancelar (`Producto::puede_cancelar`): la web oculta su botón si no.
+    pub puede_cancelar: bool,
 }
 
 impl DtoProducto {
@@ -3935,6 +3954,7 @@ impl DtoProducto {
                 cp: entidad.origin.cp().map(str::to_string),
                 numero: entidad.origin.numero(),
             },
+            puede_cancelar: entidad.puede_cancelar().is_ok(),
         }
     }
 }
@@ -8587,6 +8607,25 @@ describe("BotonCancelarProducto", () => {
     expect(alTerminar).not.toHaveBeenCalled();
   });
 
+  test("no debería ofrecer cancelar producto cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadreProducto.aleatorio({ puedeCancelar: false });
+    const api = apiFalsa([coleccion("/productos", "producto", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonCancelarProducto producto={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Cancelar producto")).toBeNull();
+  });
+
   test("no debería ofrecer cancelar producto a quien no tiene su rol", async () => {
     // Preparar
     const sembrado = MadreProducto.aleatorio();
@@ -8652,6 +8691,9 @@ export function BotonCancelarProducto({
     setConfirmando(false);
     setFallo(null);
   };
+
+  // 28.5: la regla del dominio (`puede_cancelar`) dice si ahora se puede.
+  if (!producto.puedeCancelar) return null;
   if (!puede("admin")) return null;
 
   return (
@@ -10131,13 +10173,19 @@ export const MadreProducto = {
   },
 
   aleatorio(cambios: Partial<Producto> = {}): Producto {
-    return { id: crypto.randomUUID(), ...MadreProducto.peticion(), ...cambios };
+    return {
+      id: crypto.randomUUID(),
+      ...MadreProducto.peticion(),
+      puedeCancelar: true,
+      ...cambios,
+    };
   },
 };
 
 /** El `/productos` de la API falsa, con `semilla`. */
 export function coleccionProducto(semilla: Producto[] = []) {
-  return coleccion("/productos", "producto", semilla);
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/productos", "producto", semilla, {}, ["puedeCancelar"]);
 }
 
 === web/src/pruebas/renderizar.tsx ===

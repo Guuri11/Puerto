@@ -57,6 +57,9 @@ export function Boton{{ uc_pascal }}({
     setConfirmando(false);
     setFallo(null);
   };
+
+  // 28.5: la regla del dominio (`puede_{{ verb }}`) dice si ahora se puede.
+  if (!{{ ident }}.{{ puede_camel }}) return null;
 {%- if owner_camel %}
 
   // Su propietario{% if roles %}, o quien tiene su rol{% endif %} (28.2).

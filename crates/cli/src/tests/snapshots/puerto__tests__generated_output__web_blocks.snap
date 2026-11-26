@@ -2100,11 +2100,18 @@ use crate::modelo::Pedido;
 /// La transición `pagar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Pedido {
-    pub fn pagar(&mut self) -> Result<(), ErrorPedido> {
-        // La regla: cuándo no se puede pagar. La API responde 422 con este código:
+    /// La regla: si ahora se puede pagar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoPedido.puede_pagar`).
+    pub fn puede_pagar(&self) -> Result<(), ErrorPedido> {
+        // Cuándo no se puede pagar:
         // if <no se puede> {
         //     return Err(ErrorPedido::Validacion("no_se_puede_pagar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn pagar(&mut self) -> Result<(), ErrorPedido> {
+        self.puede_pagar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -2119,6 +2126,7 @@ mod tests {
     fn deberia_pagar_pedido_cuando_se_puede() {
         // Preparar
         let mut entidad = MadrePedido::aleatorio();
+        assert!(entidad.puede_pagar().is_ok());
 
         // Actuar
         let resultado = entidad.pagar();
@@ -2137,6 +2145,7 @@ mod tests {
         let resultado = entidad.pagar();
 
         // Comprobar
+        assert!(entidad.puede_pagar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "pedido.validacion.no_se_puede_pagar"),
             Ok(_) => panic!("pagar debería rechazarlo"),
@@ -2209,11 +2218,18 @@ use crate::modelo::Pedido;
 /// La transición `reembolsar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Pedido {
-    pub fn reembolsar(&mut self) -> Result<(), ErrorPedido> {
-        // La regla: cuándo no se puede reembolsar. La API responde 422 con este código:
+    /// La regla: si ahora se puede reembolsar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoPedido.puede_reembolsar`).
+    pub fn puede_reembolsar(&self) -> Result<(), ErrorPedido> {
+        // Cuándo no se puede reembolsar:
         // if <no se puede> {
         //     return Err(ErrorPedido::Validacion("no_se_puede_reembolsar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn reembolsar(&mut self) -> Result<(), ErrorPedido> {
+        self.puede_reembolsar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -2228,6 +2244,7 @@ mod tests {
     fn deberia_reembolsar_pedido_cuando_se_puede() {
         // Preparar
         let mut entidad = MadrePedido::aleatorio();
+        assert!(entidad.puede_reembolsar().is_ok());
 
         // Actuar
         let resultado = entidad.reembolsar();
@@ -2246,6 +2263,7 @@ mod tests {
         let resultado = entidad.reembolsar();
 
         // Comprobar
+        assert!(entidad.puede_reembolsar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "pedido.validacion.no_se_puede_reembolsar"),
             Ok(_) => panic!("reembolsar debería rechazarlo"),
@@ -2524,6 +2542,10 @@ pub struct DtoPedido {
     pub id: Uuid,
     pub total: i64,
     pub comprador_id: Uuid,
+    /// Si ahora se puede pagar (`Pedido::puede_pagar`): la web oculta su botón si no.
+    pub puede_pagar: bool,
+    /// Si ahora se puede reembolsar (`Pedido::puede_reembolsar`): la web oculta su botón si no.
+    pub puede_reembolsar: bool,
 }
 
 impl DtoPedido {
@@ -2532,6 +2554,8 @@ impl DtoPedido {
             id: entidad.id.valor(),
             total: entidad.total,
             comprador_id: entidad.comprador_id,
+            puede_pagar: entidad.puede_pagar().is_ok(),
+            puede_reembolsar: entidad.puede_reembolsar().is_ok(),
         }
     }
 }
@@ -5290,11 +5314,18 @@ use crate::modelo::Producto;
 /// La transición `retirar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
 impl Producto {
-    pub fn retirar(&mut self) -> Result<(), ErrorProducto> {
-        // La regla: cuándo no se puede retirar. La API responde 422 con este código:
+    /// La regla: si ahora se puede retirar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoProducto.puede_retirar`).
+    pub fn puede_retirar(&self) -> Result<(), ErrorProducto> {
+        // Cuándo no se puede retirar:
         // if <no se puede> {
         //     return Err(ErrorProducto::Validacion("no_se_puede_retirar".into()));
         // }
+        Ok(())
+    }
+
+    pub fn retirar(&mut self) -> Result<(), ErrorProducto> {
+        self.puede_retirar()?;
         // El cambio: los campos que pasan a otro valor (p. ej. un estado).
         self.actualizado_en = chrono::Utc::now();
         Ok(())
@@ -5309,6 +5340,7 @@ mod tests {
     fn deberia_retirar_producto_cuando_se_puede() {
         // Preparar
         let mut entidad = MadreProducto::aleatorio();
+        assert!(entidad.puede_retirar().is_ok());
 
         // Actuar
         let resultado = entidad.retirar();
@@ -5327,6 +5359,7 @@ mod tests {
         let resultado = entidad.retirar();
 
         // Comprobar
+        assert!(entidad.puede_retirar().is_err());
         match resultado {
             Err(e) => assert_eq!(e.to_string(), "producto.validacion.no_se_puede_retirar"),
             Ok(_) => panic!("retirar debería rechazarlo"),
@@ -5639,6 +5672,8 @@ pub struct DtoProducto {
     pub sku: String,
     pub price: i64,
     pub status: String,
+    /// Si ahora se puede retirar (`Producto::puede_retirar`): la web oculta su botón si no.
+    pub puede_retirar: bool,
 }
 
 impl DtoProducto {
@@ -5649,6 +5684,7 @@ impl DtoProducto {
             sku: entidad.sku.clone(),
             price: entidad.price,
             status: entidad.status.as_str().to_string(),
+            puede_retirar: entidad.puede_retirar().is_ok(),
         }
     }
 }
@@ -10459,6 +10495,25 @@ describe("BotonPagarPedido", () => {
     expect(alTerminar).not.toHaveBeenCalled();
   });
 
+  test("no debería ofrecer pagar pedido cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadrePedido.aleatorio({ compradorId: PROPIETARIO.id, puedePagar: false });
+    const api = apiFalsa([coleccion("/pedidos", "pedido", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonPagarPedido pedido={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api }, "/", { usuario: PROPIETARIO });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Pagar pedido")).toBeNull();
+  });
+
   test("no debería ofrecer pagar pedido a quien no es su propietario", async () => {
     // Preparar
     const sembrado = MadrePedido.aleatorio();
@@ -10522,6 +10577,9 @@ export function BotonPagarPedido({
     setConfirmando(false);
     setFallo(null);
   };
+
+  // 28.5: la regla del dominio (`puede_pagar`) dice si ahora se puede.
+  if (!pedido.puedePagar) return null;
 
   // Su propietario (28.2).
   const propio = usuario?.id === pedido.compradorId;
@@ -10607,6 +10665,25 @@ describe("BotonReembolsarPedido", () => {
     expect(alTerminar).not.toHaveBeenCalled();
   });
 
+  test("no debería ofrecer reembolsar pedido cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadrePedido.aleatorio({ puedeReembolsar: false });
+    const api = apiFalsa([coleccion("/pedidos", "pedido", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonReembolsarPedido pedido={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Reembolsar pedido")).toBeNull();
+  });
+
   test("no debería ofrecer reembolsar pedido a quien no tiene su rol", async () => {
     // Preparar
     const sembrado = MadrePedido.aleatorio();
@@ -10672,6 +10749,9 @@ export function BotonReembolsarPedido({
     setConfirmando(false);
     setFallo(null);
   };
+
+  // 28.5: la regla del dominio (`puede_reembolsar`) dice si ahora se puede.
+  if (!pedido.puedeReembolsar) return null;
   if (!puede("admin")) return null;
 
   return (
@@ -11416,6 +11496,25 @@ describe("BotonRetirarProducto", () => {
     expect(alTerminar).not.toHaveBeenCalled();
   });
 
+  test("no debería ofrecer retirar producto cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadreProducto.aleatorio({ puedeRetirar: false });
+    const api = apiFalsa([coleccion("/productos", "producto", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonRetirarProducto producto={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Retirar producto")).toBeNull();
+  });
+
   test("no debería ofrecer retirar producto a quien no tiene su rol", async () => {
     // Preparar
     const sembrado = MadreProducto.aleatorio();
@@ -11481,6 +11580,9 @@ export function BotonRetirarProducto({
     setConfirmando(false);
     setFallo(null);
   };
+
+  // 28.5: la regla del dominio (`puede_retirar`) dice si ahora se puede.
+  if (!producto.puedeRetirar) return null;
   if (!(puede("admin") && puede("owner"))) return null;
 
   return (
@@ -12998,6 +13100,8 @@ export const MadrePedido = {
       id: crypto.randomUUID(),
       ...MadrePedido.peticion(),
       compradorId: crypto.randomUUID(),
+      puedePagar: true,
+      puedeReembolsar: true,
       ...cambios,
     };
   },
@@ -13005,8 +13109,12 @@ export const MadrePedido = {
 
 /** El `/pedidos` de la API falsa, con `semilla`. */
 export function coleccionPedido(semilla: Pedido[] = []) {
-  // Lo que actualizar conserva: los campos que genera la API (27.17).
-  return coleccion("/pedidos", "pedido", semilla, {}, ["compradorId"]);
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/pedidos", "pedido", semilla, {}, [
+    "compradorId",
+    "puedePagar",
+    "puedeReembolsar",
+  ]);
 }
 
 === web/src/pruebas/producto.ts ===
@@ -13029,13 +13137,19 @@ export const MadreProducto = {
   },
 
   aleatorio(cambios: Partial<Producto> = {}): Producto {
-    return { id: crypto.randomUUID(), ...MadreProducto.peticion(), ...cambios };
+    return {
+      id: crypto.randomUUID(),
+      ...MadreProducto.peticion(),
+      puedeRetirar: true,
+      ...cambios,
+    };
   },
 };
 
 /** El `/productos` de la API falsa, con `semilla`. */
 export function coleccionProducto(semilla: Producto[] = []) {
-  return coleccion("/productos", "producto", semilla);
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/productos", "producto", semilla, {}, ["puedeRetirar"]);
 }
 
 === web/src/pruebas/renderizar.tsx ===
