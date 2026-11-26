@@ -4187,7 +4187,7 @@ punta contra la API y el worker. Lo que Puerto no cubrió:
 
 Una pieza y un commit cada una, en este orden.
 
-### 28.1 — Arreglos sin diseño
+### 28.1 — Arreglos sin diseño ✅
 
 - **Un rechazo, una línea de log.** Las rutas (`rutas.rs` CRUD, la de una transición, la del
   Saludo) dejan de escribir su `tracing::warn!/error!(codigo, "… falló")`: ya lo registra el
@@ -4205,7 +4205,7 @@ Escenarios: las rutas generadas no llevan `falló`; la ayuda de `run`/`worker` n
 `conceder` no escribe en stdout ni stderr si va bien; `portada/producto` en un proyecto recién creado
 con portada se instala sin `--forzar`, y sobre una bienvenida cambiada se niega.
 
-### 28.2 — El propietario y el rol: `solo_rol`, y las transiciones
+### 28.2 — El propietario y el rol: `solo_rol`, y las transiciones ✅
 
 - `[[entidad]] solo_rol = ["actualizar_entrada"]`, `scaffold --solo-rol <caso>[,…]`: en una entidad
   con `propietario`, esos casos de uso los alcanza solo quien tiene sus roles; el propietario no

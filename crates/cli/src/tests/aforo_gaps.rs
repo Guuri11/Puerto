@@ -40,7 +40,8 @@ fn a_rejected_request_is_logged_once_by_its_use_case_not_again_by_its_route() {
         OverwritePolicy::Force,
     )
     .unwrap();
-    scaffold::run_generate_transition("Concierto", "cancelar", None, &[], false, &output).unwrap();
+    scaffold::run_generate_transition("Concierto", "cancelar", None, &[], false, false, &output)
+        .unwrap();
 
     for path in [
         "contextos/concierto/rest/src/rutas.rs",
@@ -151,4 +152,297 @@ fn portada_producto_still_protects_a_bienvenida_changed_by_hand() {
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(fs::read_to_string(&page).unwrap(), changed);
     cleanup(&dir);
+}
+
+// ── 28.2: the owner and the role — `solo_rol`, and the transitions ──────────
+
+/// An auth project (`oidc`, in memory) with or without its web.
+fn auth_project(name: &str, web: bool) -> (PathBuf, PathBuf) {
+    project(
+        name,
+        no_portada(NewOptions {
+            no_db: true,
+            no_web: !web,
+            auth: Some("oidc".into()),
+            ..Default::default()
+        }),
+    )
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| a.to_string()).collect()
+}
+
+/// `Entrada { titular, comprador_id }`, owned by `comprador_id` unless `owner` is empty.
+fn scaffold_entrada(
+    output: &Path,
+    owner: &str,
+    roles: &[&str],
+    role_only: &[&str],
+) -> Result<(), String> {
+    let fields: Vec<puerto_toml::Field> = ["titular:String", "comprador_id:Uuid"]
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    let access = scaffold::ScaffoldAccess::from_args(&[], &strings(roles))
+        .map_err(|e| e.to_string())?
+        .with_role_only(&strings(role_only));
+    let shape =
+        scaffold::EntityShape::default().with_owner((!owner.is_empty()).then(|| owner.to_string()));
+    scaffold::run_scaffold_with_options(
+        "Entrada",
+        output,
+        &fields,
+        OverwritePolicy::Force,
+        &access,
+        &shape,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn transicion_entrada(
+    output: &Path,
+    verb: &str,
+    roles: &[&str],
+    role_only: bool,
+) -> Result<(), String> {
+    scaffold::run_generate_transition(
+        "Entrada",
+        verb,
+        None,
+        &strings(roles),
+        false,
+        role_only,
+        output,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn entrada(output: &Path) -> puerto_toml::Entity {
+    puerto_toml::read(output)
+        .unwrap()
+        .entity
+        .into_iter()
+        .find(|e| e.name == "Entrada")
+        .unwrap()
+}
+
+/// The handler of `rutas.rs` whose signature starts with `async fn <name>(`, attributes included.
+fn handler<'a>(routes: &'a str, name: &str) -> &'a str {
+    let at = routes
+        .find(&format!("async fn {name}("))
+        .unwrap_or_else(|| panic!("{name}: {routes}"));
+    let start = routes[..at].rfind("#[oai(").unwrap();
+    &routes[start..at]
+}
+
+const OWNER_CHECK: &str = "entidad.comprador_id != params.actor.id_usuario";
+
+#[test]
+fn solo_rol_needs_an_owner_and_a_role_on_a_use_case_that_checks_the_owner() {
+    let (dir, output) = auth_project("aforo_solo_rol_refused", false);
+
+    let err = scaffold_entrada(
+        &output,
+        "",
+        &["actualizar_entrada=admin"],
+        &["actualizar_entrada"],
+    )
+    .unwrap_err();
+    assert!(err.contains("propietario"), "{err}");
+    let err = scaffold_entrada(&output, "comprador_id", &[], &["actualizar_entrada"]).unwrap_err();
+    assert!(err.contains("rol"), "{err}");
+    let err = scaffold_entrada(
+        &output,
+        "comprador_id",
+        &["crear_entrada=admin"],
+        &["crear_entrada"],
+    )
+    .unwrap_err();
+    assert!(err.contains("crear_entrada"), "{err}");
+    assert!(
+        !output.join("contextos/entrada").exists(),
+        "a refused scaffold writes nothing"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn solo_rol_keeps_the_role_on_the_route_and_the_owner_out_of_the_use_case() {
+    let (dir, output) = auth_project("aforo_solo_rol", false);
+
+    scaffold_entrada(
+        &output,
+        "comprador_id",
+        &["actualizar_entrada=admin", "borrar_entrada=admin"],
+        &["actualizar_entrada"],
+    )
+    .unwrap();
+
+    assert_eq!(entrada(&output).role_only, vec!["actualizar_entrada"]);
+    let routes = read(&output, "contextos/entrada/rest/src/rutas.rs");
+    assert!(
+        handler(&routes, "actualizar").contains("#[requiere_rol(\"admin\")]"),
+        "{routes}"
+    );
+    // Owner or role: the use case checks the role, not the route.
+    assert!(
+        !handler(&routes, "borrar").contains("requiere_rol"),
+        "{routes}"
+    );
+    let update = read(
+        &output,
+        "contextos/entrada/aplicacion/src/actualizar_entrada.rs",
+    );
+    assert!(!update.contains(OWNER_CHECK), "{update}");
+    let delete = read(
+        &output,
+        "contextos/entrada/aplicacion/src/borrar_entrada.rs",
+    );
+    assert!(delete.contains(OWNER_CHECK), "{delete}");
+    let config = puerto_toml::read(&output).unwrap();
+    assert_eq!(
+        crate::generators::consistency::auth_drift(&output, &config),
+        Vec::<String>::new()
+    );
+
+    // A re-scaffold without the flag keeps it.
+    scaffold_entrada(&output, "", &[], &[]).unwrap();
+    assert_eq!(entrada(&output).role_only, vec!["actualizar_entrada"]);
+    cleanup(&dir);
+}
+
+#[test]
+fn a_transition_of_an_owned_entity_checks_its_owner_unless_it_is_solo_rol() {
+    let (dir, output) = auth_project("aforo_transition_owner", false);
+    scaffold_entrada(&output, "comprador_id", &[], &[]).unwrap();
+
+    transicion_entrada(&output, "anular", &[], false).unwrap();
+    let anular = read(
+        &output,
+        "contextos/entrada/aplicacion/src/anular_entrada.rs",
+    );
+    assert!(anular.contains(OWNER_CHECK), "{anular}");
+    assert!(
+        anular.contains("fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario()"),
+        "{anular}"
+    );
+
+    transicion_entrada(&output, "confirmar", &["taquilla"], false).unwrap();
+    let validar = read(
+        &output,
+        "contextos/entrada/aplicacion/src/confirmar_entrada.rs",
+    );
+    assert!(validar.contains(OWNER_CHECK), "{validar}");
+    assert!(
+        validar.contains("params.actor.tiene_rol(\"taquilla\")"),
+        "{validar}"
+    );
+    assert!(
+        !read(&output, "contextos/entrada/rest/src/confirmar_entrada.rs").contains("requiere_rol"),
+        "the use case checks the role, next to the owner"
+    );
+
+    transicion_entrada(&output, "reembolsar", &["admin"], true).unwrap();
+    let reembolsar = read(
+        &output,
+        "contextos/entrada/aplicacion/src/reembolsar_entrada.rs",
+    );
+    assert!(!reembolsar.contains(OWNER_CHECK), "{reembolsar}");
+    assert!(
+        read(&output, "contextos/entrada/rest/src/reembolsar_entrada.rs")
+            .contains("#[requiere_rol(\"admin\")]")
+    );
+    assert_eq!(entrada(&output).role_only, vec!["reembolsar_entrada"]);
+    let config = puerto_toml::read(&output).unwrap();
+    assert_eq!(
+        crate::generators::consistency::auth_drift(&output, &config),
+        Vec::<String>::new()
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn transicion_solo_rol_needs_a_role_and_an_owner() {
+    let (dir, output) = auth_project("aforo_transition_solo_rol_refused", false);
+    scaffold_entrada(&output, "", &[], &[]).unwrap();
+
+    let err = transicion_entrada(&output, "anular", &["admin"], true).unwrap_err();
+    assert!(err.contains("propietario"), "{err}");
+    scaffold_entrada(&output, "comprador_id", &[], &[]).unwrap();
+    let err = transicion_entrada(&output, "anular", &[], true).unwrap_err();
+    assert!(err.contains("--rol"), "{err}");
+    cleanup(&dir);
+}
+
+#[test]
+fn the_button_of_a_transition_gets_the_entity_and_shows_to_its_owner() {
+    let (dir, output) = auth_project("aforo_transition_button", true);
+    scaffold_entrada(
+        &output,
+        "comprador_id",
+        &["borrar_entrada=admin"],
+        &["borrar_entrada"],
+    )
+    .unwrap();
+    transicion_entrada(&output, "anular", &[], false).unwrap();
+
+    let button = read(
+        &output,
+        "web/src/contextos/entrada/contenedores/anular-entrada.tsx",
+    );
+    assert!(button.contains("entrada,"), "{button}");
+    assert!(
+        button.contains("usuario?.id === entrada.compradorId"),
+        "{button}"
+    );
+    assert!(
+        button.contains(
+            "api.POST(\"/entradas/{id}/anular\", { params: { path: { id: entrada.id } } })"
+        ),
+        "{button}"
+    );
+    let detail = read(
+        &output,
+        "web/src/contextos/entrada/contenedores/detalle-entrada.tsx",
+    );
+    assert!(
+        detail.contains("<BotonAnularEntrada entrada={entrada.datos}"),
+        "{detail}"
+    );
+    // Borrar is solo_rol: only the role shows it.
+    assert!(detail.contains("{puede(\"admin\") && ("), "{detail}");
+    let test = read(
+        &output,
+        "web/src/contextos/entrada/contenedores/anular-entrada.test.tsx",
+    );
+    assert!(test.contains("su propietario"), "{test}");
+    cleanup(&dir);
+}
+
+#[test]
+fn validar_refuses_solo_rol_without_an_owner_or_its_roles() {
+    let entity = |owner: Option<&str>, roles: &[(&str, &str)]| puerto_toml::Entity {
+        name: "Entrada".into(),
+        use_cases: crate::generators::naming::crud_use_cases("entrada"),
+        owner: owner.map(str::to_string),
+        roles: roles
+            .iter()
+            .map(|(uc, r)| (uc.to_string(), vec![r.to_string()]))
+            .collect(),
+        role_only: vec!["actualizar_entrada".into()],
+        ..Default::default()
+    };
+    let errors = crate::validation::validate_entity_access(&entity(
+        None,
+        &[("actualizar_entrada", "admin")],
+    ));
+    assert!(errors.iter().any(|e| e.contains("solo_rol")), "{errors:?}");
+    let errors = crate::validation::validate_entity_access(&entity(Some("comprador_id"), &[]));
+    assert!(errors.iter().any(|e| e.contains("solo_rol")), "{errors:?}");
+    let errors = crate::validation::validate_entity_access(&entity(
+        Some("comprador_id"),
+        &[("actualizar_entrada", "admin")],
+    ));
+    assert_eq!(errors, Vec::<String>::new());
 }

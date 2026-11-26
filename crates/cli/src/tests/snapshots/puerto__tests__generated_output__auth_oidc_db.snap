@@ -835,10 +835,6 @@ impl BorrarPedido for BorrarPedidoImpl {
             .buscar_por_id(params.id)
             .await?
             .ok_or(ErrorPedido::NoEncontrado)?;
-        // Solo su propietario (`propietario` en puerto.toml).
-        if entidad.comprador_id != params.actor.id_usuario {
-            return Err(ErrorPedido::Prohibido);
-        }
         entidad.borrar();
         self.repositorio.guardar(&entidad).await?;
         Ok(())
@@ -852,11 +848,6 @@ mod tests {
         modelo::IdPedido, pruebas::madres::MadrePedido, repositorio::dobles::MockRepositorioPedido,
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
-
-    /// Quien llama en estos tests: el propietario de las filas de la madre (`Uuid::nil()`).
-    fn propietario() -> Principal {
-        Principal::new(Default::default(), "propietario")
-    }
 
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_pedido_cuando_el_id_existe() {
@@ -873,7 +864,7 @@ mod tests {
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarPedido {
-                actor: propietario(),
+                actor: MadrePrincipal::aleatorio(),
                 id: id_entidad,
             })
             .await;
@@ -893,45 +884,13 @@ mod tests {
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarPedido {
-                actor: propietario(),
+                actor: MadrePrincipal::aleatorio(),
                 id: IdPedido::generar(),
             })
             .await;
 
         assert!(resultado.is_err());
         assert_eq!(resultado.unwrap_err().to_string(), "pedido.no_encontrado");
-    }
-
-    #[tokio::test]
-    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
-        // Preparar: la fila es de otro
-        let entidad = MadrePedido::aleatorio();
-        let id_entidad = entidad.id;
-        let mut repositorio_doble = MockRepositorioPedido::new();
-        repositorio_doble
-            .expect_buscar_por_id()
-            .returning(move |_| Ok(Some(entidad.clone())));
-        repositorio_doble
-            .expect_guardar()
-            .times(0)
-            .returning(|_| Ok(()));
-        let caso_de_uso = BorrarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
-
-        // Actuar
-        let resultado = caso_de_uso
-            .ejecutar(ParamsBorrarPedido {
-                actor: MadrePrincipal::aleatorio(),
-                id: id_entidad,
-            })
-            .await;
-
-        // Comprobar
-        assert_eq!(
-            resultado.map(|_| ()).unwrap_err().to_string(),
-            "pedido.prohibido"
-        );
     }
 }
 
@@ -1123,6 +1082,7 @@ pub mod listar_mis_pedidos;
 pub mod listar_pedidos;
 pub mod obtener_pedido;
 pub mod pagar_pedido;
+pub mod reembolsar_pedido;
 
 === contextos/pedido/aplicacion/src/listar_mis_pedidos.rs ===
 use std::sync::Arc;
@@ -1596,6 +1556,10 @@ impl PagarPedido for PagarPedidoImpl {
             .buscar_por_id(params.id)
             .await?
             .ok_or(ErrorPedido::NoEncontrado)?;
+        // Solo su propietario (`propietario` en puerto.toml).
+        if entidad.comprador_id != params.actor.id_usuario {
+            return Err(ErrorPedido::Prohibido);
+        }
         entidad.pagar()?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -1623,9 +1587,14 @@ mod tests {
         repositorio_doble
     }
 
+    /// Quien llama en estos tests: el propietario de las filas de la madre (`Uuid::nil()`).
+    fn propietario() -> Principal {
+        Principal::new(Default::default(), "propietario")
+    }
+
     fn params(id: IdPedido) -> ParamsPagarPedido {
         ParamsPagarPedido {
-            actor: MadrePrincipal::aleatorio(),
+            actor: propietario(),
             id,
         }
     }
@@ -1680,6 +1649,182 @@ mod tests {
         assert_eq!(
             resultado.map(|_| ()).unwrap_err().to_string(),
             "pedido.validacion.no_se_puede_pagar"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
+        // Preparar: la fila es de otro
+        let entidad = MadrePedido::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioPedido::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble
+            .expect_guardar()
+            .times(0)
+            .returning(|_| Ok(()));
+        let caso_de_uso = PagarPedidoImpl {
+            repositorio: Arc::new(repositorio_doble),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsPagarPedido {
+                actor: MadrePrincipal::aleatorio(),
+                id: id_entidad,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "pedido.prohibido"
+        );
+    }
+}
+
+=== contextos/pedido/aplicacion/src/reembolsar_pedido.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::auth::Principal;
+
+use dominio_pedido::{
+    errores::ErrorPedido,
+    modelo::{IdPedido, Pedido},
+    repositorio::RepositorioPedido,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsReembolsarPedido {
+    /// Quien lo pide (ADR-0021). Una regla que depende de él ("solo lo cancela quien lo creó") se
+    /// decide aquí y responde `Prohibido`.
+    pub actor: Principal,
+    pub id: IdPedido,
+}
+
+/// La transición `reembolsar` de Pedido (`puerto generar transicion`): la regla está en
+/// `dominio_pedido::reembolsar`.
+#[async_trait]
+pub trait ReembolsarPedido: Send + Sync {
+    async fn ejecutar(&self, params: ParamsReembolsarPedido) -> Result<Pedido, ErrorPedido>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ReembolsarPedido {}
+
+        #[async_trait]
+        impl ReembolsarPedido for ReembolsarPedido {
+            async fn ejecutar(&self, params: ParamsReembolsarPedido) -> Result<Pedido, ErrorPedido>;
+        }
+    }
+}
+
+pub struct ReembolsarPedidoImpl {
+    pub repositorio: Arc<dyn RepositorioPedido>,
+}
+
+#[async_trait]
+impl ReembolsarPedido for ReembolsarPedidoImpl {
+    #[tracing::instrument(name = "reembolsar_pedido", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsReembolsarPedido) -> Result<Pedido, ErrorPedido> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorPedido::NoEncontrado)?;
+        entidad.reembolsar()?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_pedido::{
+        pruebas::madres::MadrePedido, repositorio::dobles::MockRepositorioPedido,
+    };
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    /// El repositorio que encuentra `encontrado` y guarda `guardados` veces.
+    fn repositorio(encontrado: Option<Pedido>, guardados: usize) -> MockRepositorioPedido {
+        let mut repositorio_doble = MockRepositorioPedido::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble
+            .expect_guardar()
+            .times(guardados)
+            .returning(|_| Ok(()));
+        repositorio_doble
+    }
+
+    fn params(id: IdPedido) -> ParamsReembolsarPedido {
+        ParamsReembolsarPedido {
+            actor: MadrePrincipal::aleatorio(),
+            id,
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_reembolsar_pedido_cuando_existe() {
+        // Preparar
+        let entidad = MadrePedido::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = ReembolsarPedidoImpl {
+            repositorio: Arc::new(repositorio(Some(entidad), 1)),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_pedido_no_existe() {
+        // Preparar
+        let caso_de_uso = ReembolsarPedidoImpl {
+            repositorio: Arc::new(repositorio(None, 0)),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(IdPedido::generar())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "pedido.no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "escribe la regla"]
+    async fn deberia_rechazar_sin_guardar_nada_cuando_pedido_no_se_puede_reembolsar() {
+        // Preparar: pedido que la regla rechaza (`MadrePedido::new().con_…(…).construir()`)
+        let entidad = MadrePedido::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = ReembolsarPedidoImpl {
+            repositorio: Arc::new(repositorio(Some(entidad), 0)),
+        };
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "pedido.validacion.no_se_puede_reembolsar"
         );
     }
 }
@@ -1768,6 +1913,7 @@ mod tests {
 pub mod errores;
 pub mod modelo;
 pub mod pagar;
+pub mod reembolsar;
 pub mod repositorio;
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -2000,6 +2146,57 @@ impl MadrePedido {
 impl Default for MadrePedido {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+=== contextos/pedido/dominio/src/reembolsar.rs ===
+use crate::errores::ErrorPedido;
+use crate::modelo::Pedido;
+
+/// La transición `reembolsar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
+/// no cambia. La regla y el cambio son tuyos.
+impl Pedido {
+    pub fn reembolsar(&mut self) -> Result<(), ErrorPedido> {
+        // La regla: cuándo no se puede reembolsar. La API responde 422 con este código:
+        // if <no se puede> {
+        //     return Err(ErrorPedido::Validacion("no_se_puede_reembolsar".into()));
+        // }
+        // El cambio: los campos que pasan a otro valor (p. ej. un estado).
+        self.actualizado_en = chrono::Utc::now();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::pruebas::madres::MadrePedido;
+
+    #[test]
+    fn deberia_reembolsar_pedido_cuando_se_puede() {
+        // Preparar
+        let mut entidad = MadrePedido::aleatorio();
+
+        // Actuar
+        let resultado = entidad.reembolsar();
+
+        // Comprobar
+        assert!(resultado.is_ok(), "reembolsar falló: {resultado:?}");
+    }
+
+    #[test]
+    #[ignore = "escribe la regla"]
+    fn deberia_rechazar_reembolsar_pedido_cuando_no_se_puede() {
+        // Preparar: pedido que la regla rechaza (`MadrePedido::new().con_…(…).construir()`)
+        let mut entidad = MadrePedido::aleatorio();
+
+        // Actuar
+        let resultado = entidad.reembolsar();
+
+        // Comprobar
+        match resultado {
+            Err(e) => assert_eq!(e.to_string(), "pedido.validacion.no_se_puede_reembolsar"),
+            Ok(_) => panic!("reembolsar debería rechazarlo"),
+        }
     }
 }
 
@@ -2576,6 +2773,7 @@ mod tests {
 pub mod dto;
 pub mod errores;
 pub mod pagar_pedido;
+pub mod reembolsar_pedido;
 pub mod respuestas;
 pub mod rutas;
 
@@ -2777,6 +2975,232 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+}
+
+=== contextos/pedido/rest/src/reembolsar_pedido.rs ===
+// La variante de éxito lleva el DTO entero (ver `respuestas.rs`).
+#![allow(clippy::large_enum_variant)]
+
+use std::sync::Arc;
+
+use aplicacion_pedido::reembolsar_pedido::{ParamsReembolsarPedido, ReembolsarPedido};
+use dominio_pedido::modelo::IdPedido;
+use poem::http::StatusCode;
+use poem_openapi::{ApiResponse, OpenApi, Tags, param::Path, payload::Json};
+use puerto_web::RespuestaError;
+use puerto_web::auth::BearerAuth;
+use puerto_web::requiere_rol;
+use uuid::Uuid;
+
+use crate::dto::DtoPedido;
+use crate::errores::a_respuesta_error;
+
+/// La misma etiqueta que `rutas.rs`: poem-openapi junta las dos por su nombre.
+#[derive(Tags)]
+enum ApiTags {
+    Pedido,
+}
+
+/// La ruta de la transición `reembolsar` (`puerto generar transicion`). Va en su propio `Api` para
+/// que `rutas.rs` no cambie; `generado/bootstrap.rs` la monta junto a `ApiPedido`.
+pub struct ApiReembolsarPedido {
+    pub reembolsar_pedido: Arc<dyn ReembolsarPedido>,
+}
+
+#[OpenApi]
+impl ApiReembolsarPedido {
+    /// Reembolsar: Pedido
+    #[oai(
+        path = "/pedidos/:id/reembolsar",
+        method = "post",
+        tag = "ApiTags::Pedido"
+    )]
+    #[requiere_rol("admin")]
+    async fn reembolsar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaReembolsarPedido {
+        match self
+            .reembolsar_pedido
+            .ejecutar(ParamsReembolsarPedido {
+                actor: auth.0,
+                id: IdPedido::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(entidad) => RespuestaReembolsarPedido::Ok(Json(DtoPedido::from_dominio(&entidad))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaReembolsarPedido::from_status(status, error)
+            }
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaReembolsarPedido {
+    #[oai(status = 200)]
+    Ok(Json<DtoPedido>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaReembolsarPedido {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_pedido::reembolsar_pedido::dobles::MockReembolsarPedido;
+    use dominio_pedido::errores::ErrorPedido;
+    use dominio_pedido::pruebas::madres::MadrePedido;
+    use poem::{EndpointExt, Route, test::TestClient};
+    use poem_openapi::OpenApiService;
+    use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};
+    use puerto_nucleo::auth::{Autenticador, ErrorAuth};
+
+    use super::*;
+
+    /// Acepta `llamante` (con los roles de la ruta) y `nadie` (sin roles).
+    fn autenticador() -> Arc<dyn Autenticador> {
+        let mut doble = MockAutenticador::new();
+        doble.expect_autenticar().returning(|token| match token {
+            "llamante" => Ok(MadrePrincipal::new().con_roles(["admin"]).construir()),
+            "nadie" => Ok(MadrePrincipal::aleatorio()),
+            _ => Err(ErrorAuth::Invalido),
+        });
+        Arc::new(doble)
+    }
+
+    /// La ruta sobre `caso_de_uso`; `autorizacion`, la cabecera de cada petición (`None`: ninguna).
+    fn cliente(
+        caso_de_uso: MockReembolsarPedido,
+        autorizacion: Option<&str>,
+    ) -> TestClient<impl poem::Endpoint> {
+        let api = ApiReembolsarPedido {
+            reembolsar_pedido: Arc::new(caso_de_uso),
+        };
+        let cliente = TestClient::new(
+            Route::new()
+                .nest("/", OpenApiService::new(api, "test", "1.0"))
+                .data(autenticador()),
+        );
+        match autorizacion {
+            Some(valor) => cliente.default_header("Authorization", valor),
+            None => cliente,
+        }
+    }
+
+    fn ruta() -> String {
+        format!("/pedidos/{}/reembolsar", Uuid::new_v4())
+    }
+
+    /// El caso de uso, respondiendo `resultado`.
+    fn caso_de_uso(resultado: Result<(), ErrorPedido>) -> MockReembolsarPedido {
+        let mut doble = MockReembolsarPedido::new();
+        doble
+            .expect_ejecutar()
+            .return_once(move |_| resultado.map(|()| MadrePedido::aleatorio()));
+        doble
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_puede_reembolsar_pedido() {
+        // Preparar
+        let cliente = cliente(caso_de_uso(Ok(())), Some("Bearer llamante"));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_pedido_no_existe() {
+        // Preparar
+        let cliente = cliente(
+            caso_de_uso(Err(ErrorPedido::NoEncontrado)),
+            Some("Bearer llamante"),
+        );
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_pedido_no_se_puede_reembolsar() {
+        // Preparar
+        let rechazo = ErrorPedido::Validacion("no_se_puede_reembolsar".into());
+        let cliente = cliente(caso_de_uso(Err(rechazo)), Some("Bearer llamante"));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("pedido.validacion.no_se_puede_reembolsar");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_pide_reembolsar_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let cliente = cliente(MockReembolsarPedido::new(), None);
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_403_cuando_se_pide_reembolsar_sin_el_rol() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let cliente = cliente(MockReembolsarPedido::new(), Some("Bearer nadie"));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::FORBIDDEN);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("auth.prohibido");
     }
 }
 
@@ -3107,6 +3531,7 @@ impl ApiPedido {
 
     /// Borra: Pedido
     #[oai(path = "/pedidos/:id", method = "delete", tag = "ApiTags::Pedido")]
+    #[requiere_rol("admin")]
     async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarPedido {
         match self
             .borrar_pedido
@@ -3539,6 +3964,29 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_403_cuando_se_borra_sin_el_rol() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles
+            .cliente_con(Some("Bearer nadie"))
+            .delete(ruta_elemento())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::FORBIDDEN);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("auth.prohibido");
     }
 }
 
@@ -8237,6 +8685,7 @@ use poem::EndpointExt;
 use poem_openapi::OpenApiService;
 use puerto_nucleo::auth::Autenticador;
 use rest_pedido::pagar_pedido::ApiPagarPedido;
+use rest_pedido::reembolsar_pedido::ApiReembolsarPedido;
 use rest_pedido::rutas::ApiPedido;
 use rest_producto::retirar_producto::ApiRetirarProducto;
 use rest_producto::rutas::ApiProducto;
@@ -8300,6 +8749,9 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     let api_pagar_pedido = ApiPagarPedido {
         pagar_pedido: casos_pedido.pagar_pedido,
     };
+    let api_reembolsar_pedido = ApiReembolsarPedido {
+        reembolsar_pedido: casos_pedido.reembolsar_pedido,
+    };
 
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
@@ -8310,7 +8762,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     Ok(crate::app::configurar(puerto_web::rutas(
         servicio_openapi((
             (api_producto, api_retirar_producto),
-            (api_pedido, api_pagar_pedido),
+            (api_pedido, api_pagar_pedido, api_reembolsar_pedido),
             (api_me, api_usuario),
         )),
         &config,
@@ -8410,6 +8862,7 @@ pub mod pedido {
     use aplicacion_pedido::listar_pedidos::ListarPedidos;
     use aplicacion_pedido::obtener_pedido::ObtenerPedido;
     use aplicacion_pedido::pagar_pedido::PagarPedido;
+    use aplicacion_pedido::reembolsar_pedido::ReembolsarPedido;
     use dominio_pedido::repositorio::RepositorioPedido;
     use infra_pedido::repositorio::RepositorioPedidoPostgres;
 
@@ -8432,6 +8885,7 @@ pub mod pedido {
         pub listar_mis_pedidos: Arc<dyn ListarMisPedidos>,
         pub close_pedido: Arc<dyn ClosePedido>,
         pub pagar_pedido: Arc<dyn PagarPedido>,
+        pub reembolsar_pedido: Arc<dyn ReembolsarPedido>,
     }
 
     pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
@@ -8448,6 +8902,7 @@ pub mod pedido {
             listar_mis_pedidos: casos::listar_mis_pedidos(&dependencias),
             close_pedido: casos::close_pedido(&dependencias),
             pagar_pedido: casos::pagar_pedido(&dependencias),
+            reembolsar_pedido: casos::reembolsar_pedido(&dependencias),
         }
     }
 }
@@ -8523,6 +8978,14 @@ pub fn close_pedido(dependencias: &Dependencias) -> Arc<dyn aplicacion::close_pe
 
 pub fn pagar_pedido(dependencias: &Dependencias) -> Arc<dyn aplicacion::pagar_pedido::PagarPedido> {
     Arc::new(aplicacion::pagar_pedido::PagarPedidoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn reembolsar_pedido(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::reembolsar_pedido::ReembolsarPedido> {
+    Arc::new(aplicacion::reembolsar_pedido::ReembolsarPedidoImpl {
         repositorio: Arc::clone(&dependencias.repositorio),
     })
 }
@@ -8673,15 +9136,25 @@ casos_de_uso = [
     "listar_mis_pedidos",
     "close_pedido",
     "pagar_pedido",
+    "reembolsar_pedido",
 ]
 db = true
-transiciones = ["pagar"]
+transiciones = [
+    "pagar",
+    "reembolsar",
+]
 internos = ["close_pedido"]
 propietario = "comprador_id"
+solo_rol = [
+    "borrar_pedido",
+    "reembolsar_pedido",
+]
 
 [entidad.roles]
+borrar_pedido = ["admin"]
 listar_pedidos = ["admin"]
 obtener_pedido = ["admin"]
+reembolsar_pedido = ["admin"]
 
 [[entidad.campos]]
 nombre = "total"

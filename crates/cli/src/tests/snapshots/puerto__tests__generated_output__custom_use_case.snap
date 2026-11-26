@@ -3278,7 +3278,7 @@ describe("BotonArchivarProducto", () => {
     const alTerminar = mock(() => {});
     const pantalla = (
       <div className="card-actions">
-        <BotonArchivarProducto id={sembrado.id} alTerminar={alTerminar} />
+        <BotonArchivarProducto producto={sembrado} alTerminar={alTerminar} />
       </div>
     );
     renderizarPantalla(pantalla, { api });
@@ -3300,7 +3300,7 @@ describe("BotonArchivarProducto", () => {
     const alTerminar = mock(() => {});
     const pantalla = (
       <div className="card-actions">
-        <BotonArchivarProducto id={sembrado.id} alTerminar={alTerminar} />
+        <BotonArchivarProducto producto={sembrado} alTerminar={alTerminar} />
       </div>
     );
     renderizarPantalla(pantalla, { api });
@@ -3318,17 +3318,26 @@ describe("BotonArchivarProducto", () => {
 
 === web/src/contextos/producto/contenedores/archivar-producto.tsx ===
 import { useState } from "react";
+import type { Esquemas } from "../../../api/cliente";
 import { desenvolver } from "../../../api/http";
 import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useDependencias } from "../../../dependencias";
 import { aProblema } from "../mensajes";
 
+type Producto = Esquemas["DtoProducto"];
+
 /**
- * «Archivar producto», tras confirmarlo; si la API lo rechaza, el diálogo se queda abierto y dice
- * por qué. `alTerminar`, cuando se hizo.
+ * «Archivar producto» de `producto`, tras confirmarlo; si la API lo rechaza, el diálogo se queda
+ * abierto y dice por qué. `alTerminar`, cuando se hizo.
  */
-export function BotonArchivarProducto({ id, alTerminar }: { id: string; alTerminar: () => void }) {
+export function BotonArchivarProducto({
+  producto,
+  alTerminar,
+}: {
+  producto: Producto;
+  alTerminar: () => void;
+}) {
   const { api } = useDependencias();
   const [confirmando, setConfirmando] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
@@ -3336,7 +3345,9 @@ export function BotonArchivarProducto({ id, alTerminar }: { id: string; alTermin
   const confirmar = async () => {
     setFallo(null);
     try {
-      await desenvolver(api.POST("/productos/{id}/archivar", { params: { path: { id } } }));
+      await desenvolver(
+        api.POST("/productos/{id}/archivar", { params: { path: { id: producto.id } } }),
+      );
       setConfirmando(false);
       alTerminar();
     } catch (error) {
@@ -3465,7 +3476,7 @@ export function ContenedorDetalleProducto({ id }: { id: string }) {
           <div className="card-body">
             <VistaDetalleProducto producto={producto.datos} />
             <div className="card-actions justify-end">
-              <BotonArchivarProducto id={id} alTerminar={producto.recargar} />
+              <BotonArchivarProducto producto={producto.datos} alTerminar={producto.recargar} />
               <Link href={`/productos/${id}/editar`} className="btn">
                 Editar
               </Link>

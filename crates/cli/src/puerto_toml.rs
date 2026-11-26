@@ -123,7 +123,7 @@ impl Project {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
 pub struct Entity {
     /// PascalCase entity name, e.g. "Product"
     #[serde(rename = "nombre")]
@@ -177,6 +177,11 @@ pub struct Entity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "propietario")]
     pub owner: Option<String>,
+    /// Use cases of an owned entity that only their roles reach (28.2, `--solo-rol`): the owner
+    /// does not pass, the route keeps its `#[requiere_rol]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "solo_rol")]
+    pub role_only: Vec<String>,
 }
 
 impl Entity {

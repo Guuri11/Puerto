@@ -50,7 +50,7 @@ fn transicion(
     roles: &[&str],
 ) -> Result<(), String> {
     let roles: Vec<String> = roles.iter().map(|r| r.to_string()).collect();
-    scaffold::run_generate_transition("Producto", verb, event, &roles, false, output)
+    scaffold::run_generate_transition("Producto", verb, event, &roles, false, false, output)
         .map_err(|e| e.to_string())
 }
 
@@ -290,10 +290,11 @@ fn transition_refuses_what_it_cannot_write_before_writing_anything() {
             "{verb}: puerto.toml untouched"
         );
     }
-    let saludo = scaffold::run_generate_transition("Saludo", "archivar", None, &[], false, &output);
+    let saludo =
+        scaffold::run_generate_transition("Saludo", "archivar", None, &[], false, false, &output);
     assert!(saludo.unwrap_err().to_string().contains("CRUD"));
     let undeclared =
-        scaffold::run_generate_transition("Nada", "archivar", None, &[], false, &output);
+        scaffold::run_generate_transition("Nada", "archivar", None, &[], false, false, &output);
     assert!(undeclared.unwrap_err().to_string().contains("puerto.toml"));
     assert!(
         !output
@@ -414,7 +415,7 @@ fn transition_in_a_web_project_writes_its_button_and_puts_it_in_the_detail() {
 
     let button = read(&output, BUTTON);
     assert!(
-        button.contains("export function BotonArchivarProducto({ id, alTerminar }"),
+        button.contains("export function BotonArchivarProducto({\n  producto,\n  alTerminar,\n}"),
         "{button}"
     );
     assert!(button.contains("api.POST(\"/productos/{id}/archivar\""));
@@ -437,7 +438,7 @@ fn transition_in_a_web_project_writes_its_button_and_puts_it_in_the_detail() {
     );
     assert!(
         detail.contains(
-            "<div className=\"card-actions justify-end\">\n              <BotonArchivarProducto id={id} alTerminar={producto.recargar} />\n"
+            "<div className=\"card-actions justify-end\">\n              <BotonArchivarProducto producto={producto.datos} alTerminar={producto.recargar} />\n"
         ),
         "{detail}"
     );
@@ -471,7 +472,8 @@ fn transition_button_of_an_auth_project_hides_from_who_cannot_use_it() {
     scaffold_producto(&output);
 
     transicion(&output, "archivar", None, &["admin"]).unwrap();
-    scaffold::run_generate_transition("Producto", "destacar", None, &[], false, &output).unwrap();
+    scaffold::run_generate_transition("Producto", "destacar", None, &[], false, false, &output)
+        .unwrap();
 
     let with_role = read(&output, BUTTON);
     assert!(
@@ -557,7 +559,8 @@ fn internal_transition_has_no_route_no_button_and_no_caller() {
     );
     scaffold_producto(&output);
 
-    scaffold::run_generate_transition("Producto", "agotar", None, &[], true, &output).unwrap();
+    scaffold::run_generate_transition("Producto", "agotar", None, &[], true, false, &output)
+        .unwrap();
 
     assert!(
         output
@@ -592,9 +595,10 @@ fn internal_transition_has_no_route_no_button_and_no_caller() {
     assert!(!read(&output, DETAIL).contains("BotonAgotarProducto"));
 
     let roles = ["admin".to_string()];
-    let err = scaffold::run_generate_transition("Producto", "cerrar", None, &roles, true, &output)
-        .unwrap_err()
-        .to_string();
+    let err =
+        scaffold::run_generate_transition("Producto", "cerrar", None, &roles, true, false, &output)
+            .unwrap_err()
+            .to_string();
     assert!(err.contains("--interno"), "{err}");
     cleanup(&dir);
 }

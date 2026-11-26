@@ -30,12 +30,14 @@ pub(super) struct Scenario<'a> {
     pub(super) entities: &'a [(&'a str, &'a [&'a str])],
     /// Auth projects: `(PascalName, --public use cases, --role use_case=role)` of a scaffold.
     pub(super) access: &'a [Access<'a>],
+    /// Auth projects: `(PascalName, --solo-rol use cases)` of a scaffold (28.2).
+    pub(super) role_only: &'a [(&'a str, &'a [&'a str])],
     /// `(PascalName, --unico groups, --orden keys, --privado fields)` of a scaffold (Phase 20.7–20.9).
     pub(super) shapes: &'a [Shape<'a>],
     /// Custom use cases added after scaffolding: `(PascalEntity, snake_action)`.
     pub(super) use_cases: &'a [(&'a str, &'a str)],
     /// Transitions added after the custom use cases (`puerto generar transicion`): `(PascalEntity,
-    /// verb, --evento, --rol, --interno)`.
+    /// verb, --evento, --rol, --interno, --solo-rol)`.
     pub(super) transitions: &'a [Transition<'a>],
     /// Internal use cases (`puerto generar caso-de-uso --interno`, 27.13): `(PascalEntity, action)`.
     pub(super) internal_use_cases: &'a [(&'a str, &'a str)],
@@ -65,7 +67,7 @@ pub(super) type Shape<'a> = (
     Option<&'a str>,
 );
 
-pub(super) type Transition<'a> = (&'a str, &'a str, Option<&'a str>, &'a [&'a str], bool);
+pub(super) type Transition<'a> = (&'a str, &'a str, Option<&'a str>, &'a [&'a str], bool, bool);
 
 pub(super) type Mail<'a> = (&'a str, &'a [&'a str], &'a [&'a str], Option<&'a str>);
 
@@ -89,6 +91,7 @@ pub(super) const NO_DEMO: Scenario = Scenario {
     consumers: &[],
     entities: &[("Persona", &["name:String"])],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -110,6 +113,7 @@ pub(super) const NO_WEB: Scenario = Scenario {
     consumers: &[],
     entities: &[],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -144,6 +148,7 @@ pub(super) const PRIMITIVES: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -165,6 +170,7 @@ pub(super) const UUID_VO: Scenario = Scenario {
     consumers: &[],
     entities: &[("Reserva", &["reference:String", "tenant_id:TenantId:Uuid"])],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -195,6 +201,7 @@ pub(super) const OPT_VEC_PRIM: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -219,6 +226,7 @@ pub(super) const PLAIN_VO: Scenario = Scenario {
         &["name:Name:String", "sku:Sku:String!", "weight:Weight:i64"],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -247,6 +255,7 @@ pub(super) const OPT_VEC_VO: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -274,6 +283,7 @@ pub(super) const ENUM_VO: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -316,6 +326,7 @@ pub(super) const SHARED_VO: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -340,6 +351,7 @@ pub(super) const MULTI_ENTITY: Scenario = Scenario {
         ("Categoria", &["name:Name:String"]),
     ],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -386,6 +398,7 @@ pub(super) const VO_KITCHEN_SINK: Scenario = Scenario {
         &["sku"],
         None,
     )],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -407,6 +420,7 @@ pub(super) const ENUM_ONLY: Scenario = Scenario {
     consumers: &[],
     entities: &[("Billete", &["state:State:enum:Open/Closed"])],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -423,12 +437,13 @@ pub(super) const CUSTOM_USE_CASE: Scenario = Scenario {
     shared_vos: &[],
     mails: &[],
     use_cases: &[("Producto", "archive_producto")],
-    transitions: &[("Producto", "archivar", None, &[], false)],
+    transitions: &[("Producto", "archivar", None, &[], false, false)],
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
     entities: &[("Producto", &["title:String", "price:i64"])],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -462,6 +477,7 @@ pub(super) const WEB_CRUD: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -503,6 +519,7 @@ pub(super) const WEB_EVERY_TYPE: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -561,6 +578,7 @@ pub(super) const REFERENCES: Scenario = Scenario {
     consumers: &[],
     entities: REFERENCE_ENTITIES,
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -680,6 +698,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
         &["sku"],
         None,
     )],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -725,6 +744,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
         ],
     )],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -743,8 +763,9 @@ pub(super) const AUTH_OIDC_EVENTS: Scenario = Scenario {
             Some("producto_cancelado"),
             &["admin"],
             false,
+            false,
         ),
-        ("Producto", "agotar", None, &[], true),
+        ("Producto", "agotar", None, &[], true, false),
     ],
     access: &[(
         "Producto",
@@ -849,6 +870,7 @@ pub(super) const MAIL: Scenario = Scenario {
     consumers: &[],
     entities: &[],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -870,8 +892,17 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     use_cases: &[("Producto", "publish_producto")],
     // 27.12: a transition that needs two roles, and one any caller with a session can make.
     transitions: &[
-        ("Producto", "retirar", None, &["admin", "owner"], false),
-        ("Pedido", "pagar", None, &[], false),
+        (
+            "Producto",
+            "retirar",
+            None,
+            &["admin", "owner"],
+            false,
+            false,
+        ),
+        // 28.2: Pedido is owned, so its buyer pays it; only `admin` refunds it.
+        ("Pedido", "pagar", None, &[], false, false),
+        ("Pedido", "reembolsar", None, &["admin"], false, true),
     ],
     entity_events: &[],
     // 27.13: a use case only the backend calls — no caller, no field in ApiPedido.
@@ -905,9 +936,15 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
         (
             "Pedido",
             &[],
-            &["listar_pedidos=admin", "obtener_pedido=admin"],
+            &[
+                "listar_pedidos=admin",
+                "obtener_pedido=admin",
+                "borrar_pedido=admin",
+            ],
         ),
     ],
+    // 28.2: its buyer does not delete it, only `admin` does.
+    role_only: &[("Pedido", &["borrar_pedido"])],
     // 27.18: a Pedido is its buyer's — or admin's, the role of its detail.
     shapes: &[("Pedido", &[], &[], &[], &[], &[], Some("comprador_id"))],
     portada: None,
@@ -971,6 +1008,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         &[],
         None,
     )],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };
@@ -1011,6 +1049,7 @@ pub(super) const AUTH_LOCAL: Scenario = Scenario {
 /// lints and passes the template's tests. Without a database: it runs in `make test/full`.
 pub(super) const WEB_BLOCKS: Scenario = Scenario {
     name: "web_blocks",
+    role_only: &[],
     portada: Some("/panel"),
     blocks: &[
         "acceso/centrado",
@@ -1030,6 +1069,7 @@ pub(super) const WEB_BLOCKS: Scenario = Scenario {
 /// going back to the app. Needs Postgres (`make test/db`).
 pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
     name: "web_blocks_local",
+    role_only: &[],
     portada: Some("/panel"),
     blocks: &["acceso/centrado", "portada/producto"],
     ..AUTH_LOCAL
@@ -1038,6 +1078,7 @@ pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
 /// The blocks without auth (the top frame without the user's menu), and the app under `/app`.
 pub(super) const WEB_BLOCKS_PLAIN: Scenario = Scenario {
     name: "web_blocks_plain",
+    role_only: &[],
     portada: Some("/app"),
     blocks: &[
         "marco/superior",
@@ -1116,7 +1157,15 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
             .map(|(_, public, roles)| {
                 let strings =
                     |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
-                scaffold::ScaffoldAccess::from_args(&strings(public), &strings(roles)).unwrap()
+                let role_only = scenario
+                    .role_only
+                    .iter()
+                    .find(|(name, _)| name == entity)
+                    .map(|(_, ucs)| strings(ucs))
+                    .unwrap_or_default();
+                scaffold::ScaffoldAccess::from_args(&strings(public), &strings(roles))
+                    .unwrap()
+                    .with_role_only(&role_only)
             })
             .unwrap_or_default();
         let shape = scenario
@@ -1157,9 +1206,12 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
         format();
     }
 
-    for (entity, verb, event, roles, internal) in scenario.transitions {
+    for (entity, verb, event, roles, internal, role_only) in scenario.transitions {
         let roles: Vec<String> = roles.iter().map(|r| r.to_string()).collect();
-        scaffold::run_generate_transition(entity, verb, *event, &roles, *internal, output).unwrap();
+        scaffold::run_generate_transition(
+            entity, verb, *event, &roles, *internal, *role_only, output,
+        )
+        .unwrap();
         format();
     }
 
@@ -1763,6 +1815,7 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     consumers: &[],
     entities: &[("Articulo", &["titulo:String", "precio:i64"])],
     shapes: &[],
+    role_only: &[],
     portada: None,
     blocks: &[],
 };

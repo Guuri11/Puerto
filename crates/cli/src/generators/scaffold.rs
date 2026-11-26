@@ -93,6 +93,8 @@ pub fn write_entity(
 pub struct ScaffoldAccess {
     pub public: Vec<String>,
     pub roles: std::collections::BTreeMap<String, Vec<String>>,
+    /// `--solo-rol` (28.2): the use cases of an owned entity only their roles reach.
+    pub role_only: Vec<String>,
 }
 
 impl ScaffoldAccess {
@@ -117,8 +119,14 @@ impl ScaffoldAccess {
         Ok(access)
     }
 
+    /// `--solo-rol actualizar_entrada,…` (28.2) as the CLI got it.
+    pub fn with_role_only(mut self, role_only: &[String]) -> Self {
+        self.role_only = role_only.iter().map(|uc| uc.trim().to_string()).collect();
+        self
+    }
+
     fn is_empty(&self) -> bool {
-        self.public.is_empty() && self.roles.is_empty()
+        self.public.is_empty() && self.roles.is_empty() && self.role_only.is_empty()
     }
 }
 
@@ -325,34 +333,59 @@ fn record_access(
     if !config.project.has_auth() {
         if !access.is_empty() {
             return Err(
-                "--publico y --rol necesitan un proyecto con auth (`puerto nuevo --auth oidc`)"
+                "--publico, --rol y --solo-rol necesitan un proyecto con auth (`puerto nuevo \
+                 --auth oidc`)"
                     .into(),
             );
         }
         return Ok(());
     }
     let snake = pascal_to_snake(pascal);
+    let crud = crud_use_cases(&snake);
+    let block = config.entity.iter().find(|e| e.name == pascal);
+    // What the flags say of the CRUD use cases, next to what the block says of the rest (its
+    // transitions'), which a scaffold does not write.
+    let kept = |uc: &String| !crud.contains(uc);
+    let mut roles = access.roles.clone();
+    let mut role_only = access.role_only.clone();
+    if let Some(block) = block {
+        for (uc, r) in block.roles.iter().filter(|(uc, _)| kept(uc)) {
+            roles.entry(uc.clone()).or_insert_with(|| r.clone());
+        }
+        role_only.extend(block.role_only.iter().filter(|uc| kept(uc)).cloned());
+    }
     let checked = crate::puerto_toml::Entity {
         name: pascal.to_string(),
-        use_cases: crud_use_cases(&snake),
+        use_cases: block.map_or_else(|| crud.clone(), |b| b.use_cases.clone()),
         public: access.public.clone(),
-        roles: access.roles.clone(),
+        roles,
+        role_only,
+        owner: fields.iter().find(|f| f.owner).map(|f| f.name.clone()),
+        transitions: block.map(|b| b.transitions.clone()).unwrap_or_default(),
+        internal: block.map(|b| b.internal.clone()).unwrap_or_default(),
         ..Default::default()
     };
+    // A re-scaffold: the routes are rewritten as the block already says.
+    if block.is_some() && access.is_empty() {
+        return Ok(());
+    }
     let errors = crate::validation::validate_entity_access(&checked);
     if !errors.is_empty() {
         return Err(format!("{pascal}: {}", errors.join("\n  ")).into());
     }
     match config.entity.iter_mut().find(|e| e.name == pascal) {
-        // A re-scaffold: the routes are rewritten as the block already says.
-        Some(_) if access.is_empty() => return Ok(()),
         Some(entity) => {
             entity.public = checked.public;
             entity.roles = checked.roles;
+            entity.role_only = checked.role_only;
         }
         None => config.entity.push(crate::puerto_toml::Entity {
             db,
             fields: fields.to_vec(),
+            use_cases: crud,
+            transitions: vec![],
+            internal: vec![],
+            owner: None,
             ..checked
         }),
     }

@@ -336,9 +336,7 @@ pub fn auth_drift(base: &Path, config: &PuertoConfig) -> Vec<String> {
             }
             // 27.18: an owned entity's use case checks these roles itself, next to the owner.
             let in_use_case = entity.owner.is_some()
-                && ["get", "update", "delete"]
-                    .iter()
-                    .any(|action| crate::generators::naming::crud_use_case(action, &snake) == *uc);
+                && crate::generators::auth::owner_checked_use_cases(entity).contains(uc);
             for role in entity
                 .roles
                 .get(uc)

@@ -14,12 +14,14 @@ use crate::generators::naming::{
 use crate::generators::render::render;
 
 /// `internal` (27.13, `--interno`): no route, no button, no caller — the worker calls it.
+/// `role_only` (28.2, `--solo-rol`): on an owned entity, only `roles` reach it, not the owner.
 pub fn run_generate_transition(
     entity: &str,
     verb: &str,
     event: Option<&str>,
     roles: &[String],
     internal: bool,
+    role_only: bool,
     base: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut config = crate::puerto_toml::read(base)?;
@@ -79,6 +81,16 @@ pub fn run_generate_transition(
     for role in roles {
         crate::validation::validate_role_name(role)?;
     }
+    if role_only && roles.is_empty() {
+        return Err("--solo-rol necesita --rol: sin rol, nadie podría hacerla".into());
+    }
+    if role_only && declared.owner.is_none() {
+        return Err(format!(
+            "--solo-rol: {pascal} no tiene propietario (--propietario); sin él, una transición con \
+             --rol ya solo la hace quien lo tiene"
+        )
+        .into());
+    }
 
     // Everything checked: the manifest first, so the wiring regenerated below sees the use case.
     let entry = config
@@ -97,7 +109,18 @@ pub fn run_generate_transition(
     if internal {
         entry.internal.push(uc.clone());
     }
+    if role_only {
+        entry.role_only.push(uc.clone());
+    }
     crate::puerto_toml::write(base, &config)?;
+    let access = crate::generators::auth::Access::in_config(&config, &pascal);
+    // 28.2: on an owned entity its owner passes too, unless it is `solo_rol`.
+    let owner = config
+        .entity
+        .iter()
+        .find(|e| e.name == pascal)
+        .and_then(|e| e.owner.clone())
+        .filter(|_| access.checks_owner(&uc));
 
     let event_type = event.map_or_else(|| format!("{snake}_actualizado"), str::to_string);
     let mut ctx = entity_ctx(&pascal, &snake);
@@ -117,7 +140,9 @@ pub fn run_generate_transition(
     let auth = config.project.has_auth() && !internal;
     ctx.insert("actor", &auth);
     ctx.insert("protected", &auth);
-    ctx.insert("roles", roles);
+    ctx.insert("roles", &access.route_roles(&uc));
+    ctx.insert("owner", &owner.unwrap_or_default());
+    ctx.insert("owner_roles", roles);
     ctx.insert("internal", &internal);
 
     let mut files = vec![

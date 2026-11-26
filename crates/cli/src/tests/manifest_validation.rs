@@ -714,7 +714,7 @@ publicos = ["listar_productos"]
     assert!(
         result
             .unwrap_err()
-            .contains("declara publicos o roles, pero proyecto.auth no está puesto")
+            .contains("declara publicos, roles o solo_rol, pero proyecto.auth no está puesto")
     );
 }
 

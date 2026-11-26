@@ -1235,6 +1235,36 @@ pub fn validate_entity_access(entity: &crate::puerto_toml::Entity) -> Vec<String
             ));
         }
     }
+    // 28.2: what only the role reaches is something the owner would reach otherwise.
+    let owner_checked =
+        crate::generators::auth::owner_checked_use_cases(&crate::puerto_toml::Entity {
+            role_only: vec![],
+            ..entity.clone()
+        });
+    for (i, uc) in entity.role_only.iter().enumerate() {
+        if entity.owner.is_none() {
+            errors.push(format!(
+                "solo_rol: '{uc}': la entidad no tiene propietario (--propietario); sin él, una \
+                 ruta con rol ya solo deja pasar a quien lo tiene"
+            ));
+            continue;
+        }
+        if !owner_checked.contains(uc) {
+            errors.push(format!(
+                "solo_rol: '{uc}' no es obtener, actualizar, borrar ni una transición con ruta: \
+                 solo en ellos pasa el propietario"
+            ));
+        }
+        if entity.roles.get(uc).is_none_or(|roles| roles.is_empty()) {
+            errors.push(format!(
+                "solo_rol: '{uc}' no exige ningún rol en roles: nadie podría llamarlo. Dale uno \
+                 con --rol {uc}=<rol>"
+            ));
+        }
+        if entity.role_only[..i].contains(uc) {
+            errors.push(format!("solo_rol: '{uc}' está dos veces"));
+        }
+    }
     errors
 }
 

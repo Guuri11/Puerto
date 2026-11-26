@@ -8549,7 +8549,7 @@ describe("BotonCancelarProducto", () => {
     const alTerminar = mock(() => {});
     const pantalla = (
       <div className="card-actions">
-        <BotonCancelarProducto id={sembrado.id} alTerminar={alTerminar} />
+        <BotonCancelarProducto producto={sembrado} alTerminar={alTerminar} />
       </div>
     );
     renderizarPantalla(pantalla, { api });
@@ -8571,7 +8571,7 @@ describe("BotonCancelarProducto", () => {
     const alTerminar = mock(() => {});
     const pantalla = (
       <div className="card-actions">
-        <BotonCancelarProducto id={sembrado.id} alTerminar={alTerminar} />
+        <BotonCancelarProducto producto={sembrado} alTerminar={alTerminar} />
       </div>
     );
     renderizarPantalla(pantalla, { api });
@@ -8594,7 +8594,7 @@ describe("BotonCancelarProducto", () => {
     const pantalla = (
       <div className="card-actions">
         <p>Al lado</p>
-        <BotonCancelarProducto id={sembrado.id} alTerminar={() => {}} />
+        <BotonCancelarProducto producto={sembrado} alTerminar={() => {}} />
       </div>
     );
 
@@ -8609,6 +8609,7 @@ describe("BotonCancelarProducto", () => {
 
 === web/src/contextos/producto/contenedores/cancelar-producto.tsx ===
 import { useState } from "react";
+import type { Esquemas } from "../../../api/cliente";
 import { desenvolver } from "../../../api/http";
 import { useAuth } from "../../../auth/auth";
 import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
@@ -8616,11 +8617,19 @@ import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useDependencias } from "../../../dependencias";
 import { aProblema } from "../mensajes";
 
+type Producto = Esquemas["DtoProducto"];
+
 /**
- * «Cancelar producto», tras confirmarlo; si la API lo rechaza, el diálogo se queda abierto y dice
- * por qué. `alTerminar`, cuando se hizo.
+ * «Cancelar producto» de `producto`, tras confirmarlo; si la API lo rechaza, el diálogo se queda
+ * abierto y dice por qué. `alTerminar`, cuando se hizo.
  */
-export function BotonCancelarProducto({ id, alTerminar }: { id: string; alTerminar: () => void }) {
+export function BotonCancelarProducto({
+  producto,
+  alTerminar,
+}: {
+  producto: Producto;
+  alTerminar: () => void;
+}) {
   const { api } = useDependencias();
   const { puede } = useAuth();
   const [confirmando, setConfirmando] = useState(false);
@@ -8629,7 +8638,9 @@ export function BotonCancelarProducto({ id, alTerminar }: { id: string; alTermin
   const confirmar = async () => {
     setFallo(null);
     try {
-      await desenvolver(api.POST("/productos/{id}/cancelar", { params: { path: { id } } }));
+      await desenvolver(
+        api.POST("/productos/{id}/cancelar", { params: { path: { id: producto.id } } }),
+      );
       setConfirmando(false);
       alTerminar();
     } catch (error) {
@@ -8793,7 +8804,7 @@ export function ContenedorDetalleProducto({ id }: { id: string }) {
           <div className="card-body">
             <VistaDetalleProducto producto={producto.datos} />
             <div className="card-actions justify-end">
-              <BotonCancelarProducto id={id} alTerminar={producto.recargar} />
+              <BotonCancelarProducto producto={producto.datos} alTerminar={producto.recargar} />
               <Link href={`/productos/${id}/editar`} className="btn">
                 Editar
               </Link>

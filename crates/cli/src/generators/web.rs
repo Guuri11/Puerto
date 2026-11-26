@@ -239,16 +239,21 @@ struct WebAccessCtx {
     /// owner (27.18), `propio` or those roles.
     update_guard: String,
     delete_guard: String,
+    /// The owner reaches it (27.18), unless it is `solo_rol` (28.2).
+    update_owner: bool,
+    delete_owner: bool,
 }
 
-/// The condition that shows an action needing `roles` — and, on an owned entity, its owner.
-fn guard(access: &Access, roles: &[String]) -> String {
+/// The condition that shows an action of `use_case` — its roles and, when its use case lets the
+/// owner through (27.18, 28.2), its owner.
+fn guard(access: &Access, use_case: &str) -> String {
+    let roles = access.roles(use_case);
     let roles_guard = roles
         .iter()
         .map(|r| format!("puede(\"{r}\")"))
         .collect::<Vec<_>>()
         .join(" && ");
-    match (access.is_owned(), roles.len()) {
+    match (access.checks_owner(use_case), roles.len()) {
         (false, _) => roles_guard,
         (true, 0) => "propio".to_string(),
         (true, 1) => format!("(propio || {roles_guard})"),
@@ -258,16 +263,18 @@ fn guard(access: &Access, roles: &[String]) -> String {
 
 fn web_access_ctx(access: &Access, snake: &str) -> WebAccessCtx {
     let uc = |action: &str| crud_use_case(action, snake);
-    // 27.18: who creates a row owns it, so they always see its detail.
-    let get_roles = if access.is_owned() {
+    // 27.18: who creates a row owns it, so they always see its detail (unless `solo_rol`).
+    let get_roles = if access.checks_owner(&uc("get")) {
         vec![]
     } else {
         access.roles(&uc("get"))
     };
     WebAccessCtx {
         auth: access.is_auth(),
-        update_guard: guard(access, &access.roles(&uc("update"))),
-        delete_guard: guard(access, &access.roles(&uc("delete"))),
+        update_guard: guard(access, &uc("update")),
+        delete_guard: guard(access, &uc("delete")),
+        update_owner: access.checks_owner(&uc("update")),
+        delete_owner: access.checks_owner(&uc("delete")),
         get_roles: get_roles.clone(),
         list_roles: access.roles(&uc("list")),
         list_reachable: !get_roles
@@ -611,13 +618,12 @@ fn entity_template_ctx(
     let declared = config.and_then(|c| c.entity.iter().find(|e| e.name == pascal));
     let groups = declared.map(|e| e.uniques.clone()).unwrap_or_default();
     // 27.18: the owner's field, which the detail compares with who is using the app.
-    ctx.insert(
-        "owner_camel",
-        &eff.iter()
-            .find(|f| f.owner)
-            .map(|f| snake_to_camel(&f.name))
-            .unwrap_or_default(),
-    );
+    let owner_camel = eff
+        .iter()
+        .find(|f| f.owner)
+        .map(|f| snake_to_camel(&f.name))
+        .unwrap_or_default();
+    ctx.insert("owner_camel", &owner_camel);
     // The transitions with a route: an internal one (27.13) has no button.
     let verbs: Vec<String> = declared
         .map(|e| {
@@ -634,7 +640,7 @@ fn entity_template_ctx(
         "transitions",
         &verbs
             .iter()
-            .map(|verb| web_transition_ctx(&entity, verb, access))
+            .map(|verb| web_transition_ctx(&entity, verb, access, &owner_camel))
             .collect::<Vec<_>>(),
     );
     ctx.insert(
@@ -959,6 +965,10 @@ struct WebTransitionCtx {
     /// Hidden from who has no session (protected) or lacks one of `roles`.
     protected: bool,
     roles: Vec<String>,
+    /// The owner's field (camelCase) when its owner passes too (28.2); `""` otherwise.
+    owner_camel: String,
+    /// The entity the button gets, as the detail holds it (`entrada`).
+    ident: String,
     /// Its line(s) in the detail's `card-actions`, indented.
     element: String,
     signature_inline: bool,
@@ -966,20 +976,24 @@ struct WebTransitionCtx {
     api_inline: bool,
 }
 
-fn web_transition_ctx(entity: &WebEntityCtx, verb: &str, access: &Access) -> WebTransitionCtx {
+fn web_transition_ctx(
+    entity: &WebEntityCtx,
+    verb: &str,
+    access: &Access,
+    owner_camel: &str,
+) -> WebTransitionCtx {
     let uc = crate::generators::naming::transition_use_case(verb, &entity.snake);
     let uc_pascal = to_pascal_case(&uc);
     let label = format!("{} {}", capitalize(&snake_to_words(verb)), entity.words);
+    let ident = &entity.ident;
     let inline = format!(
-        "              <Boton{uc_pascal} id={{id}} alTerminar={{{}.recargar}} />",
-        entity.ident
+        "              <Boton{uc_pascal} {ident}={{{ident}.datos}} alTerminar={{{ident}.recargar}} />"
     );
     let element = if fits(&inline) {
         inline
     } else {
         format!(
-            "              <Boton{uc_pascal}\n                id={{id}}\n                alTerminar={{{}.recargar}}\n              />",
-            entity.ident
+            "              <Boton{uc_pascal}\n                {ident}={{{ident}.datos}}\n                alTerminar={{{ident}.recargar}}\n              />"
         )
     };
     WebTransitionCtx {
@@ -990,12 +1004,19 @@ fn web_transition_ctx(entity: &WebEntityCtx, verb: &str, access: &Access) -> Web
         code: transition_problem(&entity.snake, verb).code,
         protected: access.is_protected(&uc),
         roles: access.roles(&uc),
+        owner_camel: if access.checks_owner(&uc) {
+            owner_camel.to_string()
+        } else {
+            String::new()
+        },
+        ident: ident.clone(),
         element,
         signature_inline: fits(&format!(
-            "export function Boton{uc_pascal}({{ id, alTerminar }}: {{ id: string; alTerminar: () => void }}) {{"
+            "export function Boton{uc_pascal}({{ {ident}, alTerminar }}: {{ {ident}: {}; alTerminar: () => void }}) {{",
+            entity.pascal
         )),
         post_inline: fits(&format!(
-            "      await desenvolver(api.POST(\"/{}/{{id}}/{verb}\", {{ params: {{ path: {{ id }} }} }}));",
+            "      await desenvolver(api.POST(\"/{}/{{id}}/{verb}\", {{ params: {{ path: {{ id: {ident}.id }} }} }}));",
             entity.plural
         )),
         api_inline: fits(&format!(
@@ -1080,7 +1101,12 @@ pub fn add_transition_to_web(
     write_transition_files(base, &one, &web.snake)?;
 
     let mut missing = vec![];
-    let t = web_transition_ctx(&web, verb, &Access::in_config(config, pascal));
+    let owner_camel = ctx
+        .get("owner_camel")
+        .and_then(|o| o.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let t = web_transition_ctx(&web, verb, &Access::in_config(config, pascal), &owner_camel);
     let k = &web.kebab;
     let detail = base.join(format!(
         "web/src/contextos/{k}/contenedores/detalle-{k}.tsx"
@@ -1427,7 +1453,7 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
                 edit_guarded: guarded("get") || guarded("update"),
                 detail_guarded: guarded("get"),
                 list_roles: access.roles(&crud_use_case("list", &entity.snake)),
-                saved_notice: !access.is_owned()
+                saved_notice: !access.checks_owner(&crud_use_case("get", &entity.snake))
                     && !access.roles(&crud_use_case("get", &entity.snake)).is_empty()
                     && !access.roles(&crud_use_case("list", &entity.snake)).is_empty(),
                 entity,

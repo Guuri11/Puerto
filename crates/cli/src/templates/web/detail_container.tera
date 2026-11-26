@@ -18,11 +18,13 @@ const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 {% endif %}
 export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
   const { api } = useDependencias();
-{%- if owner_camel and (access.update_roles or access.delete_roles) %}
+{%- set uses_propio = owner_camel and (access.update_owner or access.delete_owner) %}
+{%- set uses_puede = access.update_roles or access.delete_roles %}
+{%- if uses_propio and uses_puede %}
   const { puede, usuario } = useAuth();
-{%- elif owner_camel %}
+{%- elif uses_propio %}
   const { usuario } = useAuth();
-{%- elif access.update_roles or access.delete_roles %}
+{%- elif uses_puede %}
   const { puede } = useAuth();
 {%- endif %}
 {%- if detail_load_inline %}
@@ -33,8 +35,8 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
     [api, id],
   );
 {%- endif %}
-{%- if owner_camel %}
-  // 27.18: su propietario lo edita y lo borra aunque no tenga los roles.
+{%- if uses_propio %}
+  // 27.18: su propietario lo {% if access.update_owner and access.delete_owner %}edita y lo borra{% elif access.update_owner %}edita{% else %}borra{% endif %} aunque no tenga los roles.
   const propio = {{ ident }}.estado === "listo" && usuario?.id === {{ ident }}.datos.{{ owner_camel }};
 {%- endif %}
   const [, navegar] = useLocation();

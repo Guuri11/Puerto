@@ -143,6 +143,10 @@ enum GenerateAction {
         /// rol de la ruta
         #[arg(value_name = "CAMPO", long = "propietario")]
         owner: Option<String>,
+        /// Proyectos con auth, con --propietario: los casos de uso que solo alcanza su rol (--rol),
+        /// separados por comas (p. ej. actualizar_entrada); su propietario no pasa
+        #[arg(value_name = "CASOS_DE_USO", long = "solo-rol", value_delimiter = ',')]
+        role_only: Vec<String>,
         /// Los campos, tras --. Primitivos: titulo:String precio:i64! nota:opt:String etiquetas:vec:String
         /// Objetos valor: nombre:Nombre:String edad:Edad:i64 estado:Estado:enum:Activo/Inactivo apodo:Apodo:opt:String
         /// Objeto valor compartido (el tipo sale de puerto.toml): email:Email
@@ -195,6 +199,10 @@ enum GenerateAction {
         /// Sin ruta ni botón: la llama el worker. Su caso de uso no lleva actor
         #[arg(long = "interno")]
         internal: bool,
+        /// Proyectos con auth, entidades con propietario: solo la hace quien tiene su --rol; el
+        /// propietario no pasa
+        #[arg(long = "solo-rol", requires = "roles")]
+        role_only: bool,
     },
     /// Añade un consumidor al worker: un manejador de eventos, sus tests y su entrada en el
     /// registro (proyectos creados con --eventos)
@@ -619,6 +627,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     defaults,
                     generated,
                     owner,
+                    role_only,
                     fields,
                 },
         } => {
@@ -631,7 +640,8 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
             commands::list::require_puerto_project(&cwd)
                 .and_then(|_| parse_cli_fields(&cwd, &fields))
                 .and_then(|parsed| {
-                    let access = scaffold::ScaffoldAccess::from_args(&public, &role)?;
+                    let access = scaffold::ScaffoldAccess::from_args(&public, &role)?
+                        .with_role_only(&role_only);
                     let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
                         .with_server_set(&defaults, &generated)
                         .with_owner(owner);
@@ -670,6 +680,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     event,
                     roles,
                     internal,
+                    role_only,
                 },
         } => {
             let cwd = std::env::current_dir()?;
@@ -681,6 +692,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                         event.as_deref(),
                         &roles,
                         internal,
+                        role_only,
                         &cwd,
                     )
                 })

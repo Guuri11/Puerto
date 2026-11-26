@@ -182,7 +182,9 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     expect(screen.queryByText("Borrar", { selector: ".card-actions *" })).toBeNull();
   });
 
-  test("debería ofrecer Editar y Borrar a su propietario aunque no tenga roles", async () => {
+{%- if access.update_owner or access.delete_owner %}
+
+  test("debería ofrecer {% if access.update_owner and access.delete_owner %}Editar y Borrar{% elif access.update_owner %}Editar{% else %}Borrar{% endif %} a su propietario aunque no tenga roles", async () => {
     // Preparar
     const usuario = MadreUsuarioActual.aleatorio();
     const sembrado = Madre{{ pascal }}.aleatorio({ {{ owner_camel }}: usuario.id });
@@ -193,8 +195,19 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     renderizarPantalla(pantalla, { api }, "/", { usuario });
 
     // Comprobar
+{%- if access.update_owner and access.delete_owner %}
     expect(await screen.findByText("Editar", { selector: ".card-actions *" })).toBeTruthy();
     expect(screen.getByText("Borrar", { selector: ".card-actions *" })).toBeTruthy();
+{%- elif access.update_owner %}
+    expect(await screen.findByText("Editar", { selector: ".card-actions *" })).toBeTruthy();
+    // Borrar es solo de su rol (`solo_rol`).
+    expect(screen.queryByText("Borrar", { selector: ".card-actions *" })).toBeNull();
+{%- else %}
+    expect(await screen.findByText("Borrar", { selector: ".card-actions *" })).toBeTruthy();
+    // Editar es solo de su rol (`solo_rol`).
+    expect(screen.queryByText("Editar", { selector: ".card-actions *" })).toBeNull();
+{%- endif %}
   });
+{%- endif %}
 {%- endif %}
 });

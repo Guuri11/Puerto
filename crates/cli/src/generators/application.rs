@@ -228,7 +228,7 @@ pub fn write_application_files(
         let use_case = crud_use_case(action, snake);
         let actor = access.is_protected(&use_case);
         let owner = match fields.iter().find(|f| f.owner) {
-            Some(field) if actor && matches!(action, "get" | "update" | "delete") => Owner {
+            Some(field) if access.checks_owner(&use_case) => Owner {
                 field: Some(field.name.clone()),
                 roles: access.roles(&use_case),
             },

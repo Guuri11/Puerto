@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Esquemas } from "../../../api/cliente";
 import { desenvolver } from "../../../api/http";
 {% if protected -%}
 import { useAuth } from "../../../auth/auth";
@@ -8,23 +9,27 @@ import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useDependencias } from "../../../dependencias";
 import { aProblema } from "../mensajes";
 
+type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
+
 /**
- * «{{ label }}», tras confirmarlo; si la API lo rechaza, el diálogo se queda abierto y dice
- * por qué. `alTerminar`, cuando se hizo.
+ * «{{ label }}» de `{{ ident }}`, tras confirmarlo; si la API lo rechaza, el diálogo se queda
+ * abierto y dice por qué. `alTerminar`, cuando se hizo.
  */
 {%- if signature_inline %}
-export function Boton{{ uc_pascal }}({ id, alTerminar }: { id: string; alTerminar: () => void }) {
+export function Boton{{ uc_pascal }}({ {{ ident }}, alTerminar }: { {{ ident }}: {{ pascal }}; alTerminar: () => void }) {
 {%- else %}
 export function Boton{{ uc_pascal }}({
-  id,
+  {{ ident }},
   alTerminar,
 }: {
-  id: string;
+  {{ ident }}: {{ pascal }};
   alTerminar: () => void;
 }) {
 {%- endif %}
   const { api } = useDependencias();
-{%- if roles %}
+{%- if owner_camel and roles %}
+  const { puede, usuario } = useAuth();
+{%- elif roles %}
   const { puede } = useAuth();
 {%- elif protected %}
   const { usuario } = useAuth();
@@ -36,10 +41,10 @@ export function Boton{{ uc_pascal }}({
     setFallo(null);
     try {
 {%- if post_inline %}
-      await desenvolver(api.POST("/{{ plural }}/{id}/{{ verb }}", { params: { path: { id } } }));
+      await desenvolver(api.POST("/{{ plural }}/{id}/{{ verb }}", { params: { path: { id: {{ ident }}.id } } }));
 {%- else %}
       await desenvolver(
-        api.POST("/{{ plural }}/{id}/{{ verb }}", { params: { path: { id } } }),
+        api.POST("/{{ plural }}/{id}/{{ verb }}", { params: { path: { id: {{ ident }}.id } } }),
       );
 {%- endif %}
       setConfirmando(false);
@@ -52,7 +57,18 @@ export function Boton{{ uc_pascal }}({
     setConfirmando(false);
     setFallo(null);
   };
-{%- if roles %}
+{%- if owner_camel %}
+
+  // Su propietario{% if roles %}, o quien tiene su rol{% endif %} (28.2).
+  const propio = usuario?.id === {{ ident }}.{{ owner_camel }};
+{%- if not roles %}
+  if (!propio) return null;
+{%- elif roles | length == 1 %}
+  if (!(propio || puede("{{ roles.0 }}"))) return null;
+{%- else %}
+  if (!(propio || ({% for r in roles %}puede("{{ r }}"){% if not loop.last %} && {% endif %}{% endfor %}))) return null;
+{%- endif %}
+{%- elif roles %}
 
 {%- if roles | length == 1 %}
   if (!puede("{{ roles.0 }}")) return null;

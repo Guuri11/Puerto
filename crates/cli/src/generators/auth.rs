@@ -43,8 +43,11 @@ pub struct Access {
     auth: bool,
     public: Vec<String>,
     roles: std::collections::BTreeMap<String, Vec<String>>,
-    /// 27.18: the use cases whose roles the use case checks, not the route — `obtener`,
-    /// `actualizar` and `borrar` of an owned entity, which its owner reaches without them.
+    /// 27.18: the entity has an owner (`propietario`).
+    owned: bool,
+    /// The use cases whose roles the use case checks, not the route — `obtener`, `actualizar`,
+    /// `borrar` and the transitions with a route (28.2) of an owned entity, which its owner reaches
+    /// without them; but not those in `solo_rol`.
     owner_checked: Vec<String>,
 }
 
@@ -61,18 +64,13 @@ impl Access {
         let entity = config.entity.iter().find(|e| e.name == pascal);
         let owner_checked = entity
             .filter(|e| e.owner.is_some())
-            .map(|e| {
-                let snake = crate::generators::naming::pascal_to_snake(&e.name);
-                ["get", "update", "delete"]
-                    .iter()
-                    .map(|action| crate::generators::naming::crud_use_case(action, &snake))
-                    .collect()
-            })
+            .map(owner_checked_use_cases)
             .unwrap_or_default();
         Self {
             auth: config.project.has_auth(),
             public: entity.map(|e| e.public.clone()).unwrap_or_default(),
             roles: entity.map(|e| e.roles.clone()).unwrap_or_default(),
+            owned: entity.is_some_and(|e| e.owner.is_some()),
             owner_checked,
         }
     }
@@ -96,13 +94,18 @@ impl Access {
 
     /// The entity has an owner (27.18): its owner reads, edits and deletes its rows.
     pub fn is_owned(&self) -> bool {
-        !self.owner_checked.is_empty()
+        self.owned
+    }
+
+    /// Its use case lets the row's owner through, next to who holds its roles (27.18, 28.2).
+    pub fn checks_owner(&self, use_case: &str) -> bool {
+        self.auth && self.owner_checked.iter().any(|uc| uc == use_case)
     }
 
     /// The roles its route requires (`#[requiere_rol]`): [`Self::roles`], but none for a use case
     /// that checks them itself, next to the owner (27.18).
     pub fn route_roles(&self, use_case: &str) -> Vec<String> {
-        if self.owner_checked.iter().any(|uc| uc == use_case) {
+        if self.checks_owner(use_case) {
             return vec![];
         }
         self.roles(use_case)
@@ -119,6 +122,19 @@ impl Access {
         }
         all
     }
+}
+
+/// The use cases of an owned entity that let its owner through (27.18, 28.2): `obtener`,
+/// `actualizar`, `borrar` and its transitions with a route, but not its public ones nor those
+/// in `solo_rol`.
+pub fn owner_checked_use_cases(entity: &crate::puerto_toml::Entity) -> Vec<String> {
+    let snake = crate::generators::naming::pascal_to_snake(&entity.name);
+    ["get", "update", "delete"]
+        .iter()
+        .map(|action| crate::generators::naming::crud_use_case(action, &snake))
+        .chain(entity.routed_transition_use_cases())
+        .filter(|uc| !entity.public.contains(uc) && !entity.role_only.contains(uc))
+        .collect()
 }
 
 /// A host name has no `_`: the development user's address has to be one.
@@ -876,6 +892,7 @@ mod tests {
                 .iter()
                 .map(|(uc, r)| (uc.to_string(), r.iter().map(|s| s.to_string()).collect()))
                 .collect(),
+            owned: false,
             owner_checked: vec![],
         }
     }

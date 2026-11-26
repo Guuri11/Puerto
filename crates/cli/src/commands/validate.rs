@@ -98,9 +98,13 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
             if let Err(e) = crate::validation::validate_auth_entity_name(&entity.name) {
                 errors.push(format!("entidad '{}': {}", entity.name, e));
             }
-        } else if !entity.public.is_empty() || !entity.roles.is_empty() {
+        } else if !entity.public.is_empty()
+            || !entity.roles.is_empty()
+            || !entity.role_only.is_empty()
+        {
             errors.push(format!(
-                "entidad '{}': declara publicos o roles, pero proyecto.auth no está puesto",
+                "entidad '{}': declara publicos, roles o solo_rol, pero proyecto.auth no está \
+                 puesto",
                 entity.name
             ));
         }
