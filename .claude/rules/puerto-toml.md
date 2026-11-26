@@ -80,6 +80,8 @@ unico = true             # índice único en la base de datos
 [[entidad.campos]]
 nombre = "descripcion"
 tipo = "Option<String>"  # campo nullable
+# ejemplo = "3"          # opcional (28.3, `scaffold --ejemplo campo=valor`): el valor válido de los tests
+                         # de un campo con objeto valor local (String no vacío, i64, f64 o bool)
 # etiqueta = "Resumen"   # opcional (27.5): lo que dicen las pantallas; sin ella, el nombre con sus
                          # tildes (`naming::etiqueta`: anio → Año, codigo_postal → Código postal).
                          # Sin comillas, `\` ni saltos de línea

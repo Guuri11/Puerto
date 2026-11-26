@@ -265,10 +265,15 @@ pub struct Field {
     /// It is its entity's `propietario` (27.18), never written: [`read`] sets it.
     #[serde(skip)]
     pub owner: bool,
-    /// Its shared value object's `ejemplo` (27.15), never written: [`read`] and
+    /// Its shared value object's `ejemplo` (27.15), or its own (28.3), never written: [`read`] and
     /// [`apply_shared_vo_inference`] give it to every field of that value object.
     #[serde(skip)]
     pub example: Option<String>,
+    /// The `ejemplo` of a field with a local value object (28.3, `scaffold --ejemplo`): what its
+    /// tests use, as a shared one's `[[objeto_valor]] ejemplo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "ejemplo")]
+    pub own_example: Option<String>,
     /// What the screens show for each variant of an enum (27.9: `{ AlaVenta = "A la venta" }`);
     /// a variant it leaves out, [`crate::generators::naming::texto_variante`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -494,7 +499,9 @@ fn give_examples(fields: &mut [Field], shared_vos: &[ValueObjectDefinition]) {
             .value_object
             .as_ref()
             .and_then(|vo| shared_vos.iter().find(|s| &s.name == vo));
-        field.example = shared.and_then(|s| s.example.clone());
+        field.example = shared
+            .and_then(|s| s.example.clone())
+            .or_else(|| field.own_example.clone());
         field.parts = shared.map(|s| s.fields.clone()).unwrap_or_default();
         if field.value_object_kind.is_none() {
             field.value_object_kind = shared.and_then(|s| s.class.clone());

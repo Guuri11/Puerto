@@ -446,3 +446,113 @@ fn validar_refuses_solo_rol_without_an_owner_or_its_roles() {
     ));
     assert_eq!(errors, Vec::<String>::new());
 }
+
+// ── 28.3: the example of a local value object ───────────────────────────────
+
+fn scaffold_entrada_with_examples(
+    output: &Path,
+    args: &[&str],
+    examples: &[&str],
+) -> Result<(), String> {
+    let fields: Vec<puerto_toml::Field> = args
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    let shared = puerto_toml::read(output).unwrap().value_object;
+    let fields = puerto_toml::apply_shared_vo_inference(fields, &shared);
+    let shape = scaffold::EntityShape::default().with_examples(&strings(examples));
+    scaffold::run_scaffold_with_options(
+        "Entrada",
+        output,
+        &fields,
+        OverwritePolicy::Force,
+        &scaffold::ScaffoldAccess::default(),
+        &shape,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_local_value_object_takes_the_example_its_tests_use() {
+    let (dir, output) = project(
+        "aforo_local_example",
+        no_portada(NewOptions {
+            no_db: true,
+            ..Default::default()
+        }),
+    );
+    let args = ["titular:String", "cantidad:Cantidad:i64"];
+
+    scaffold_entrada_with_examples(&output, &args, &["cantidad=3"]).unwrap();
+
+    let field = |output: &Path| {
+        entrada(output)
+            .fields
+            .into_iter()
+            .find(|f| f.name == "cantidad")
+            .unwrap()
+    };
+    assert_eq!(field(&output).own_example.as_deref(), Some("3"));
+    let mother = read(&output, "contextos/entrada/dominio/src/pruebas/madres.rs");
+    assert!(mother.contains("Cantidad::new(3)"), "{mother}");
+    assert!(!mother.contains("Cantidad::new(42)"), "{mother}");
+    let web_mother = read(&output, "web/src/pruebas/entrada.ts");
+    assert!(web_mother.contains("cantidad: 3,"), "{web_mother}");
+
+    // A re-scaffold without the flag keeps it.
+    scaffold_entrada_with_examples(&output, &args, &[]).unwrap();
+    assert_eq!(field(&output).own_example.as_deref(), Some("3"));
+    cleanup(&dir);
+}
+
+#[test]
+fn the_example_of_a_field_is_refused_where_it_would_not_be_used() {
+    let (dir, output) = project(
+        "aforo_local_example_refused",
+        no_portada(NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        }),
+    );
+    scaffold::run_value_object("Email", "String", None, &output).unwrap();
+    let args = [
+        "titular:String",
+        "cantidad:Cantidad:i64",
+        "estado:Estado:enum:Libre/Vendida",
+        "nota:Nota:opt:String",
+        "email:Email",
+    ];
+    for (example, why) in [
+        ("cantidad=tres", "tres"),
+        ("titular=Ana", "objeto valor"),
+        ("estado=Libre", "enum"),
+        ("nota=hola", "Option"),
+        ("email=ana@ejemplo.es", "compartido"),
+        ("aforo=3", "aforo"),
+    ] {
+        let err = scaffold_entrada_with_examples(&output, &args, &[example]).unwrap_err();
+        assert!(err.contains(why), "{example}: {err}");
+    }
+    assert!(!output.join("contextos/entrada").exists());
+    cleanup(&dir);
+}
+
+#[test]
+fn validar_refuses_the_example_of_a_field_that_cannot_use_it() {
+    let (dir, output) = project(
+        "aforo_validar_example",
+        no_portada(NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        }),
+    );
+    scaffold_entrada_with_examples(&output, &["cantidad:Cantidad:i64"], &["cantidad=3"]).unwrap();
+    assert!(validate::run_validate(&output).is_ok());
+    let toml = read(&output, "puerto.toml").replace("ejemplo = \"3\"", "ejemplo = \"tres\"");
+    fs::write(output.join("puerto.toml"), toml).unwrap();
+    let err = validate::run_validate(&output).unwrap_err().to_string();
+    assert!(err.contains("tres"), "{err}");
+    cleanup(&dir);
+}

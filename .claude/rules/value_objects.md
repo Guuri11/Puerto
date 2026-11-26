@@ -75,6 +75,12 @@ muestra con `euros()`.
 no único y la madre de la web. Un campo no lo guarda: `puerto_toml::read` y
 `apply_shared_vo_inference` se lo dan (`Field::example`, `#[serde(skip)]`).
 
+`scaffold --ejemplo <campo>=<valor>` (28.3, `[[entidad.campos]] ejemplo`) hace lo mismo para un
+campo con objeto valor **local** (no enum, ni `Option`/`Vec`): `read` copia su `ejemplo`
+(`Field::own_example`) en `Field::example`, así que todo lo que usa el de un compartido usa el
+suyo. `validar` y `scaffold` lo rechazan en un primitivo, un enum, un `Option`/`Vec`, un compartido
+y si no es de su tipo.
+
 ### Objetos valor compuestos (Fase 31)
 
 `puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:opt:String` declara un

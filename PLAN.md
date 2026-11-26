@@ -4229,7 +4229,7 @@ propietario; una transición de una entidad con propietario lo compara, y con `-
 botón recibe la entidad. Compile matrix: el escenario de propietario, con una transición y un
 `solo_rol`.
 
-### 28.3 — El ejemplo de un objeto valor local
+### 28.3 — El ejemplo de un objeto valor local ✅
 
 - `scaffold --ejemplo <campo>=<valor>[,…]` → `[[entidad.campos]] ejemplo`: el valor válido que usan
   los tests de un campo con objeto valor local (como `[[objeto_valor]] ejemplo` en los compartidos,

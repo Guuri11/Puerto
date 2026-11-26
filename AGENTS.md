@@ -277,6 +277,7 @@ puerto generar scaffold Entrada --propietario comprador_id --rol actualizar_entr
 puerto generar scaffold Jugador --publico obtener_jugador --privado email -- …   # Proyectos con auth: un campo que las rutas públicas solo dan con sesión
 puerto generar scaffold <Nombre> -- descripcion:opt:String etiquetas:vec:String   # Primitivos Option / Vec
 puerto generar scaffold <Nombre> -- nombre:Nombre:String edad:Edad:i64     # Campos con objeto valor
+puerto generar scaffold Entrada --ejemplo cantidad=3 -- cantidad:Cantidad:i64   # El valor válido de los tests de un objeto valor local (28.3)
 puerto generar scaffold Producto --publico listar_productos --rol borrar_producto=admin   # Proyectos con auth: rutas abiertas, roles exigidos
 puerto generar scaffold <Nombre> -- estado:Estado:enum:Activo/Inactivo     # Objeto valor enum
 puerto generar scaffold <Nombre> -- segundo_nombre:SegundoNombre:opt:String   # Objeto valor Option

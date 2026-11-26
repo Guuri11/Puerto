@@ -42,6 +42,7 @@ pub fn effective_fields(fields: &[Field]) -> Vec<Field> {
             label: None,
             texts: None,
             example: None,
+            own_example: None,
             default: None,
             generated: false,
             owner: false,

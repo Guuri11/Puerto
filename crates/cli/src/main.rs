@@ -147,6 +147,10 @@ enum GenerateAction {
         /// separados por comas (p. ej. actualizar_entrada); su propietario no pasa
         #[arg(value_name = "CASOS_DE_USO", long = "solo-rol", value_delimiter = ',')]
         role_only: Vec<String>,
+        /// El valor válido que usan los tests de un campo con objeto valor local, separados por
+        /// comas (p. ej. cantidad=3): en vez de "example" o 42, uno que cumple su regla
+        #[arg(value_name = "CAMPO=VALOR", long = "ejemplo", value_delimiter = ',')]
+        examples: Vec<String>,
         /// Los campos, tras --. Primitivos: titulo:String precio:i64! nota:opt:String etiquetas:vec:String
         /// Objetos valor: nombre:Nombre:String edad:Edad:i64 estado:Estado:enum:Activo/Inactivo apodo:Apodo:opt:String
         /// Objeto valor compartido (el tipo sale de puerto.toml): email:Email
@@ -628,6 +632,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     generated,
                     owner,
                     role_only,
+                    examples,
                     fields,
                 },
         } => {
@@ -644,7 +649,8 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                         .with_role_only(&role_only);
                     let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
                         .with_server_set(&defaults, &generated)
-                        .with_owner(owner);
+                        .with_owner(owner)
+                        .with_examples(&examples);
                     scaffold::run_scaffold_with_options(
                         &name, &cwd, &parsed, policy, &access, &shape,
                     )

@@ -144,6 +144,8 @@ pub struct EntityShape {
     pub generated: Vec<String>,
     /// `--propietario comprador_id` (27.18).
     pub owner: Option<String>,
+    /// `--ejemplo cantidad=3` (28.3): `(field, value)`.
+    pub examples: Vec<(String, String)>,
 }
 
 impl EntityShape {
@@ -167,6 +169,18 @@ impl EntityShape {
         self.owner = owner
             .map(|o| o.trim().to_string())
             .filter(|o| !o.is_empty());
+        self
+    }
+
+    /// `--ejemplo <field>=<value>,…` (28.3) as the CLI got it.
+    pub fn with_examples(mut self, examples: &[String]) -> Self {
+        self.examples = examples
+            .iter()
+            .map(|arg| match arg.split_once('=') {
+                Some((field, value)) => (field.trim().to_string(), value.trim().to_string()),
+                None => (arg.trim().to_string(), String::new()),
+            })
+            .collect();
         self
     }
 
@@ -214,6 +228,7 @@ impl EntityShape {
         )?;
         named("generado", self.generated.iter().collect())?;
         named("propietario", self.owner.iter().collect())?;
+        named("ejemplo", self.examples.iter().map(|(f, _)| f).collect())?;
         let before = |f: &Field| declared.iter().find(|d| d.name == f.name);
         // 27.17: without the flags, a field keeps what the block said of it.
         let server_set = self.defaults.is_empty() && self.generated.is_empty();
@@ -245,6 +260,18 @@ impl EntityShape {
                     Some(owner) => *owner == f.name,
                     None => f.owner || before(&f).is_some_and(|d| d.owner),
                 },
+                // 28.3: without `--ejemplo`, a field keeps the block's.
+                own_example: match self.examples.iter().find(|(name, _)| *name == f.name) {
+                    Some((_, value)) => Some(value.clone()),
+                    None => f
+                        .own_example
+                        .clone()
+                        .or_else(|| before(&f).and_then(|d| d.own_example.clone())),
+                },
+                ..f
+            })
+            .map(|f| Field {
+                example: f.example.clone().or_else(|| f.own_example.clone()),
                 ..f
             })
             .collect();
@@ -458,6 +485,13 @@ pub fn run_scaffold_with_options(
         declared.clone()
     };
     let fields = shape.mark_private(&pascal, fields, &declared)?;
+    let example_errors: Vec<String> = fields
+        .iter()
+        .filter_map(|f| crate::validation::validate_own_example(f, &shared_vos).err())
+        .collect();
+    if !example_errors.is_empty() {
+        return Err(format!("{pascal}: {}", example_errors.join("\n  ")).into());
+    }
     if !config.project.has_auth() && fields.iter().any(|f| f.private) {
         return Err(
             "--privado necesita un proyecto con auth (`puerto nuevo --auth oidc`): sin sesión, \

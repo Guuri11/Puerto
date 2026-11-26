@@ -532,6 +532,45 @@ pub fn validate_vo_example(inner_type: &str, example: &str) -> Result<(), String
     Ok(())
 }
 
+/// The `ejemplo` of a field (28.3): only on a local value object over a `String`, an `i64`, an
+/// `f64` or a `bool` — not an enum, an `Option`/`Vec` (their tests use none) nor a shared one
+/// (its `[[objeto_valor]] ejemplo`) — and a value of that type.
+pub fn validate_own_example(
+    field: &Field,
+    shared_vos: &[ValueObjectDefinition],
+) -> Result<(), String> {
+    let Some(example) = &field.own_example else {
+        return Ok(());
+    };
+    let name = &field.name;
+    if field.value_object.is_none() || field.references.is_some() {
+        return Err(format!(
+            "ejemplo: '{name}' no tiene objeto valor; un primitivo ya pasa con el valor de sus tests"
+        ));
+    }
+    if crate::generators::types::is_enum_vo(field) {
+        return Err(format!(
+            "ejemplo: '{name}' es un enum: sus tests ya usan su primera variante"
+        ));
+    }
+    if field.field_type.starts_with("Option<") || field.field_type.starts_with("Vec<") {
+        return Err(format!(
+            "ejemplo: '{name}' es un Option o un Vec: sus tests no le dan valor"
+        ));
+    }
+    if shared_vos
+        .iter()
+        .any(|vo| field.value_object.as_ref() == Some(&vo.name))
+    {
+        return Err(format!(
+            "ejemplo: '{name}' usa un objeto valor compartido: su ejemplo es el de su \
+             [[objeto_valor]] (`puerto generar objeto-valor … --ejemplo`)"
+        ));
+    }
+    validate_vo_example(&crate::generators::types::vo_inner_type(field), example)
+        .map_err(|e| format!("ejemplo: '{name}': {e}"))
+}
+
 /// Full check for an entity name, in the PascalCase form the user typed.
 pub fn validate_entity_name(pascal: &str) -> Result<(), String> {
     if pascal.is_empty() {

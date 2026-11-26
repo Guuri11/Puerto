@@ -307,6 +307,9 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
             if let Err(e) = crate::validation::validate_server_set(field) {
                 errors.push(format!("entidad '{}': {e}", entity.name));
             }
+            if let Err(e) = crate::validation::validate_own_example(field, &config.value_object) {
+                errors.push(format!("entidad '{}': {e}", entity.name));
+            }
         }
         if let Some(owner) = &entity.owner {
             match entity.fields.iter().find(|f| &f.name == owner) {
