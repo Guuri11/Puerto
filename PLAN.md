@@ -4150,7 +4150,8 @@ Kafka en Aforo; revisar el tema claro y el móvil; una pantalla de compra con pa
 
 ## Fase 28 — Lo que encontró la Aforo de la 0.28
 
-**Estado:** por decidir con Sergio. Aforo rehecha desde cero el 2026-11-20 con el CLI de la 0.28
+**Estado:** decidida con Sergio el 2026-11-26 (las opciones de abajo, § Decidido); va en la v0.30.0
+con la Fase 33. Aforo rehecha desde cero el 2026-11-20 con el CLI de la 0.28
 (`~/dev/aforo`; la de la 0.27 queda en `~/dev/aforo-0.27`): `puerto nuevo --db --eventos db --auth
 local --portada --sin-demo`, las cuatro entidades con lo de la Fase 27 (`transicion`, `--interno`,
 `--usa`, `--propietario`, `--por-defecto`, `--generado`, `email`, `dinero`, `escaparate/tarjetas`,
@@ -4181,6 +4182,117 @@ punta contra la API y el worker. Lo que Puerto no cubrió:
   `auth/conceder`) con la de la demo.
 - **`portada/producto` pide `--forzar` en un proyecto recién creado**, porque `paginas/portada.tsx`
   ya es la bienvenida.
+
+### Decidido (2026-11-26, con Sergio)
+
+Una pieza y un commit cada una, en este orden.
+
+### 28.1 — Arreglos sin diseño
+
+- **Un rechazo, una línea de log.** Las rutas (`rutas.rs` CRUD, la de una transición, la del
+  Saludo) dejan de escribir su `tracing::warn!/error!(codigo, "… falló")`: ya lo registra el
+  `err(level = "warn")` del `#[tracing::instrument]` del caso de uso (ADR-0026), y la causa, el
+  adaptador. `presentacion/AGENTS.md` deja de enseñarlo.
+- **La ayuda del `Makefile`** de `run` y `worker` nombra `SERVICE_PORT` y `WORKER_PORT` (`.env`) en
+  vez de `:8080` y `:8081`.
+- **`make sembrar` sin la salida de `docker compose`:** el `conceder` de `scripts/sembrar.sh` guarda
+  la salida de `make auth/conceder` y solo la enseña (en stderr) si falla.
+- **`portada/producto` sobre la bienvenida intacta:** `web-bloque` no protege un fichero cuyo
+  contenido es el de otra variante del mismo hueco tal cual la escribe Puerto: no es tuyo. Uno
+  cambiado a mano sigue pidiendo `--forzar`.
+
+Escenarios: las rutas generadas no llevan `falló`; la ayuda de `run`/`worker` no lleva puertos;
+`conceder` no escribe en stdout ni stderr si va bien; `portada/producto` en un proyecto recién creado
+con portada se instala sin `--forzar`, y sobre una bienvenida cambiada se niega.
+
+### 28.2 — El propietario y el rol: `solo_rol`, y las transiciones
+
+- `[[entidad]] solo_rol = ["actualizar_entrada"]`, `scaffold --solo-rol <caso>[,…]`: en una entidad
+  con `propietario`, esos casos de uso los alcanza solo quien tiene sus roles; el propietario no
+  pasa. La ruta lleva su `#[requiere_rol]` y el caso de uso no compara el propietario. Cada uno
+  tiene que ser `obtener`/`actualizar`/`borrar` o una transición no interna, y tener roles en
+  `roles`. Un re-scaffold sin `--solo-rol` conserva los del bloque.
+- Las transiciones de una entidad con `propietario` (protegidas, no internas) comprueban al
+  propietario como `obtener`/`actualizar`/`borrar`: el propietario o quien tiene todos los roles de
+  la ruta (sin roles, solo el propietario); los roles los comprueba el caso de uso, no la ruta.
+  Tests: el propietario pasa, otro recibe `Prohibido` sin guardar nada, el rol pasa.
+  `generar transicion <Entidad> <verbo> --rol <rol> --solo-rol` la añade a `solo_rol`.
+- Web: `Boton<Caso>` recibe la entidad (`Boton<Caso>({ <entidad>, alTerminar })`, en el detalle
+  `<entidad>={<entidad>.datos}`) en vez del id, y se oculta salvo `propio || puede(…)` en una
+  entidad con propietario; con `solo_rol`, `puede(…)`, también en Editar y Borrar.
+- `validar`: `solo_rol` solo con `propietario`, con casos de uso que lo comprueban y tienen roles;
+  la deriva de `rutas.rs` espera su `#[requiere_rol]`.
+
+Escenarios: `--solo-rol` sin `--propietario`, con un caso sin roles o que no es de los que comprueban
+al propietario → error; con él, la ruta lleva `#[requiere_rol]` y el caso de uso no compara al
+propietario; una transición de una entidad con propietario lo compara, y con `--solo-rol` no; el
+botón recibe la entidad. Compile matrix: el escenario de propietario, con una transición y un
+`solo_rol`.
+
+### 28.3 — El ejemplo de un objeto valor local
+
+- `scaffold --ejemplo <campo>=<valor>[,…]` → `[[entidad.campos]] ejemplo`: el valor válido que usan
+  los tests de un campo con objeto valor local (como `[[objeto_valor]] ejemplo` en los compartidos,
+  27.15): la madre, los cuerpos de los tests, la siembra, la madre de la web. Las mismas reglas: un
+  `String` no vacío, un `i64`, un `f64` o un `bool`, leído como su tipo; no en un enum, ni en un
+  `Option`/`Vec`, ni en un compartido (`generar objeto-valor … --ejemplo`). Un re-scaffold sin él lo
+  conserva.
+
+Escenarios: `cantidad:Cantidad:i64` con `--ejemplo cantidad=3` → la madre usa `3`; los rechazos.
+
+### 28.4 — Los textos de los enums: `--textos` y `generado/textos.ts`
+
+- `scaffold --textos '<campo>.<Variante>=<texto>'` (repetible) → `[[entidad.campos]] textos`. Se
+  rechaza un campo que no es un enum, una variante que no tiene, y un texto vacío o con comillas,
+  `\` o saltos de línea (las reglas de `etiqueta`). Un re-scaffold sin él conserva los del bloque.
+- `web/src/generado/textos.ts`, GENERADO desde `puerto.toml` (lo reescriben `scaffold`,
+  `generar web` y `generar bootstrap`): `TEXTOS_<ENTIDAD>_<CAMPO>` por cada enum de cada entidad con
+  pantallas. Las vistas de lista y de detalle, las opciones del formulario y el escaparate lo
+  importan en vez de llevar su copia: cambiar un texto es `puerto.toml` y `puerto generar
+  bootstrap`. dependency-cruiser deja a las vistas importar `generado/textos.ts`, y nada más de
+  `generado/`.
+
+Escenarios: el flag y sus rechazos; `textos.ts` con cada enum; las vistas lo importan; cambiar
+`textos` y `generar bootstrap` cambia `textos.ts` y nada más.
+
+### 28.5 — El botón de una transición, solo cuando se puede: `puede_<verbo>`
+
+- `dominio/src/<verbo>.rs`: la regla pasa a `pub fn puede_<verbo>(&self) -> Result<(), Error<E>>`
+  (`Ok(())` hasta que la escribes) y `<verbo>` la llama primero. Su test ignorado comprueba las dos.
+- `Dto<Entidad>` gana `puede_<verbo>: bool` (`puede<Verbo>` en el JSON) por cada transición no
+  interna, `entidad.puede_<verbo>().is_ok()`. `scaffold --forzar` y `generar presentacion` los
+  escriben desde `transiciones`; `generar transicion` los añade al `dto.rs` que hay (el campo y su
+  línea en `from_dominio`) y a la madre de la web (`puede<Verbo>: true`), y avisa si no encuentra
+  dónde.
+- Web: `Boton<Caso>` no se pinta si `!<entidad>.puede<Verbo>`. Test: con `puede<Verbo>: false`, no
+  hay botón.
+
+Escenarios: el dominio con `puede_<verbo>`; el DTO con el campo tras `scaffold` y tras
+`generar transicion`; la madre web; el botón oculto. Compile matrix: los escenarios de transiciones.
+
+### 28.6 — Crear un hijo desde su objetivo: `EnlaceCrear<Entidad>`
+
+- Las pantallas de una entidad con una referencia obligatoria u opcional a otra entidad con
+  pantallas (no `vec:ref`, no `Usuario`, no a sí misma) escriben
+  `contenedores/enlace-crear-<entidad>.tsx`: `EnlaceCrear<Entidad>({ <campo>: id })`, un enlace
+  «Crear <entidad>» a `/<plural>/nuevo?<campoCamel>=<id>` (27.19), oculto sin el rol de `crear` (o
+  sin sesión, si está protegido). Uno por entidad hija; con dos referencias al mismo objetivo, la
+  primera.
+- Se añade, con su import, a las acciones del detalle del objetivo (como el botón de una
+  transición), al escribir las pantallas del hijo y al escribir las del objetivo si el hijo ya
+  existe; si no encuentra el sitio, avisa.
+- `web-bloque escaparate/tarjetas <Entidad>` lo pone en cada tarjeta, para cada hijo que ya tiene
+  pantallas, bajo `rutaApp`.
+- El texto es tuyo: se cambia en su fichero («Comprar»).
+
+Escenarios: el enlace y su test; el detalle del objetivo lo lleva con su import (scaffold del hijo
+después, y antes); el escaparate; sin enlace para `vec:ref`, `Usuario` o una autorreferencia.
+Compile matrix: los escenarios de referencias con web.
+
+### Fuera de alcance (Fase 28)
+
+Que el texto por defecto de una variante adivine las palabras cortas («AlaVenta» → «Ala venta»; con
+`textos` se dice); un enlace por cada referencia al mismo objetivo.
 
 ---
 

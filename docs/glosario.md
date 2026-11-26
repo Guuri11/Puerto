@@ -429,6 +429,17 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | añadir campos a una entidad que ya existe | `puerto generar campo <Entidad> -- <campo:Tipo> …` |
 | su migración | `anadir_<campo>_a_<tabla>` (`_y_` entre varios campos) |
 
+## Fase 28 — lo que encontró la Aforo de la 0.28 (decidido el 2026-11-26)
+
+| Dónde | Nombre |
+|---|---|
+| un caso de uso de una entidad con propietario que solo alcanza su rol | `[[entidad]] solo_rol`, `scaffold --solo-rol <caso>`, `generar transicion … --solo-rol` |
+| el ejemplo de un campo con objeto valor local | `[[entidad.campos]] ejemplo`, `scaffold --ejemplo <campo>=<valor>` |
+| los textos de las variantes, desde la CLI | `scaffold --textos '<campo>.<Variante>=<texto>'` |
+| los textos de todos los enums, generados | `web/src/generado/textos.ts`, `TEXTOS_<ENTIDAD>_<CAMPO>` (`TEXTOS_CONCIERTO_ESTADO`) |
+| si una transición se puede hacer ahora | `<Entidad>::puede_<verbo>()` (`puede_cancelar`), `Dto<Entidad>.puede_<verbo>` (`puedeCancelar`) |
+| el enlace a crear un hijo desde su objetivo | `contenedores/enlace-crear-<entidad>.tsx`, `EnlaceCrear<Entidad>` (`EnlaceCrearEntrada`), «Crear <entidad>» |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.
