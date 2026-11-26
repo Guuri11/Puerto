@@ -8771,9 +8771,12 @@ describe("ContenedorFormularioEquipo", () => {
     const api = apiFalsa([guardados, ...referenciadosPor(sembrado)]);
     const pantalla = <ContenedorFormularioEquipo id={sembrado.id} />;
     const { historial } = renderizarPantalla(pantalla, { api });
+    // Un select obligatorio sin la opción de lo que referencia no deja enviar el formulario.
+    await screen.findByText("Guardar");
+    await elegir("Responsable", sembrado.responsableId);
 
     // Actuar
-    fireEvent.click(await screen.findByText("Guardar"));
+    fireEvent.click(screen.getByText("Guardar"));
 
     // Comprobar
     await waitFor(() => expect(historial.at(-1)).toBe(`/equipos/${sembrado.id}`));
@@ -9733,9 +9736,12 @@ describe("ContenedorFormularioJugador", () => {
     const api = apiFalsa([guardados, ...referenciadosPor(sembrado)]);
     const pantalla = <ContenedorFormularioJugador id={sembrado.id} />;
     const { historial } = renderizarPantalla(pantalla, { api });
+    // Un select obligatorio sin la opción de lo que referencia no deja enviar el formulario.
+    await screen.findByText("Guardar");
+    await elegir("Equipo", sembrado.equipoId);
 
     // Actuar
-    fireEvent.click(await screen.findByText("Guardar"));
+    fireEvent.click(screen.getByText("Guardar"));
 
     // Comprobar
     await waitFor(() => expect(historial.at(-1)).toBe(`/jugadores/${sembrado.id}`));

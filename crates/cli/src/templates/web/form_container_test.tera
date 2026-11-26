@@ -164,9 +164,21 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const api = apiFalsa([guardados{% if seeded_targets %}, ...referenciadosPor(sembrado){% endif %}]);
     const pantalla = <ContenedorFormulario{{ pascal }} id={sembrado.id} />;
     const { historial } = renderizarPantalla(pantalla, { api });
+{%- set required_refs = fields | filter(attribute="input", value="reference") | filter(attribute="required", value=true) %}
+{%- if required_refs %}
+    // Un select obligatorio sin la opción de lo que referencia no deja enviar el formulario.
+    await screen.findByText("Guardar");
+{%- for f in required_refs %}
+    await elegir("{{ f.label }}", sembrado.{{ f.camel }});
+{%- endfor %}
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+{%- else %}
 
     // Actuar
     fireEvent.click(await screen.findByText("Guardar"));
+{%- endif %}
 
     // Comprobar
     await waitFor(() => expect(historial.at(-1)).toBe(`/{{ plural }}/${sembrado.id}`));

@@ -989,3 +989,38 @@ fn the_escaparate_card_creates_a_child_too() {
     );
     cleanup(&dir);
 }
+
+// ── v0.30.0's release: the edit test raced the loading of its references ──
+
+#[test]
+fn the_edit_test_waits_for_each_required_reference_before_saving() {
+    // A required <select> without its option blocks the submit: on a slow CI runner the edit test
+    // clicked Guardar before `/clientes` answered, and never left the form.
+    let (dir, output) = web_project("aforo_edit_waits_for_refs");
+    scaffold_args(&output, "Cliente", &["nombre:String"]);
+    scaffold_args(
+        &output,
+        "Pedido",
+        &[
+            "cliente_id:ref:Cliente",
+            "revisor_id:ref:opt:Cliente",
+            "total:i64",
+        ],
+    );
+
+    let test = read(
+        &output,
+        "web/src/contextos/pedido/contenedores/formulario-pedido.test.tsx",
+    );
+    let edit = &test[test.find("debería guardar la edición").unwrap()..];
+    let edit = &edit[..edit.find("\n  });").unwrap()];
+    let wait = edit
+        .find("await elegir(\"Cliente\", sembrado.clienteId);")
+        .expect(edit);
+    assert!(wait < edit.find("// Actuar").unwrap(), "{edit}");
+    assert!(
+        !edit.contains("revisorId"),
+        "an optional one does not block the submit: {edit}"
+    );
+    cleanup(&dir);
+}

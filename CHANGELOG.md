@@ -57,6 +57,9 @@ de una transición que solo sale cuando se puede y el «Comprar» desde el conci
   `--forzar`; ahora preguntan o se niegan, como `scaffold`. `validar` ya no sugiere reescribir la
   capa entera por un fichero borrado (Fase 33.1).
 - Un re-scaffold con `--rol` conserva los roles de las transiciones de la entidad.
+- El test web «debería guardar la edición» espera a que cada `<select>` de una referencia
+  obligatoria tenga su opción antes de pulsar «Guardar»: sin ella el formulario no se envía, y en un
+  runner lento el test fallaba.
 
 ### Breaking
 
