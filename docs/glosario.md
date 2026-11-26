@@ -420,6 +420,15 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | lo que dicen los formularios | «`<Etiqueta>`: hay uno repetido», «`<Etiqueta>`: demasiados» |
 | sus tests de formulario | «debería mandar en `<Campo>` las casillas marcadas» |
 
+## Fase 33 — extender lo generado (decidido el 2026-11-26)
+
+| Dónde | Nombre |
+|---|---|
+| cómo se construye cada caso de uso de un contexto, del usuario | `presentacion/cableado/src/<contexto>/casos.rs`: `pub fn <caso>(dependencias: &Dependencias) -> Arc<dyn <Caso>>` |
+| lo que Puerto sabe construir para ellos | `cableado::<contexto>::Dependencias { repositorio, uow_factory, pool }` |
+| añadir campos a una entidad que ya existe | `puerto generar campo <Entidad> -- <campo:Tipo> …` |
+| su migración | `anadir_<campo>_a_<tabla>` (`_y_` entre varios campos) |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

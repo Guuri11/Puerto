@@ -4444,3 +4444,96 @@ Postgres, y las casillas (marcar y desmarcar envían los ids; un código, bajo e
 `etiquetas:vec:ref:Etiqueta` y `relacionados:vec:ref:Pedido` en `references` y `references_db`;
 lo mismo en `Compra` en `references_events`; `Equipo` con `miembros:vec:ref:Usuario` en
 `references_auth` y `references_auth_db`. La ADR-0022 deja de listar `vec:ref:` como pendiente.
+
+## Fase 33 — Extender lo generado sin perderlo
+
+**Estado:** en curso (2026-11-26). Al comparar Puerto con Rails 8.1 y Laravel 13, y al tocar a mano
+un proyecto generado (`~/dev/puerto-qa/extension`), salieron tres cosas:
+
+1. Los comandos por capa (`generar aplicacion|repositorio|presentacion`) reescriben los ficheros de
+   una entidad que ya existe sin `--forzar` ni pregunta: se pierde lo escrito a mano. Y `validar`,
+   ante un caso de uso borrado, sugiere justo `generar aplicacion`.
+2. `cableado` construye cada caso de uso con un struct literal (`<Caso>Impl { repositorio }`): darle
+   a un caso de uso una dependencia más es un E0063 en un fichero generado, que no se puede editar.
+3. Añadir un campo a una entidad con código propio obliga a elegir entre `scaffold --forzar` (que
+   pisa lo tuyo en ~14 ficheros) y hacerlo a mano, migración incluida.
+
+Decidido con Sergio el 2026-11-26: las tres, una pieza y un commit cada una, en este orden; la 33.3
+con una fusión a tres bandas, no separando lo mecánico en ficheros generados; las filas que ya
+existen reciben un valor por tipo; los nombres `casos.rs`, `Dependencias` y `generar campo`.
+
+### 33.1 — Los comandos por capa no pisan sin `--forzar`
+
+- `puerto generar aplicacion|repositorio|presentacion <Entidad> [--forzar]`: antes de escribir, la
+  guarda de `scaffold` (`conflict::guard_files_overwrite`) con los ficheros de esa capa que lista
+  `conflict::entity_files`: con terminal pregunta, sin ella se niega sin escribir nada; `--forzar`
+  sobrescribe. Una capa que aún no está en disco (el flujo dominio → aplicación → …) se escribe sin
+  preguntar. `generar dominio` ya se niega con la entidad en `puerto.toml`.
+- `validar` y `generar bootstrap`: si falta un fichero de una capa que sí está en disco (alguien lo
+  borró), la pista ya no es el comando que reescribe la capa: «recupéralo, o quítalo de
+  `casos_de_uso` y ejecuta `puerto generar bootstrap`». Si falta la capa entera, la de siempre.
+
+Escenarios: `aplicacion`, `repositorio` y `presentacion` sobre una entidad con un fichero cambiado
+a mano → error, nada escrito y el fichero intacto; con `--forzar` → reescrito; sobre una capa que
+no existe → escrita; la pista de un caso de uso borrado no sugiere `generar aplicacion`.
+
+### 33.2 — Cómo se construye cada caso de uso es tuyo (ADR-0029)
+
+- `presentacion/cableado/src/<contexto>/casos.rs`, del usuario: una función por caso de uso,
+  `pub fn <caso>(dependencias: &Dependencias) -> Arc<dyn <Caso>>`, que construye su `<Caso>Impl`.
+  Lo escribe la regeneración del cableado (`generar bootstrap`, y `scaffold`, `caso-de-uso`,
+  `transicion`, `presentacion`, que la llaman) cuando no existe; si existe, solo añade al final la
+  función de un caso de uso que aún no la tiene (busca `fn <caso>(`). Nunca la reescribe, tampoco
+  `scaffold --forzar`.
+- `cableado/src/lib.rs` sigue GENERADO. Por contexto con casos de uso: `pub mod casos;`,
+  `pub struct Dependencias` (lo que Puerto sabe construir: `repositorio`, `uow_factory` en proyectos
+  con eventos, `pool` con `--db`), `CasosDeUso` y `construir(pool)`, que arma las `Dependencias` y
+  llama a `casos::<caso>(&dependencias)` por caso de uso. La firma de `construir` no cambia:
+  `bootstrap.rs` y los consumidores siguen igual.
+- Dar una dependencia más a un caso de uso: un campo en su `Impl`, el adaptador (en `infra_<c>`) y
+  una línea en su función de `casos.rs`, que es donde cae el E0063. Borrar un caso de uso: su función
+  se queda en `casos.rs` y deja de compilar sin su `Impl`; se borra a mano.
+- La plantilla lleva `presentacion/cableado/src/saludo/casos.rs`, igual byte a byte que lo que escribe
+  el generador (como ya pasa con `lib.rs`). Un proyecto de una versión anterior: `puerto generar
+  bootstrap` escribe los `casos.rs` que faltan con lo que había.
+
+Fuera: un `construir` que falla (`Result`), también el de los consumidores; las dependencias de
+`rest_<c>` (`Api<Entidad>` la sigue montando `bootstrap.rs`).
+
+Escenarios: `casos.rs` con una función por caso de uso (CRUD, propio, transición, interno; con y sin
+eventos; con y sin `--db`) y `lib.rs` llamándolas; `generar caso-de-uso` añade su función y conserva
+lo demás; `scaffold --forzar` no lo toca; un contexto sin casos de uso no tiene `casos.rs`; la
+plantilla coincide con el generador. Compile matrix: los escenarios de siempre, con `casos.rs`.
+
+### 33.3 — Añadir un campo sin pisar lo tuyo: `puerto generar campo`
+
+- `puerto generar campo <Entidad> -- <campo:Tipo> [<campo:Tipo>…]`, la sintaxis de `scaffold`, a
+  una entidad CRUD que ya tiene código. Se comprueba lo mismo que en `scaffold` (tipos, nombres,
+  reservados, palabras de PostgreSQL, referencias y ciclos) y que ningún campo nuevo choca con uno
+  que ya tiene, antes de escribir nada.
+- Cómo: en dos copias temporales del proyecto, la entidad se regenera como la describe
+  `puerto.toml` y con los campos nuevos; cada fichero que cambia entre las dos se fusiona en el del
+  proyecto (a tres bandas, la crate `diffy`): sin cambios a mano queda igual que tras un `scaffold`;
+  con cambios, se conservan. Si la diferencia cae sobre líneas cambiadas a mano, el fichero queda con
+  marcas de conflicto (`<<<<<<<`, como git) y el comando los lista y termina con error. `puerto.toml`
+  se fusiona igual.
+- `--db`: la migración `anadir_<campo>_a_<tabla>` (`_y_` entre varios) con `ALTER TABLE … ADD
+  COLUMN`. Una columna obligatoria se añade con un `DEFAULT` que la misma migración quita después:
+  las filas que ya existen reciben un valor por tipo (`''`, `0`, `FALSE`, `NOW()`, `'{}'`, el uuid
+  nulo; un objeto valor, el valor válido de sus tests — una fila que su `new` rechaza no se podría
+  leer —; un enum, su primera variante), y un comentario arriba lo dice para cambiarlo antes de
+  aplicarla. Un `opt:` es `NULL`. Una referencia opcional, su restricción y su índice. Un
+  `vec:ref`, su tabla intermedia.
+- Se rechazan, con su pista: un campo `!` (todas las filas tendrían el mismo valor) y, con `--db`,
+  una referencia obligatoria (el uuid nulo no existe).
+
+Fuera: quitar o renombrar un campo, cambiar su tipo; `--unico`, `--orden`, `--privado`,
+`--por-defecto`, `--generado` o `--propietario` sobre el campo nuevo (después, con un
+`scaffold --forzar`); fusionar en `scaffold --forzar`.
+
+Escenarios: la fusión (sin cambios a mano, con un cambio lejos, con un conflicto); el valor inicial
+de cada tipo y la migración de cada clase de campo; los rechazos; sobre un `scaffold` con una regla
+escrita a mano en `modelo.rs` y una línea en `repositorio.rs`, `generar campo` deja las dos y los
+ficheros de la entidad iguales que un `scaffold` con el campo; un conflicto deja marcas y falla.
+Compile matrix (y `make test/db` para `--db`): `scaffold`, una regla a mano y `generar campo` con un
+campo obligatorio y uno `opt:`.
