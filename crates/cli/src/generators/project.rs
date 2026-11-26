@@ -489,6 +489,9 @@ fn ignore_not_found(result: std::io::Result<()>) -> std::io::Result<()> {
 /// regenerated without it.
 pub fn apply_no_demo(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     ignore_not_found(fs::remove_dir_all(base.join(layout::context_dir("saludo"))))?;
+    ignore_not_found(fs::remove_dir_all(
+        base.join(layout::cableado_context_dir("saludo")),
+    ))?;
     crate::generators::crates::remove_contexts_member(base)?;
     for layer in Layer::ALL {
         let name = layout::crate_name("saludo", layer);

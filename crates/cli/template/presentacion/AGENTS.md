@@ -7,8 +7,10 @@ es una raíz de composición.
 
 ```
 presentacion/
-├── cableado/                 # crate GENERADO, `Cargo.toml` incluido — no lo edites a mano
-│   └── src/lib.rs            # por contexto: su repositorio, su unidad de trabajo y sus casos de uso, construidos
+├── cableado/                 # crate GENERADO, `Cargo.toml` incluido — no lo edites a mano, salvo `casos.rs`
+│   └── src/
+│       ├── lib.rs            # GENERADO: por contexto, sus `Dependencias` (repositorio, unidad de trabajo, pool) y `construir`
+│       └── <contexto>/casos.rs   # Tuyo: una función por caso de uso que construye su `Impl` con las `Dependencias`
 ├── api/                      # el binario HTTP (con el nombre del proyecto)
 │   └── src/
 │       ├── main.rs           # `puerto_web::Config::from_env()` + `App::new(config).intentar_servir(…)` (no cambia)
@@ -20,9 +22,13 @@ presentacion/
 
 ## Reglas críticas
 
-- **El cableado se genera**: `puerto generar bootstrap` (y cada scaffold) reescribe `cableado` y
-  `generado/bootstrap.rs` desde `puerto.toml` — nunca cablees a mano. Los mismos comandos añaden
-  a `api/Cargo.toml` el crate REST de un contexto nuevo.
+- **El cableado se genera**: `puerto generar bootstrap` (y cada scaffold) reescribe
+  `cableado/src/lib.rs`, su `Cargo.toml` y `generado/bootstrap.rs` desde `puerto.toml` — nunca los
+  edites a mano. Los mismos comandos añaden a `api/Cargo.toml` el crate REST de un contexto nuevo.
+- **Cómo se construye cada caso de uso es tuyo**: `cableado/src/<contexto>/casos.rs`. Puerto lo
+  escribe una vez y después solo añade al final la función de un caso de uso nuevo. Para darle a
+  un caso de uso algo más (otro puerto, el repositorio de otro contexto con `dependencias.pool`):
+  el campo en su `Impl`, el adaptador en `infra_<c>` y la línea en su función de `casos.rs`.
 - **`cableado` no sabe de HTTP**: construye los casos de uso; `api` monta las rutas sobre ellos.
 - **`Api<Entidad>` guarda puertos** — `Arc<dyn CrearProducto>`, nunca el `CrearProductoImpl`.
 - **Contrato de errores**: todo cuerpo de error es `RespuestaError { codigo, mensaje }`, construido

@@ -36,12 +36,25 @@ fn generate_project(name: &str, destination: &Path) -> Result<PathBuf, Box<dyn s
     Ok(output_dir)
 }
 
-/// The generated wiring of a project: `presentacion/cableado/src/lib.rs` (repositories and use
-/// cases) followed by `presentacion/api/src/generado/bootstrap.rs` (the APIs on them).
+/// The generated wiring of a project: `presentacion/cableado/src/lib.rs` (repositories), each
+/// context's `casos.rs` (its use cases, Fase 33.2), then `presentacion/api/src/generado/bootstrap.rs`
+/// (the APIs on them).
 fn wiring(base: &Path) -> String {
     let read = |rel: &str| fs::read_to_string(base.join(rel)).unwrap_or_default();
+    let mut contexts: Vec<PathBuf> = fs::read_dir(base.join("presentacion/cableado/src"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path().join("casos.rs"))
+        .filter(|p| p.exists())
+        .collect();
+    contexts.sort();
+    let casos: String = contexts
+        .iter()
+        .map(|p| fs::read_to_string(p).unwrap_or_default())
+        .collect();
     format!(
-        "{}\n{}",
+        "{}\n{casos}\n{}",
         read("presentacion/cableado/src/lib.rs"),
         read("presentacion/api/src/generado/bootstrap.rs")
     )
@@ -56,6 +69,7 @@ mod compile_matrix;
 mod composite_value_objects;
 mod conventions;
 mod domain_events;
+mod extension;
 mod field_args;
 mod generated_output;
 mod ide_snippets;

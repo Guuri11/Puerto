@@ -37,3 +37,4 @@ ADR; supersede it with a new one and link both ways.
 | [0026](0026-casos-de-uso-sin-fontaneria.md) | Los casos de uso de escritura: la entidad emite, la factoría guarda, el span registra | Aceptada |
 | [0027](0027-la-marca-es-del-proyecto.md) | La marca es un fichero del proyecto, sobre los temas de daisyUI | Aceptada (el «un solo diseño», sustituido por 0028) |
 | [0028](0028-los-bloques-web.md) | Los bloques web: variantes de un hueco, instaladas por la CLI | Aceptada |
+| [0029](0029-como-se-construye-un-caso-de-uso-es-del-usuario.md) | Cómo se construye cada caso de uso es del usuario (`cableado/src/<c>/casos.rs`) | Aceptada |

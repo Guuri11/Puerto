@@ -139,9 +139,9 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 
 | | Ficheros | Se cambian |
 |---|---|---|
-| **Se reescriben en cada ejecución**: no los edites a mano | `presentacion/cableado/` (también su `Cargo.toml`), `presentacion/api/src/generado/bootstrap.rs`, `contextos/<c>/dominio/src/eventos.rs`, `presentacion/worker/src/generado/registro.rs` | editando `puerto.toml` y ejecutando después el comando que los escribe (`generar bootstrap`, `generar evento`, `generar consumidor`) |
+| **Se reescriben en cada ejecución**: no los edites a mano | `presentacion/cableado/` (también su `Cargo.toml`) salvo sus `src/<contexto>/casos.rs`, `presentacion/api/src/generado/bootstrap.rs`, `contextos/<c>/dominio/src/eventos.rs`, `presentacion/worker/src/generado/registro.rs` | editando `puerto.toml` y ejecutando después el comando que los escribe (`generar bootstrap`, `generar evento`, `generar consumidor`) |
 | **Los ficheros de la entidad**: son tuyos, pero `scaffold --forzar` (y `generar aplicacion\|repositorio\|presentacion --forzar`, los de su capa) los reescribe | los cuatro crates de un contexto: los casos de uso CRUD, el modelo, los errores, el repositorio, las rutas, los DTO, los mapeos, la madre, y sus `Cargo.toml` y `lib.rs` | editándolos; `--forzar` solo mientras sigan siendo lo que escribió el generador |
-| **Parcheados**: se añade una línea y se conserva el resto | el `Cargo.toml` raíz (miembros, `[workspace.dependencies]`), `presentacion/api/Cargo.toml` y `presentacion/worker/Cargo.toml` (el crate de un contexto), el `lib.rs` del crate de aplicación, `rutas.rs` (los campos de `Api<Entidad>`), `presentacion/worker/src/consumidores.rs`, `puerto.toml` | editándolos libremente; conserva las líneas que añadió Puerto |
+| **Parcheados**: se añade una línea y se conserva el resto | el `Cargo.toml` raíz (miembros, `[workspace.dependencies]`), `presentacion/api/Cargo.toml` y `presentacion/worker/Cargo.toml` (el crate de un contexto), el `lib.rs` del crate de aplicación, `rutas.rs` (los campos de `Api<Entidad>`), `presentacion/worker/src/consumidores.rs`, `puerto.toml`, `presentacion/cableado/src/<contexto>/casos.rs` (cómo se construye cada caso de uso: una función más por caso de uso nuevo) | editándolos libremente; conserva las líneas que añadió Puerto |
 | **Se escriben una vez**: tuyos desde el principio | `presentacion/api/src/app.rs` (tus middleware y rutas), la impl de un `generar caso-de-uso`, los ficheros de una transición (su método, su caso de uso, su ruta, su botón), los consumidores, los correos y sus plantillas, las migraciones, los ficheros de auth | editándolos |
 
 <!-- web -->
@@ -155,7 +155,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 
 - **El código sigue siendo lo que escribió el generador:** cambia el bloque `[[entidad]]` de
   `puerto.toml` (o pasa la nueva lista de campos) y ejecuta `puerto generar scaffold <Nombre>
-  --forzar`. Los casos de uso añadidos con `generar caso-de-uso` se conservan; cualquier otro cambio
+  --forzar`. Los casos de uso añadidos con `generar caso-de-uso` y
+  `presentacion/cableado/src/<contexto>/casos.rs` se conservan; cualquier otro cambio
   a mano en los ficheros de la entidad se pierde.
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
@@ -169,7 +170,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
-comando.
+comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):

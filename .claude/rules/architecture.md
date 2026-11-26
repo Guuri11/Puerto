@@ -45,7 +45,7 @@ contextos/<c>/
                                               pruebas/siembra.rs
   rest/                   → rest_<c>          rutas, dto, respuestas, errores
 presentacion/
-  cableado/               → cableado          GENERADO entero, Cargo.toml incluido
+  cableado/               → cableado          GENERADO, Cargo.toml incluido, salvo src/<c>/casos.rs (del usuario)
   api/                    → api               el binario: main.rs + lib.rs, app.rs, generado/bootstrap.rs
   worker/                 → worker            (proyectos con eventos) generado/registro.rs, consumidores/
 web/                      el frontend: solo presentación (ADR-0025), en castellano (`docs/glosario.md` § Fase 22)
@@ -610,7 +610,8 @@ impl ApiProducto {
 
 ```
 presentacion/
-  cableado/src/lib.rs           # GENERADO: pub mod <c> { pub struct CasosDeUso { … } pub fn construir(…) }
+  cableado/src/lib.rs           # GENERADO: pub mod <c> { Dependencias, CasosDeUso, construir(…) }
+  cableado/src/<c>/casos.rs     # del usuario: pub fn <caso>(dependencias: &Dependencias) -> Arc<dyn <Caso>> (ADR-0029)
   api/src/
     main.rs                     # puerto_web::Config::from_env() + App::new(config).intentar_servir(…) — no cambia
     lib.rs                      # mod app; pub mod generado { pub mod bootstrap; }
@@ -619,15 +620,20 @@ presentacion/
   worker/                       # proyectos con eventos (ver § El worker)
 ```
 
-- **`cableado`** construye, a partir del pool, los repositorios, las unidades de trabajo y los
-  casos de uso de cada contexto: `cableado::producto::construir(&pool)` devuelve sus `CasosDeUso`.
-  No conoce poem. Su `Cargo.toml` también se genera, así que ningún fichero del usuario se parchea
-  para añadir un `infra_*`
+- **`cableado`** construye, a partir del pool, las `Dependencias` de cada contexto (el
+  repositorio, la unidad de trabajo, el pool) y con ellas sus casos de uso:
+  `cableado::producto::construir(&pool)` devuelve sus `CasosDeUso`. No conoce poem. Su `Cargo.toml`
+  también se genera, así que ningún fichero del usuario se parchea para añadir un `infra_*`
+- **`cableado/src/<c>/casos.rs` es del usuario** (ADR-0029): una función por caso de uso que
+  construye su `Impl`. `construir` la llama; ningún fichero generado nombra un `Impl`. Para darle
+  a un caso de uso una dependencia más: el campo en su `Impl`, el adaptador en `infra_<c>` y la
+  línea en su función. La regeneración lo escribe cuando falta y, si está, solo le añade al final
+  la función de un caso de uso nuevo (`fn <caso>(`); nunca lo reescribe, tampoco `scaffold --forzar`
 - **`generado/bootstrap.rs`** monta las `Api*` sobre `cableado`, el autenticador, el OpenAPI y las
   rutas, y termina en `crate::app::configurar(puerto_web::rutas(servicio_openapi(…), &config, …))`. El `Cargo.toml` de `api` recibe los `rest_*`. El cableado de auth se queda aquí: pide
   configuración (el proveedor OIDC, la duración de las sesiones)
 - Los regeneran `puerto generar scaffold <Nombre>` (automático) y `puerto generar bootstrap`
-  (manual). **Nunca se editan a mano**
+  (manual). **Nunca se editan a mano** (salvo `casos.rs`)
 - `app.rs` es del usuario: ningún generador lo escribe
 - `api` tiene `lib.rs`: `main.rs` solo lo arranca (un binario sin `lib.rs` compila más lento)
 - `/health` es solo vida; `/health/ready` sondea las dependencias (`puerto_sqlx::ping` en proyectos

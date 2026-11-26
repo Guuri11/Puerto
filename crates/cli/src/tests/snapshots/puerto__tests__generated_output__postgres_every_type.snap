@@ -158,9 +158,9 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 
 | | Ficheros | Se cambian |
 |---|---|---|
-| **Se reescriben en cada ejecución**: no los edites a mano | `presentacion/cableado/` (también su `Cargo.toml`), `presentacion/api/src/generado/bootstrap.rs`, `contextos/<c>/dominio/src/eventos.rs`, `presentacion/worker/src/generado/registro.rs` | editando `puerto.toml` y ejecutando después el comando que los escribe (`generar bootstrap`, `generar evento`, `generar consumidor`) |
+| **Se reescriben en cada ejecución**: no los edites a mano | `presentacion/cableado/` (también su `Cargo.toml`) salvo sus `src/<contexto>/casos.rs`, `presentacion/api/src/generado/bootstrap.rs`, `contextos/<c>/dominio/src/eventos.rs`, `presentacion/worker/src/generado/registro.rs` | editando `puerto.toml` y ejecutando después el comando que los escribe (`generar bootstrap`, `generar evento`, `generar consumidor`) |
 | **Los ficheros de la entidad**: son tuyos, pero `scaffold --forzar` (y `generar aplicacion\|repositorio\|presentacion --forzar`, los de su capa) los reescribe | los cuatro crates de un contexto: los casos de uso CRUD, el modelo, los errores, el repositorio, las rutas, los DTO, los mapeos, la madre, y sus `Cargo.toml` y `lib.rs` | editándolos; `--forzar` solo mientras sigan siendo lo que escribió el generador |
-| **Parcheados**: se añade una línea y se conserva el resto | el `Cargo.toml` raíz (miembros, `[workspace.dependencies]`), `presentacion/api/Cargo.toml` y `presentacion/worker/Cargo.toml` (el crate de un contexto), el `lib.rs` del crate de aplicación, `rutas.rs` (los campos de `Api<Entidad>`), `presentacion/worker/src/consumidores.rs`, `puerto.toml` | editándolos libremente; conserva las líneas que añadió Puerto |
+| **Parcheados**: se añade una línea y se conserva el resto | el `Cargo.toml` raíz (miembros, `[workspace.dependencies]`), `presentacion/api/Cargo.toml` y `presentacion/worker/Cargo.toml` (el crate de un contexto), el `lib.rs` del crate de aplicación, `rutas.rs` (los campos de `Api<Entidad>`), `presentacion/worker/src/consumidores.rs`, `puerto.toml`, `presentacion/cableado/src/<contexto>/casos.rs` (cómo se construye cada caso de uso: una función más por caso de uso nuevo) | editándolos libremente; conserva las líneas que añadió Puerto |
 | **Se escriben una vez**: tuyos desde el principio | `presentacion/api/src/app.rs` (tus middleware y rutas), la impl de un `generar caso-de-uso`, los ficheros de una transición (su método, su caso de uso, su ruta, su botón), los consumidores, los correos y sus plantillas, las migraciones, los ficheros de auth | editándolos |
 
 Con `web/`: `web/src/generado/*`, `web/src/api/esquema.d.ts` y `docs/api/openapi.json` también se
@@ -172,7 +172,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 
 - **El código sigue siendo lo que escribió el generador:** cambia el bloque `[[entidad]]` de
   `puerto.toml` (o pasa la nueva lista de campos) y ejecuta `puerto generar scaffold <Nombre>
-  --forzar`. Los casos de uso añadidos con `generar caso-de-uso` se conservan; cualquier otro cambio
+  --forzar`. Los casos de uso añadidos con `generar caso-de-uso` y
+  `presentacion/cableado/src/<contexto>/casos.rs` se conservan; cualquier otro cambio
   a mano en los ficheros de la entidad se pierde.
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
@@ -186,7 +187,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
-comando.
+comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -9081,18 +9083,140 @@ infra_billete = { workspace = true }
 sqlx = { workspace = true }
 
 
+=== presentacion/cableado/src/billete/casos.rs ===
+//! Cómo se construye cada caso de uso de `billete`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::billete::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_billete` y, aquí, la línea que lo construye.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_billete as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_billete(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_billete::CrearBillete> {
+    Arc::new(aplicacion::crear_billete::CrearBilleteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_billete(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_billete::ObtenerBillete> {
+    Arc::new(aplicacion::obtener_billete::ObtenerBilleteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_billetes(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_billetes::ListarBilletes> {
+    Arc::new(aplicacion::listar_billetes::ListarBilletesImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_billete(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_billete::ActualizarBillete> {
+    Arc::new(aplicacion::actualizar_billete::ActualizarBilleteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_billete(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_billete::BorrarBillete> {
+    Arc::new(aplicacion::borrar_billete::BorrarBilleteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+=== presentacion/cableado/src/cliente/casos.rs ===
+//! Cómo se construye cada caso de uso de `cliente`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::cliente::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_cliente` y, aquí, la línea que lo construye.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_cliente as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_cliente::CrearCliente> {
+    Arc::new(aplicacion::crear_cliente::CrearClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_cliente::ObtenerCliente> {
+    Arc::new(aplicacion::obtener_cliente::ObtenerClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_clientes(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_clientes::ListarClientes> {
+    Arc::new(aplicacion::listar_clientes::ListarClientesImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_cliente::ActualizarCliente> {
+    Arc::new(aplicacion::actualizar_cliente::ActualizarClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_cliente::BorrarCliente> {
+    Arc::new(aplicacion::borrar_cliente::BorrarClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
 === presentacion/cableado/src/lib.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 //! Los repositorios, unidades de trabajo y casos de uso de cada contexto, construidos para los
 //! binarios (ADR-0023 § 7 de Puerto). Aquí no hay HTTP: `api` monta sus rutas sobre estos casos de
-//! uso.
+//! uso. Cómo se construye cada caso de uso es tuyo: `src/<contexto>/casos.rs` (ADR-0029 de Puerto).
 
 pub mod saludo {
     use std::sync::Arc;
 
-    use aplicacion_saludo::obtener_saludo::{ObtenerSaludo, ObtenerSaludoImpl};
+    use aplicacion_saludo::obtener_saludo::ObtenerSaludo;
     use dominio_saludo::repositorio::RepositorioSaludo;
     use infra_saludo::repositorio::RepositorioSaludoEnMemoria;
+
+    /// Cómo se construye cada caso de uso de `saludo`: tuyo, en `src/saludo/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `saludo`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioSaludo>,
+    }
 
     /// Los casos de uso de `saludo`, sobre sus adaptadores.
     pub struct CasosDeUso {
@@ -9100,11 +9224,11 @@ pub mod saludo {
     }
 
     pub fn construir() -> CasosDeUso {
-        let repositorio: Arc<dyn RepositorioSaludo> = Arc::new(RepositorioSaludoEnMemoria::new());
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioSaludoEnMemoria::new()),
+        };
         CasosDeUso {
-            obtener_saludo: Arc::new(ObtenerSaludoImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
+            obtener_saludo: casos::obtener_saludo(&dependencias),
         }
     }
 }
@@ -9112,14 +9236,23 @@ pub mod saludo {
 pub mod producto {
     use std::sync::Arc;
 
-    use aplicacion_producto::actualizar_producto::{ActualizarProducto, ActualizarProductoImpl};
-    use aplicacion_producto::archive_producto::{ArchiveProducto, ArchiveProductoImpl};
-    use aplicacion_producto::borrar_producto::{BorrarProducto, BorrarProductoImpl};
-    use aplicacion_producto::crear_producto::{CrearProducto, CrearProductoImpl};
-    use aplicacion_producto::listar_productos::{ListarProductos, ListarProductosImpl};
-    use aplicacion_producto::obtener_producto::{ObtenerProducto, ObtenerProductoImpl};
+    use aplicacion_producto::actualizar_producto::ActualizarProducto;
+    use aplicacion_producto::archive_producto::ArchiveProducto;
+    use aplicacion_producto::borrar_producto::BorrarProducto;
+    use aplicacion_producto::crear_producto::CrearProducto;
+    use aplicacion_producto::listar_productos::ListarProductos;
+    use aplicacion_producto::obtener_producto::ObtenerProducto;
     use dominio_producto::repositorio::RepositorioProducto;
     use infra_producto::repositorio::RepositorioProductoPostgres;
+
+    /// Cómo se construye cada caso de uso de `producto`: tuyo, en `src/producto/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `producto`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioProducto>,
+        pub pool: sqlx::PgPool,
+    }
 
     /// Los casos de uso de `producto`, sobre sus adaptadores.
     pub struct CasosDeUso {
@@ -9132,27 +9265,17 @@ pub mod producto {
     }
 
     pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
-        let repositorio: Arc<dyn RepositorioProducto> =
-            Arc::new(RepositorioProductoPostgres::new(pool.clone()));
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioProductoPostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
         CasosDeUso {
-            crear_producto: Arc::new(CrearProductoImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            obtener_producto: Arc::new(ObtenerProductoImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            listar_productos: Arc::new(ListarProductosImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            actualizar_producto: Arc::new(ActualizarProductoImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            borrar_producto: Arc::new(BorrarProductoImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            archive_producto: Arc::new(ArchiveProductoImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
+            crear_producto: casos::crear_producto(&dependencias),
+            obtener_producto: casos::obtener_producto(&dependencias),
+            listar_productos: casos::listar_productos(&dependencias),
+            actualizar_producto: casos::actualizar_producto(&dependencias),
+            borrar_producto: casos::borrar_producto(&dependencias),
+            archive_producto: casos::archive_producto(&dependencias),
         }
     }
 }
@@ -9160,13 +9283,22 @@ pub mod producto {
 pub mod cliente {
     use std::sync::Arc;
 
-    use aplicacion_cliente::actualizar_cliente::{ActualizarCliente, ActualizarClienteImpl};
-    use aplicacion_cliente::borrar_cliente::{BorrarCliente, BorrarClienteImpl};
-    use aplicacion_cliente::crear_cliente::{CrearCliente, CrearClienteImpl};
-    use aplicacion_cliente::listar_clientes::{ListarClientes, ListarClientesImpl};
-    use aplicacion_cliente::obtener_cliente::{ObtenerCliente, ObtenerClienteImpl};
+    use aplicacion_cliente::actualizar_cliente::ActualizarCliente;
+    use aplicacion_cliente::borrar_cliente::BorrarCliente;
+    use aplicacion_cliente::crear_cliente::CrearCliente;
+    use aplicacion_cliente::listar_clientes::ListarClientes;
+    use aplicacion_cliente::obtener_cliente::ObtenerCliente;
     use dominio_cliente::repositorio::RepositorioCliente;
     use infra_cliente::repositorio::RepositorioClientePostgres;
+
+    /// Cómo se construye cada caso de uso de `cliente`: tuyo, en `src/cliente/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `cliente`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioCliente>,
+        pub pool: sqlx::PgPool,
+    }
 
     /// Los casos de uso de `cliente`, sobre sus adaptadores.
     pub struct CasosDeUso {
@@ -9178,24 +9310,16 @@ pub mod cliente {
     }
 
     pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
-        let repositorio: Arc<dyn RepositorioCliente> =
-            Arc::new(RepositorioClientePostgres::new(pool.clone()));
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioClientePostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
         CasosDeUso {
-            crear_cliente: Arc::new(CrearClienteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            obtener_cliente: Arc::new(ObtenerClienteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            listar_clientes: Arc::new(ListarClientesImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            actualizar_cliente: Arc::new(ActualizarClienteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            borrar_cliente: Arc::new(BorrarClienteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
+            crear_cliente: casos::crear_cliente(&dependencias),
+            obtener_cliente: casos::obtener_cliente(&dependencias),
+            listar_clientes: casos::listar_clientes(&dependencias),
+            actualizar_cliente: casos::actualizar_cliente(&dependencias),
+            borrar_cliente: casos::borrar_cliente(&dependencias),
         }
     }
 }
@@ -9203,13 +9327,22 @@ pub mod cliente {
 pub mod billete {
     use std::sync::Arc;
 
-    use aplicacion_billete::actualizar_billete::{ActualizarBillete, ActualizarBilleteImpl};
-    use aplicacion_billete::borrar_billete::{BorrarBillete, BorrarBilleteImpl};
-    use aplicacion_billete::crear_billete::{CrearBillete, CrearBilleteImpl};
-    use aplicacion_billete::listar_billetes::{ListarBilletes, ListarBilletesImpl};
-    use aplicacion_billete::obtener_billete::{ObtenerBillete, ObtenerBilleteImpl};
+    use aplicacion_billete::actualizar_billete::ActualizarBillete;
+    use aplicacion_billete::borrar_billete::BorrarBillete;
+    use aplicacion_billete::crear_billete::CrearBillete;
+    use aplicacion_billete::listar_billetes::ListarBilletes;
+    use aplicacion_billete::obtener_billete::ObtenerBillete;
     use dominio_billete::repositorio::RepositorioBillete;
     use infra_billete::repositorio::RepositorioBilletePostgres;
+
+    /// Cómo se construye cada caso de uso de `billete`: tuyo, en `src/billete/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `billete`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioBillete>,
+        pub pool: sqlx::PgPool,
+    }
 
     /// Los casos de uso de `billete`, sobre sus adaptadores.
     pub struct CasosDeUso {
@@ -9221,26 +9354,106 @@ pub mod billete {
     }
 
     pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
-        let repositorio: Arc<dyn RepositorioBillete> =
-            Arc::new(RepositorioBilletePostgres::new(pool.clone()));
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioBilletePostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
         CasosDeUso {
-            crear_billete: Arc::new(CrearBilleteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            obtener_billete: Arc::new(ObtenerBilleteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            listar_billetes: Arc::new(ListarBilletesImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            actualizar_billete: Arc::new(ActualizarBilleteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
-            borrar_billete: Arc::new(BorrarBilleteImpl {
-                repositorio: Arc::clone(&repositorio),
-            }),
+            crear_billete: casos::crear_billete(&dependencias),
+            obtener_billete: casos::obtener_billete(&dependencias),
+            listar_billetes: casos::listar_billetes(&dependencias),
+            actualizar_billete: casos::actualizar_billete(&dependencias),
+            borrar_billete: casos::borrar_billete(&dependencias),
         }
     }
+}
+
+=== presentacion/cableado/src/producto/casos.rs ===
+//! Cómo se construye cada caso de uso de `producto`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::producto::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_producto` y, aquí, la línea que lo construye.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_producto as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_producto::CrearProducto> {
+    Arc::new(aplicacion::crear_producto::CrearProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_producto::ObtenerProducto> {
+    Arc::new(aplicacion::obtener_producto::ObtenerProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_productos(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_productos::ListarProductos> {
+    Arc::new(aplicacion::listar_productos::ListarProductosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_producto::ActualizarProducto> {
+    Arc::new(aplicacion::actualizar_producto::ActualizarProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_producto::BorrarProducto> {
+    Arc::new(aplicacion::borrar_producto::BorrarProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn archive_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::archive_producto::ArchiveProducto> {
+    Arc::new(aplicacion::archive_producto::ArchiveProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+=== presentacion/cableado/src/saludo/casos.rs ===
+//! Cómo se construye cada caso de uso de `saludo`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::saludo::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_saludo` y, aquí, la línea que lo construye.
+
+use std::sync::Arc;
+
+use aplicacion_saludo as aplicacion;
+
+use super::Dependencias;
+
+pub fn obtener_saludo(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_saludo::ObtenerSaludo> {
+    Arc::new(aplicacion::obtener_saludo::ObtenerSaludoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
 }
 
 === puerto.toml ===

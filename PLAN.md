@@ -4462,7 +4462,7 @@ Decidido con Sergio el 2026-11-26: las tres, una pieza y un commit cada una, en 
 con una fusión a tres bandas, no separando lo mecánico en ficheros generados; las filas que ya
 existen reciben un valor por tipo; los nombres `casos.rs`, `Dependencias` y `generar campo`.
 
-### 33.1 — Los comandos por capa no pisan sin `--forzar`
+### 33.1 — Los comandos por capa no pisan sin `--forzar` ✅
 
 - `puerto generar aplicacion|repositorio|presentacion <Entidad> [--forzar]`: antes de escribir, la
   guarda de `scaffold` (`conflict::guard_files_overwrite`) con los ficheros de esa capa que lista
@@ -4477,7 +4477,7 @@ Escenarios: `aplicacion`, `repositorio` y `presentacion` sobre una entidad con u
 a mano → error, nada escrito y el fichero intacto; con `--forzar` → reescrito; sobre una capa que
 no existe → escrita; la pista de un caso de uso borrado no sugiere `generar aplicacion`.
 
-### 33.2 — Cómo se construye cada caso de uso es tuyo (ADR-0029)
+### 33.2 — Cómo se construye cada caso de uso es tuyo (ADR-0029) ✅
 
 - `presentacion/cableado/src/<contexto>/casos.rs`, del usuario: una función por caso de uso,
   `pub fn <caso>(dependencias: &Dependencias) -> Arc<dyn <Caso>>`, que construye su `<Caso>Impl`.

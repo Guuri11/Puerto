@@ -1,0 +1,31 @@
+{% if header -%}
+//! Cómo se construye cada caso de uso de `{{ entity.snake }}`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::{{ entity.snake }}::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_{{ entity.snake }}` y, aquí, la línea que lo construye.
+{%- if entity.db %}
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+{%- endif %}
+
+use std::sync::Arc;
+
+use aplicacion_{{ entity.snake }} as aplicacion;
+
+use super::Dependencias;
+{% endif -%}
+{% for uc in use_cases %}
+pub fn {{ uc.action }}(dependencias: &Dependencias) -> Arc<dyn aplicacion::{{ uc.action }}::{{ uc.uc_pascal }}> {
+    Arc::new(aplicacion::{{ uc.action }}::{{ uc.uc_pascal }}Impl {
+{%- if uc.repository %}
+        repositorio: Arc::clone(&dependencias.repositorio),
+{%- endif %}
+{%- if uc.uow %}
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+{%- endif %}
+    })
+}
+{% endfor -%}

@@ -267,9 +267,11 @@ Cada crate tiene su `Cargo.toml` y su `lib.rs` plano; no hay `mod.rs`.
 entera de entidades:
 
 1. `cableado/Cargo.toml` depende de `dominio_<c>`, `aplicacion_<c>` e `infra_<c>` de cada contexto
-2. `cableado/src/lib.rs`, un módulo por contexto: `pub struct CasosDeUso { pub <uc>: Arc<dyn
-   <UcPascal>>, … }` y `pub fn construir(…) -> CasosDeUso`, que construye el repositorio una vez
-   (`Arc::clone` para cada caso de uso):
+2. `cableado/src/lib.rs`, un módulo por contexto: `pub mod casos;`, `pub struct Dependencias`,
+   `pub struct CasosDeUso { pub <uc>: Arc<dyn <UcPascal>>, … }` y `pub fn construir(…) ->
+   CasosDeUso`, que construye las `Dependencias` una vez y llama a `casos::<uc>(&dependencias)` por
+   caso de uso (`casos.rs` es del usuario — ADR-0029; si falta, se escribe; si le falta la función
+   de un caso de uso, se le añade al final):
    - `db = false` → `RepositorioProductoEnMemoria::new()`, `construir()` sin argumentos
    - `db = true` → `RepositorioProductoPostgres::new(pool.clone())`, `construir(&pool)`
    - proyectos con eventos → además, `UnitOfWorkFactoryProductoPostgres`

@@ -139,6 +139,16 @@ pub const KEYCLOAK_REALM: &str = "keycloak/realm.json";
 pub const CABLEADO_MANIFEST: &str = "presentacion/cableado/Cargo.toml";
 pub const CABLEADO_LIB: &str = "presentacion/cableado/src/lib.rs";
 
+/// The cableado module of a context: `casos.rs` lives in it (Fase 33.2).
+pub fn cableado_context_dir(c: &str) -> String {
+    format!("presentacion/cableado/src/{c}")
+}
+
+/// How each use case of a context is built: the user's (Fase 33.2, ADR-0029).
+pub fn cableado_use_cases(c: &str) -> String {
+    format!("{}/casos.rs", cableado_context_dir(c))
+}
+
 pub const API_MANIFEST: &str = "presentacion/api/Cargo.toml";
 pub const BOOTSTRAP_RS: &str = "presentacion/api/src/generado/bootstrap.rs";
 

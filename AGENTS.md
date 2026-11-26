@@ -69,7 +69,7 @@ crates/
   cli/              — El binario `puerto`
     src/main.rs     — Definición de la CLI y despacho
     src/commands/   — Handlers de comandos (new, list, validate)
-    src/generators/ — Generadores por capa + bootstrap (`cableado` y `bootstrap.rs`), crates (el
+    src/generators/ — Generadores por capa + bootstrap (`cableado`, con los `casos.rs` del usuario, y `bootstrap.rs`), crates (el
                       `Cargo.toml` y el `lib.rs` plano de cada crate de un contexto), merge (contrato e
                       implementación de un caso de uso en un fichero), conflict (guarda de
                       sobrescritura), consistency (deriva, incluida la deriva textual de auth en
@@ -104,7 +104,8 @@ crates/
       nucleo/             — Crate `nucleo`: los objetos valor compartidos
       contextos/<c>/{dominio,aplicacion,infraestructura,rest}/ — El demo `Saludo`
       presentacion/
-        cableado/         — GENERADO entero, `Cargo.toml.liquid` incluido
+        cableado/         — GENERADO, `Cargo.toml.liquid` incluido, salvo `src/<c>/casos.rs` (del
+                            usuario: cómo se construye cada caso de uso, ADR-0029)
         api/src/
           main.rs         — Punto de entrada: `puerto_web::Config::from_env()` +
                             `App::new(config).intentar_servir(…)`
@@ -112,8 +113,8 @@ crates/
           app.rs          — El hook del proyecto: `configurar(rutas)`, se escribe una vez, nunca se
                             regenera
           generado/bootstrap.rs — GENERADO, monta las `Api*` sobre `cableado`
-        (la copia de `bootstrap.rs` y de `cableado/` de la plantilla debe coincidir byte a byte con
-        el generador — hay test)
+        (la copia de `bootstrap.rs` y de `cableado/` de la plantilla, `saludo/casos.rs` incluido,
+        debe coincidir byte a byte con el generador — hay test)
 docs/adr/           — Architecture Decision Records: el *porqué* de las convenciones (empieza aquí)
 docs/glosario.md    — Los nombres de todo lo generado. Una palabra nueva se pregunta y se añade antes
 ```
@@ -165,7 +166,9 @@ tipo = "Vec<String>"                 # campo array
   añadidos con `generar caso-de-uso` se conservan
 - `presentacion/cableado/` y `presentacion/api/src/generado/bootstrap.rs` se regeneran desde
   puerto.toml en cada scaffold
-- **Nunca edites a mano `cableado/` ni `generado/bootstrap.rs`** — ejecuta `puerto generar bootstrap`
+- **Nunca edites a mano `cableado/` ni `generado/bootstrap.rs`** — ejecuta `puerto generar bootstrap`;
+  la excepción es `cableado/src/<c>/casos.rs`, del usuario (Fase 33.2): se escribe una vez y después
+  solo gana al final la función de un caso de uso nuevo
 - Todos los identificadores derivados salen de `nombre` (PascalCase) y de las entradas de
   `casos_de_uso` (snake_case)
 - Si `campos` está vacío o no existe, la entidad lleva por defecto `nombre: String` (también un
@@ -244,7 +247,7 @@ Cargo no admite ciclos, así que el mapa de contextos lo vigila el compilador.
   `contextos/*/*` hasta el primer contexto; `migrador` solo aparece en los proyectos `--db`.
 - **Toda ruta de un proyecto generado se pide a `generators/layout.rs`**, nunca se escribe literal.
 - **`cableado/` y `generado/bootstrap.rs` son generados** — nunca se editan a mano ni se commitean
-  ediciones a mano en los proyectos generados.
+  ediciones a mano en los proyectos generados, salvo `cableado/src/<c>/casos.rs` (ADR-0029).
 
 ## Comandos de la CLI
 
@@ -359,9 +362,11 @@ make format/fix    # cargo fmt --all
   `app::configurar` del usuario. En un proyecto `--db`, los `infra_*` y `api` dependen de
   `puerto-sqlx`; `api` arranca con `crear_pool_postgres` + `ejecutar_migraciones(&pool,
   &migrador::MIGRADOR)`
-- `cableado` (GENERADO, `Cargo.toml` incluido) construye, a partir del pool, los repositorios, las
-  unidades de trabajo y los casos de uso de cada contexto: `cableado::<c>::construir(…)` devuelve
-  sus `CasosDeUso`. No conoce poem. Lo que pide configuración propia (el proveedor OIDC, la
+- `cableado` (GENERADO, `Cargo.toml` incluido) construye, a partir del pool, las `Dependencias` de
+  cada contexto (repositorio, unidad de trabajo, pool) y con ellas sus casos de uso:
+  `cableado::<c>::construir(…)` devuelve sus `CasosDeUso`, y cada uno sale de una función de
+  `cableado/src/<c>/casos.rs`, del usuario (ADR-0029: ahí se le da a un caso de uso una dependencia
+  más; Puerto solo le añade la función de un caso de uso nuevo). No conoce poem. Lo que pide configuración propia (el proveedor OIDC, la
   duración de las sesiones, el SMTP) se queda en el binario que lo usa
 - Formateado: todo comando que escribe Rust termina con `cargo fmt --all` en el proyecto, así que
   su `make format` pasa; si el formateo falla, solo avisa (ADR-0019)

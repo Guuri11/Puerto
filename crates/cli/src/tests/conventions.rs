@@ -63,13 +63,12 @@ fn scaffold_bootstrap_wires_use_cases_without_a_logger() {
 
     let content = wiring(&dir);
     assert!(
-        content.contains(
-            "crear_producto: Arc::new(CrearProductoImpl { repositorio: Arc::clone(&repositorio) }),"
-        ),
+        content.contains("crear_producto: casos::crear_producto(&dependencias),"),
         "{content}"
     );
+    assert!(content.contains("CrearProductoImpl {\n        repositorio: Arc::clone(&dependencias.repositorio),\n    })"), "{content}");
     assert!(
-        content.contains("let repositorio: Arc<dyn RepositorioProducto> = Arc::new(RepositorioProductoEnMemoria::new());"),
+        content.contains("repositorio: Arc::new(RepositorioProductoEnMemoria::new()),"),
         "{content}"
     );
     assert!(!content.contains("logger"), "{content}");
@@ -377,6 +376,16 @@ fn template_bootstrap_is_exactly_what_the_generator_writes() {
         lib,
         cableado("src/lib.rs").unwrap(),
         "template/presentacion/cableado/src/lib.rs is stale — regenerate it"
+    );
+    // `casos.rs` is the user's, written only when missing (Fase 33.2): what the template ships is
+    // what the generator would write.
+    let casos = cableado("src/saludo/casos.rs").unwrap();
+    fs::remove_file(output.join("presentacion/cableado/src/saludo/casos.rs")).unwrap();
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+    assert_eq!(
+        casos,
+        cableado("src/saludo/casos.rs").unwrap(),
+        "template/presentacion/cableado/src/saludo/casos.rs is stale — regenerate it"
     );
     cleanup(&dir);
 }

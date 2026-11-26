@@ -39,12 +39,13 @@ pub fn uses_unit_of_work(entity: &crate::puerto_toml::Entity, events: bool) -> b
     events && entity.db && is_crud_entity(&pascal_to_snake(&entity.name), &entity.use_cases)
 }
 
-fn build_context(
+/// What the wiring templates know of each entity.
+fn bootstrap_entities(
     entities: &[crate::puerto_toml::Entity],
     project: &crate::puerto_toml::Project,
-) -> tera::Context {
+) -> Vec<BootstrapEntity> {
     let events = project.has_events();
-    let ctx_entities: Vec<BootstrapEntity> = entities
+    entities
         .iter()
         .map(|entity| {
             let snake = pascal_to_snake(&entity.name);
@@ -90,10 +91,15 @@ fn build_context(
                 snake,
             }
         })
-        .collect();
+        .collect()
+}
 
+fn build_context(
+    entities: &[crate::puerto_toml::Entity],
+    project: &crate::puerto_toml::Project,
+) -> tera::Context {
     let mut ctx = tera::Context::new();
-    ctx.insert("entities", &ctx_entities);
+    ctx.insert("entities", &bootstrap_entities(entities, project));
     let auth = project.has_auth();
     // An auth project's users live in Postgres whenever the project has a database.
     let user_db = auth && project.db;
@@ -261,11 +267,52 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         }
     }
 
+    write_use_case_builders(base, &config)?;
+
     crate::generators::crates::sync_workspace_dependencies(base)?;
     crate::generators::events::regenerate_events(base, &config)?;
     crate::generators::worker::regenerate_registry(base, &config)?;
     crate::generators::web::regenerate_web(base, &config)?;
 
+    Ok(())
+}
+
+/// `presentacion/cableado/src/<c>/casos.rs`, how each use case of a context is built (Fase 33.2,
+/// ADR-0029): the user's. Written whole when missing; otherwise only the function of a use case
+/// it lacks (no `fn <use case>(`) is appended. Never rewritten.
+fn write_use_case_builders(
+    base: &Path,
+    config: &crate::puerto_toml::PuertoConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for entity in bootstrap_entities(&config.entity, &config.project) {
+        if entity.use_cases.is_empty() {
+            continue;
+        }
+        let path = base.join(layout::cableado_use_cases(&entity.snake));
+        let existing = fs::read_to_string(&path).ok();
+        let missing: Vec<&BootstrapUseCase> = entity
+            .use_cases
+            .iter()
+            .filter(|uc| {
+                existing
+                    .as_deref()
+                    .is_none_or(|src| !src.contains(&format!("fn {}(", uc.action)))
+            })
+            .collect();
+        if missing.is_empty() {
+            continue;
+        }
+        let mut ctx = tera::Context::new();
+        ctx.insert("entity", &entity);
+        ctx.insert("use_cases", &missing);
+        ctx.insert("header", &existing.is_none());
+        let functions = render("bootstrap/cableado_casos.tera", &ctx)?;
+        let content = match existing {
+            Some(src) => format!("{}\n{functions}", src.trim_end()),
+            None => functions,
+        };
+        write_file(&path, &content)?;
+    }
     Ok(())
 }
 

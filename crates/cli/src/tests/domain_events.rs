@@ -322,18 +322,19 @@ fn scaffold_in_an_events_project_wires_the_unit_of_work_in_bootstrap() {
     scaffold_producto(&output);
 
     let bootstrap = wiring(&output);
+    assert!(
+        bootstrap.contains(
+            "uow_factory: Arc::new(UnitOfWorkFactoryProductoPostgres::new(pool.clone())),"
+        ),
+        "{bootstrap}"
+    );
     assert!(bootstrap.contains(
-        "let uow_factory: Arc<dyn UnitOfWorkFactoryProducto> = Arc::new(UnitOfWorkFactoryProductoPostgres::new(pool.clone()));"
-    ), "{bootstrap}");
-    assert!(bootstrap.contains(
-        "crear_producto: Arc::new(CrearProductoImpl { uow_factory: Arc::clone(&uow_factory) }),"
+        "CrearProductoImpl {\n        uow_factory: Arc::clone(&dependencias.uow_factory),\n    })"
     ));
     assert!(bootstrap.contains(
-        "obtener_producto: Arc::new(ObtenerProductoImpl { repositorio: Arc::clone(&repositorio) }),"
+        "ObtenerProductoImpl {\n        repositorio: Arc::clone(&dependencias.repositorio),\n    })"
     ));
-    assert!(bootstrap.contains(
-        "actualizar_producto: Arc::new(ActualizarProductoImpl { repositorio: Arc::clone(&repositorio), uow_factory: Arc::clone(&uow_factory) }),"
-    ));
+    assert!(bootstrap.contains("ActualizarProductoImpl {\n        repositorio: Arc::clone(&dependencias.repositorio),\n        uow_factory: Arc::clone(&dependencias.uow_factory),\n    })"));
     cleanup(&dir);
 }
 
@@ -400,9 +401,10 @@ fn custom_use_case_in_an_events_project_gets_the_repository_and_the_unit_of_work
     assert!(uc.contains("pub uow_factory: Arc<dyn UnitOfWorkFactoryProducto>,"));
     assert!(uc.contains("Las escrituras pasan por la unidad de trabajo"));
     let bootstrap = wiring(&output);
-    assert!(bootstrap.contains(
-        "publish_producto: Arc::new(PublishProductoImpl { repositorio: Arc::clone(&repositorio), uow_factory: Arc::clone(&uow_factory) }),"
-    ), "{bootstrap}");
+    assert!(
+        bootstrap.contains("PublishProductoImpl {\n        repositorio: Arc::clone(&dependencias.repositorio),\n        uow_factory: Arc::clone(&dependencias.uow_factory),\n    })"),
+        "{bootstrap}"
+    );
     cleanup(&dir);
 }
 
