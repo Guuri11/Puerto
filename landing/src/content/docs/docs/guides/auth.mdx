@@ -161,17 +161,29 @@ puerto generar scaffold Entrada --propietario comprador_id --rol listar_entradas
 - `GET /mis_entradas` lista las filas de quien llama (el caso de uso `listar_mis_entradas`), y la
   web gana «Mis entradas» en el menú. Editar y Borrar se ven para el propietario o con el rol.
 
+Sus transiciones (`generar transicion`) lo comprueban igual: el propietario o quien tiene su rol.
+
+Algunas cosas no las hace el propietario aunque sea suya: una entrada anulada no la revive su
+comprador. `--solo-rol` deja un caso de uso solo a su rol; la ruta conserva su `#[requiere_rol]` y
+el propietario recibe un `403`:
+
+```bash
+puerto generar scaffold Entrada --propietario comprador_id \
+  --rol actualizar_entrada=taquilla --solo-rol actualizar_entrada -- …
+puerto generar transicion Entrada reembolsar --rol taquilla --solo-rol
+```
+
 Vale en los dos modos de auth: con OIDC, el aprovisionamiento crea el `Usuario` y pone su id. El
-campo queda en `[[entidad]] propietario`.
+campo queda en `[[entidad]] propietario`, y los casos de uso solo para el rol, en `solo_rol`.
 
 ## Reglas que dependen de los datos
 
 Las demás reglas sobre quién puede qué las escribes tú. Los casos de uso protegidos reciben a
 quien llama como `actor: Principal` (`id_usuario`, `sujeto`, `email`, `nombre`, `roles`) y
-deciden. Que el propietario no cambie su entrada, por ejemplo, solo la taquilla:
+deciden. Que solo la taquilla anule una entrada pasada la fecha del concierto, por ejemplo:
 
-```rust title="contextos/entrada/aplicacion/src/actualizar_entrada.rs (fragmento)"
-if !params.actor.tiene_rol("admin") {
+```rust title="contextos/entrada/aplicacion/src/anular_entrada.rs (fragmento)"
+if entidad.fecha_concierto < Utc::now() && !params.actor.tiene_rol("taquilla") {
     return Err(ErrorEntrada::Prohibido);   // 403 entrada.prohibido
 }
 ```

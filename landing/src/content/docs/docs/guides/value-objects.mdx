@@ -61,6 +61,18 @@ Implementa `FromStr` y no un `from_str` propio, así que clippy no se queja y `.
 import ([ADR-0001](/docs/decisions/adr/0001-enum-value-objects-implement-fromstr/)). En el JSON es
 una cadena, y el formulario web ofrece sus variantes en un `<select>`.
 
+Las pantallas leen cada variante en palabras (`EnRevision` → «En revisión»). Lo que no aciertan lo
+dices tú:
+
+```bash
+puerto generar scaffold Concierto --textos 'estado.AlaVenta=A la venta' \
+  -- estado:Estado:enum:AlaVenta/Agotado/Cancelado
+```
+
+Queda en `textos` del campo, y la web lo lee de `web/src/generado/textos.ts`
+(`TEXTOS_CONCIERTO_ESTADO`), que comparten la lista, el detalle, el formulario y el escaparate.
+Cambiar un texto después es editar `puerto.toml` y ejecutar `puerto generar bootstrap`.
+
 ## Email y dinero: las clases con regla
 
 Dos formas son tan comunes que Puerto ya trae su regla. Van donde va `enum`, y el tipo sale de la
@@ -181,8 +193,14 @@ Email::new("hola@aforo.es".to_string())
 Lo usan la madre, los cuerpos de los tests de rutas y de casos de uso, la siembra de los tests de
 Postgres y la madre de la web. Vale en un `String` no vacío, un `i64`, un `f64` o un `bool`, y
 `puerto validar` comprueba que se lee como su tipo. Sin `--ejemplo`, un `email` usa
-`ana@ejemplo.es`. En un objeto valor local que endureces a mano, cambia el valor en su madre (mira
-[Tests](/docs/guides/testing/#las-madres)).
+`ana@ejemplo.es`. Un objeto valor local con una regla tuya lleva el suyo en el scaffold, en
+`[[entidad.campos]] ejemplo`:
+
+```bash
+puerto generar scaffold Entrada --ejemplo cantidad=3 -- cantidad:Cantidad:i64
+```
+
+No vale en un enum (sus tests usan su primera variante), ni en un `Option` o un `Vec`.
 
 ## Hasta dónde llegan los objetos valor
 

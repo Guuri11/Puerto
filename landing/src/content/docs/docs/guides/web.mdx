@@ -57,7 +57,8 @@ puerto generar web-bloque tema/pizarra --forzar   # otro tema
 ```
 
 Cada variante cumple el contrato de su hueco, así que instalarla cambia ese fichero y nada más: ni
-lo generado ni los tests. Sin `--forzar`, el comando no pisa un fichero que tenga otro contenido.
+lo generado ni los tests. Sin `--forzar`, el comando no pisa un fichero que cambiaste a mano; uno
+que está tal cual lo escribe otra variante del hueco lo reemplaza sin preguntar.
 Todos los bloques, pintados y con su código, están en [el escaparate](/bloques/)
 ([ADR-0028](/docs/decisions/adr/0028-los-bloques-web/)).
 
@@ -136,7 +137,7 @@ verdad, una regla o una orquestación, escríbela a mano donde corresponda.
 | objeto valor enum | `string` | `<select>` con sus variantes, que se leen como texto: `EnRevision` → En revisión, o lo que diga `textos` |
 | objeto valor `email` | `string` | `<input type="email">` |
 | objeto valor `dinero` | `number` (céntimos) | texto en euros con coma («12,50»); se muestra con `euros()` («12,50 €») |
-| `ref:Cliente` | `string` | `<select>` con los 100 primeros clientes; en la lista y el detalle, la etiqueta del cliente. `/pedidos/nuevo?clienteId=…` abre el formulario con ese cliente elegido |
+| `ref:Cliente` | `string` | `<select>` con los 100 primeros clientes; en la lista y el detalle, la etiqueta del cliente. `/pedidos/nuevo?clienteId=…` abre el formulario con ese cliente elegido, y el detalle del cliente gana «Crear pedido», que lleva ahí (`EnlaceCrearPedido`, en el slice de `Pedido`; cambia su texto en su fichero) |
 | `vec:ref:Etiqueta` | `string[]` | un `<fieldset>` con una casilla por etiqueta (las 100 primeras); en la lista y el detalle, un enlace a cada una |
 | objeto valor compuesto | un objeto | un `<fieldset>` con un input por campo; en la lista y el detalle, sus campos separados por comas (`unirCampos`) |
 

@@ -248,15 +248,20 @@ puerto generar transicion Concierto cancelar --evento concierto_cancelado --rol 
 - **Web:** `BotonCancelarConcierto` en el detalle, con un diálogo de confirmación, oculto sin el
   rol, y el mensaje del rechazo en `mensajes.ts`.
 
-La regla devuelve el código `concierto.validacion.no_se_puede_cancelar`, que la API responde con un
-`422`:
+La regla va en `puede_cancelar`, que `cancelar` llama primero, y devuelve el código
+`concierto.validacion.no_se_puede_cancelar`, que la API responde con un `422`:
 
 ```rust title="contextos/concierto/dominio/src/cancelar.rs"
 impl Concierto {
-    pub fn cancelar(&mut self) -> Result<EventoConcierto, ErrorConcierto> {
+    pub fn puede_cancelar(&self) -> Result<(), ErrorConcierto> {
         if matches!(self.estado, EstadoConcierto::Cancelado | EstadoConcierto::Celebrado) {
             return Err(ErrorConcierto::Validacion("no_se_puede_cancelar".into()));
         }
+        Ok(())
+    }
+
+    pub fn cancelar(&mut self) -> Result<EventoConcierto, ErrorConcierto> {
+        self.puede_cancelar()?;
         self.estado = EstadoConcierto::Cancelado;
         self.actualizado_en = chrono::Utc::now();
         Ok(EventoConcierto::Cancelado(SnapshotConcierto::from_entidad(self)))
@@ -264,8 +269,33 @@ impl Concierto {
 }
 ```
 
+Como la regla tiene su propio método, `DtoConcierto` dice si se puede ahora (`puedeCancelar`, de
+`entidad.puede_cancelar().is_ok()`) y el botón no sale en un concierto ya cancelado.
+
 `--evento` declara el evento propio que emite (sin él, `concierto_actualizado`); en un proyecto sin
-eventos, la transición devuelve `()`. El verbo queda en `[[entidad]] transiciones`.
+eventos, la transición devuelve `()`. El verbo queda en `[[entidad]] transiciones`. En una entidad
+con propietario, la transición lo comprueba como `actualizar`: la hace su propietario o quien tiene
+su rol (mira [Autenticación](/docs/guides/auth/#el-propietario-de-una-fila)).
+
+## Darle una dependencia más a un caso de uso
+
+Cada caso de uso se construye en una función de `presentacion/cableado/src/<contexto>/casos.rs`,
+que es tuya. `cableado` arma las `Dependencias` del contexto (lo que Puerto sabe construir: el
+repositorio, la unidad de trabajo, el pool) y te las pasa:
+
+```rust title="presentacion/cableado/src/pedido/casos.rs (fragmento)"
+pub fn crear_pedido(dependencias: &Dependencias) -> Arc<dyn aplicacion::crear_pedido::CrearPedido> {
+    Arc::new(aplicacion::crear_pedido::CrearPedidoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+        // Una dependencia que añades tú: su campo en el Impl, su adaptador en infra_pedido.
+        pasarela: Arc::new(infra_pedido::pasarela::PasarelaStripe::new()),
+    })
+}
+```
+
+Puerto lo escribe una vez; después solo le añade al final la función de un caso de uso nuevo, y
+nunca lo reescribe, tampoco `scaffold --forzar`. Si borras un caso de uso, borra también su
+función.
 
 ## Casos de uso internos
 

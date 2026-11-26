@@ -206,12 +206,21 @@ Error: no se sobrescriben los ficheros de 'producto'. Vuelve a ejecutarlo con --
 `--forzar` regenera la entidad y **descarta tus cambios** en sus ficheros. Existe para el momento
 justo después de un scaffold, cuando te has equivocado en un campo.
 
-<Aside type="tip">
-Para añadir un campo más tarde, añádelo al `[[entidad.campos]]` de la entidad en `puerto.toml`, y
-actualiza a mano el modelo, el DTO, la fila y una migración nueva, o usa `--forzar` en el scaffold
-si aún no has cambiado nada. Los [snippets del IDE](/docs/guides/configuration/#snippets-del-ide)
-cubren las formas habituales.
-</Aside>
+## Añadir un campo más tarde
+
+```bash
+puerto generar campo Producto -- stock:i64 nota:opt:String
+```
+
+Genera la entidad sin y con los campos nuevos en dos copias del proyecto y fusiona cada fichero que
+cambia con el tuyo, a tres bandas como git: lo que escribiste se queda. Si el campo cae sobre una
+línea que cambiaste, el fichero queda con marcas de conflicto (`<<<<<<<`) y el comando lo dice y
+falla. Con `--db` escribe la migración `anadir_stock_y_nota_a_productos` (`ALTER TABLE … ADD
+COLUMN`); las filas que ya existen reciben un valor por tipo (`0`, `''`, `FALSE`…), con un
+comentario arriba para que lo cambies antes de aplicarla
+([ADR-0030](/docs/decisions/adr/0030-anadir-un-campo-es-una-fusion-a-tres-bandas/)). No acepta un
+campo único (`!`) ni, con `--db`, una referencia obligatoria: las filas que ya existen no tendrían
+un valor válido.
 
 ## Una capa cada vez
 

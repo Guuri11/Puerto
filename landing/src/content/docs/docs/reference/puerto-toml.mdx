@@ -136,7 +136,8 @@ tras = ["cliente_creado"]
 | `orden` | string[] | `scaffold --orden`, `dominio --orden` | El orden de la lista: campos propios, `-` para descendente; después, lo más nuevo primero |
 | `transiciones` | string[] | `generar transicion` | Los verbos de sus cambios de estado: cada uno es el método `dominio/src/<verbo>.rs`, el caso de uso `<verbo>_<entidad>` y, salvo interno, la ruta `POST /<plural>/:id/<verbo>` |
 | `internos` | string[] | `--interno` en `caso-de-uso` y `transicion` | Casos de uso sin ruta: los llama el worker. Sin `actor`, sin campo en `Api<Entidad>`; `cableado` los construye igual |
-| `propietario` | string | `scaffold --propietario` | Proyectos con auth: el campo `Uuid` de quien es cada fila. Lo pone `crear`; `obtener`, `actualizar` y `borrar` dejan pasar a su propietario o a quien tiene los roles de la ruta; añade `GET /mis_<plural>` |
+| `propietario` | string | `scaffold --propietario` | Proyectos con auth: el campo `Uuid` de quien es cada fila. Lo pone `crear`; `obtener`, `actualizar`, `borrar` y sus transiciones dejan pasar a su propietario o a quien tiene los roles de la ruta; añade `GET /mis_<plural>` |
+| `solo_rol` | string[] | `scaffold --solo-rol`, `transicion --solo-rol` | Con `propietario`: los casos de uso que solo alcanza su rol (en `roles`); el propietario no pasa y la ruta conserva su `#[requiere_rol]` |
 
 ## `[[entidad.campos]]`
 
@@ -149,7 +150,8 @@ tras = ["cliente_creado"]
 | `por_defecto` | string | Lo que pone `crear` en vez de pedirlo: una variante o un valor de su tipo (`scaffold --por-defecto estado=Pendiente`). `actualizar` sí lo cambia |
 | `generado` | bool | Un `String` único que inventa el dominio al crear, `<Entidad>::generar_<campo>()` en `dominio/src/generados.rs` (`scaffold --generado codigo`). Fuera de las dos peticiones; `actualizar` lo conserva |
 | `etiqueta` | string | Lo que dicen las pantallas de él. Sin ella, su nombre con tildes: `anio` → Año, `codigo_postal` → Código postal |
-| `textos` | tabla | Objetos valor enum: lo que se lee de cada variante, `{ AlaVenta = "A la venta" }`. Sin él, su nombre en palabras: `EnRevision` → En revisión |
+| `textos` | tabla | Objetos valor enum: lo que se lee de cada variante, `{ AlaVenta = "A la venta" }` (`scaffold --textos 'estado.AlaVenta=A la venta'`), en `web/src/generado/textos.ts`. Sin él, su nombre en palabras: `EnRevision` → En revisión |
+| `ejemplo` | string | Un objeto valor local: el valor válido que usan sus tests (`scaffold --ejemplo cantidad=3`). Un `String` no vacío, un `i64`, un `f64` o un `bool` |
 | `objeto_valor` | string | El objeto valor que lo envuelve, local o compartido |
 | `clase_objeto_valor` | `"enum"` \| `"email"` \| `"dinero"` | Un objeto valor con forma: un enum (`tipo` es `String`), un email (`String`, `usuario@dominio.tld`) o dinero (`i64` de céntimos, nunca negativo). Mira [Objetos valor](/docs/guides/value-objects/) |
 | `variantes` | string[] | Sus variantes en PascalCase |

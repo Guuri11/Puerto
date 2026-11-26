@@ -174,6 +174,17 @@ capa (modelo de dominio, DTO, filas del repositorio, migraciones SQL). Los tipos
 `--unico jugador_id,partido_id` crea un único sobre varios campos, y `--orden=-puntos,nombre` fija
 el orden de la lista.
 
+Un campo más, con la entidad ya escrita y cambiada a mano:
+
+```bash
+puerto generar campo Producto -- stock:i64
+```
+
+Puerto genera la entidad sin y con el campo y fusiona la diferencia con tus ficheros, a tres bandas
+como git: lo tuyo se queda, y un choque deja marcas de conflicto. Con `--db`, también el `ALTER
+TABLE`. Cómo se construye cada caso de uso es tuyo desde el principio
+(`presentacion/cableado/src/<contexto>/casos.rs`): darle una dependencia más no toca nada generado.
+
 ### Objetos valor
 
 Envuelve los campos primitivos en objetos valor con su propio tipo, generados en todas las capas:
