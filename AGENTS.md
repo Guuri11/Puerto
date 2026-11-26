@@ -508,7 +508,11 @@ make format/fix    # cargo fmt --all
   `rest/src/<verbo>_<entidad>.rs` con su propio `Api<Caso>` + `Respuesta<Caso>` (`bootstrap.rs` lo
   monta como `(api_<c>, api_<caso>)`; `rutas.rs` no cambia) y, con pantallas,
   `contenedores/<verbo>-<entidad>.tsx` (`Boton<Caso>`, `DialogoConfirmar` con `textoCancelar` y el
-  rechazo dentro), una línea en el `card-actions` del detalle y otra en `mensajes.ts`
+  rechazo dentro), una línea en el `card-actions` del detalle y otra en `mensajes.ts`. La regla es
+  `<Entidad>::puede_<verbo>()` (28.5), que `<verbo>` llama primero; `Dto<Entidad>.puede_<verbo>`
+  (`puede<Verbo>`) la expone en cada transición con ruta y el botón no se pinta si es `false`.
+  `generar transicion` añade el campo al `dto.rs` que hay, `puede<Verbo>: true` a la madre de la web
+  y lo pone en lo que conserva su `coleccion<Entidad>`
 - Lo que necesita un consumidor (27.14): `puerto_nucleo::auth::Principal::sistema(nombre)` (el
   `actor` del worker), `puerto_nucleo::todas_las_paginas(|pagina| …)` (una lista entera),
   `generar consumidor … --usa <caso_de_uso>,…` (un campo `Arc<dyn …>` por caso de uso, sacado de
