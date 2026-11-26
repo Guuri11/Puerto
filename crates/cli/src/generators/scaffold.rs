@@ -22,27 +22,11 @@ pub fn run(
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
 ) -> Result<(), Box<dyn std::error::Error>> {
+    write_entity(name, base, db, fields, shared_vos)?;
+
     let pascal = to_pascal_case(name);
     let snake = pascal_to_snake(&pascal);
     let web = crate::puerto_toml::read(base).is_ok_and(|c| c.project.web);
-
-    write_domain_files(&pascal, &snake, base, fields, shared_vos)?;
-    write_application_files(&pascal, &snake, base, fields, shared_vos)?;
-    write_repository_files(&pascal, &snake, base, db, fields, shared_vos)?;
-    write_presentation_files(&pascal, &snake, base, fields)?;
-    if web {
-        write_web_files(&pascal, base, fields)?;
-    }
-
-    let mut use_cases = crud_use_cases(&snake);
-    // 27.18: an owned entity also lists its caller's rows.
-    if fields.iter().any(|f| f.owner) {
-        use_cases.push(crate::generators::naming::mine_use_case(&snake));
-    }
-    crate::puerto_toml::add_entity(base, &pascal, use_cases, db, fields.to_vec())?;
-    crate::patchers::routes_rs::patch_routes_from_manifest(base, &pascal, &snake)?;
-    crate::generators::bootstrap::regenerate_bootstrap(base)?;
-
     let repo_name = if db {
         format!("Repositorio{pascal}Postgres")
     } else {
@@ -68,6 +52,38 @@ pub fn run(
         );
     }
 
+    Ok(())
+}
+
+/// What [`run`] writes, without a word to the user: `generar campo` renders an entity in throwaway
+/// copies of the project (Fase 33.3).
+pub fn write_entity(
+    name: &str,
+    base: &Path,
+    db: bool,
+    fields: &[Field],
+    shared_vos: &[ValueObjectDefinition],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pascal = to_pascal_case(name);
+    let snake = pascal_to_snake(&pascal);
+    let web = crate::puerto_toml::read(base).is_ok_and(|c| c.project.web);
+
+    write_domain_files(&pascal, &snake, base, fields, shared_vos)?;
+    write_application_files(&pascal, &snake, base, fields, shared_vos)?;
+    write_repository_files(&pascal, &snake, base, db, fields, shared_vos)?;
+    write_presentation_files(&pascal, &snake, base, fields)?;
+    if web {
+        write_web_files(&pascal, base, fields)?;
+    }
+
+    let mut use_cases = crud_use_cases(&snake);
+    // 27.18: an owned entity also lists its caller's rows.
+    if fields.iter().any(|f| f.owner) {
+        use_cases.push(crate::generators::naming::mine_use_case(&snake));
+    }
+    crate::puerto_toml::add_entity(base, &pascal, use_cases, db, fields.to_vec())?;
+    crate::patchers::routes_rs::patch_routes_from_manifest(base, &pascal, &snake)?;
+    crate::generators::bootstrap::regenerate_bootstrap(base)?;
     Ok(())
 }
 

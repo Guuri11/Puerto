@@ -1,3 +1,4 @@
+pub mod add_field;
 pub mod application;
 pub mod auth;
 pub mod blocks;

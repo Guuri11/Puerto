@@ -19,7 +19,7 @@ use crate::puerto_toml::{Field, ValueObjectDefinition};
 
 // ── SQL helpers ───────────────────────────────────────────────────────────────
 
-fn sql_ddl_col(name: &str, field_type: &str) -> String {
+pub(crate) fn sql_ddl_col(name: &str, field_type: &str) -> String {
     let mapping = resolve_type(field_type).unwrap();
     let sql_base = match mapping.sql_type {
         "DOUBLE" => "DOUBLE PRECISION",
@@ -516,7 +516,7 @@ fn field_ctxs(eff: &[Field], pascal: &str, shared_vos: &[ValueObjectDefinition])
 }
 
 /// The name of a reference's foreign key — the one the repository maps back to its field.
-fn foreign_key_name(table: &str, field: &str) -> String {
+pub(crate) fn foreign_key_name(table: &str, field: &str) -> String {
     format!("{table}_{field}_fkey")
 }
 
@@ -589,19 +589,26 @@ pub fn create_table_sql_with(snake: &str, fields: &[Field], groups: &[Vec<String
     // Fase 32: a `vec:ref` is a set, so a join table with both foreign keys, a primary key that
     // keeps an id from appearing twice, and an index on the target, which the list filters by.
     for f in eff.iter().filter(|f| is_vec_reference(f)) {
-        let join = join_table(snake, f);
-        sql.push_str(&format!(
-            "\nCREATE TABLE {jt} (\n    {owner} UUID NOT NULL CONSTRAINT {owner_fk} REFERENCES {table} (id),\n    {target} UUID NOT NULL CONSTRAINT {target_fk} REFERENCES {target_table} (id),\n    PRIMARY KEY ({owner}, {target})\n);\n\nCREATE INDEX {index} ON {jt} ({target});\n",
-            jt = join.table,
-            owner = join.owner_column,
-            owner_fk = join.owner_constraint,
-            target = join.target_column,
-            target_fk = join.target_constraint,
-            target_table = join.target_table,
-            index = join.index,
-        ));
+        sql.push_str(&join_table_sql(snake, f));
     }
     sql
+}
+
+/// The join table of a `vec:ref` (Fase 32), with its index: in the entity's `CREATE TABLE`
+/// migration, or in the one that adds the field (Fase 33.3).
+pub(crate) fn join_table_sql(snake: &str, field: &Field) -> String {
+    let join = join_table(snake, field);
+    format!(
+        "\nCREATE TABLE {jt} (\n    {owner} UUID NOT NULL CONSTRAINT {owner_fk} REFERENCES {table} (id),\n    {target} UUID NOT NULL CONSTRAINT {target_fk} REFERENCES {target_table} (id),\n    PRIMARY KEY ({owner}, {target})\n);\n\nCREATE INDEX {index} ON {jt} ({target});\n",
+        jt = join.table,
+        table = pluralize(snake),
+        owner = join.owner_column,
+        owner_fk = join.owner_constraint,
+        target = join.target_column,
+        target_fk = join.target_constraint,
+        target_table = join.target_table,
+        index = join.index,
+    )
 }
 
 /// The context's infrastructure crate: the in-memory repository, or the Postgres row, repository,

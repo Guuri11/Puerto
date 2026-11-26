@@ -159,3 +159,202 @@ fn should_write_no_casos_rs_without_the_demo() {
 
     cleanup(&dir);
 }
+
+// ── 33.3: `puerto generar campo` merges new fields into the user's files ──────
+
+fn fields(args: &[&str]) -> Vec<puerto_toml::Field> {
+    args.iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect()
+}
+
+const MODELO: &str = "contextos/producto/dominio/src/modelo.rs";
+const REPOSITORIO: &str = "contextos/producto/infraestructura/src/repositorio.rs";
+const RULE: &str = "// regla escrita a mano\nimpl Producto {\n    pub fn es_caro(&self) -> bool {\n        self.precio > 10_000\n    }\n}\n\n";
+
+/// A formatted project (every command ends with `cargo fmt`) with `Producto { nombre, precio }`.
+fn producto_project(name: &str, setup: fn(&Path), args: &[&str]) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = generate_project(name, &dir).unwrap();
+    setup(&output);
+    scaffold::apply_no_web(&output).unwrap();
+    scaffold::run_scaffold("Producto", &output, &fields(args), OverwritePolicy::Ask).unwrap();
+    crate::generators::format::format_project(&output).unwrap();
+    (dir, output)
+}
+
+/// A business rule before the tests of `modelo.rs`, and a line at the end of the repository.
+fn edit_by_hand(output: &Path) {
+    let modelo = read(output, MODELO);
+    let at = modelo.find("#[cfg(test)]").unwrap();
+    fs::write(
+        output.join(MODELO),
+        format!("{}{RULE}{}", &modelo[..at], &modelo[at..]),
+    )
+    .unwrap();
+    let repositorio = read(output, REPOSITORIO);
+    fs::write(
+        output.join(REPOSITORIO),
+        format!("{repositorio}// consulta escrita a mano\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn should_add_the_fields_and_keep_what_was_written_by_hand() {
+    // Arrange
+    let (dir, output) =
+        producto_project("campo_merge", in_memory, &["nombre:String", "precio:i64"]);
+    edit_by_hand(&output);
+
+    // Act
+    crate::generators::add_field::run_add_fields(
+        "Producto",
+        &output,
+        &fields(&["stock:i64", "nota:opt:String"]),
+    )
+    .unwrap();
+
+    // Assert: the hand edits stay, and everything else is what a scaffold with the fields writes.
+    let (expected_dir, expected) = producto_project(
+        "campo_merge_expected",
+        in_memory,
+        &[
+            "nombre:String",
+            "precio:i64",
+            "stock:i64",
+            "nota:opt:String",
+        ],
+    );
+    for file in crate::generators::conflict::entity_files("producto", false, false) {
+        assert_eq!(
+            output.join(&file).exists(),
+            expected.join(&file).exists(),
+            "{}",
+            file.display()
+        );
+        if !expected.join(&file).exists() {
+            continue;
+        }
+        let got = read(&output, &file.to_string_lossy())
+            .replace(RULE, "")
+            .replace("// consulta escrita a mano\n", "");
+        assert_eq!(
+            got,
+            read(&expected, &file.to_string_lossy()),
+            "{}",
+            file.display()
+        );
+    }
+    assert!(read(&output, MODELO).contains("pub fn es_caro"));
+    assert!(read(&output, REPOSITORIO).contains("// consulta escrita a mano"));
+    let config = puerto_toml::read(&output).unwrap();
+    let producto = config.entity.iter().find(|e| e.name == "Producto").unwrap();
+    let names: Vec<&str> = producto.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["nombre", "precio", "stock", "nota"]);
+
+    cleanup(&dir);
+    cleanup(&expected_dir);
+}
+
+#[test]
+fn should_leave_conflict_markers_and_fail_when_a_field_lands_on_a_line_changed_by_hand() {
+    // Arrange: the line the new field goes after, changed by hand.
+    let (dir, output) = producto_project(
+        "campo_conflict",
+        in_memory,
+        &["nombre:String", "precio:i64"],
+    );
+    let modelo =
+        read(&output, MODELO).replace("pub precio: i64,", "pub precio: i64, // en céntimos");
+    fs::write(output.join(MODELO), modelo).unwrap();
+
+    // Act
+    let err =
+        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]))
+            .unwrap_err()
+            .to_string();
+
+    // Assert
+    assert!(err.contains("conflictos"), "{err}");
+    assert!(err.contains(MODELO), "{err}");
+    let modelo = read(&output, MODELO);
+    assert!(modelo.contains("<<<<<<<"), "{modelo}");
+    assert!(
+        modelo.contains("// en céntimos") && modelo.contains("pub stock: i64,"),
+        "{modelo}"
+    );
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_write_the_alter_table_migration_with_a_database() {
+    // Arrange
+    let (dir, output) = producto_project("campo_db", with_db, &["nombre:String", "precio:i64"]);
+
+    // Act
+    crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]))
+        .unwrap();
+
+    // Assert
+    let migration = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.to_string_lossy()
+                .ends_with("_anadir_stock_a_productos.sql")
+        })
+        .expect("the migration that adds the field");
+    let sql = fs::read_to_string(migration).unwrap();
+    assert!(
+        sql.contains("ALTER TABLE productos ADD COLUMN stock BIGINT NOT NULL DEFAULT 0;"),
+        "{sql}"
+    );
+    assert!(read(&output, REPOSITORIO).contains("nombre, precio, stock"));
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_refuse_a_field_the_entity_already_has_and_write_nothing() {
+    // Arrange
+    let (dir, output) = producto_project(
+        "campo_repeated",
+        in_memory,
+        &["nombre:String", "precio:i64"],
+    );
+    let before = read(&output, MODELO);
+
+    // Act
+    let err =
+        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["precio:i64"]))
+            .unwrap_err()
+            .to_string();
+
+    // Assert
+    assert!(err.contains("precio"), "{err}");
+    assert_eq!(read(&output, MODELO), before);
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_refuse_an_entity_that_is_not_declared() {
+    // Arrange
+    let (dir, output) = producto_project("campo_undeclared", in_memory, &["nombre:String"]);
+
+    // Act
+    let err =
+        crate::generators::add_field::run_add_fields("Cliente", &output, &fields(&["stock:i64"]))
+            .unwrap_err()
+            .to_string();
+
+    // Assert
+    assert!(err.contains("puerto generar scaffold Cliente"), "{err}");
+
+    cleanup(&dir);
+}

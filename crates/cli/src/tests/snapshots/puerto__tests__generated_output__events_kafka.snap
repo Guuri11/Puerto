@@ -100,6 +100,7 @@ comprueba que los dos siguen de acuerdo. `puerto listar` muestra lo que declara,
 |---|---|
 | `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db` |
 | `puerto generar dominio <Nombre> [-- campos…]` | solo la capa de dominio, y la entidad en `puerto.toml`; después `puerto generar aplicacion <Nombre>`, `puerto generar repositorio <Nombre>`, `puerto generar presentacion <Nombre>`: una capa cada vez, y cada una comprueba la anterior |
+| `puerto generar campo <Entidad> -- <campo:Tipo> …` | campos nuevos en una entidad que ya tiene código, en todas sus capas, sin pisar lo que escribiste (ver «Cambiar los campos de una entidad»); con `db`, la migración que los añade |
 | `puerto generar caso-de-uso <Entidad> <accion> [--interno]` | un caso de uso más: su fichero (trait + doble, la impl por rellenar; ver más abajo) y un campo en `Api<Entidad>`; con `--interno`, sin campo ni `actor`: lo llama el worker u otro caso de uso (`[[entidad]] internos`) |
 | `puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <rol>] [--interno]` | un cambio de estado de punta a punta (`cancelar`): el método `<verbo>` de la entidad en `dominio/src/<verbo>.rs` (la regla, por escribir), el caso de uso `<verbo>_<entidad>` con sus tests, `POST /<plural>/{id}/<verbo>` en `rest/src/<verbo>_<entidad>.rs` y, con pantallas, su botón en el detalle; con `--interno`, sin ruta ni botón |
 | `puerto generar objeto-valor <Nombre> <tipo> [--ejemplo <valor>]` | un objeto valor compartido (`[[objeto_valor]]`), reutilizable por todas las entidades; con `--ejemplo`, el valor válido que usan los tests de sus campos (dale uno en cuanto su `new` tenga una regla) |
@@ -182,18 +183,27 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 
 ### Cambiar los campos de una entidad
 
-- **El código sigue siendo lo que escribió el generador:** cambia el bloque `[[entidad]]` de
-  `puerto.toml` (o pasa la nueva lista de campos) y ejecuta `puerto generar scaffold <Nombre>
-  --forzar`. Los casos de uso añadidos con `generar caso-de-uso` y
-  `presentacion/cableado/src/<contexto>/casos.rs` se conservan; cualquier otro cambio
-  a mano en los ficheros de la entidad se pierde.
+- **Añadir campos:** `puerto generar campo <Entidad> -- stock:i64 nota:opt:String` (la sintaxis de
+  `scaffold`). Los añade en todas las capas de la entidad y conserva lo que escribiste en ellas:
+  genera la entidad sin y con los campos, y aplica la diferencia a tus ficheros como un merge de
+  git. Si un campo cae sobre una línea que cambiaste, ese fichero queda con marcas de conflicto
+  (`<<<<<<<`) y el comando lo dice: resuélvelo y compila. Con `db` escribe también
+  `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
+  obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
+  un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
+  `make sqlx/migrate && make sqlx/prepare`. No añade un campo único (`!`) ni, con `db`, una
+  referencia obligatoria: las filas que ya existen no tendrían valor válido.
+- **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
+  generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
+  ejecuta `puerto generar scaffold <Nombre> --forzar`. Los casos de uso añadidos con
+  `generar caso-de-uso` y `presentacion/cableado/src/<contexto>/casos.rs` se conservan; cualquier
+  otro cambio a mano en los ficheros de la entidad se pierde. Si el código ya es tuyo, a mano en
+  todas las capas, y actualiza `[[entidad.campos]]` para que `puerto.toml` siga describiendo el
+  código.
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
-  ha aplicado: añade `puerto generar migracion anadir_<campo>_a_<plural>` con el `ALTER TABLE`, y
-  después `make sqlx/migrate && make sqlx/prepare`.
-- **El código ya es tuyo:** añade el campo a mano en todas las capas (el modelo y las Props, los
-  params, la madre, la fila y sus conversiones, los DTO, cualquier pantalla) con una migración, y
-  actualiza `[[entidad.campos]]` para que `puerto.toml` siga describiendo el código.
+  ha aplicado: `puerto generar migracion <nombre>` con el `ALTER TABLE`, y después
+  `make sqlx/migrate && make sqlx/prepare`.
 
 ## Trabajar con Puerto
 

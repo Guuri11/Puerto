@@ -1742,3 +1742,108 @@ fn assert_startup_reports_a_database_that_is_down(output: &Path, dir: &Path, dat
         assert!(!stderr.contains("s3cret"), "{binary}: {stderr}");
     }
 }
+
+// ── Fase 33.3: `generar campo` over code written by hand ──────────────────
+
+/// `Articulo`, with a custom use case: `generar campo` adds two fields after the hand edits.
+pub(super) const ADDED_FIELDS: Scenario = Scenario {
+    name: "added_fields",
+    db: false,
+    events: None,
+    auth: None,
+    access: &[],
+    no_demo: false,
+    no_web: false,
+    shared_vos: &[],
+    mails: &[],
+    use_cases: &[("Articulo", "rebajar_articulo")],
+    transitions: &[],
+    entity_events: &[],
+    internal_use_cases: &[],
+    consumers: &[],
+    entities: &[("Articulo", &["titulo:String", "precio:i64"])],
+    shapes: &[],
+    portada: None,
+    blocks: &[],
+};
+
+/// `Lote` in Postgres, and `Almacen` for the optional reference `generar campo` adds.
+pub(super) const ADDED_FIELDS_DB: Scenario = Scenario {
+    name: "postgres_added_fields",
+    db: true,
+    no_web: true,
+    use_cases: &[],
+    entities: &[
+        ("Almacen", &["nombre:String"]),
+        ("Lote", &["codigo:String", "cantidad:i64"]),
+    ],
+    ..ADDED_FIELDS
+};
+
+/// What a user does after the generators: a business rule in the model, a line at the end of the
+/// repository — then `puerto generar campo`, and the `cargo fmt` that ends every command.
+fn add_fields_over_hand_edits(output: &Path, entity: &str, args: &[&str]) {
+    let snake = crate::generators::naming::pascal_to_snake(entity);
+    let modelo = output.join(format!("contextos/{snake}/dominio/src/modelo.rs"));
+    let src = fs::read_to_string(&modelo).unwrap();
+    let at = src.find("#[cfg(test)]").unwrap();
+    let rule = format!(
+        "impl {entity} {{\n    pub fn sin_cambios(&self) -> bool {{\n        self.creado_en == self.actualizado_en\n    }}\n}}\n\n"
+    );
+    fs::write(&modelo, format!("{}{rule}{}", &src[..at], &src[at..])).unwrap();
+    let repositorio = output.join(format!(
+        "contextos/{snake}/infraestructura/src/repositorio.rs"
+    ));
+    let src = fs::read_to_string(&repositorio).unwrap();
+    fs::write(&repositorio, format!("{src}// escrito a mano\n")).unwrap();
+
+    let fields: Vec<puerto_toml::Field> = args
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    crate::generators::add_field::run_add_fields(entity, output, &fields).unwrap();
+    crate::generators::format::format_project(output).unwrap();
+    assert!(
+        fs::read_to_string(&modelo)
+            .unwrap()
+            .contains("pub fn sin_cambios")
+    );
+}
+
+#[test]
+#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
+fn compiles_after_generar_campo_over_hand_written_code() {
+    let dir = scenario_workspace(ADDED_FIELDS.name);
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = generate_project("compile-added-fields", &dir).unwrap();
+    apply_scenario(&ADDED_FIELDS, &output);
+
+    add_fields_over_hand_edits(&output, "Articulo", &["stock:i64", "nota:opt:String"]);
+
+    assert_generated_project_is_clean(&output, &dir, ADDED_FIELDS.name, &[]);
+    cleanup(&dir);
+}
+
+#[test]
+#[ignore = "slow: needs Postgres — run via `make test/db`"]
+fn postgres_generar_campo_project_compiles_lints_and_passes_integration_tests() {
+    // The `ALTER TABLE` migration runs after the `CREATE TABLE` one, and the repository's checked
+    // queries agree with the table it leaves.
+    assert_edited_postgres_scenario_is_clean(
+        &ADDED_FIELDS_DB,
+        "puerto_matrix_added_fields",
+        |output| {
+            add_fields_over_hand_edits(
+                output,
+                "Lote",
+                &[
+                    "peso:f64",
+                    "nota:opt:String",
+                    "almacen_id:ref:opt:Almacen",
+                    "estado:Estado:enum:Abierto/Cerrado",
+                ],
+            );
+        },
+    );
+}

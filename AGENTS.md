@@ -81,7 +81,8 @@ crates/
                       `registro.rs`, `generar consumidor`), mail (el contexto `correo`, `generar correo`),
                       naming (pascal/snake, el plural en castellano, los verbos CRUD), layout (dónde va
                       cada pieza de un proyecto generado: toda ruta del proyecto se le pide, nunca se
-                      escribe a mano)
+                      escribe a mano), add_field (`generar campo`: la entidad generada sin y con los
+                      campos, fusionada a tres bandas con lo que hay en disco)
     src/templates/  — Las plantillas .tera que renderizan los generadores (embebidas con include_dir)
     src/patchers/   — `routes_rs.rs`: añade a `Api<Entidad>` el campo de cada caso de uso nuevo
     src/runtime.rs  — De qué crates del runtime depende un proyecto y en qué versión (se renderiza con
@@ -301,6 +302,7 @@ puerto generar presentacion <Nombre>                # Solo el crate REST + regen
 puerto generar web <Nombre>                         # Proyectos con web: solo el slice del frontend (+ core/generated/*); --forzar sobrescribe
 puerto generar web-bloque                           # Proyectos con web: el catálogo de bloques (otras pantallas, la portada, temas)
 puerto generar web-bloque marco/superior --forzar   # Instala un bloque: el fichero de su hueco, nada más
+puerto generar campo <Entidad> -- stock:i64 nota:opt:String   # Campos nuevos en una entidad con código: fusionados con lo tuyo (a tres bandas); con --db, el ALTER TABLE
 puerto generar caso-de-uso <Entidad> <accion>       # Añade un caso de uso (rechaza acciones existentes; añade el campo a Api<Entidad>)
 puerto generar migracion <nombre>                   # Nueva migración SQLx en migraciones/ (solo proyectos --db; las versiones nunca chocan)
 puerto generar bootstrap                            # Regenera cableado y bootstrap.rs desde puerto.toml (se niega si hay deriva manifiesto/disco)

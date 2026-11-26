@@ -300,6 +300,18 @@ enum GenerateAction {
         #[arg(value_name = "CAMPOS", raw = true)]
         fields: Vec<String>,
     },
+    /// Añade campos a una entidad que ya tiene código, sin pisar lo que escribiste en sus ficheros
+    /// (con --db, también su migración)
+    #[command(name = "campo")]
+    Field {
+        /// Nombre de la entidad en PascalCase (p. ej. Producto)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+        /// Los campos, tras --, con la sintaxis de `generar scaffold` (p. ej. -- stock:i64
+        /// nota:opt:String)
+        #[arg(value_name = "CAMPOS", raw = true)]
+        fields: Vec<String>,
+    },
     /// Solo la capa de aplicación de una entidad que ya existe
     #[command(name = "aplicacion")]
     Application {
@@ -741,6 +753,17 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                         .with_server_set(&defaults, &generated)
                         .with_owner(owner);
                     scaffold::run_generate_domain_with(&name, &cwd, &parsed, &shape)
+                })
+                .map(|()| format_after_generation(&cwd))
+        }
+        Commands::Generate {
+            action: GenerateAction::Field { name, fields },
+        } => {
+            let cwd = std::env::current_dir()?;
+            commands::list::require_puerto_project(&cwd)
+                .and_then(|_| parse_cli_fields(&cwd, &fields))
+                .and_then(|parsed| {
+                    crate::generators::add_field::run_add_fields(&name, &cwd, &parsed)
                 })
                 .map(|()| format_after_generation(&cwd))
         }

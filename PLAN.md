@@ -4447,7 +4447,7 @@ lo mismo en `Compra` en `references_events`; `Equipo` con `miembros:vec:ref:Usua
 
 ## Fase 33 — Extender lo generado sin perderlo
 
-**Estado:** en curso (2026-11-26). Al comparar Puerto con Rails 8.1 y Laravel 13, y al tocar a mano
+**Estado:** hecha (2026-11-26). Al comparar Puerto con Rails 8.1 y Laravel 13, y al tocar a mano
 un proyecto generado (`~/dev/puerto-qa/extension`), salieron tres cosas:
 
 1. Los comandos por capa (`generar aplicacion|repositorio|presentacion`) reescriben los ficheros de
@@ -4505,7 +4505,7 @@ eventos; con y sin `--db`) y `lib.rs` llamándolas; `generar caso-de-uso` añade
 lo demás; `scaffold --forzar` no lo toca; un contexto sin casos de uso no tiene `casos.rs`; la
 plantilla coincide con el generador. Compile matrix: los escenarios de siempre, con `casos.rs`.
 
-### 33.3 — Añadir un campo sin pisar lo tuyo: `puerto generar campo`
+### 33.3 — Añadir un campo sin pisar lo tuyo: `puerto generar campo` (ADR-0030) ✅
 
 - `puerto generar campo <Entidad> -- <campo:Tipo> [<campo:Tipo>…]`, la sintaxis de `scaffold`, a
   una entidad CRUD que ya tiene código. Se comprueba lo mismo que en `scaffold` (tipos, nombres,

@@ -780,7 +780,7 @@ fn example_literal(field: &Field, ty: &str) -> Option<String> {
 const EMAIL_EXAMPLE: &str = "ana@ejemplo.es";
 
 /// The field's example: its shared value object's (27.15), or its class's.
-fn example_of(field: &Field) -> Option<&str> {
+pub(crate) fn example_of(field: &Field) -> Option<&str> {
     field
         .example
         .as_deref()
