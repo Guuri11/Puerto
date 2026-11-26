@@ -1,4 +1,8 @@
 import type { Esquemas } from "../../../api/cliente";
+{%- set enums = fields | filter(attribute="is_enum", value=true) %}
+{%- if enums %}
+import { {% for f in enums %}{{ f.texts_const }}{% if not loop.last %}, {% endif %}{% endfor %} } from "../../../generado/textos";
+{%- endif %}
 {%- if targets %}
 import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 {%- endif %}
@@ -7,15 +11,6 @@ import { {{ display_helpers | join(sep=", ") }} } from "../../../compartido/form
 {%- endif %}
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
-{%- for f in fields %}{% if f.is_enum %}
-
-/** Lo que se lee de cada variante de `{{ f.camel }}`. */
-const {{ f.texts_const }}: Record<string, string> = {
-{%- for o in f.options %}
-  {{ o.value }}: "{{ o.label }}",
-{%- endfor %}
-};
-{%- endif %}{% endfor %}
 
 {% if targets -%}
 /** `{{ ident }}`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */

@@ -7581,11 +7581,12 @@ module.exports = {
     {
       name: "vistas-solo-props",
       comment:
-        "Una vista pinta lo que le da su contenedor: ni el cliente de la API, ni las dependencias, ni hooks de datos (los tipos sí).",
+        "Una vista pinta lo que le da su contenedor: ni el cliente de la API, ni las dependencias, ni hooks de datos (los tipos y generado/textos.ts sí).",
       severity: "error",
       from: { path: "^src/contextos/[^/]+/vistas/" },
       to: {
-        path: "^src/(api/|dependencias\\.tsx$|generado/|compartido/use-carga\\.ts$)",
+        // generado/textos.ts sí (28.4): son constantes, lo que se lee de cada variante.
+        path: "^src/(api/|dependencias\\.tsx$|generado/(?!textos\\.ts$)|compartido/use-carga\\.ts$)",
         dependencyTypesNot: ["type-only"],
       },
     },

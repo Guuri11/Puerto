@@ -278,6 +278,7 @@ puerto generar scaffold Jugador --publico obtener_jugador --privado email -- …
 puerto generar scaffold <Nombre> -- descripcion:opt:String etiquetas:vec:String   # Primitivos Option / Vec
 puerto generar scaffold <Nombre> -- nombre:Nombre:String edad:Edad:i64     # Campos con objeto valor
 puerto generar scaffold Entrada --ejemplo cantidad=3 -- cantidad:Cantidad:i64   # El valor válido de los tests de un objeto valor local (28.3)
+puerto generar scaffold Concierto --textos 'estado.AlaVenta=A la venta' -- estado:Estado:enum:AlaVenta/Agotado   # Lo que se lee de una variante (28.4)
 puerto generar scaffold Producto --publico listar_productos --rol borrar_producto=admin   # Proyectos con auth: rutas abiertas, roles exigidos
 puerto generar scaffold <Nombre> -- estado:Estado:enum:Activo/Inactivo     # Objeto valor enum
 puerto generar scaffold <Nombre> -- segundo_nombre:SegundoNombre:opt:String   # Objeto valor Option
@@ -395,8 +396,10 @@ make format/fix    # cargo fmt --all
   las pantallas de una entidad CRUD en `web/src/contextos/<entidad>/` (contenedores que llaman al
   cliente tipado de `api/` con `useDependencias()` + `desenvolver`, vistas que solo reciben los DTO
   de `esquema.d.ts`, `mensajes.ts`, tests contra `pruebas/api-falsa.ts`) y regenera
-  `web/src/generado/{dependencias.ts,rutas.tsx}`; sin modelo, puerto ni adaptador por entidad, y
-  dependency-cruiser impide que una vista llame a la API. Los textos de la interfaz son frases
+  `web/src/generado/{dependencias.ts,rutas.tsx,textos.ts}` (`textos.ts`, 28.4: `TEXTOS_<ENTIDAD>_<CAMPO>`
+  de cada enum, que importan las vistas, el formulario y el escaparate; `scaffold --textos
+  'campo.Variante=texto'`); sin modelo, puerto ni adaptador por entidad, y dependency-cruiser
+  impide que una vista llame a la API (`generado/textos.ts` sí lo importan). Los textos de la interfaz son frases
   neutras (`Crear producto`, `¿Borrar producto?`): Puerto no sabe el género de una entidad.
   `bootstrap.rs` exporta la especificación OpenAPI a `docs/api/openapi.json` desde los dobles de
   los casos de uso, y `make web/sync` la convierte en los tipos del frontend

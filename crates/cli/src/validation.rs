@@ -747,6 +747,13 @@ pub fn validate_field(field: &Field) -> Result<(), String> {
         }
     }
     if let Some(texts) = &field.texts {
+        if !crate::generators::types::is_enum_vo(field) {
+            return Err(format!(
+                "los textos del campo '{}' son lo que se lee de cada variante de un enum, y no es \
+                 un enum",
+                field.name
+            ));
+        }
         let variants = field.enum_variants.as_deref().unwrap_or_default();
         for (variant, text) in texts {
             if !variants.contains(variant) {

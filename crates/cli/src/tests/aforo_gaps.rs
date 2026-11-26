@@ -556,3 +556,172 @@ fn validar_refuses_the_example_of_a_field_that_cannot_use_it() {
     assert!(err.contains("tres"), "{err}");
     cleanup(&dir);
 }
+
+// ── 28.4: the texts of the enums — `--textos` and `generado/textos.ts` ──────
+
+const CONCIERTO_ARGS: [&str; 2] = ["titulo:String", "estado:Estado:enum:AlaVenta/Agotado"];
+
+fn scaffold_concierto_with_texts(output: &Path, texts: &[&str]) -> Result<(), String> {
+    let fields: Vec<puerto_toml::Field> = CONCIERTO_ARGS
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    let shape = scaffold::EntityShape::default().with_texts(&strings(texts));
+    scaffold::run_scaffold_with_options(
+        "Concierto",
+        output,
+        &fields,
+        OverwritePolicy::Force,
+        &scaffold::ScaffoldAccess::default(),
+        &shape,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn web_project(name: &str) -> (PathBuf, PathBuf) {
+    project(
+        name,
+        no_portada(NewOptions {
+            no_db: true,
+            ..Default::default()
+        }),
+    )
+}
+
+const TEXTOS: &str = "web/src/generado/textos.ts";
+
+#[test]
+fn textos_sets_what_a_variant_reads_and_every_screen_takes_it_from_generado() {
+    let (dir, output) = web_project("aforo_textos");
+    assert!(!output.join(TEXTOS).exists(), "no enum, no texts");
+
+    scaffold_concierto_with_texts(&output, &["estado.AlaVenta=A la venta"]).unwrap();
+
+    let estado = |output: &Path| {
+        puerto_toml::read(output)
+            .unwrap()
+            .entity
+            .into_iter()
+            .find(|e| e.name == "Concierto")
+            .unwrap()
+            .fields
+            .into_iter()
+            .find(|f| f.name == "estado")
+            .unwrap()
+    };
+    assert_eq!(
+        estado(&output)
+            .texts
+            .unwrap()
+            .get("AlaVenta")
+            .map(String::as_str),
+        Some("A la venta")
+    );
+    let textos = read(&output, TEXTOS);
+    assert!(
+        textos.contains("export const TEXTOS_CONCIERTO_ESTADO: Record<string, string> = {"),
+        "{textos}"
+    );
+    assert!(textos.contains("  AlaVenta: \"A la venta\","), "{textos}");
+    assert!(textos.contains("  Agotado: \"Agotado\","), "{textos}");
+    let import = "import { TEXTOS_CONCIERTO_ESTADO } from \"../../../generado/textos\";";
+    for view in [
+        "lista-concierto",
+        "detalle-concierto",
+        "formulario-concierto",
+    ] {
+        let src = read(
+            &output,
+            &format!("web/src/contextos/concierto/vistas/{view}.tsx"),
+        );
+        assert!(src.contains(import), "{view}:\n{src}");
+        assert!(
+            !src.contains("const TEXTOS_"),
+            "{view} keeps its own copy:\n{src}"
+        );
+    }
+    let form = read(
+        &output,
+        "web/src/contextos/concierto/vistas/formulario-concierto.tsx",
+    );
+    assert!(
+        form.contains("Object.entries(TEXTOS_CONCIERTO_ESTADO)"),
+        "{form}"
+    );
+    let rules = read(&output, "web/.dependency-cruiser.cjs");
+    assert!(rules.contains("generado/(?!textos\\\\.ts$)"), "{rules}");
+
+    // A re-scaffold without the flag keeps them.
+    scaffold_concierto_with_texts(&output, &[]).unwrap();
+    assert!(estado(&output).texts.is_some());
+
+    // Changing them is puerto.toml and `generar bootstrap`: the screens stay as they are.
+    let views = read(
+        &output,
+        "web/src/contextos/concierto/vistas/lista-concierto.tsx",
+    );
+    let toml = read(&output, "puerto.toml").replace("A la venta", "En venta");
+    fs::write(output.join("puerto.toml"), toml).unwrap();
+    scaffold::run_bootstrap_command(&output, false).unwrap();
+    assert!(read(&output, TEXTOS).contains("  AlaVenta: \"En venta\","));
+    assert_eq!(
+        read(
+            &output,
+            "web/src/contextos/concierto/vistas/lista-concierto.tsx"
+        ),
+        views
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn textos_is_refused_off_an_enum_or_off_its_variants() {
+    let (dir, output) = web_project("aforo_textos_refused");
+    for (texts, why) in [
+        ("titulo.Uno=Uno", "enum"),
+        ("estado.Nada=Nada", "Nada"),
+        ("estado.AlaVenta=", "vacío"),
+        ("estado=A la venta", "campo.Variante=texto"),
+        ("aforo.AlaVenta=A la venta", "aforo"),
+    ] {
+        let err = scaffold_concierto_with_texts(&output, &[texts]).unwrap_err();
+        assert!(err.contains(why), "{texts}: {err}");
+    }
+    assert!(!output.join("contextos/concierto").exists());
+    cleanup(&dir);
+}
+
+#[test]
+fn the_escaparate_takes_the_texts_from_generado() {
+    let (dir, output) = project(
+        "aforo_textos_escaparate",
+        NewOptions {
+            no_db: true,
+            portada: true,
+            ..Default::default()
+        },
+    );
+    let fields: Vec<puerto_toml::Field> = CONCIERTO_ARGS
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    scaffold::run_scaffold("Concierto", &output, &fields, OverwritePolicy::Force).unwrap();
+    crate::generators::blocks::run_install("portada/producto", &output, OverwritePolicy::Force)
+        .unwrap();
+    crate::generators::blocks::run_install_for(
+        "escaparate/tarjetas",
+        Some("Concierto"),
+        &output,
+        OverwritePolicy::Force,
+    )
+    .unwrap();
+
+    let escaparate = read(&output, "web/src/portada/escaparate.tsx");
+    assert!(
+        escaparate.contains("import { TEXTOS_CONCIERTO_ESTADO } from \"../generado/textos\";"),
+        "{escaparate}"
+    );
+    assert!(!escaparate.contains("const TEXTOS_"), "{escaparate}");
+    cleanup(&dir);
+}
+

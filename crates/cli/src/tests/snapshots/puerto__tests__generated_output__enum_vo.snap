@@ -3342,15 +3342,9 @@ export function aProblema(codigo: string): ProblemaPedido {
 
 === web/src/contextos/pedido/vistas/detalle-pedido.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_PEDIDO_STATUS } from "../../../generado/textos";
 
 type Pedido = Esquemas["DtoPedido"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Pending: "Pending",
-  Confirmed: "Confirmed",
-  Cancelled: "Cancelled",
-};
 
 export function VistaDetallePedido({ pedido }: { pedido: Pedido }) {
   return (
@@ -3358,7 +3352,7 @@ export function VistaDetallePedido({ pedido }: { pedido: Pedido }) {
       <dt className="font-semibold">Reference</dt>
       <dd>{pedido.reference}</dd>
       <dt className="font-semibold">Status</dt>
-      <dd>{TEXTOS_STATUS[pedido.status] ?? pedido.status}</dd>
+      <dd>{TEXTOS_PEDIDO_STATUS[pedido.status] ?? pedido.status}</dd>
     </dl>
   );
 }
@@ -3366,6 +3360,7 @@ export function VistaDetallePedido({ pedido }: { pedido: Pedido }) {
 === web/src/contextos/pedido/vistas/formulario-pedido.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import { TEXTOS_PEDIDO_STATUS } from "../../../generado/textos";
 import type { ProblemaPedido } from "../mensajes";
 
 type Pedido = Esquemas["DtoPedido"];
@@ -3442,9 +3437,11 @@ export function VistaFormularioPedido({
           value={valores.status}
           onChange={(event) => alCambiar({ ...valores, status: event.target.value })}
         >
-          <option value="Pending">Pending</option>
-          <option value="Confirmed">Confirmed</option>
-          <option value="Cancelled">Cancelled</option>
+          {Object.entries(TEXTOS_PEDIDO_STATUS).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="status" />
@@ -3458,15 +3455,9 @@ export function VistaFormularioPedido({
 === web/src/contextos/pedido/vistas/lista-pedido.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_PEDIDO_STATUS } from "../../../generado/textos";
 
 type Pedido = Esquemas["DtoPedido"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Pending: "Pending",
-  Confirmed: "Confirmed",
-  Cancelled: "Cancelled",
-};
 
 export function VistaListaPedido({ pedidos }: { pedidos: Pedido[] }) {
   return (
@@ -3483,7 +3474,7 @@ export function VistaListaPedido({ pedidos }: { pedidos: Pedido[] }) {
           {pedidos.map((pedido) => (
             <tr key={pedido.id}>
               <td>{pedido.reference}</td>
-              <td>{TEXTOS_STATUS[pedido.status] ?? pedido.status}</td>
+              <td>{TEXTOS_PEDIDO_STATUS[pedido.status] ?? pedido.status}</td>
               <td className="text-right">
                 <Link href={`/pedidos/${pedido.id}`} className="link">
                   Ver
@@ -3561,6 +3552,19 @@ export function RutasApp() {
     </Switch>
   );
 }
+
+=== web/src/generado/textos.ts ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+
+/** Lo que se lee de cada variante de `status` de Pedido. */
+export const TEXTOS_PEDIDO_STATUS: Record<string, string> = {
+  Pending: "Pending",
+  Confirmed: "Confirmed",
+  Cancelled: "Cancelled",
+};
 
 === web/src/pruebas/api-falsa.test.ts ===
 import { describe, expect, test } from "bun:test";

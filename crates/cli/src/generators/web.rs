@@ -570,7 +570,7 @@ fn entity_template_ctx(
     let eff = effective_fields(fields);
     let mut web_fields: Vec<WebFieldCtx> = eff
         .iter()
-        .map(|f| web_field_ctx(f, &entity.ident))
+        .map(|f| with_shared_texts(&entity.snake, f, web_field_ctx(f, &entity.ident)))
         .collect();
     // A self reference (Fase 29): the Mother's row is a first one, without a parent — left out,
     // as the form sends an empty select.
@@ -1236,7 +1236,10 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
         .iter()
         .find(|f| f.field_type == "String" && !crate::generators::types::is_enum_vo(f))
         .map(|f| f.name.clone());
-    let web_fields: Vec<WebFieldCtx> = eff.iter().map(|f| web_field_ctx(f, &web.ident)).collect();
+    let web_fields: Vec<WebFieldCtx> = eff
+        .iter()
+        .map(|f| with_shared_texts(&web.snake, f, web_field_ctx(f, &web.ident)))
+        .collect();
     let all_targets = web_targets(&eff, pascal, Some(config));
     let mut helpers: Vec<&str> = vec![];
     let mut targets = vec![];
@@ -1496,6 +1499,56 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
     ctx
 }
 
+/// 28.4: an enum's texts are `TEXTOS_<ENTIDAD>_<CAMPO>` of `generado/textos.ts`, which every
+/// screen imports instead of keeping a copy.
+fn with_shared_texts(snake: &str, field: &Field, mut web: WebFieldCtx) -> WebFieldCtx {
+    if web.is_enum {
+        let shared = format!(
+            "TEXTOS_{}_{}",
+            snake.to_uppercase(),
+            field.name.to_uppercase()
+        );
+        web.display = web.display.replace(&web.texts_const, &shared);
+        web.texts_const = shared;
+    }
+    web
+}
+
+/// An enum of `generado/textos.ts`: its constant and what each variant reads as.
+#[derive(Serialize)]
+struct EnumTexts {
+    name: String,
+    pascal: String,
+    camel: String,
+    options: Vec<crate::generators::types::WebOption>,
+}
+
+/// `web/src/generado/textos.ts` (28.4): the texts of every enum of every entity with screens;
+/// `None` without one.
+pub fn generate_web_texts(config: &PuertoConfig) -> Result<Option<String>, RenderError> {
+    let mut texts = vec![];
+    for entity in config.entity.iter().filter(|e| has_web_slice(e)) {
+        let web = web_entity_ctx(&entity.name);
+        for field in effective_fields(&entity.fields) {
+            let ctx = with_shared_texts(&web.snake, &field, web_field_ctx(&field, &web.ident));
+            if ctx.is_enum {
+                texts.push(EnumTexts {
+                    name: ctx.texts_const,
+                    pascal: web.pascal.clone(),
+                    camel: ctx.camel,
+                    options: ctx.options,
+                });
+            }
+        }
+    }
+    if texts.is_empty() {
+        return Ok(None);
+    }
+    let mut ctx = tera::Context::new();
+    ctx.insert("texts", &texts);
+    render_ts("web/textos.tera", &ctx).map(Some)
+}
+
 /// `web/src/generado/dependencias.ts` — the composition root.
 pub fn generate_web_dependencies(config: &PuertoConfig) -> Result<String, RenderError> {
     render_ts("web/dependencies.tera", &generated_ctx(config))
@@ -1527,6 +1580,12 @@ pub fn regenerate_web(
     write_file(&generated.join("rutas.tsx"), &generate_web_routes(config)?)?;
     if config.project.has_auth() {
         write_file(&generated.join("roles.ts"), &generate_web_roles(config)?)?;
+    }
+    let texts_path = generated.join("textos.ts");
+    match generate_web_texts(config)? {
+        Some(texts) => write_file(&texts_path, &texts)?,
+        None if texts_path.exists() => std::fs::remove_file(texts_path)?,
+        None => {}
     }
     // The menu's tests, while a list asks for a role (27.8): without one there is nothing to hide.
     let routes_test = generated.join("rutas.test.tsx");

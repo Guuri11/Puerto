@@ -3,6 +3,10 @@ import type { Esquemas } from "../../../api/cliente";
 import {% if form_helpers_type_only %}type {% endif %}{ {{ form_helpers | join(sep=", ") }} } from "../../../compartido/formularios";
 {%- endif %}
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+{%- set enums = form_fields | filter(attribute="is_enum", value=true) %}
+{%- if enums %}
+import { {% for f in enums %}{{ f.texts_const }}{% if not loop.last %}, {% endif %}{% endfor %} } from "../../../generado/textos";
+{%- endif %}
 import type { Problema{{ pascal }} } from "../mensajes";
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
@@ -201,9 +205,17 @@ export function VistaFormulario{{ pascal }}({
 {%- if not f.is_enum or not f.required %}
           <option value="">{{ f.placeholder }}</option>
 {%- endif %}
+{%- if f.is_enum %}
+          {Object.entries({{ f.texts_const }}).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
+{%- else %}
 {%- for o in f.options %}
           <option value="{{ o.value }}">{{ o.label }}</option>
 {%- endfor %}
+{%- endif %}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="{{ f.camel }}" />

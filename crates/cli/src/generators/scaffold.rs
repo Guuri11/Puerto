@@ -146,6 +146,8 @@ pub struct EntityShape {
     pub owner: Option<String>,
     /// `--ejemplo cantidad=3` (28.3): `(field, value)`.
     pub examples: Vec<(String, String)>,
+    /// `--textos 'estado.AlaVenta=A la venta'` (28.4), as the CLI got them.
+    pub texts: Vec<String>,
 }
 
 impl EntityShape {
@@ -182,6 +184,32 @@ impl EntityShape {
             })
             .collect();
         self
+    }
+
+    /// `--textos '<field>.<Variant>=<text>'` (28.4), repeatable, as the CLI got them.
+    pub fn with_texts(mut self, texts: &[String]) -> Self {
+        self.texts = texts.to_vec();
+        self
+    }
+
+    /// [`Self::texts`] as `(field, variant, text)`; a malformed one is refused.
+    fn parsed_texts(&self) -> Result<Vec<(String, String, String)>, String> {
+        self.texts
+            .iter()
+            .map(|arg| {
+                arg.split_once('=')
+                    .and_then(|(key, text)| {
+                        let (field, variant) = key.split_once('.')?;
+                        Some((field.trim().into(), variant.trim().into(), text.into()))
+                    })
+                    .ok_or_else(|| {
+                        format!(
+                            "--textos inválido '{arg}': el formato es campo.Variante=texto, p. ej. \
+                             'estado.AlaVenta=A la venta'"
+                        )
+                    })
+            })
+            .collect()
     }
 
     /// `--por-defecto <field>=<value>,…` and `--generado <field>,…` (27.17) as the CLI got them.
@@ -229,6 +257,8 @@ impl EntityShape {
         named("generado", self.generated.iter().collect())?;
         named("propietario", self.owner.iter().collect())?;
         named("ejemplo", self.examples.iter().map(|(f, _)| f).collect())?;
+        let texts = self.parsed_texts().map_err(|e| format!("{pascal}: {e}"))?;
+        named("textos", texts.iter().map(|(f, _, _)| f).collect())?;
         let before = |f: &Field| declared.iter().find(|d| d.name == f.name);
         // 27.17: without the flags, a field keeps what the block said of it.
         let server_set = self.defaults.is_empty() && self.generated.is_empty();
@@ -259,6 +289,18 @@ impl EntityShape {
                 owner: match &self.owner {
                     Some(owner) => *owner == f.name,
                     None => f.owner || before(&f).is_some_and(|d| d.owner),
+                },
+                // 28.4: `--textos` adds to (or changes) what the field, or else the block, says.
+                texts: {
+                    let mut kept = f
+                        .texts
+                        .clone()
+                        .or_else(|| before(&f).and_then(|d| d.texts.clone()));
+                    for (_, variant, text) in texts.iter().filter(|(name, _, _)| *name == f.name) {
+                        kept.get_or_insert_with(Default::default)
+                            .insert(variant.clone(), text.clone());
+                    }
+                    kept
                 },
                 // 28.3: without `--ejemplo`, a field keeps the block's.
                 own_example: match self.examples.iter().find(|(name, _)| *name == f.name) {
@@ -488,6 +530,12 @@ pub fn run_scaffold_with_options(
     let example_errors: Vec<String> = fields
         .iter()
         .filter_map(|f| crate::validation::validate_own_example(f, &shared_vos).err())
+        .chain(
+            fields
+                .iter()
+                .filter(|f| f.texts.is_some())
+                .filter_map(|f| crate::validation::validate_field(f).err()),
+        )
         .collect();
     if !example_errors.is_empty() {
         return Err(format!("{pascal}: {}", example_errors.join("\n  ")).into());

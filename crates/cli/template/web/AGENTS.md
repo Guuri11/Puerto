@@ -94,8 +94,9 @@ hueco (el mismo export, las mismas props, los textos que buscan sus tests).
   destino (`compartido/ui/enlace-referencia.tsx`), con la etiqueta que carga su contenedor. Un
   destino que no existe responde `pedido.validacion.cliente_id_no_encontrado`, que se muestra bajo
   el select.
-- **No edites nunca a mano `src/generado/`**: `dependencias.ts` (la raíz de composición) y
-  `rutas.tsx` (la tabla de rutas) se reescriben a partir de `puerto.toml` con
+- **No edites nunca a mano `src/generado/`**: `dependencias.ts` (la raíz de composición),
+  `rutas.tsx` (la tabla de rutas) y `textos.ts` (lo que se lee de cada variante de los enums: se
+  cambia en `textos` del campo, en `puerto.toml`) se reescriben a partir de `puerto.toml` con
   `puerto generar scaffold`, `puerto generar web` y `puerto generar bootstrap`. Una pantalla propia
   lleva su ruta en **`src/rutas.tsx`** (`rutasPropias`, cada `<Route>` con su `key`): es tuyo, se
   comprueba antes que las rutas generadas y nunca se reescribe.

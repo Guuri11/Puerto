@@ -3206,20 +3206,15 @@ export function aProblema(codigo: string): ProblemaBillete {
 
 === web/src/contextos/billete/vistas/detalle-billete.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_BILLETE_STATE } from "../../../generado/textos";
 
 type Billete = Esquemas["DtoBillete"];
-
-/** Lo que se lee de cada variante de `state`. */
-const TEXTOS_STATE: Record<string, string> = {
-  Open: "Open",
-  Closed: "Closed",
-};
 
 export function VistaDetalleBillete({ billete }: { billete: Billete }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
       <dt className="font-semibold">State</dt>
-      <dd>{TEXTOS_STATE[billete.state] ?? billete.state}</dd>
+      <dd>{TEXTOS_BILLETE_STATE[billete.state] ?? billete.state}</dd>
     </dl>
   );
 }
@@ -3227,6 +3222,7 @@ export function VistaDetalleBillete({ billete }: { billete: Billete }) {
 === web/src/contextos/billete/vistas/formulario-billete.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import { TEXTOS_BILLETE_STATE } from "../../../generado/textos";
 import type { ProblemaBillete } from "../mensajes";
 
 type Billete = Esquemas["DtoBillete"];
@@ -3287,8 +3283,11 @@ export function VistaFormularioBillete({
           value={valores.state}
           onChange={(event) => alCambiar({ ...valores, state: event.target.value })}
         >
-          <option value="Open">Open</option>
-          <option value="Closed">Closed</option>
+          {Object.entries(TEXTOS_BILLETE_STATE).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="state" />
@@ -3302,14 +3301,9 @@ export function VistaFormularioBillete({
 === web/src/contextos/billete/vistas/lista-billete.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_BILLETE_STATE } from "../../../generado/textos";
 
 type Billete = Esquemas["DtoBillete"];
-
-/** Lo que se lee de cada variante de `state`. */
-const TEXTOS_STATE: Record<string, string> = {
-  Open: "Open",
-  Closed: "Closed",
-};
 
 export function VistaListaBillete({ billetes }: { billetes: Billete[] }) {
   return (
@@ -3324,7 +3318,7 @@ export function VistaListaBillete({ billetes }: { billetes: Billete[] }) {
         <tbody>
           {billetes.map((billete) => (
             <tr key={billete.id}>
-              <td>{TEXTOS_STATE[billete.state] ?? billete.state}</td>
+              <td>{TEXTOS_BILLETE_STATE[billete.state] ?? billete.state}</td>
               <td className="text-right">
                 <Link href={`/billetes/${billete.id}`} className="link">
                   Ver
@@ -3402,6 +3396,18 @@ export function RutasApp() {
     </Switch>
   );
 }
+
+=== web/src/generado/textos.ts ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+
+/** Lo que se lee de cada variante de `state` de Billete. */
+export const TEXTOS_BILLETE_STATE: Record<string, string> = {
+  Open: "Open",
+  Closed: "Closed",
+};
 
 === web/src/pruebas/api-falsa.test.ts ===
 import { describe, expect, test } from "bun:test";

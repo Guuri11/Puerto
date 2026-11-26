@@ -12753,14 +12753,9 @@ export function aProblema(codigo: string): ProblemaProducto {
 
 === web/src/contextos/producto/vistas/detalle-producto.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_PRODUCTO_STATUS } from "../../../generado/textos";
 
 type Producto = Esquemas["DtoProducto"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Draft: "Draft",
-  Live: "Live",
-};
 
 export function VistaDetalleProducto({ producto }: { producto: Producto }) {
   return (
@@ -12772,7 +12767,7 @@ export function VistaDetalleProducto({ producto }: { producto: Producto }) {
       <dt className="font-semibold">Price</dt>
       <dd>{producto.price}</dd>
       <dt className="font-semibold">Status</dt>
-      <dd>{TEXTOS_STATUS[producto.status] ?? producto.status}</dd>
+      <dd>{TEXTOS_PRODUCTO_STATUS[producto.status] ?? producto.status}</dd>
     </dl>
   );
 }
@@ -12780,6 +12775,7 @@ export function VistaDetalleProducto({ producto }: { producto: Producto }) {
 === web/src/contextos/producto/vistas/formulario-producto.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import { TEXTOS_PRODUCTO_STATUS } from "../../../generado/textos";
 import type { ProblemaProducto } from "../mensajes";
 
 type Producto = Esquemas["DtoProducto"];
@@ -12888,8 +12884,11 @@ export function VistaFormularioProducto({
           value={valores.status}
           onChange={(event) => alCambiar({ ...valores, status: event.target.value })}
         >
-          <option value="Draft">Draft</option>
-          <option value="Live">Live</option>
+          {Object.entries(TEXTOS_PRODUCTO_STATUS).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="status" />
@@ -12903,14 +12902,9 @@ export function VistaFormularioProducto({
 === web/src/contextos/producto/vistas/lista-producto.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_PRODUCTO_STATUS } from "../../../generado/textos";
 
 type Producto = Esquemas["DtoProducto"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Draft: "Draft",
-  Live: "Live",
-};
 
 export function VistaListaProducto({ productos }: { productos: Producto[] }) {
   return (
@@ -12931,7 +12925,7 @@ export function VistaListaProducto({ productos }: { productos: Producto[] }) {
               <td>{producto.name}</td>
               <td>{producto.sku}</td>
               <td>{producto.price}</td>
-              <td>{TEXTOS_STATUS[producto.status] ?? producto.status}</td>
+              <td>{TEXTOS_PRODUCTO_STATUS[producto.status] ?? producto.status}</td>
               <td className="text-right">
                 <Link href={`/productos/${producto.id}`} className="link">
                   Ver
@@ -13143,6 +13137,18 @@ export function RutasApp() {
     </Switch>
   );
 }
+
+=== web/src/generado/textos.ts ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+
+/** Lo que se lee de cada variante de `status` de Producto. */
+export const TEXTOS_PRODUCTO_STATUS: Record<string, string> = {
+  Draft: "Draft",
+  Live: "Live",
+};
 
 === web/src/main.tsx ===
 import "./index.css";

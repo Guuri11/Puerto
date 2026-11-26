@@ -4240,7 +4240,7 @@ botón recibe la entidad. Compile matrix: el escenario de propietario, con una t
 
 Escenarios: `cantidad:Cantidad:i64` con `--ejemplo cantidad=3` → la madre usa `3`; los rechazos.
 
-### 28.4 — Los textos de los enums: `--textos` y `generado/textos.ts`
+### 28.4 — Los textos de los enums: `--textos` y `generado/textos.ts` ✅
 
 - `scaffold --textos '<campo>.<Variante>=<texto>'` (repetible) → `[[entidad.campos]] textos`. Se
   rechaza un campo que no es un enum, una variante que no tiene, y un texto vacío o con comillas,

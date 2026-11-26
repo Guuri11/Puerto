@@ -634,7 +634,7 @@ fn the_escaparate_shows_the_first_of_a_public_list_and_joins_the_portada() {
         "{section}"
     );
     assert!(
-        section.contains("TEXTOS_ESTADO[concierto.estado]"),
+        section.contains("TEXTOS_CONCIERTO_ESTADO[concierto.estado]"),
         "{section}"
     );
     assert!(section.contains("euros(concierto.precio)"), "{section}");

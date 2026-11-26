@@ -7,6 +7,10 @@ import { {{ helpers | join(sep=", ") }} } from "../compartido/formularios";
 import { useCarga } from "../compartido/use-carga";
 import { useDependencias } from "../dependencias";
 import { rutaApp } from "../generado/rutas";
+{%- set enums = shown | filter(attribute="is_enum", value=true) %}
+{%- if enums %}
+import { {% for f in enums %}{{ f.texts_const }}{% if not loop.last %}, {% endif %}{% endfor %} } from "../generado/textos";
+{%- endif %}
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
 
@@ -17,15 +21,6 @@ const PRIMEROS = { params: { query: { limite: 6 } } };
 /** La primera página de cada entidad referenciada: las etiquetas de sus referencias. */
 const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 {%- endif %}
-{%- for f in shown %}{% if f.is_enum %}
-
-/** Lo que se lee de cada variante de `{{ f.camel }}`. */
-const {{ f.texts_const }}: Record<string, string> = {
-{%- for o in f.options %}
-  {{ o.value }}: "{{ o.label }}",
-{%- endfor %}
-};
-{%- endif %}{% endfor %}
 
 /** Su detalle, en la app. */
 const detalle = (id: string) => `${rutaApp}/{{ plural }}/${id}`;

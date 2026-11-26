@@ -1,0 +1,13 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+{%- for t in texts %}
+
+/** Lo que se lee de cada variante de `{{ t.camel }}` de {{ t.pascal }}. */
+export const {{ t.name }}: Record<string, string> = {
+{%- for o in t.options %}
+  {{ o.value }}: "{{ o.label }}",
+{%- endfor %}
+};
+{%- endfor %}

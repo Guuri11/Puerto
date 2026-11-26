@@ -10131,20 +10131,15 @@ export function aProblema(codigo: string): ProblemaBillete {
 
 === web/src/contextos/billete/vistas/detalle-billete.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_BILLETE_STATE } from "../../../generado/textos";
 
 type Billete = Esquemas["DtoBillete"];
-
-/** Lo que se lee de cada variante de `state`. */
-const TEXTOS_STATE: Record<string, string> = {
-  Open: "Open",
-  Closed: "Closed",
-};
 
 export function VistaDetalleBillete({ billete }: { billete: Billete }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
       <dt className="font-semibold">State</dt>
-      <dd>{TEXTOS_STATE[billete.state] ?? billete.state}</dd>
+      <dd>{TEXTOS_BILLETE_STATE[billete.state] ?? billete.state}</dd>
     </dl>
   );
 }
@@ -10152,6 +10147,7 @@ export function VistaDetalleBillete({ billete }: { billete: Billete }) {
 === web/src/contextos/billete/vistas/formulario-billete.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import { TEXTOS_BILLETE_STATE } from "../../../generado/textos";
 import type { ProblemaBillete } from "../mensajes";
 
 type Billete = Esquemas["DtoBillete"];
@@ -10212,8 +10208,11 @@ export function VistaFormularioBillete({
           value={valores.state}
           onChange={(event) => alCambiar({ ...valores, state: event.target.value })}
         >
-          <option value="Open">Open</option>
-          <option value="Closed">Closed</option>
+          {Object.entries(TEXTOS_BILLETE_STATE).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="state" />
@@ -10227,14 +10226,9 @@ export function VistaFormularioBillete({
 === web/src/contextos/billete/vistas/lista-billete.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { TEXTOS_BILLETE_STATE } from "../../../generado/textos";
 
 type Billete = Esquemas["DtoBillete"];
-
-/** Lo que se lee de cada variante de `state`. */
-const TEXTOS_STATE: Record<string, string> = {
-  Open: "Open",
-  Closed: "Closed",
-};
 
 export function VistaListaBillete({ billetes }: { billetes: Billete[] }) {
   return (
@@ -10249,7 +10243,7 @@ export function VistaListaBillete({ billetes }: { billetes: Billete[] }) {
         <tbody>
           {billetes.map((billete) => (
             <tr key={billete.id}>
-              <td>{TEXTOS_STATE[billete.state] ?? billete.state}</td>
+              <td>{TEXTOS_BILLETE_STATE[billete.state] ?? billete.state}</td>
               <td className="text-right">
                 <Link href={`/billetes/${billete.id}`} className="link">
                   Ver
@@ -10772,14 +10766,9 @@ export function aProblema(codigo: string): ProblemaCliente {
 === web/src/contextos/cliente/vistas/detalle-cliente.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { formatearFechaHora, unirCampos } from "../../../compartido/formularios";
+import { TEXTOS_CLIENTE_STATUS } from "../../../generado/textos";
 
 type Cliente = Esquemas["DtoCliente"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Active: "Active",
-  Inactive: "Inactive",
-};
 
 export function VistaDetalleCliente({ cliente }: { cliente: Cliente }) {
   return (
@@ -10803,7 +10792,7 @@ export function VistaDetalleCliente({ cliente }: { cliente: Cliente }) {
       <dt className="font-semibold">Address</dt>
       <dd>{unirCampos(cliente.address)}</dd>
       <dt className="font-semibold">Status</dt>
-      <dd>{TEXTOS_STATUS[cliente.status] ?? cliente.status}</dd>
+      <dd>{TEXTOS_CLIENTE_STATUS[cliente.status] ?? cliente.status}</dd>
     </dl>
   );
 }
@@ -10818,6 +10807,7 @@ import {
   textoOpcional,
 } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import { TEXTOS_CLIENTE_STATUS } from "../../../generado/textos";
 import type { ProblemaCliente } from "../mensajes";
 
 type Cliente = Esquemas["DtoCliente"];
@@ -11072,8 +11062,11 @@ export function VistaFormularioCliente({
           value={valores.status}
           onChange={(event) => alCambiar({ ...valores, status: event.target.value })}
         >
-          <option value="Active">Active</option>
-          <option value="Inactive">Inactive</option>
+          {Object.entries(TEXTOS_CLIENTE_STATUS).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="status" />
@@ -11088,14 +11081,9 @@ export function VistaFormularioCliente({
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
 import { formatearFechaHora, unirCampos } from "../../../compartido/formularios";
+import { TEXTOS_CLIENTE_STATUS } from "../../../generado/textos";
 
 type Cliente = Esquemas["DtoCliente"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Active: "Active",
-  Inactive: "Inactive",
-};
 
 export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
   return (
@@ -11128,7 +11116,7 @@ export function VistaListaCliente({ clientes }: { clientes: Cliente[] }) {
               <td>{cliente.middle ?? "—"}</td>
               <td>{cliente.labels.join(", ")}</td>
               <td>{unirCampos(cliente.address)}</td>
-              <td>{TEXTOS_STATUS[cliente.status] ?? cliente.status}</td>
+              <td>{TEXTOS_CLIENTE_STATUS[cliente.status] ?? cliente.status}</td>
               <td className="text-right">
                 <Link href={`/clientes/${cliente.id}`} className="link">
                   Ver
@@ -12069,6 +12057,24 @@ export function RutasApp() {
     </Switch>
   );
 }
+
+=== web/src/generado/textos.ts ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+
+/** Lo que se lee de cada variante de `status` de Cliente. */
+export const TEXTOS_CLIENTE_STATUS: Record<string, string> = {
+  Active: "Active",
+  Inactive: "Inactive",
+};
+
+/** Lo que se lee de cada variante de `state` de Billete. */
+export const TEXTOS_BILLETE_STATE: Record<string, string> = {
+  Open: "Open",
+  Closed: "Closed",
+};
 
 === web/src/pruebas/api-falsa.test.ts ===
 import { describe, expect, test } from "bun:test";

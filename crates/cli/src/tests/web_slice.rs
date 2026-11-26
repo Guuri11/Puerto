@@ -255,7 +255,9 @@ fn every_field_type_reaches_the_frontend_with_its_own_input() {
     );
     assert!(form.contains(r#"type="datetime-local""#));
     assert!(form.contains("<textarea"));
-    assert!(form.contains(r#"<option value="Published">Published</option>"#));
+    // 28.4: an enum's options are its texts in generado/textos.ts.
+    assert!(form.contains("Object.entries(TEXTOS_EVENT_STATUS).map(([valor, texto]) => ("));
+    assert!(read(&output, "web/src/generado/textos.ts").contains("  Published: \"Published\","));
     assert!(
         form.contains(r#"<option value="true">Sí</option>"#),
         "optional bool: a select"
@@ -281,9 +283,14 @@ fn every_enum_of_an_entity_offers_its_variants_in_its_own_select() {
     .unwrap();
 
     let form = read(&output, "web/src/contextos/task/vistas/formulario-task.tsx");
-    for option in ["Open", "Closed", "Low", "High"] {
-        let line = format!(r#"<option value="{option}">{option}</option>"#);
+    for texts in ["TEXTOS_TASK_STATUS", "TEXTOS_TASK_PRIORITY"] {
+        let line = format!("Object.entries({texts}).map(");
         assert_eq!(form.matches(&line).count(), 1, "{line} in:\n{form}");
+    }
+    let texts = read(&output, "web/src/generado/textos.ts");
+    for option in ["Open", "Closed", "Low", "High"] {
+        let line = format!("  {option}: \"{option}\",");
+        assert_eq!(texts.matches(&line).count(), 1, "{line} in:\n{texts}");
     }
     assert!(!form.contains("parse"), "an enum is the API's string");
     cleanup(&dir);
@@ -701,15 +708,17 @@ fn enums_read_as_text_and_a_required_one_starts_on_its_first_variant() {
     args[0].texts = Some([("AlaVenta".to_string(), "A la venta".to_string())].into());
     scaffold::run_scaffold("Concierto", &output, &args, OverwritePolicy::Ask).unwrap();
 
-    let texts = "const TEXTOS_ESTADO: Record<string, string> = {\n  AlaVenta: \"A la venta\",\n  EnRevision: \"En revisión\",\n};";
+    // 28.4: in generado/textos.ts, which every screen imports.
+    let texts = "export const TEXTOS_CONCIERTO_ESTADO: Record<string, string> = {\n  AlaVenta: \"A la venta\",\n  EnRevision: \"En revisión\",\n};";
+    let generated = read(&output, "web/src/generado/textos.ts");
+    assert!(generated.contains(texts), "{generated}");
     for view in ["lista-concierto", "detalle-concierto"] {
         let source = read(
             &output,
             &format!("web/src/contextos/concierto/vistas/{view}.tsx"),
         );
-        assert!(source.contains(texts), "{view}:\n{source}");
         assert!(
-            source.contains("{TEXTOS_ESTADO[concierto.estado] ?? concierto.estado}"),
+            source.contains("{TEXTOS_CONCIERTO_ESTADO[concierto.estado] ?? concierto.estado}"),
             "{view}:\n{source}"
         );
     }
@@ -718,7 +727,7 @@ fn enums_read_as_text_and_a_required_one_starts_on_its_first_variant() {
         "web/src/contextos/concierto/vistas/formulario-concierto.tsx",
     );
     assert!(
-        form.contains("<option value=\"AlaVenta\">A la venta</option>"),
+        form.contains("Object.entries(TEXTOS_CONCIERTO_ESTADO)"),
         "{form}"
     );
     assert!(form.contains("estado: \"AlaVenta\","), "{form}");

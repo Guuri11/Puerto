@@ -151,6 +151,10 @@ enum GenerateAction {
         /// comas (p. ej. cantidad=3): en vez de "example" o 42, uno que cumple su regla
         #[arg(value_name = "CAMPO=VALOR", long = "ejemplo", value_delimiter = ',')]
         examples: Vec<String>,
+        /// Lo que se lee de una variante de un enum, campo.Variante=texto (p. ej. --textos
+        /// 'estado.AlaVenta=A la venta'). Se puede repetir
+        #[arg(value_name = "CAMPO.VARIANTE=TEXTO", long = "textos")]
+        texts: Vec<String>,
         /// Los campos, tras --. Primitivos: titulo:String precio:i64! nota:opt:String etiquetas:vec:String
         /// Objetos valor: nombre:Nombre:String edad:Edad:i64 estado:Estado:enum:Activo/Inactivo apodo:Apodo:opt:String
         /// Objeto valor compartido (el tipo sale de puerto.toml): email:Email
@@ -633,6 +637,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     owner,
                     role_only,
                     examples,
+                    texts,
                     fields,
                 },
         } => {
@@ -650,7 +655,8 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
                         .with_server_set(&defaults, &generated)
                         .with_owner(owner)
-                        .with_examples(&examples);
+                        .with_examples(&examples)
+                        .with_texts(&texts);
                     scaffold::run_scaffold_with_options(
                         &name, &cwd, &parsed, policy, &access, &shape,
                     )

@@ -4348,14 +4348,9 @@ export function aProblema(codigo: string): ProblemaCuenta {
 === web/src/contextos/cuenta/vistas/detalle-cuenta.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { euros } from "../../../compartido/formularios";
+import { TEXTOS_CUENTA_STATUS } from "../../../generado/textos";
 
 type Cuenta = Esquemas["DtoCuenta"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Active: "Active",
-  Archived: "Archived",
-};
 
 export function VistaDetalleCuenta({ cuenta }: { cuenta: Cuenta }) {
   return (
@@ -4375,7 +4370,7 @@ export function VistaDetalleCuenta({ cuenta }: { cuenta: Cuenta }) {
       <dt className="font-semibold">Tags</dt>
       <dd>{cuenta.tags.join(", ")}</dd>
       <dt className="font-semibold">Status</dt>
-      <dd>{TEXTOS_STATUS[cuenta.status] ?? cuenta.status}</dd>
+      <dd>{TEXTOS_CUENTA_STATUS[cuenta.status] ?? cuenta.status}</dd>
       <dt className="font-semibold">Email</dt>
       <dd>{cuenta.email}</dd>
       <dt className="font-semibold">Contact</dt>
@@ -4396,6 +4391,7 @@ import {
   textoOpcional,
 } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import { TEXTOS_CUENTA_STATUS } from "../../../generado/textos";
 import type { ProblemaCuenta } from "../mensajes";
 
 type Cuenta = Esquemas["DtoCuenta"];
@@ -4564,8 +4560,11 @@ export function VistaFormularioCuenta({
           value={valores.status}
           onChange={(event) => alCambiar({ ...valores, status: event.target.value })}
         >
-          <option value="Active">Active</option>
-          <option value="Archived">Archived</option>
+          {Object.entries(TEXTOS_CUENTA_STATUS).map(([valor, texto]) => (
+            <option key={valor} value={valor}>
+              {texto}
+            </option>
+          ))}
         </select>
       </label>
       <ErrorCampo problema={problema} campo="status" />
@@ -4616,14 +4615,9 @@ export function VistaFormularioCuenta({
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
 import { euros } from "../../../compartido/formularios";
+import { TEXTOS_CUENTA_STATUS } from "../../../generado/textos";
 
 type Cuenta = Esquemas["DtoCuenta"];
-
-/** Lo que se lee de cada variante de `status`. */
-const TEXTOS_STATUS: Record<string, string> = {
-  Active: "Active",
-  Archived: "Archived",
-};
 
 export function VistaListaCuenta({ cuentas }: { cuentas: Cuenta[] }) {
   return (
@@ -4655,7 +4649,7 @@ export function VistaListaCuenta({ cuentas }: { cuentas: Cuenta[] }) {
               <td>{cuenta.note ?? "—"}</td>
               <td>{cuenta.middleName ?? "—"}</td>
               <td>{cuenta.tags.join(", ")}</td>
-              <td>{TEXTOS_STATUS[cuenta.status] ?? cuenta.status}</td>
+              <td>{TEXTOS_CUENTA_STATUS[cuenta.status] ?? cuenta.status}</td>
               <td>{cuenta.email}</td>
               <td>{cuenta.contact}</td>
               <td>{euros(cuenta.fee)}</td>
@@ -4736,6 +4730,18 @@ export function RutasApp() {
     </Switch>
   );
 }
+
+=== web/src/generado/textos.ts ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+
+/** Lo que se lee de cada variante de `status` de Cuenta. */
+export const TEXTOS_CUENTA_STATUS: Record<string, string> = {
+  Active: "Active",
+  Archived: "Archived",
+};
 
 === web/src/pruebas/api-falsa.test.ts ===
 import { describe, expect, test } from "bun:test";
