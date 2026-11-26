@@ -1,3 +1,90 @@
+## [0.30.0] - 2026-11-26
+
+Extender lo generado sin perderlo (PLAN Fase 33) y lo que encontró la Aforo de la 0.28 (Fase 28).
+Cómo se construye cada caso de uso es tuyo, un campo nuevo se fusiona con lo que escribiste a mano,
+y Puerto genera lo que Aforo seguía escribiendo: el caso de uso que solo alcanza un rol, el botón
+de una transición que solo sale cuando se puede y el «Comprar» desde el concierto.
+
+### Added
+
+- **`puerto generar campo <Entidad> -- <campo:Tipo> …`** (Fase 33.3, ADR-0030): campos nuevos en
+  una entidad que ya tiene código. La entidad se genera sin y con ellos en dos copias del proyecto
+  y cada fichero que cambia se fusiona a tres bandas con el tuyo: lo que escribiste se queda, y una
+  línea que choca deja marcas de conflicto (`<<<<<<<`) y el comando falla. Con `--db`, la migración
+  `anadir_<campo>_a_<tabla>` (`ALTER TABLE`; las filas que ya existen reciben un valor por tipo,
+  con un comentario arriba para cambiarlo). Rechaza un campo `!` y, con `--db`, una referencia
+  obligatoria.
+- **`presentacion/cableado/src/<contexto>/casos.rs`** (Fase 33.2, ADR-0029): una función por caso
+  de uso, `pub fn <caso>(dependencias: &Dependencias) -> Arc<dyn <Caso>>`, que construye su `Impl`.
+  Es tuyo: darle a un caso de uso una dependencia más es un campo en su `Impl`, su adaptador y una
+  línea ahí. Se escribe una vez y solo gana al final la función de un caso de uso nuevo; nunca lo
+  reescribe nada, tampoco `scaffold --forzar`.
+- **`scaffold --solo-rol <caso>`** (Fase 28.2, `[[entidad]] solo_rol`; también `generar transicion
+  … --rol <rol> --solo-rol`): en una entidad con propietario, un caso de uso que solo alcanza su
+  rol. La ruta conserva su `#[requiere_rol]` y el propietario no pasa.
+- **`scaffold --ejemplo <campo>=<valor>`** (Fase 28.3, `[[entidad.campos]] ejemplo`): el valor
+  válido que usan los tests de un campo con objeto valor local, como el `ejemplo` de un compartido.
+- **`scaffold --textos 'campo.Variante=texto'`** (Fase 28.4) y **`web/src/generado/textos.ts`**:
+  `TEXTOS_<ENTIDAD>_<CAMPO>` de cada enum, que importan la lista, el detalle, el formulario y el
+  escaparate. Cambiar un texto es `puerto.toml` y `puerto generar bootstrap`, sin `--forzar`.
+- **`<Entidad>::puede_<verbo>()`** (Fase 28.5): la regla de una transición en su propio método, que
+  el verbo llama primero. `Dto<Entidad>.puede_<verbo>` (`puede<Verbo>`) la expone y el botón no se
+  pinta si es `false`.
+- **`EnlaceCrear<Entidad>`** (Fase 28.6): «Crear <entidad>» desde el detalle de lo que referencia
+  y desde cada tarjeta del escaparate, con la referencia ya elegida en el formulario
+  (`contenedores/enlace-crear-<entidad>.tsx`; el texto es tuyo). Se oculta a quien tiene sesión y
+  no tiene el rol de crear; sin sesión se ve, y crear pide entrar.
+
+### Changed
+
+- Las transiciones de una entidad con propietario lo comprueban como `obtener`, `actualizar` y
+  `borrar`: el propietario o quien tiene sus roles (Fase 28.2).
+- `Boton<Caso>` recibe la entidad (`{ <entidad>, alTerminar }`) en vez del id, y se oculta salvo
+  `propio || puede(…)` en una entidad con propietario.
+- Un rechazo se registra una vez, en el `#[tracing::instrument]` del caso de uso: las rutas ya no
+  repiten su `warn!`, y los crates `rest_*` no dependen de `tracing` (Fase 28.1).
+- La ayuda de `make run` y `make worker` nombra `SERVICE_PORT` y `WORKER_PORT` de `.env`; el
+  `conceder` de `scripts/sembrar.sh` solo enseña la salida de `docker compose` si falla.
+- `web-bloque` reemplaza sin `--forzar` un fichero que está tal cual lo escribe otra variante del
+  mismo hueco (`portada/producto` sobre la bienvenida de un proyecto nuevo); uno cambiado a mano
+  sigue pidiéndolo.
+- La API falsa de la web conserva en un `PUT` lo que pone la API (los campos generados, el
+  propietario, los `puede<Verbo>`).
+
+### Fixed
+
+- `generar aplicacion|repositorio|presentacion <Entidad>` pisaban una capa cambiada a mano sin
+  `--forzar`; ahora preguntan o se niegan, como `scaffold`. `validar` ya no sugiere reescribir la
+  capa entera por un fichero borrado (Fase 33.1).
+- Un re-scaffold con `--rol` conserva los roles de las transiciones de la entidad.
+
+### Breaking
+
+- `cableado/src/lib.rs` llama a `casos::<caso>(&dependencias)`: un proyecto de la 0.29 o anterior
+  no tiene `casos.rs`. `puerto generar bootstrap` los escribe (Fase 33.2).
+- Con transiciones, `Dto<Entidad>` escrito por la 0.30 (`scaffold --forzar`, `generar
+  presentacion`) llama a `<Entidad>::puede_<verbo>()`, que una transición de la 0.29 no tiene.
+- `Boton<Caso>` cambia de props: un botón escrito por la 0.29 recibe `id`, y el detalle que escribe
+  la 0.30 le pasa la entidad.
+- `rest_<c>` ya no lleva `tracing`: una ruta propia que lo use necesita volver a declararlo.
+
+### Migration Guide
+
+Un proyecto de la 0.29, antes de regenerar nada con la 0.30:
+
+1. `puerto generar bootstrap`: escribe `presentacion/cableado/src/<contexto>/casos.rs` con lo que
+   construía el cableado.
+2. Por cada transición (`[[entidad]] transiciones`), en `contextos/<c>/dominio/src/<verbo>.rs`:
+   mueve la regla a `pub fn puede_<verbo>(&self) -> Result<(), Error<Entidad>>` (devuelve `Ok(())`
+   si no la tienes) y llama a `self.puede_<verbo>()?;` al principio de `<verbo>`. Después, en
+   `rest/src/dto.rs`, añade `pub puede_<verbo>: bool` a `Dto<Entidad>` y
+   `puede_<verbo>: entidad.puede_<verbo>().is_ok(),` a su `from_dominio` (o `puerto generar
+   presentacion <Entidad> --forzar`, que los escribe), y `make web/sync`.
+3. Con pantallas y transiciones: `puerto generar web <Entidad> --forzar` reescribe los botones, el
+   detalle y la madre de la web con la nueva forma (pisa lo que hayas cambiado en ese slice).
+4. Si una ruta propia de `rest_<c>` usa `tracing`, añade `tracing = { workspace = true }` a su
+   `Cargo.toml`.
+
 ## [0.29.0] - 2026-11-25
 
 Lo que faltaba en el modelo de datos (PLAN Fases 29–32): una entidad apunta a otra fila suya, a un
