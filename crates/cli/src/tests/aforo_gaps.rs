@@ -813,3 +813,179 @@ fn generar_transicion_adds_puede_verbo_to_a_dto_changed_by_hand() {
     );
     cleanup(&dir);
 }
+
+// ── 28.6: create a child from its target — `EnlaceCrear<Entidad>` ───────────
+
+fn scaffold_args(output: &Path, name: &str, args: &[&str]) {
+    let fields: Vec<puerto_toml::Field> = args
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    scaffold::run_scaffold(name, output, &fields, OverwritePolicy::Force).unwrap();
+}
+
+const LINK: &str = "web/src/contextos/entrada/contenedores/enlace-crear-entrada.tsx";
+const LINK_TEST: &str = "web/src/contextos/entrada/contenedores/enlace-crear-entrada.test.tsx";
+const CONCIERTO_DETAIL: &str = "web/src/contextos/concierto/contenedores/detalle-concierto.tsx";
+const LINK_ELEMENT: &str = "<EnlaceCrearEntrada campo=\"conciertoId\" id={id} />";
+const LINK_IMPORT: &str =
+    "import { EnlaceCrearEntrada } from \"../../entrada/contenedores/enlace-crear-entrada\";";
+
+#[test]
+fn a_child_gets_a_link_that_creates_it_from_the_detail_of_its_target() {
+    let (dir, output) = web_project("aforo_enlace_crear");
+    scaffold_args(&output, "Concierto", &["titulo:String"]);
+
+    scaffold_args(
+        &output,
+        "Entrada",
+        &["titular:String", "concierto_id:ref:Concierto"],
+    );
+
+    let link = read(&output, LINK);
+    assert!(
+        link.contains("export function EnlaceCrearEntrada("),
+        "{link}"
+    );
+    assert!(link.contains("campo: \"conciertoId\";"), "{link}");
+    assert!(
+        link.contains("`${base}/entradas/nuevo?${campo}=${id}`"),
+        "{link}"
+    );
+    assert!(link.contains("Crear entrada"), "{link}");
+    assert!(!link.contains("useAuth"), "no auth: {link}");
+    let test = read(&output, LINK_TEST);
+    assert!(
+        test.contains("`/entradas/nuevo?conciertoId=${id}`"),
+        "{test}"
+    );
+    let detail = read(&output, CONCIERTO_DETAIL);
+    assert!(detail.contains(LINK_ELEMENT), "{detail}");
+    assert!(detail.contains(LINK_IMPORT), "{detail}");
+
+    // The target's screens written again: the same detail.
+    scaffold_args(&output, "Concierto", &["titulo:String"]);
+    assert_eq!(read(&output, CONCIERTO_DETAIL), detail);
+    // And the child's again: one link, once.
+    scaffold_args(
+        &output,
+        "Entrada",
+        &["titular:String", "concierto_id:ref:Concierto"],
+    );
+    assert_eq!(
+        read(&output, CONCIERTO_DETAIL)
+            .matches(LINK_ELEMENT)
+            .count(),
+        1
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn no_link_for_a_set_a_self_reference_or_the_user() {
+    let (dir, output) = project(
+        "aforo_enlace_crear_none",
+        no_portada(NewOptions {
+            no_db: true,
+            auth: Some("oidc".into()),
+            ..Default::default()
+        }),
+    );
+    scaffold_args(&output, "Etiqueta", &["nombre:String"]);
+    scaffold_args(
+        &output,
+        "Tarea",
+        &[
+            "titulo:String",
+            "padre_id:ref:opt:Tarea",
+            "etiquetas:vec:ref:Etiqueta",
+            "responsable_id:ref:Usuario",
+        ],
+    );
+
+    assert!(
+        !output
+            .join("web/src/contextos/tarea/contenedores/enlace-crear-tarea.tsx")
+            .exists()
+    );
+    assert!(
+        !read(
+            &output,
+            "web/src/contextos/etiqueta/contenedores/detalle-etiqueta.tsx"
+        )
+        .contains("EnlaceCrear")
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn the_link_hides_only_from_a_caller_without_the_role_of_crear() {
+    let (dir, output) = auth_project("aforo_enlace_crear_rol", true);
+    scaffold_args(&output, "Concierto", &["titulo:String"]);
+    let fields: Vec<puerto_toml::Field> = ["titular:String", "concierto_id:ref:Concierto"]
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    let access =
+        scaffold::ScaffoldAccess::from_args(&[], &strings(&["crear_entrada=taquilla"])).unwrap();
+    scaffold::run_scaffold_with_options(
+        "Entrada",
+        &output,
+        &fields,
+        OverwritePolicy::Force,
+        &access,
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap();
+
+    let link = read(&output, LINK);
+    assert!(
+        link.contains("if (usuario !== null && !puede(\"taquilla\")) return null;"),
+        "{link}"
+    );
+    let test = read(&output, LINK_TEST);
+    assert!(test.contains("no tiene su rol"), "{test}");
+    cleanup(&dir);
+}
+
+#[test]
+fn the_escaparate_card_creates_a_child_too() {
+    let (dir, output) = project(
+        "aforo_enlace_escaparate",
+        NewOptions {
+            no_db: true,
+            portada: true,
+            ..Default::default()
+        },
+    );
+    scaffold_args(&output, "Concierto", &["titulo:String"]);
+    scaffold_args(
+        &output,
+        "Entrada",
+        &["titular:String", "concierto_id:ref:Concierto"],
+    );
+    crate::generators::blocks::run_install("portada/producto", &output, OverwritePolicy::Force)
+        .unwrap();
+    crate::generators::blocks::run_install_for(
+        "escaparate/tarjetas",
+        Some("Concierto"),
+        &output,
+        OverwritePolicy::Force,
+    )
+    .unwrap();
+
+    let escaparate = read(&output, "web/src/portada/escaparate.tsx");
+    assert!(
+        escaparate.contains(
+            "<EnlaceCrearEntrada campo=\"conciertoId\" id={concierto.id} base={rutaApp} />"
+        ),
+        "{escaparate}"
+    );
+    assert!(
+        escaparate.contains(
+            "import { EnlaceCrearEntrada } from \"../contextos/entrada/contenedores/enlace-crear-entrada\";"
+        ),
+        "{escaparate}"
+    );
+    cleanup(&dir);
+}

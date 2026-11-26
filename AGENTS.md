@@ -545,7 +545,12 @@ make format/fix    # cargo fmt --all
   `$3::uuid IS NULL OR cliente_id = $3`). Web: un `<select>` con los primeros `LIMITE_PAGINA_MAXIMO`
   elementos del objetivo (`opcionesReferencia`, etiquetados por su primer campo `String` obligatorio
   o, si no, por su id), `<EnlaceReferencia>` en el detalle, `cliente_id_no_encontrado` bajo el
-  select (`mensajes.ts`). `scaffold` rechaza un objetivo que aún no tiene código, y `scaffold` y `validar`,
+  select (`mensajes.ts`). Con pantallas en los dos lados, el hijo escribe
+  `contenedores/enlace-crear-<entidad>.tsx` (28.6: `EnlaceCrear<Entidad>({ campo, id, base })`,
+  «Crear <entidad>» a `<base>/<plural>/nuevo?<campo>=<id>`, oculto a quien tiene sesión sin el rol
+  de crear; el texto es tuyo) y lo pone en las acciones del detalle del objetivo y, al instalarlo,
+  en cada tarjeta del escaparate (`base={rutaApp}`); no para un `vec:ref`, `Usuario` ni una
+  autorreferencia. `scaffold` rechaza un objetivo que aún no tiene código, y `scaffold` y `validar`,
   una referencia que cierra un ciclo. Una autorreferencia (`padre_id:ref:opt:Categoria`, Fase 29) es
   siempre opcional: ningún crate depende de sí mismo, la clave foránea va a su propia tabla y el
   `<select>` quita la fila que se edita. En un proyecto con auth, `responsable_id:ref:Usuario`

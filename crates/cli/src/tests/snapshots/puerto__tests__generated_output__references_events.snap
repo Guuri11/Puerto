@@ -11691,6 +11691,7 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
+import { EnlaceCrearEntrega } from "../../entrega/contenedores/enlace-crear-entrega";
 import { VistaDetalleCompra } from "../vistas/detalle-compra";
 
 export function ContenedorDetalleCompra({ id }: { id: string }) {
@@ -11738,6 +11739,7 @@ export function ContenedorDetalleCompra({ id }: { id: string }) {
               etiquetaCompra={etiquetaCompra}
             />
             <div className="card-actions justify-end">
+              <EnlaceCrearEntrega campo="compraId" id={id} />
               <Link href={`/compras/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -11758,6 +11760,50 @@ export function ContenedorDetalleCompra({ id }: { id: string }) {
         alCancelar={() => setConfirmando(false)}
       />
     </section>
+  );
+}
+
+=== web/src/contextos/compra/contenedores/enlace-crear-compra.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearCompra } from "./enlace-crear-compra";
+
+describe("EnlaceCrearCompra", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearCompra campo="proveedorId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/compras/nuevo?proveedorId=${id}`;
+    expect((await screen.findByText("Crear compra")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/compra/contenedores/enlace-crear-compra.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear compra» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearCompra({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "proveedorId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/compras/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear compra
+    </Link>
   );
 }
 
@@ -12863,6 +12909,50 @@ export function ContenedorDetalleEntrega({ id }: { id: string }) {
   );
 }
 
+=== web/src/contextos/entrega/contenedores/enlace-crear-entrega.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearEntrega } from "./enlace-crear-entrega";
+
+describe("EnlaceCrearEntrega", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearEntrega campo="compraId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/entregas/nuevo?compraId=${id}`;
+    expect((await screen.findByText("Crear entrega")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/entrega/contenedores/enlace-crear-entrega.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear entrega» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearEntrega({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "compraId" | "destinatarioId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/entregas/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear entrega
+    </Link>
+  );
+}
+
 === web/src/contextos/entrega/contenedores/formulario-entrega.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -13648,6 +13738,8 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
+import { EnlaceCrearCompra } from "../../compra/contenedores/enlace-crear-compra";
+import { EnlaceCrearEntrega } from "../../entrega/contenedores/enlace-crear-entrega";
 import { VistaDetalleProveedor } from "../vistas/detalle-proveedor";
 
 export function ContenedorDetalleProveedor({ id }: { id: string }) {
@@ -13689,6 +13781,8 @@ export function ContenedorDetalleProveedor({ id }: { id: string }) {
               etiquetaProveedor={etiquetaProveedor}
             />
             <div className="card-actions justify-end">
+              <EnlaceCrearCompra campo="proveedorId" id={id} />
+              <EnlaceCrearEntrega campo="destinatarioId" id={id} />
               <Link href={`/proveedores/${id}/editar`} className="btn">
                 Editar
               </Link>

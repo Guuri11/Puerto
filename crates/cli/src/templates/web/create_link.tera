@@ -1,0 +1,17 @@
+import { Link } from "wouter";
+{%- if roles %}
+import { useAuth } from "../../../auth/auth";
+{%- endif %}
+
+/**
+ * «{{ label }}» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+{{ signature }}
+{%- if roles %}
+  const { puede, usuario } = useAuth();
+  // Sin sesión, sí: crear pide entrar. Con ella, solo a quien tiene su rol.
+  if (usuario !== null && {{ without_roles }}) return null;
+{%- endif %}
+{{ body }}
+}

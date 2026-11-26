@@ -4150,8 +4150,8 @@ Kafka en Aforo; revisar el tema claro y el móvil; una pantalla de compra con pa
 
 ## Fase 28 — Lo que encontró la Aforo de la 0.28
 
-**Estado:** decidida con Sergio el 2026-11-26 (las opciones de abajo, § Decidido); va en la v0.30.0
-con la Fase 33. Aforo rehecha desde cero el 2026-11-20 con el CLI de la 0.28
+**Estado:** hecha ✅ (2026-11-26), en la v0.30.0 con la Fase 33. Decidida con Sergio el mismo día
+(las opciones de abajo, § Decidido). Aforo rehecha desde cero el 2026-11-20 con el CLI de la 0.28
 (`~/dev/aforo`; la de la 0.27 queda en `~/dev/aforo-0.27`): `puerto nuevo --db --eventos db --auth
 local --portada --sin-demo`, las cuatro entidades con lo de la Fase 27 (`transicion`, `--interno`,
 `--usa`, `--propietario`, `--por-defecto`, `--generado`, `email`, `dinero`, `escaparate/tarjetas`,
@@ -4270,14 +4270,15 @@ Escenarios: el flag y sus rechazos; `textos.ts` con cada enum; las vistas lo imp
 Escenarios: el dominio con `puede_<verbo>`; el DTO con el campo tras `scaffold` y tras
 `generar transicion`; la madre web; el botón oculto. Compile matrix: los escenarios de transiciones.
 
-### 28.6 — Crear un hijo desde su objetivo: `EnlaceCrear<Entidad>`
+### 28.6 — Crear un hijo desde su objetivo: `EnlaceCrear<Entidad>` ✅
 
 - Las pantallas de una entidad con una referencia obligatoria u opcional a otra entidad con
   pantallas (no `vec:ref`, no `Usuario`, no a sí misma) escriben
-  `contenedores/enlace-crear-<entidad>.tsx`: `EnlaceCrear<Entidad>({ <campo>: id })`, un enlace
-  «Crear <entidad>» a `/<plural>/nuevo?<campoCamel>=<id>` (27.19), oculto sin el rol de `crear` (o
-  sin sesión, si está protegido). Uno por entidad hija; con dos referencias al mismo objetivo, la
-  primera.
+  `contenedores/enlace-crear-<entidad>.tsx`: `EnlaceCrear<Entidad>({ campo, id, base })`, un enlace
+  «Crear <entidad>» a `<base>/<plural>/nuevo?<campo>=<id>` (27.19; `campo`, el camelCase de una de
+  sus referencias; `base`, `rutaApp` fuera de la app), oculto a quien tiene sesión y no tiene el rol
+  de `crear`. Sin sesión sí se ve: crear pide entrar, y el escaparate es público (decidido por el
+  camino, 2026-11-26). Uno por entidad hija; con dos referencias al mismo objetivo, la primera.
 - Se añade, con su import, a las acciones del detalle del objetivo (como el botón de una
   transición), al escribir las pantallas del hijo y al escribir las del objetivo si el hijo ya
   existe; si no encuentra el sitio, avisa.

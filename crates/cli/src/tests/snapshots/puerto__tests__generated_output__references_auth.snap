@@ -8595,6 +8595,7 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
+import { EnlaceCrearJugador } from "../../jugador/contenedores/enlace-crear-jugador";
 import { VistaDetalleEquipo } from "../vistas/detalle-equipo";
 
 /** Los usuarios que nombran sus referencias: la primera página de `/usuarios`. */
@@ -8636,6 +8637,7 @@ export function ContenedorDetalleEquipo({ id }: { id: string }) {
           <div className="card-body">
             <VistaDetalleEquipo equipo={equipo.datos} etiquetaUsuario={etiquetaUsuario} />
             <div className="card-actions justify-end">
+              <EnlaceCrearJugador campo="equipoId" id={id} />
               <Link href={`/equipos/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -9616,6 +9618,50 @@ export function ContenedorDetalleJugador({ id }: { id: string }) {
         alCancelar={() => setConfirmando(false)}
       />
     </section>
+  );
+}
+
+=== web/src/contextos/jugador/contenedores/enlace-crear-jugador.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearJugador } from "./enlace-crear-jugador";
+
+describe("EnlaceCrearJugador", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearJugador campo="equipoId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/jugadores/nuevo?equipoId=${id}`;
+    expect((await screen.findByText("Crear jugador")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/jugador/contenedores/enlace-crear-jugador.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear jugador» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearJugador({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "equipoId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/jugadores/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear jugador
+    </Link>
   );
 }
 

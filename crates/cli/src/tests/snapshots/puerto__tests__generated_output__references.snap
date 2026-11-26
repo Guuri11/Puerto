@@ -10608,6 +10608,8 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
+import { EnlaceCrearEnvio } from "../../envio/contenedores/enlace-crear-envio";
+import { EnlaceCrearPedido } from "../../pedido/contenedores/enlace-crear-pedido";
 import { VistaDetalleCliente } from "../vistas/detalle-cliente";
 
 export function ContenedorDetalleCliente({ id }: { id: string }) {
@@ -10646,6 +10648,8 @@ export function ContenedorDetalleCliente({ id }: { id: string }) {
           <div className="card-body">
             <VistaDetalleCliente cliente={cliente.datos} etiquetaCliente={etiquetaCliente} />
             <div className="card-actions justify-end">
+              <EnlaceCrearPedido campo="clienteId" id={id} />
+              <EnlaceCrearEnvio campo="destinatarioId" id={id} />
               <Link href={`/clientes/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -11456,6 +11460,50 @@ export function ContenedorDetalleEnvio({ id }: { id: string }) {
         alCancelar={() => setConfirmando(false)}
       />
     </section>
+  );
+}
+
+=== web/src/contextos/envio/contenedores/enlace-crear-envio.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearEnvio } from "./enlace-crear-envio";
+
+describe("EnlaceCrearEnvio", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearEnvio campo="pedidoId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/envios/nuevo?pedidoId=${id}`;
+    expect((await screen.findByText("Crear envio")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/envio/contenedores/enlace-crear-envio.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear envio» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearEnvio({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "pedidoId" | "destinatarioId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/envios/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear envio
+    </Link>
   );
 }
 
@@ -12866,6 +12914,7 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
+import { EnlaceCrearEnvio } from "../../envio/contenedores/enlace-crear-envio";
 import { VistaDetallePedido } from "../vistas/detalle-pedido";
 
 export function ContenedorDetallePedido({ id }: { id: string }) {
@@ -12919,6 +12968,7 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
               etiquetaEtiqueta={etiquetaEtiqueta}
             />
             <div className="card-actions justify-end">
+              <EnlaceCrearEnvio campo="pedidoId" id={id} />
               <Link href={`/pedidos/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -12939,6 +12989,50 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
         alCancelar={() => setConfirmando(false)}
       />
     </section>
+  );
+}
+
+=== web/src/contextos/pedido/contenedores/enlace-crear-pedido.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearPedido } from "./enlace-crear-pedido";
+
+describe("EnlaceCrearPedido", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearPedido campo="clienteId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/pedidos/nuevo?clienteId=${id}`;
+    expect((await screen.findByText("Crear pedido")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/pedido/contenedores/enlace-crear-pedido.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear pedido» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearPedido({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "clienteId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/pedidos/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear pedido
+    </Link>
   );
 }
 

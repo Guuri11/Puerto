@@ -648,6 +648,11 @@ fn entity_template_ctx(
         )
         .collect();
     ctx.insert("coleccion_body", &coleccion_body(&entity, &kept));
+    // 28.6: what references it links to creating that child from its detail.
+    let children: Vec<ChildLinkCtx> = config
+        .map(|c| child_links(c, pascal, None))
+        .unwrap_or_default();
+    ctx.insert("children", &children);
     ctx.insert(
         "transitions",
         &verbs
@@ -1271,16 +1276,22 @@ fn with_puede_in_mother(src: &str, pascal: &str, puede: &str) -> Option<String> 
 /// The detail with `element` in its `card-actions`, after the buttons of the transitions already
 /// there (the template's order); `None` without that `<div>`. Unchanged when it is there.
 fn insert_transition_element(src: &str, element: &str) -> Option<String> {
+    insert_action(src, element, &["<Boton"])
+}
+
+/// The detail with `element` in its `card-actions`, after the elements there that start with one of
+/// `after` (the template's order); `None` without that `<div>`. Unchanged when it is there.
+fn insert_action(src: &str, element: &str, after: &[&str]) -> Option<String> {
     if src.contains(element) {
         return Some(src.to_string());
     }
     let anchor = "<div className=\"card-actions justify-end\">\n";
     let mut at = src.find(anchor)? + anchor.len();
-    // Past each `<Boton… />`, on one line or on several.
+    // Past each of them, on one line or on several.
     loop {
         let rest = &src[at..];
         let line = rest.lines().next().unwrap_or_default().trim();
-        if !line.starts_with("<Boton") {
+        if !after.iter().any(|prefix| line.starts_with(prefix)) {
             break;
         }
         let end = if line.ends_with("/>") {
@@ -1417,6 +1428,8 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
     ctx.insert("shown", &shown);
     ctx.insert("helpers", &helpers);
     ctx.insert("targets", &targets);
+    // 28.6: each card creates the children that reference it, in the app.
+    ctx.insert("children", &child_links(config, pascal, Some(&web.ident)));
     ctx.insert(
         "load_inline",
         &fits(&format!(
@@ -1486,6 +1499,18 @@ pub fn write_web_files(
         write_file(&base.join(path), &render_ts(template, &ctx)?)?;
     }
     write_transition_files(base, &ctx, &snake)?;
+    // 28.6: the entity as it is being written — `puerto.toml` may not have it yet.
+    if let Some(config) = &config {
+        let entity = Entity {
+            name: pascal.to_string(),
+            use_cases: crud_use_cases(&snake),
+            fields: fields.to_vec(),
+            ..Default::default()
+        };
+        for line in write_create_link(base, config, &entity, &Access::of(base, pascal))? {
+            eprintln!("⚠ {line}");
+        }
+    }
     let user = crate::validation::USER_ENTITY;
     let refs_user = config.as_ref().is_some_and(|c| c.project.has_auth())
         && fields.iter().any(|f| f.references.as_deref() == Some(user));
@@ -1501,6 +1526,247 @@ pub fn write_web_files(
         }
     }
     Ok(())
+}
+
+// ── 28.6: create a child from its target ─────────────────────────────────────
+
+/// The references of `entity` a link creates it from (28.6): one per target, the first — to
+/// another entity with screens, not a set (Fase 32), not the user (Fase 30).
+fn create_link_fields<'a>(config: &PuertoConfig, entity: &'a Entity) -> Vec<(&'a str, &'a str)> {
+    let mut out: Vec<(&str, &str)> = vec![];
+    for field in &entity.fields {
+        let Some(target) = field.references.as_deref() else {
+            continue;
+        };
+        if target == entity.name
+            || target == crate::validation::USER_ENTITY
+            || crate::generators::types::is_vec_reference(field)
+            || out.iter().any(|(_, t)| *t == target)
+            || !config
+                .entity
+                .iter()
+                .any(|e| e.name == target && has_web_slice(e))
+        {
+            continue;
+        }
+        out.push((field.name.as_str(), target));
+    }
+    out
+}
+
+/// `contenedores/enlace-crear-<entity>.tsx` and its test, relative to the project root.
+pub fn create_link_files(snake: &str) -> [PathBuf; 2] {
+    let k = snake_to_kebab(snake);
+    [
+        PathBuf::from(format!(
+            "web/src/contextos/{k}/contenedores/enlace-crear-{k}.tsx"
+        )),
+        PathBuf::from(format!(
+            "web/src/contextos/{k}/contenedores/enlace-crear-{k}.test.tsx"
+        )),
+    ]
+}
+
+/// What `web/create_link.tera` and its test render from, with the line-width decisions Biome
+/// would make.
+#[derive(Serialize)]
+struct CreateLinkCtx {
+    pascal: String,
+    kebab: String,
+    plural: String,
+    label: String,
+    /// The camelCase reference it is created from in its test: the first.
+    first: String,
+    roles: Vec<String>,
+    /// `!puede("a")` or `!(puede("a") && puede("b"))`.
+    without_roles: String,
+    signature: String,
+    body: String,
+    seed_line: String,
+    other_line: String,
+}
+
+fn create_link_ctx(entity: &WebEntityCtx, campos: &[String], roles: Vec<String>) -> CreateLinkCtx {
+    let pascal = &entity.pascal;
+    let union = campos
+        .iter()
+        .map(|c| format!("\"{c}\""))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let inline = format!(
+        "export function EnlaceCrear{pascal}({{ campo, id, base = \"\" }}: {{ campo: {union}; id: string; base?: string }}) {{"
+    );
+    let signature = if fits(&inline) {
+        inline
+    } else {
+        format!(
+            "export function EnlaceCrear{pascal}({{\n  campo,\n  id,\n  base = \"\",\n}}: {{\n  campo: {union};\n  id: string;\n  base?: string;\n}}) {{"
+        )
+    };
+    let label = format!("Crear {}", entity.words);
+    let href = format!("{{`${{base}}/{}/nuevo?${{campo}}=${{id}}`}}", entity.plural);
+    let one = format!("  return <Link href={href} className=\"btn btn-primary\">{label}</Link>;");
+    let tag = format!("    <Link href={href} className=\"btn btn-primary\">");
+    let body = if fits(&one) {
+        one
+    } else if fits(&tag) {
+        format!("  return (\n{tag}\n      {label}\n    </Link>\n  );")
+    } else {
+        format!(
+            "  return (\n    <Link\n      href={href}\n      className=\"btn btn-primary\"\n    >\n      {label}\n    </Link>\n  );"
+        )
+    };
+    let first = campos.first().cloned().unwrap_or_default();
+    let seed = format!("    const pantalla = <EnlaceCrear{pascal} campo=\"{first}\" id={{id}} />;");
+    let seed_line = if fits(&seed) {
+        seed
+    } else {
+        format!(
+            "    const pantalla = (\n      <EnlaceCrear{pascal} campo=\"{first}\" id={{id}} />\n    );"
+        )
+    };
+    let other =
+        format!("        <EnlaceCrear{pascal} campo=\"{first}\" id={{crypto.randomUUID()}} />");
+    let other_line = if fits(&other) {
+        other
+    } else {
+        format!(
+            "        <EnlaceCrear{pascal}\n          campo=\"{first}\"\n          id={{crypto.randomUUID()}}\n        />"
+        )
+    };
+    let guards: Vec<String> = roles.iter().map(|r| format!("puede(\"{r}\")")).collect();
+    let without_roles = match guards.as_slice() {
+        [one] => format!("!{one}"),
+        _ => format!("!({})", guards.join(" && ")),
+    };
+    CreateLinkCtx {
+        pascal: pascal.clone(),
+        kebab: entity.kebab.clone(),
+        plural: entity.plural.clone(),
+        label,
+        first,
+        roles,
+        without_roles,
+        signature,
+        body,
+        seed_line,
+        other_line,
+    }
+}
+
+/// A child's link in its target's screens (28.6): its import and its element, in the detail's
+/// `card-actions` or, in the escaparate, a card's.
+#[derive(Serialize)]
+struct ChildLinkCtx {
+    import: String,
+    element: String,
+}
+
+/// The children of `target` with a link (28.6), in `puerto.toml` order: for its detail (`ident`
+/// `None`, the page's `id`) or for the escaparate's cards (`Some(ident)`, under `rutaApp`).
+fn child_links(config: &PuertoConfig, target: &str, card: Option<&str>) -> Vec<ChildLinkCtx> {
+    let mut links = vec![];
+    for child in config
+        .entity
+        .iter()
+        .filter(|e| e.name != target && has_web_slice(e))
+    {
+        let Some((field, _)) = create_link_fields(config, child)
+            .into_iter()
+            .find(|(_, t)| *t == target)
+        else {
+            continue;
+        };
+        links.push(child_link(&web_entity_ctx(&child.name), field, card));
+    }
+    links
+}
+
+fn child_link(child: &WebEntityCtx, field: &str, card: Option<&str>) -> ChildLinkCtx {
+    let (pascal, k) = (&child.pascal, &child.kebab);
+    let campo = snake_to_camel(field);
+    let (from, indent, id, base) = match card {
+        None => ("../../", 14, "{id}".to_string(), String::new()),
+        Some(ident) => (
+            "../contextos/",
+            16,
+            format!("{{{ident}.id}}"),
+            " base={rutaApp}".to_string(),
+        ),
+    };
+    let pad = " ".repeat(indent);
+    let inline = format!("{pad}<EnlaceCrear{pascal} campo=\"{campo}\" id={id}{base} />");
+    let element = if fits(&inline) {
+        inline
+    } else {
+        let inner = " ".repeat(indent + 2);
+        let base = base.trim();
+        let base = if base.is_empty() {
+            String::new()
+        } else {
+            format!("{inner}{base}\n")
+        };
+        format!(
+            "{pad}<EnlaceCrear{pascal}\n{inner}campo=\"{campo}\"\n{inner}id={id}\n{base}{pad}/>"
+        )
+    };
+    ChildLinkCtx {
+        import: format!(
+            "import {{ EnlaceCrear{pascal} }} from \"{from}{k}/contenedores/enlace-crear-{k}\";"
+        ),
+        element,
+    }
+}
+
+/// Writes `entity`'s link and its test when it has a reference to create it from, and puts the link
+/// in each target's detail already written. Returns what it could not place.
+fn write_create_link(
+    base: &Path,
+    config: &PuertoConfig,
+    entity: &Entity,
+    access: &Access,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let fields = create_link_fields(config, entity);
+    if fields.is_empty() {
+        return Ok(vec![]);
+    }
+    let web = web_entity_ctx(&entity.name);
+    let campos: Vec<String> = fields.iter().map(|(f, _)| snake_to_camel(f)).collect();
+    let uc = crud_use_case("create", &web.snake);
+    let ctx = tera::Context::from_serialize(create_link_ctx(&web, &campos, access.roles(&uc)))?;
+    let [link, test] = create_link_files(&web.snake);
+    write_file(&base.join(link), &render_ts("web/create_link.tera", &ctx)?)?;
+    write_file(
+        &base.join(test),
+        &render_ts("web/create_link_test.tera", &ctx)?,
+    )?;
+
+    let mut missing = vec![];
+    for (field, target) in fields {
+        let t = web_entity_ctx(target);
+        let detail = base.join(format!(
+            "web/src/contextos/{k}/contenedores/detalle-{k}.tsx",
+            k = t.kebab
+        ));
+        let Ok(src) = std::fs::read_to_string(&detail) else {
+            continue;
+        };
+        let link = child_link(&web, field, None);
+        match insert_action(&src, &link.element, &["<Boton", "<EnlaceCrear"]) {
+            Some(patched) => {
+                let patched = insert_import(&patched, &link.import);
+                write_file(&detail, &organize_imports(&patched))?;
+            }
+            None => missing.push(format!(
+                "{}: no encuentro su `<div className=\"card-actions justify-end\">`; añade `{}` y \
+                 `{}` donde quieras el enlace",
+                detail.strip_prefix(base).unwrap_or(&detail).display(),
+                link.import,
+                link.element.trim()
+            )),
+        }
+    }
+    Ok(missing)
 }
 
 /// `MadreUsuario` and `coleccionUsuario` (Fase 30), at the path a target's test support has.
