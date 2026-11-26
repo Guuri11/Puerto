@@ -424,7 +424,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

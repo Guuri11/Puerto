@@ -1592,7 +1592,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -1963,7 +1962,6 @@ impl ApiArticle {
             Ok(entidad) => RespuestaCrearArticle::Creado(Json(DtoArticle::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_article falló");
                 RespuestaCrearArticle::from_status(status, error)
             }
         }
@@ -1982,7 +1980,6 @@ impl ApiArticle {
             Ok(entidad) => RespuestaObtenerArticle::Ok(Json(DtoArticle::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_article falló");
                 RespuestaObtenerArticle::from_status(status, error)
             }
         }
@@ -2007,7 +2004,6 @@ impl ApiArticle {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_articles falló");
                 RespuestaListarArticles::from_status(status, error)
             }
         }
@@ -2035,7 +2031,6 @@ impl ApiArticle {
             Ok(entidad) => RespuestaActualizarArticle::Ok(Json(DtoArticle::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_article falló");
                 RespuestaActualizarArticle::from_status(status, error)
             }
         }
@@ -2054,7 +2049,6 @@ impl ApiArticle {
             Ok(()) => RespuestaBorrarArticle::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_article falló");
                 RespuestaBorrarArticle::from_status(status, error)
             }
         }
@@ -2494,7 +2488,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

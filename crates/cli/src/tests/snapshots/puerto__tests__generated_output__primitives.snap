@@ -1657,7 +1657,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2044,7 +2043,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_producto falló");
                 RespuestaCrearProducto::from_status(status, error)
             }
         }
@@ -2063,7 +2061,6 @@ impl ApiProducto {
             Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_producto falló");
                 RespuestaObtenerProducto::from_status(status, error)
             }
         }
@@ -2088,7 +2085,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_productos falló");
                 RespuestaListarProductos::from_status(status, error)
             }
         }
@@ -2120,7 +2116,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_producto falló");
                 RespuestaActualizarProducto::from_status(status, error)
             }
         }
@@ -2139,7 +2134,6 @@ impl ApiProducto {
             Ok(()) => RespuestaBorrarProducto::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_producto falló");
                 RespuestaBorrarProducto::from_status(status, error)
             }
         }
@@ -2586,7 +2580,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

@@ -408,7 +408,7 @@ setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
 	$(CARGO) install sqlx-cli --no-default-features --features postgres --locked
 	$(CARGO) install cargo-audit --locked
 
-run: ## Arranca el servidor de la API (http://localhost:8080)
+run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
 	@echo "${GREEN}Arrancando el servidor de la API...${NC}"
 	$(CARGO) run -p api
 
@@ -585,7 +585,7 @@ generar/migracion: ## Crea una migración SQLx nueva — make generar/migracion 
 
 .PHONY: worker eventos/descartados
 
-worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en :8081)
+worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)
 	@echo "${GREEN}Arrancando el worker...${NC}"
 	$(CARGO) run -p worker
 
@@ -3078,7 +3078,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -3525,7 +3524,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_producto falló");
                 RespuestaCrearProducto::from_status(status, error)
             }
         }
@@ -3544,7 +3542,6 @@ impl ApiProducto {
             Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_producto falló");
                 RespuestaObtenerProducto::from_status(status, error)
             }
         }
@@ -3569,7 +3566,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_productos falló");
                 RespuestaListarProductos::from_status(status, error)
             }
         }
@@ -3605,7 +3601,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_producto falló");
                 RespuestaActualizarProducto::from_status(status, error)
             }
         }
@@ -3624,7 +3619,6 @@ impl ApiProducto {
             Ok(()) => RespuestaBorrarProducto::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_producto falló");
                 RespuestaBorrarProducto::from_status(status, error)
             }
         }
@@ -4085,7 +4079,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

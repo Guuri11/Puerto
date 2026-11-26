@@ -64,7 +64,6 @@ impl Api{{ pascal }} {
             Ok(entidad) => RespuestaCrear{{ pascal }}::Creado(Json({% if access.create.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_{{ snake }} falló");
                 RespuestaCrear{{ pascal }}::from_status(status, error)
             }
         }
@@ -82,7 +81,6 @@ impl Api{{ pascal }} {
             Ok(entidad) => RespuestaObtener{{ pascal }}::Ok(Json({% if access.get.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_{{ snake }} falló");
                 RespuestaObtener{{ pascal }}::from_status(status, error)
             }
         }
@@ -110,7 +108,6 @@ impl Api{{ pascal }} {
             }{% else %}DtoPagina{{ pascal }}::from_dominio(&pagina){% endif %})),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_{{ plural }} falló");
                 RespuestaListar{{ plural_pascal }}::from_status(status, error)
             }
         }
@@ -130,7 +127,6 @@ impl Api{{ pascal }} {
             Ok(pagina) => RespuestaListar{{ plural_pascal }}::Ok(Json(DtoPagina{{ pascal }}::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_mis_{{ plural }} falló");
                 RespuestaListar{{ plural_pascal }}::from_status(status, error)
             }
         }
@@ -153,7 +149,6 @@ impl Api{{ pascal }} {
             Ok(entidad) => RespuestaActualizar{{ pascal }}::Ok(Json({% if access.update.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_{{ snake }} falló");
                 RespuestaActualizar{{ pascal }}::from_status(status, error)
             }
         }
@@ -171,7 +166,6 @@ impl Api{{ pascal }} {
             Ok(()) => RespuestaBorrar{{ pascal }}::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_{{ snake }} falló");
                 RespuestaBorrar{{ pascal }}::from_status(status, error)
             }
         }

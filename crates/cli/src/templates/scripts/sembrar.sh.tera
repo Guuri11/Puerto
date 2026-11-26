@@ -39,9 +39,14 @@ sesion() {
   peticion POST /auth/login "" "{\"email\":\"$1\",\"contrasena\":\"$CONTRASENA\"}" | cut -d' ' -f2- | jq -r .token
 }
 
-# conceder EMAIL ROL → le da el rol a la cuenta (`make auth/conceder`)
+# conceder EMAIL ROL → le da el rol a la cuenta (`make auth/conceder`); su salida (la de `docker
+# compose` incluida) solo sale si falla
 conceder() {
-  make -s auth/conceder EMAIL="$1" ROL="$2" >/dev/null
+  local salida
+  if ! salida=$(make -s auth/conceder EMAIL="$1" ROL="$2" 2>&1); then
+    echo "$salida" >&2
+    exit 1
+  fi
 }
 {%- elif auth == "oidc" %}
 

@@ -399,7 +399,7 @@ setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
 	$(CARGO) install sqlx-cli --no-default-features --features postgres --locked
 	$(CARGO) install cargo-audit --locked
 
-run: ## Arranca el servidor de la API (http://localhost:8080)
+run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
 	@echo "${GREEN}Arrancando el servidor de la API...${NC}"
 	$(CARGO) run -p api
 
@@ -2411,7 +2411,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2625,7 +2624,6 @@ impl ApiPagarPedido {
             Ok(entidad) => RespuestaPagarPedido::Ok(Json(DtoPedido::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "pagar_pedido falló");
                 RespuestaPagarPedido::from_status(status, error)
             }
         }
@@ -3009,7 +3007,6 @@ impl ApiPedido {
             Ok(entidad) => RespuestaCrearPedido::Creado(Json(DtoPedido::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_pedido falló");
                 RespuestaCrearPedido::from_status(status, error)
             }
         }
@@ -3029,7 +3026,6 @@ impl ApiPedido {
             Ok(entidad) => RespuestaObtenerPedido::Ok(Json(DtoPedido::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_pedido falló");
                 RespuestaObtenerPedido::from_status(status, error)
             }
         }
@@ -3055,7 +3051,6 @@ impl ApiPedido {
             Ok(pagina) => RespuestaListarPedidos::Ok(Json(DtoPaginaPedido::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_pedidos falló");
                 RespuestaListarPedidos::from_status(status, error)
             }
         }
@@ -3080,7 +3075,6 @@ impl ApiPedido {
             Ok(pagina) => RespuestaListarPedidos::Ok(Json(DtoPaginaPedido::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_mis_pedidos falló");
                 RespuestaListarPedidos::from_status(status, error)
             }
         }
@@ -3106,7 +3100,6 @@ impl ApiPedido {
             Ok(entidad) => RespuestaActualizarPedido::Ok(Json(DtoPedido::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_pedido falló");
                 RespuestaActualizarPedido::from_status(status, error)
             }
         }
@@ -3126,7 +3119,6 @@ impl ApiPedido {
             Ok(()) => RespuestaBorrarPedido::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_pedido falló");
                 RespuestaBorrarPedido::from_status(status, error)
             }
         }
@@ -5468,7 +5460,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -5876,7 +5867,6 @@ impl ApiRetirarProducto {
             Ok(entidad) => RespuestaRetirarProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "retirar_producto falló");
                 RespuestaRetirarProducto::from_status(status, error)
             }
         }
@@ -6128,7 +6118,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_producto falló");
                 RespuestaCrearProducto::from_status(status, error)
             }
         }
@@ -6147,7 +6136,6 @@ impl ApiProducto {
             Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_producto falló");
                 RespuestaObtenerProducto::from_status(status, error)
             }
         }
@@ -6172,7 +6160,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_productos falló");
                 RespuestaListarProductos::from_status(status, error)
             }
         }
@@ -6203,7 +6190,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_producto falló");
                 RespuestaActualizarProducto::from_status(status, error)
             }
         }
@@ -6225,7 +6211,6 @@ impl ApiProducto {
             Ok(()) => RespuestaBorrarProducto::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_producto falló");
                 RespuestaBorrarProducto::from_status(status, error)
             }
         }
@@ -7623,7 +7608,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 

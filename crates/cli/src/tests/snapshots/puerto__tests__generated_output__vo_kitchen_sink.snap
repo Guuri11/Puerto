@@ -2351,7 +2351,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2839,7 +2838,6 @@ impl ApiCuenta {
             Ok(entidad) => RespuestaCrearCuenta::Creado(Json(DtoCuenta::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_cuenta falló");
                 RespuestaCrearCuenta::from_status(status, error)
             }
         }
@@ -2858,7 +2856,6 @@ impl ApiCuenta {
             Ok(entidad) => RespuestaObtenerCuenta::Ok(Json(DtoCuenta::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_cuenta falló");
                 RespuestaObtenerCuenta::from_status(status, error)
             }
         }
@@ -2881,7 +2878,6 @@ impl ApiCuenta {
             Ok(pagina) => RespuestaListarCuentas::Ok(Json(DtoPaginaCuenta::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_cuentas falló");
                 RespuestaListarCuentas::from_status(status, error)
             }
         }
@@ -2914,7 +2910,6 @@ impl ApiCuenta {
             Ok(entidad) => RespuestaActualizarCuenta::Ok(Json(DtoCuenta::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_cuenta falló");
                 RespuestaActualizarCuenta::from_status(status, error)
             }
         }
@@ -2933,7 +2928,6 @@ impl ApiCuenta {
             Ok(()) => RespuestaBorrarCuenta::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_cuenta falló");
                 RespuestaBorrarCuenta::from_status(status, error)
             }
         }
@@ -3382,7 +3376,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

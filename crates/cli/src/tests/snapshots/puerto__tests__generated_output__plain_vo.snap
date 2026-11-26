@@ -1685,7 +1685,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2083,7 +2082,6 @@ impl ApiArticulo {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_articulo falló");
                 RespuestaCrearArticulo::from_status(status, error)
             }
         }
@@ -2102,7 +2100,6 @@ impl ApiArticulo {
             Ok(entidad) => RespuestaObtenerArticulo::Ok(Json(DtoArticulo::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_articulo falló");
                 RespuestaObtenerArticulo::from_status(status, error)
             }
         }
@@ -2127,7 +2124,6 @@ impl ApiArticulo {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_articulos falló");
                 RespuestaListarArticulos::from_status(status, error)
             }
         }
@@ -2155,7 +2151,6 @@ impl ApiArticulo {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_articulo falló");
                 RespuestaActualizarArticulo::from_status(status, error)
             }
         }
@@ -2174,7 +2169,6 @@ impl ApiArticulo {
             Ok(()) => RespuestaBorrarArticulo::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_articulo falló");
                 RespuestaBorrarArticulo::from_status(status, error)
             }
         }
@@ -2611,7 +2605,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

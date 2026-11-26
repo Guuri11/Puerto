@@ -60,6 +60,7 @@ fn wiring(base: &Path) -> String {
     )
 }
 
+mod aforo_gaps;
 mod auth;
 mod auth_e2e;
 mod bootstrap_gen;

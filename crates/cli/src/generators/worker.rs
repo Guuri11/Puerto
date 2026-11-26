@@ -521,7 +521,7 @@ fn makefile_targets(db_name: &str) -> String {
         r#"
 .PHONY: worker eventos/descartados
 
-worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en :8081)
+worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)
 	@echo "${{GREEN}}Arrancando el worker...${{NC}}"
 	$(CARGO) run -p worker
 

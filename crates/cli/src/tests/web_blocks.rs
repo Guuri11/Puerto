@@ -130,21 +130,12 @@ fn a_default_auth_block_on_a_new_auth_project_changes_nothing() {
 }
 
 #[test]
-fn another_variant_replaces_only_its_slot_and_only_with_forzar() {
+fn another_variant_replaces_an_untouched_slot_and_a_changed_one_only_with_forzar() {
     let (dir, output) = plain("blocks_forzar");
     let before = web_sources(&output);
 
-    let refused = blocks::run_install("panel/resumen", &output, OverwritePolicy::Ask);
-    assert!(
-        refused.is_err(),
-        "sin terminal y sin --forzar no debería escribir"
-    );
-    assert_eq!(
-        changed(&before, &web_sources(&output)),
-        Vec::<String>::new()
-    );
-
-    let written = blocks::run_install("panel/resumen", &output, OverwritePolicy::Force)
+    // 28.1: the panel `puerto nuevo` wrote holds nothing of the user's.
+    let written = blocks::run_install("panel/resumen", &output, OverwritePolicy::Ask)
         .unwrap()
         .written;
     assert_eq!(written, vec![PathBuf::from("web/src/paginas/panel.tsx")]);
@@ -158,6 +149,25 @@ fn another_variant_replaces_only_its_slot_and_only_with_forzar() {
     assert_eq!(
         again.files,
         vec![PathBuf::from("web/src/paginas/panel.tsx")]
+    );
+
+    // Changed by hand: protected unless forced.
+    let panel = output.join("web/src/paginas/panel.tsx");
+    let edited = format!("{}// mío\n", fs::read_to_string(&panel).unwrap());
+    fs::write(&panel, &edited).unwrap();
+    let refused = blocks::run_install("panel/tarjetas", &output, OverwritePolicy::Ask);
+    assert!(
+        refused.is_err(),
+        "sin terminal y sin --forzar no debería escribir"
+    );
+    assert_eq!(fs::read_to_string(&panel).unwrap(), edited);
+    let forced = blocks::run_install("panel/tarjetas", &output, OverwritePolicy::Force)
+        .unwrap()
+        .written;
+    assert_eq!(forced, vec![PathBuf::from("web/src/paginas/panel.tsx")]);
+    assert_eq!(
+        changed(&before, &web_sources(&output)),
+        Vec::<String>::new()
     );
     cleanup(&dir);
 }
@@ -481,13 +491,8 @@ const SECTIONS: [&str; 6] = [
 fn the_product_portada_brings_every_section_in_its_own_file() {
     let (dir, output) = with_portada("portada_producto", NewOptions::default());
 
-    let refused = blocks::run_install("portada/producto", &output, OverwritePolicy::Ask);
-    assert!(
-        refused.is_err(),
-        "pisaría la portada de bienvenida sin --forzar"
-    );
-
-    let written = blocks::run_install("portada/producto", &output, OverwritePolicy::Force)
+    // The bienvenida `puerto nuevo` wrote is not the user's: no --forzar (28.1).
+    let written = blocks::run_install("portada/producto", &output, OverwritePolicy::Ask)
         .unwrap()
         .written;
     assert_eq!(written.len(), 1 + SECTIONS.len(), "{written:?}");

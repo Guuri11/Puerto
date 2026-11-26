@@ -27,7 +27,7 @@ setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
 	$(CARGO) install cargo-nextest --locked
 	$(CARGO) install cargo-audit --locked
 
-run: ## Arranca el servidor de la API (http://localhost:8080)
+run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
 	@echo "${GREEN}Arrancando el servidor de la API (en memoria: los datos se pierden al reiniciar)...${NC}"
 	$(CARGO) run -p api
 

@@ -470,7 +470,24 @@ pub fn run_install_for(
         })
         .collect();
     let written: Vec<PathBuf> = changed.iter().map(|(path, _)| path.clone()).collect();
-    guard_files_overwrite(base, id, &written, policy)?;
+    // 28.1: a file just as another variant of the slot writes it is Puerto's, not the user's.
+    let untouched: Vec<(PathBuf, String)> = CATALOG
+        .iter()
+        .filter(|b| slot(b.id) == slot(id) && b.id != id)
+        .filter_map(|b| render_block(b, auth).ok())
+        .flatten()
+        .collect();
+    let protected: Vec<PathBuf> = written
+        .iter()
+        .filter(|path| {
+            let current = fs::read_to_string(base.join(path)).ok();
+            !untouched
+                .iter()
+                .any(|(p, content)| p == *path && current.as_ref() == Some(content))
+        })
+        .cloned()
+        .collect();
+    guard_files_overwrite(base, id, &protected, policy)?;
     for (path, content) in &changed {
         write_file(&base.join(path), content)?;
     }

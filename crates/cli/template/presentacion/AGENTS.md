@@ -69,7 +69,6 @@ async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerProducto {
         Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
         Err(err) => {
             let (status, error) = a_respuesta_error(err);
-            tracing::warn!(codigo = %error.0.codigo, "obtener_producto falló");
             RespuestaObtenerProducto::from_status(status, error)
         }
     }

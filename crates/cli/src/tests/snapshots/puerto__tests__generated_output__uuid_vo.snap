@@ -1557,7 +1557,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -1924,7 +1923,6 @@ impl ApiReserva {
             Ok(entidad) => RespuestaCrearReserva::Creado(Json(DtoReserva::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_reserva falló");
                 RespuestaCrearReserva::from_status(status, error)
             }
         }
@@ -1943,7 +1941,6 @@ impl ApiReserva {
             Ok(entidad) => RespuestaObtenerReserva::Ok(Json(DtoReserva::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_reserva falló");
                 RespuestaObtenerReserva::from_status(status, error)
             }
         }
@@ -1968,7 +1965,6 @@ impl ApiReserva {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_reservas falló");
                 RespuestaListarReservas::from_status(status, error)
             }
         }
@@ -1993,7 +1989,6 @@ impl ApiReserva {
             Ok(entidad) => RespuestaActualizarReserva::Ok(Json(DtoReserva::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_reserva falló");
                 RespuestaActualizarReserva::from_status(status, error)
             }
         }
@@ -2012,7 +2007,6 @@ impl ApiReserva {
             Ok(()) => RespuestaBorrarReserva::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_reserva falló");
                 RespuestaBorrarReserva::from_status(status, error)
             }
         }
@@ -2446,7 +2440,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

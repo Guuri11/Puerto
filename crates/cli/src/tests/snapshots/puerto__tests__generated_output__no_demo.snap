@@ -1484,7 +1484,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -1835,7 +1834,6 @@ impl ApiPersona {
             Ok(entidad) => RespuestaCrearPersona::Creado(Json(DtoPersona::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_persona falló");
                 RespuestaCrearPersona::from_status(status, error)
             }
         }
@@ -1854,7 +1852,6 @@ impl ApiPersona {
             Ok(entidad) => RespuestaObtenerPersona::Ok(Json(DtoPersona::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_persona falló");
                 RespuestaObtenerPersona::from_status(status, error)
             }
         }
@@ -1879,7 +1876,6 @@ impl ApiPersona {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_personas falló");
                 RespuestaListarPersonas::from_status(status, error)
             }
         }
@@ -1903,7 +1899,6 @@ impl ApiPersona {
             Ok(entidad) => RespuestaActualizarPersona::Ok(Json(DtoPersona::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_persona falló");
                 RespuestaActualizarPersona::from_status(status, error)
             }
         }
@@ -1922,7 +1917,6 @@ impl ApiPersona {
             Ok(()) => RespuestaBorrarPersona::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_persona falló");
                 RespuestaBorrarPersona::from_status(status, error)
             }
         }

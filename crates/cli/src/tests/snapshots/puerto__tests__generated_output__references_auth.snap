@@ -430,7 +430,7 @@ setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
 	$(CARGO) install cargo-nextest --locked
 	$(CARGO) install cargo-audit --locked
 
-run: ## Arranca el servidor de la API (http://localhost:8080)
+run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
 	@echo "${GREEN}Arrancando el servidor de la API (en memoria: los datos se pierden al reiniciar)...${NC}"
 	$(CARGO) run -p api
 
@@ -2088,7 +2088,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2496,7 +2495,6 @@ impl ApiEquipo {
             Ok(entidad) => RespuestaCrearEquipo::Creado(Json(DtoEquipo::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_equipo falló");
                 RespuestaCrearEquipo::from_status(status, error)
             }
         }
@@ -2517,7 +2515,6 @@ impl ApiEquipo {
             Ok(entidad) => RespuestaObtenerEquipo::Ok(Json(DtoEquipo::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_equipo falló");
                 RespuestaObtenerEquipo::from_status(status, error)
             }
         }
@@ -2546,7 +2543,6 @@ impl ApiEquipo {
             Ok(pagina) => RespuestaListarEquipos::Ok(Json(DtoPaginaEquipo::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_equipos falló");
                 RespuestaListarEquipos::from_status(status, error)
             }
         }
@@ -2579,7 +2575,6 @@ impl ApiEquipo {
             Ok(entidad) => RespuestaActualizarEquipo::Ok(Json(DtoEquipo::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_equipo falló");
                 RespuestaActualizarEquipo::from_status(status, error)
             }
         }
@@ -2599,7 +2594,6 @@ impl ApiEquipo {
             Ok(()) => RespuestaBorrarEquipo::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_equipo falló");
                 RespuestaBorrarEquipo::from_status(status, error)
             }
         }
@@ -4661,7 +4655,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -5085,7 +5078,6 @@ impl ApiJugador {
             Ok(entidad) => RespuestaCrearJugador::Creado(Json(DtoJugador::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_jugador falló");
                 RespuestaCrearJugador::from_status(status, error)
             }
         }
@@ -5104,7 +5096,6 @@ impl ApiJugador {
             Ok(entidad) => RespuestaObtenerJugador::Ok(Json(dto(&auth, &entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_jugador falló");
                 RespuestaObtenerJugador::from_status(status, error)
             }
         }
@@ -5136,7 +5127,6 @@ impl ApiJugador {
             })),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_jugadores falló");
                 RespuestaListarJugadores::from_status(status, error)
             }
         }
@@ -5166,7 +5156,6 @@ impl ApiJugador {
             Ok(entidad) => RespuestaActualizarJugador::Ok(Json(DtoJugador::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_jugador falló");
                 RespuestaActualizarJugador::from_status(status, error)
             }
         }
@@ -5187,7 +5176,6 @@ impl ApiJugador {
             Ok(()) => RespuestaBorrarJugador::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_jugador falló");
                 RespuestaBorrarJugador::from_status(status, error)
             }
         }
@@ -6627,7 +6615,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 

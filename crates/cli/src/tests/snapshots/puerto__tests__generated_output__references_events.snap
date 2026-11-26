@@ -415,7 +415,7 @@ setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
 	$(CARGO) install sqlx-cli --no-default-features --features postgres --locked
 	$(CARGO) install cargo-audit --locked
 
-run: ## Arranca el servidor de la API (http://localhost:8080)
+run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
 	@echo "${GREEN}Arrancando el servidor de la API...${NC}"
 	$(CARGO) run -p api
 
@@ -592,7 +592,7 @@ generar/migracion: ## Crea una migración SQLx nueva — make generar/migracion 
 
 .PHONY: worker eventos/descartados
 
-worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en :8081)
+worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)
 	@echo "${GREEN}Arrancando el worker...${NC}"
 	$(CARGO) run -p worker
 
@@ -3240,7 +3240,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -3628,7 +3627,6 @@ impl ApiCompra {
             Ok(entidad) => RespuestaCrearCompra::Creado(Json(DtoCompra::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_compra falló");
                 RespuestaCrearCompra::from_status(status, error)
             }
         }
@@ -3647,7 +3645,6 @@ impl ApiCompra {
             Ok(entidad) => RespuestaObtenerCompra::Ok(Json(DtoCompra::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_compra falló");
                 RespuestaObtenerCompra::from_status(status, error)
             }
         }
@@ -3682,7 +3679,6 @@ impl ApiCompra {
             Ok(pagina) => RespuestaListarCompras::Ok(Json(DtoPaginaCompra::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_compras falló");
                 RespuestaListarCompras::from_status(status, error)
             }
         }
@@ -3721,7 +3717,6 @@ impl ApiCompra {
             Ok(entidad) => RespuestaActualizarCompra::Ok(Json(DtoCompra::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_compra falló");
                 RespuestaActualizarCompra::from_status(status, error)
             }
         }
@@ -3740,7 +3735,6 @@ impl ApiCompra {
             Ok(()) => RespuestaBorrarCompra::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_compra falló");
                 RespuestaBorrarCompra::from_status(status, error)
             }
         }
@@ -6490,7 +6484,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -6855,7 +6848,6 @@ impl ApiEntrega {
             Ok(entidad) => RespuestaCrearEntrega::Creado(Json(DtoEntrega::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_entrega falló");
                 RespuestaCrearEntrega::from_status(status, error)
             }
         }
@@ -6874,7 +6866,6 @@ impl ApiEntrega {
             Ok(entidad) => RespuestaObtenerEntrega::Ok(Json(DtoEntrega::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_entrega falló");
                 RespuestaObtenerEntrega::from_status(status, error)
             }
         }
@@ -6903,7 +6894,6 @@ impl ApiEntrega {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_entregas falló");
                 RespuestaListarEntregas::from_status(status, error)
             }
         }
@@ -6929,7 +6919,6 @@ impl ApiEntrega {
             Ok(entidad) => RespuestaActualizarEntrega::Ok(Json(DtoEntrega::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_entrega falló");
                 RespuestaActualizarEntrega::from_status(status, error)
             }
         }
@@ -6948,7 +6937,6 @@ impl ApiEntrega {
             Ok(()) => RespuestaBorrarEntrega::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_entrega falló");
                 RespuestaBorrarEntrega::from_status(status, error)
             }
         }
@@ -9545,7 +9533,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -9921,7 +9908,6 @@ impl ApiProveedor {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_proveedor falló");
                 RespuestaCrearProveedor::from_status(status, error)
             }
         }
@@ -9942,7 +9928,6 @@ impl ApiProveedor {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_proveedor falló");
                 RespuestaObtenerProveedor::from_status(status, error)
             }
         }
@@ -9969,7 +9954,6 @@ impl ApiProveedor {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_proveedores falló");
                 RespuestaListarProveedores::from_status(status, error)
             }
         }
@@ -9997,7 +9981,6 @@ impl ApiProveedor {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_proveedor falló");
                 RespuestaActualizarProveedor::from_status(status, error)
             }
         }
@@ -10020,7 +10003,6 @@ impl ApiProveedor {
             Ok(()) => RespuestaBorrarProveedor::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_proveedor falló");
                 RespuestaBorrarProveedor::from_status(status, error)
             }
         }
@@ -10508,7 +10490,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

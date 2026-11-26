@@ -1939,7 +1939,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2385,7 +2384,6 @@ impl ApiCase {
             Ok(entidad) => RespuestaCrearCase::Creado(Json(DtoCase::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_case falló");
                 RespuestaCrearCase::from_status(status, error)
             }
         }
@@ -2404,7 +2402,6 @@ impl ApiCase {
             Ok(entidad) => RespuestaObtenerCase::Ok(Json(DtoCase::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_case falló");
                 RespuestaObtenerCase::from_status(status, error)
             }
         }
@@ -2427,7 +2424,6 @@ impl ApiCase {
             Ok(pagina) => RespuestaListarCases::Ok(Json(DtoPaginaCase::from_dominio(&pagina))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_cases falló");
                 RespuestaListarCases::from_status(status, error)
             }
         }
@@ -2463,7 +2459,6 @@ impl ApiCase {
             Ok(entidad) => RespuestaActualizarCase::Ok(Json(DtoCase::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_case falló");
                 RespuestaActualizarCase::from_status(status, error)
             }
         }
@@ -2482,7 +2477,6 @@ impl ApiCase {
             Ok(()) => RespuestaBorrarCase::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_case falló");
                 RespuestaBorrarCase::from_status(status, error)
             }
         }
@@ -2940,7 +2934,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

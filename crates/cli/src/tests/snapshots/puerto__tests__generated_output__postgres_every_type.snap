@@ -384,7 +384,7 @@ setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
 	$(CARGO) install sqlx-cli --no-default-features --features postgres --locked
 	$(CARGO) install cargo-audit --locked
 
-run: ## Arranca el servidor de la API (http://localhost:8080)
+run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
 	@echo "${GREEN}Arrancando el servidor de la API...${NC}"
 	$(CARGO) run -p api
 
@@ -1854,7 +1854,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -2216,7 +2215,6 @@ impl ApiBillete {
             Ok(entidad) => RespuestaCrearBillete::Creado(Json(DtoBillete::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_billete falló");
                 RespuestaCrearBillete::from_status(status, error)
             }
         }
@@ -2235,7 +2233,6 @@ impl ApiBillete {
             Ok(entidad) => RespuestaObtenerBillete::Ok(Json(DtoBillete::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_billete falló");
                 RespuestaObtenerBillete::from_status(status, error)
             }
         }
@@ -2260,7 +2257,6 @@ impl ApiBillete {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_billetes falló");
                 RespuestaListarBilletes::from_status(status, error)
             }
         }
@@ -2284,7 +2280,6 @@ impl ApiBillete {
             Ok(entidad) => RespuestaActualizarBillete::Ok(Json(DtoBillete::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_billete falló");
                 RespuestaActualizarBillete::from_status(status, error)
             }
         }
@@ -2303,7 +2298,6 @@ impl ApiBillete {
             Ok(()) => RespuestaBorrarBillete::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_billete falló");
                 RespuestaBorrarBillete::from_status(status, error)
             }
         }
@@ -4868,7 +4862,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -5386,7 +5379,6 @@ impl ApiCliente {
             Ok(entidad) => RespuestaCrearCliente::Creado(Json(DtoCliente::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_cliente falló");
                 RespuestaCrearCliente::from_status(status, error)
             }
         }
@@ -5405,7 +5397,6 @@ impl ApiCliente {
             Ok(entidad) => RespuestaObtenerCliente::Ok(Json(DtoCliente::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_cliente falló");
                 RespuestaObtenerCliente::from_status(status, error)
             }
         }
@@ -5430,7 +5421,6 @@ impl ApiCliente {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_clientes falló");
                 RespuestaListarClientes::from_status(status, error)
             }
         }
@@ -5466,7 +5456,6 @@ impl ApiCliente {
             Ok(entidad) => RespuestaActualizarCliente::Ok(Json(DtoCliente::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_cliente falló");
                 RespuestaActualizarCliente::from_status(status, error)
             }
         }
@@ -5485,7 +5474,6 @@ impl ApiCliente {
             Ok(()) => RespuestaBorrarCliente::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_cliente falló");
                 RespuestaBorrarCliente::from_status(status, error)
             }
         }
@@ -7617,7 +7605,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -8031,7 +8018,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_producto falló");
                 RespuestaCrearProducto::from_status(status, error)
             }
         }
@@ -8050,7 +8036,6 @@ impl ApiProducto {
             Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_producto falló");
                 RespuestaObtenerProducto::from_status(status, error)
             }
         }
@@ -8075,7 +8060,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_productos falló");
                 RespuestaListarProductos::from_status(status, error)
             }
         }
@@ -8112,7 +8096,6 @@ impl ApiProducto {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_producto falló");
                 RespuestaActualizarProducto::from_status(status, error)
             }
         }
@@ -8131,7 +8114,6 @@ impl ApiProducto {
             Ok(()) => RespuestaBorrarProducto::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_producto falló");
                 RespuestaBorrarProducto::from_status(status, error)
             }
         }
@@ -8588,7 +8570,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }

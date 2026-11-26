@@ -41,7 +41,6 @@ impl Api{{ uc_pascal }} {
             Ok(entidad) => Respuesta{{ uc_pascal }}::Ok(Json(Dto{{ pascal }}::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "{{ uc }} falló");
                 Respuesta{{ uc_pascal }}::from_status(status, error)
             }
         }

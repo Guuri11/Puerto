@@ -1464,7 +1464,6 @@ puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 poem = { workspace = true }
 poem-openapi = { workspace = true }
-tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
 
@@ -1826,7 +1825,6 @@ impl ApiBillete {
             Ok(entidad) => RespuestaCrearBillete::Creado(Json(DtoBillete::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "crear_billete falló");
                 RespuestaCrearBillete::from_status(status, error)
             }
         }
@@ -1845,7 +1843,6 @@ impl ApiBillete {
             Ok(entidad) => RespuestaObtenerBillete::Ok(Json(DtoBillete::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_billete falló");
                 RespuestaObtenerBillete::from_status(status, error)
             }
         }
@@ -1870,7 +1867,6 @@ impl ApiBillete {
             }
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::error!(codigo = %error.0.codigo, "listar_billetes falló");
                 RespuestaListarBilletes::from_status(status, error)
             }
         }
@@ -1894,7 +1890,6 @@ impl ApiBillete {
             Ok(entidad) => RespuestaActualizarBillete::Ok(Json(DtoBillete::from_dominio(&entidad))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "actualizar_billete falló");
                 RespuestaActualizarBillete::from_status(status, error)
             }
         }
@@ -1913,7 +1908,6 @@ impl ApiBillete {
             Ok(()) => RespuestaBorrarBillete::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "borrar_billete falló");
                 RespuestaBorrarBillete::from_status(status, error)
             }
         }
@@ -2345,7 +2339,6 @@ impl ApiSaludo {
             )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                tracing::warn!(codigo = %error.0.codigo, "obtener_saludo falló");
                 RespuestaObtenerSaludo::from_status(status, error)
             }
         }
