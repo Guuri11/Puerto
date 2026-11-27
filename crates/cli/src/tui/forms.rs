@@ -1,303 +1,231 @@
-//! The generator forms: each one builds the arguments of a `puerto` command, which the TUI runs as
-//! a child process. No generator is duplicated here; only its arguments are.
+//! The generator forms, read from the CLI's own definition (`Cli::command()`): every argument of a
+//! command is an input, with the text its `--help` gives it. A form only builds arguments; the TUI
+//! runs the CLI itself with them, so no generator is duplicated, and neither is its documentation.
 use crate::puerto_toml::PuertoConfig;
-
-/// One input of a form.
-#[derive(Debug)]
-pub enum Input {
-    /// A value: positional without `flag`, `--flag <value>` with one; left out when empty unless
-    /// `required`.
-    Text {
-        label: &'static str,
-        flag: Option<&'static str>,
-        required: bool,
-    },
-    /// One of `puerto.toml`'s entities, positional.
-    Entity,
-    /// `--flag` when ticked.
-    Check { flag: &'static str },
-    /// The fields after `--`, as on the command line.
-    Fields { required: bool },
-    /// Anything else, as on the command line (quotes allowed): appended before the fields.
-    Options,
-}
-
-/// What a generator needs from the project to make sense.
-#[derive(Debug, PartialEq)]
-pub enum Needs {
-    Nothing,
-    Events,
-    Db,
-    Web,
-}
-
-#[derive(Debug)]
-pub struct Generator {
-    pub name: &'static str,
-    /// The command before the inputs: `["generar", "scaffold"]`.
-    pub command: &'static [&'static str],
-    pub help: &'static str,
-    pub needs: Needs,
-    pub inputs: &'static [Input],
-}
-
-const fn text(label: &'static str, required: bool) -> Input {
-    Input::Text {
-        label,
-        flag: None,
-        required,
-    }
-}
-
-const fn option(label: &'static str, flag: &'static str) -> Input {
-    Input::Text {
-        label,
-        flag: Some(flag),
-        required: false,
-    }
-}
-
-pub const GENERATORS: &[Generator] = &[
-    Generator {
-        name: "scaffold",
-        command: &["generar", "scaffold"],
-        help: "Una entidad nueva, todas sus capas",
-        needs: Needs::Nothing,
-        inputs: &[
-            text("Nombre", true),
-            Input::Fields { required: false },
-            Input::Check { flag: "--forzar" },
-            Input::Options,
-        ],
-    },
-    Generator {
-        name: "campo",
-        command: &["generar", "campo"],
-        help: "Campos nuevos en una entidad con código, sin pisar lo tuyo",
-        needs: Needs::Nothing,
-        inputs: &[Input::Entity, Input::Fields { required: true }],
-    },
-    Generator {
-        name: "caso-de-uso",
-        command: &["generar", "caso-de-uso"],
-        help: "Un caso de uso más en una entidad",
-        needs: Needs::Nothing,
-        inputs: &[
-            Input::Entity,
-            text("Acción", true),
-            Input::Check { flag: "--interno" },
-        ],
-    },
-    Generator {
-        name: "transicion",
-        command: &["generar", "transicion"],
-        help: "Un cambio de estado de punta a punta",
-        needs: Needs::Nothing,
-        inputs: &[
-            Input::Entity,
-            text("Verbo", true),
-            option("Evento", "--evento"),
-            option("Roles", "--rol"),
-            Input::Check { flag: "--interno" },
-            Input::Check { flag: "--solo-rol" },
-        ],
-    },
-    Generator {
-        name: "objeto-valor",
-        command: &["generar", "objeto-valor"],
-        help: "Un objeto valor compartido (un tipo, una clase o, con campos, un compuesto)",
-        needs: Needs::Nothing,
-        inputs: &[
-            text("Nombre", true),
-            text("Tipo", false),
-            option("Ejemplo", "--ejemplo"),
-            Input::Fields { required: false },
-        ],
-    },
-    Generator {
-        name: "correo",
-        command: &["generar", "correo"],
-        help: "Un correo: su puerto, sus plantillas y su enviador",
-        needs: Needs::Nothing,
-        inputs: &[
-            text("Nombre", true),
-            option("Tras", "--tras"),
-            option("Para", "--para"),
-            Input::Fields { required: false },
-        ],
-    },
-    Generator {
-        name: "evento",
-        command: &["generar", "evento"],
-        help: "Un evento de dominio propio de una entidad",
-        needs: Needs::Events,
-        inputs: &[Input::Entity, text("Nombre", true)],
-    },
-    Generator {
-        name: "consumidor",
-        command: &["generar", "consumidor"],
-        help: "Un consumidor del worker",
-        needs: Needs::Events,
-        inputs: &[
-            text("Nombre", true),
-            Input::Text {
-                label: "Tras",
-                flag: Some("--tras"),
-                required: true,
-            },
-            option("Usa", "--usa"),
-        ],
-    },
-    Generator {
-        name: "migracion",
-        command: &["generar", "migracion"],
-        help: "Una migración SQL vacía",
-        needs: Needs::Db,
-        inputs: &[text("Nombre", true)],
-    },
-    Generator {
-        name: "web-bloque",
-        command: &["generar", "web-bloque"],
-        help: "Un bloque de la web (vacío: el catálogo)",
-        needs: Needs::Web,
-        inputs: &[
-            text("Bloque", false),
-            Input::Check { flag: "--forzar" },
-            Input::Options,
-        ],
-    },
-    Generator {
-        name: "bootstrap",
-        command: &["generar", "bootstrap"],
-        help: "Vuelve a cablear cableado y bootstrap.rs desde puerto.toml",
-        needs: Needs::Nothing,
-        inputs: &[Input::Check {
-            flag: "--permitir-faltantes",
-        }],
-    },
-    Generator {
-        name: "validar",
-        command: &["validar"],
-        help: "Comprueba que puerto.toml y el código están de acuerdo",
-        needs: Needs::Nothing,
-        inputs: &[],
-    },
-];
-
-/// The generators that make sense in the project `config` describes.
-pub fn available(config: &PuertoConfig) -> Vec<&'static Generator> {
-    GENERATORS
-        .iter()
-        .filter(|g| match g.needs {
-            Needs::Nothing => true,
-            Needs::Events => config.project.has_events(),
-            Needs::Db => config.project.db,
-            Needs::Web => config.project.web,
-        })
-        .collect()
-}
+use clap::{Arg, Command, CommandFactory};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Value {
-    Text(String),
-    Choice(usize),
-    Check(bool),
+pub enum Kind {
+    /// `<NOMBRE>`: in order, before the options.
+    Positional,
+    /// `--flag <VALUE>`
+    Option,
+    /// `--flag`, ticked or not.
+    Switch,
+    /// The fields after `--`, as on the command line.
+    Fields,
+    /// Anything else, as on the command line (quotes allowed): a repeated option.
+    Extra,
 }
 
-/// A generator's form being filled in: one value per input, and the one with the cursor.
+/// What `←`/`→` cycles through in a text input.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Suggestions {
+    None,
+    /// The entities of `puerto.toml`.
+    Entities,
+    /// The values the option accepts (`--ide zed|vscode`).
+    Values(Vec<String>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Input {
+    /// As `--help` shows it: `<NOMBRE>`, `--publico`, `-- <CAMPOS>...`.
+    pub label: String,
+    pub kind: Kind,
+    /// What it does: the long help of the argument.
+    pub help: String,
+    pub required: bool,
+    pub suggestions: Suggestions,
+}
+
+#[derive(Debug, Clone)]
+pub struct Generator {
+    pub name: String,
+    /// The command before the inputs: `["generar", "scaffold"]`.
+    pub command: Vec<String>,
+    pub about: String,
+    pub inputs: Vec<Input>,
+}
+
+/// The `generar` commands that only make sense with a project feature.
+fn makes_sense(name: &str, config: &PuertoConfig) -> bool {
+    match name {
+        "evento" | "consumidor" => config.project.has_events(),
+        "migracion" => config.project.db,
+        "web" | "web-bloque" => config.project.web,
+        _ => true,
+    }
+}
+
+/// The commands that make a new entity: their name starts empty, not on the selected one.
+pub const CREATE_AN_ENTITY: [&str; 2] = ["scaffold", "dominio"];
+
+/// Every `generar` command that makes sense in the project `config` describes, then `validar` and
+/// `listar`.
+pub fn generators(config: &PuertoConfig) -> Vec<Generator> {
+    let cli = crate::Cli::command();
+    let generate = cli
+        .find_subcommand("generar")
+        .into_iter()
+        .flat_map(Command::get_subcommands)
+        .filter(|c| makes_sense(c.get_name(), config))
+        .map(|c| generator(&["generar", c.get_name()], c));
+    let top = ["validar", "listar"]
+        .into_iter()
+        .filter_map(|name| cli.find_subcommand(name).map(|c| generator(&[name], c)));
+    generate.chain(top).collect()
+}
+
+fn text(styled: Option<&clap::builder::StyledStr>) -> String {
+    styled.map(ToString::to_string).unwrap_or_default()
+}
+
+fn generator(command: &[&str], cmd: &Command) -> Generator {
+    let mut inputs: Vec<Input> = cmd
+        .get_arguments()
+        .filter(|arg| !matches!(arg.get_id().as_str(), "help" | "version"))
+        .filter_map(input)
+        .collect();
+    inputs.push(Input {
+        label: "Más opciones".into(),
+        kind: Kind::Extra,
+        help: "Lo que no cabe arriba, como en la línea de comandos (admite comillas): una opción \
+               que se repite, como un segundo --unico."
+            .into(),
+        required: false,
+        suggestions: Suggestions::None,
+    });
+    Generator {
+        name: cmd.get_name().to_string(),
+        command: command.iter().map(|s| s.to_string()).collect(),
+        about: text(cmd.get_long_about().or(cmd.get_about())),
+        inputs,
+    }
+}
+
+fn input(arg: &Arg) -> Option<Input> {
+    let value = arg
+        .get_value_names()
+        .and_then(|names| names.first())
+        .map_or_else(|| arg.get_id().as_str().to_uppercase(), |v| v.to_string());
+    let help = text(arg.get_long_help().or(arg.get_help()));
+    let (label, kind) = if arg.is_positional() {
+        if arg.is_last_set() {
+            (format!("-- <{value}>..."), Kind::Fields)
+        } else {
+            (format!("<{value}>"), Kind::Positional)
+        }
+    } else {
+        let long = format!("--{}", arg.get_long()?);
+        if arg.get_action().takes_values() {
+            (long, Kind::Option)
+        } else {
+            (long, Kind::Switch)
+        }
+    };
+    let values: Vec<String> = arg
+        .get_possible_values()
+        .iter()
+        .map(|v| v.get_name().to_string())
+        .collect();
+    let suggestions = if !values.is_empty() {
+        Suggestions::Values(values)
+    } else if kind == Kind::Positional
+        && (value == "ENTIDAD" || help.starts_with("Nombre de la entidad"))
+    {
+        Suggestions::Entities
+    } else {
+        Suggestions::None
+    };
+    Some(Input {
+        label,
+        kind,
+        help,
+        required: arg.is_required_set(),
+        suggestions,
+    })
+}
+
+/// A generator's form being filled in: one value per input (`ticked` in a switch), and the one
+/// with the cursor.
 #[derive(Debug)]
 pub struct Form {
-    pub generator: &'static Generator,
-    pub values: Vec<Value>,
+    pub generator: Generator,
+    pub values: Vec<String>,
+    pub ticked: Vec<bool>,
     pub focus: usize,
 }
 
 impl Form {
-    pub fn new(generator: &'static Generator) -> Self {
-        let values = generator
-            .inputs
-            .iter()
-            .map(|input| match input {
-                Input::Entity => Value::Choice(0),
-                Input::Check { .. } => Value::Check(false),
-                _ => Value::Text(String::new()),
-            })
-            .collect();
+    pub fn new(generator: Generator) -> Self {
+        let count = generator.inputs.len();
         Self {
             generator,
-            values,
+            values: vec![String::new(); count],
+            ticked: vec![false; count],
             focus: 0,
         }
     }
 
-    #[cfg(test)]
+    pub fn kind(&self, at: usize) -> Option<&Kind> {
+        self.generator.inputs.get(at).map(|i| &i.kind)
+    }
+
     pub fn set_text(&mut self, at: usize, text: &str) {
-        if let Some(Value::Text(value)) = self.values.get_mut(at) {
+        if let Some(value) = self.values.get_mut(at) {
             *value = text.to_string();
         }
     }
 
     pub fn toggle(&mut self, at: usize) {
-        if let Some(Value::Check(ticked)) = self.values.get_mut(at) {
+        if let Some(ticked) = self.ticked.get_mut(at) {
             *ticked = !*ticked;
         }
     }
 
-    /// The next of `count` entities (wrapping), or the previous one with `back`.
-    pub fn step_choice(&mut self, at: usize, count: usize, back: bool) {
-        if let (Some(Value::Choice(chosen)), true) = (self.values.get_mut(at), count > 0) {
-            *chosen = if back {
-                (*chosen + count - 1) % count
-            } else {
-                (*chosen + 1) % count
-            };
+    /// The next of its suggestions (the previous one with `back`), wrapping.
+    pub fn suggest(&mut self, at: usize, entities: &[String], back: bool) {
+        let options = match self.generator.inputs.get(at).map(|i| &i.suggestions) {
+            Some(Suggestions::Entities) => entities.to_vec(),
+            Some(Suggestions::Values(values)) => values.clone(),
+            _ => return,
+        };
+        let count = options.len();
+        if count == 0 {
+            return;
         }
+        let next = match options.iter().position(|o| *o == self.values[at]) {
+            Some(i) if back => (i + count - 1) % count,
+            Some(i) => (i + 1) % count,
+            None if back => count - 1,
+            None => 0,
+        };
+        self.values[at] = options[next].clone();
     }
 
     /// The arguments of its command, or what is missing.
-    pub fn args(&self, entities: &[String]) -> Result<Vec<String>, String> {
-        let mut args: Vec<String> = self
-            .generator
-            .command
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let mut fields = Vec::new();
-        for (input, value) in self.generator.inputs.iter().zip(&self.values) {
-            match (input, value) {
-                (
-                    Input::Text {
-                        label,
-                        flag,
-                        required,
-                    },
-                    Value::Text(text),
-                ) => {
-                    let text = text.trim();
-                    if text.is_empty() {
-                        if *required {
-                            return Err(format!("falta {label}"));
-                        }
-                        continue;
-                    }
-                    args.extend(flag.map(String::from));
-                    args.push(text.to_string());
+    pub fn args(&self) -> Result<Vec<String>, String> {
+        let mut args = self.generator.command.clone();
+        let (mut extra, mut fields) = (Vec::new(), Vec::new());
+        for (at, input) in self.generator.inputs.iter().enumerate() {
+            let value = self.values[at].trim();
+            if value.is_empty() && input.required && input.kind != Kind::Switch {
+                return Err(format!("falta {}", input.label));
+            }
+            match input.kind {
+                Kind::Positional if !value.is_empty() => args.push(value.to_string()),
+                Kind::Option if !value.is_empty() => {
+                    args.push(input.label.clone());
+                    args.push(value.to_string());
                 }
-                (Input::Entity, Value::Choice(chosen)) => match entities.get(*chosen) {
-                    Some(entity) => args.push(entity.clone()),
-                    None => return Err("puerto.toml no declara ninguna entidad".into()),
-                },
-                (Input::Check { flag }, Value::Check(true)) => args.push(flag.to_string()),
-                (Input::Fields { required }, Value::Text(text)) => {
-                    fields = text.split_whitespace().map(String::from).collect();
-                    if *required && fields.is_empty() {
-                        return Err("falta algún campo".into());
-                    }
-                }
-                (Input::Options, Value::Text(text)) => args.extend(split_words(text)?),
+                Kind::Switch if self.ticked[at] => args.push(input.label.clone()),
+                Kind::Fields => fields = value.split_whitespace().map(String::from).collect(),
+                Kind::Extra => extra = split_words(value)?,
                 _ => {}
             }
         }
+        args.extend(extra);
         if !fields.is_empty() {
             args.push("--".into());
             args.extend(fields);
@@ -354,4 +282,53 @@ pub fn command_line(args: &[String]) -> String {
         .chain(quoted)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// One page of the manual: a command of `puerto`, as the path of its subcommands.
+#[derive(Debug)]
+pub struct Page {
+    /// `puerto generar scaffold`
+    pub command: String,
+    path: Vec<String>,
+}
+
+impl Page {
+    /// Its long help (what `--help` prints) in Spanish, wrapped by clap at `width` columns.
+    pub fn help(&self, width: usize) -> String {
+        let mut cmd = crate::Cli::command().term_width(width);
+        cmd.build();
+        let mut page = &mut cmd;
+        for name in &self.path {
+            match page.find_subcommand_mut(name) {
+                Some(sub) => page = sub,
+                None => return String::new(),
+            }
+        }
+        crate::clap_en_castellano(&page.render_long_help().to_string())
+    }
+}
+
+/// Every command of `puerto`, `puerto` itself first.
+pub fn manual() -> Vec<Page> {
+    fn walk(cmd: &Command, path: Vec<String>, pages: &mut Vec<Page>) {
+        let command = std::iter::once("puerto")
+            .chain(path.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" ");
+        for sub in cmd.get_subcommands().filter(|c| c.get_name() != "help") {
+            let mut deeper = path.clone();
+            deeper.push(sub.get_name().to_string());
+            pages.push(Page {
+                command: format!("{command} {}", sub.get_name()),
+                path: deeper.clone(),
+            });
+            walk(sub, deeper, pages);
+        }
+    }
+    let mut pages = vec![Page {
+        command: "puerto".into(),
+        path: Vec::new(),
+    }];
+    walk(&crate::Cli::command(), Vec::new(), &mut pages);
+    pages
 }

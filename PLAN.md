@@ -4745,3 +4745,24 @@ pinta cada pestaña (con el `TestBackend` de ratatui).
 Escenarios: los argumentos de cada formulario (posicionales, `--flag valor`, casillas, `--` y los
 campos, opciones con comillas, vacíos fuera); qué generadores salen en cada proyecto; un campo
 obligatorio vacío no ejecuta.
+
+### 35.3 — Todas las opciones, y el manual ✅
+
+Pedido por Sergio el 2026-11-27: en el formulario de `scaffold` (y de todos) faltaban opciones, y
+cada una debía decir qué hace; y una sección de manual.
+
+- Los formularios **salen de la definición de la CLI** (`Cli::command()`, clap), no de una lista
+  escrita a mano: cada comando de `generar` (y `validar`, `listar`) con todos sus argumentos — los
+  posicionales, cada opción con valor, cada casilla, los campos tras `--` — y, del que tiene el
+  cursor, su descripción (el doc comment de la opción, el mismo texto que `--help` y que la
+  referencia de la CLI de la web). Una línea de «más opciones» libre sigue para lo que se repite
+  (`--unico` dos veces). Un valor con espacios es un argumento: sin comillas.
+- Una entidad se elige con `←`/`→` en el argumento que la nombra (su ayuda dice «Nombre de la
+  entidad», o se llama `ENTIDAD`); el formulario empieza en la elegida en Contextos, salvo en los
+  que crean una (`scaffold`, `dominio`). Las opciones con valores fijos (`--ide`) también se eligen.
+- Una cuarta pestaña (`4`), **Manual**: todos los comandos de `puerto` con su ayuda larga (la de
+  `--help`), `↑`/`↓` el comando, `RePág`/`AvPág` el texto.
+
+Escenarios: el formulario de `scaffold` tiene todas sus opciones, cada una con su descripción; un
+valor con espacios va entero; la entidad se elige y empieza en la elegida; un obligatorio vacío no
+ejecuta; el manual enseña el uso y las opciones de cada comando.

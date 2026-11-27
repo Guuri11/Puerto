@@ -1,5 +1,5 @@
 //! What each tab draws. Reads the `App`, never changes it.
-use super::forms::{self, Input, Value};
+use super::forms::{self, Kind, Suggestions};
 use super::map::EdgeKind;
 use super::{App, Tab};
 use crate::generators::naming::pascal_to_snake;
@@ -25,9 +25,10 @@ pub fn render(frame: &mut Frame, app: &App) {
         Tab::Contexts => 0,
         Tab::Relations => 1,
         Tab::Generate => 2,
+        Tab::Manual => 3,
     };
     frame.render_widget(
-        Tabs::new(["1 Contextos", "2 Relaciones", "3 Generar"])
+        Tabs::new(["1 Contextos", "2 Relaciones", "3 Generar", "4 Manual"])
             .select(tab)
             .highlight_style(SELECTED)
             .divider("│"),
@@ -37,11 +38,14 @@ pub fn render(frame: &mut Frame, app: &App) {
         Tab::Contexts => contexts(frame, app, body),
         Tab::Relations => relations(frame, app, body),
         Tab::Generate => generate(frame, app, body),
+        Tab::Manual => manual(frame, app, body),
     }
     let keys = if app.form.is_some() {
-        "↑↓ campo · ←→ entidad · Espacio casilla · Intro ejecutar · Esc volver"
+        "↑↓ campo · ←→ entidad o valor · Espacio casilla · Intro ejecutar · Esc volver"
+    } else if app.tab == Tab::Manual {
+        "1-4 / Tab pestaña · ↑↓ comando · RePág AvPág desplazar · q salir"
     } else {
-        "1 2 3 / Tab pestaña · ↑↓ elegir · Intro abrir · q salir"
+        "1-4 / Tab pestaña · ↑↓ elegir · Intro abrir · q salir"
     };
     let status = if app.status.is_empty() {
         Line::from(keys.dark_gray())
@@ -318,7 +322,7 @@ fn generate(frame: &mut Frame, app: &App, area: Rect) {
     let items: Vec<ListItem> = app
         .generators
         .iter()
-        .map(|g| ListItem::new(g.name))
+        .map(|g| ListItem::new(g.name.clone()))
         .collect();
     let mut state = ListState::default().with_selected(Some(app.generator));
     frame.render_stateful_widget(
@@ -332,43 +336,48 @@ fn generate(frame: &mut Frame, app: &App, area: Rect) {
     let Some(generator) = app.generators.get(app.generator) else {
         return;
     };
-    let mut lines = vec![Line::from(generator.help.dark_gray()), Line::default()];
+    let title = format!(" {} ", generator.command.join(" "));
     let Some(form) = &app.form else {
-        lines.push(Line::from("Intro para rellenarlo"));
+        // Before opening it: what it does and what it takes.
+        let mut lines = vec![Line::from(generator.about.clone()), Line::default()];
+        for input in &generator.inputs {
+            lines.push(Line::from(vec![
+                format!("{:<24}", input.label).bold(),
+                first_line(&input.help).dark_gray(),
+            ]));
+        }
+        lines.push(Line::default());
+        lines.push(Line::from("Intro para rellenarlo".yellow()));
+        // One line each, cut at the edge: the whole text is in «Qué hace», on the input.
         frame.render_widget(
-            Paragraph::new(lines).block(Block::bordered().title(format!(" {} ", generator.name))),
+            Paragraph::new(lines).block(Block::bordered().title(title)),
             right,
         );
         return;
     };
-    let entities = app.entity_names();
-    for (at, (input, value)) in generator.inputs.iter().zip(&form.values).enumerate() {
-        let label = match input {
-            Input::Text { label, flag, .. } => {
-                flag.map_or(label.to_string(), |f| format!("{label} ({f})"))
-            }
-            Input::Entity => "Entidad".into(),
-            Input::Check { flag } => flag.to_string(),
-            Input::Fields { .. } => "Campos (tras --)".into(),
-            Input::Options => "Más opciones".into(),
-        };
-        let shown = match value {
-            Value::Text(text) => text.clone(),
-            Value::Choice(chosen) => entities
-                .get(*chosen)
-                .map_or("(ninguna)".into(), |e| format!("‹ {e} ›")),
-            Value::Check(ticked) => if *ticked { "[x]" } else { "[ ]" }.into(),
-        };
+    let [inputs_area, help_area] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(8)]).areas(right);
+    let mut lines = vec![
+        Line::from(generator.about.clone().dark_gray()),
+        Line::default(),
+    ];
+    for (at, input) in generator.inputs.iter().enumerate() {
         let focused = at == form.focus;
-        let cursor = if focused && matches!(value, Value::Text(_)) {
+        let shown = match input.kind {
+            Kind::Switch => if form.ticked[at] { "[x]" } else { "[ ]" }.to_string(),
+            _ if input.suggestions != Suggestions::None => format!("‹ {} ›", form.values[at]),
+            _ => form.values[at].clone(),
+        };
+        let cursor = if focused && input.kind != Kind::Switch {
             "▏"
         } else {
             ""
         };
+        let mark = if input.required { "*" } else { " " };
         let line = Line::from(vec![
             if focused { "▸ " } else { "  " }.into(),
-            format!("{label:<22}").bold(),
-            format!("{shown}{cursor}").into(),
+            format!("{:<24}{mark}", input.label).bold(),
+            format!(" {shown}{cursor}").into(),
         ]);
         lines.push(if focused {
             line.style(Style::new().fg(Color::Yellow))
@@ -377,14 +386,62 @@ fn generate(frame: &mut Frame, app: &App, area: Rect) {
         });
     }
     lines.push(Line::default());
-    lines.push(match form.args(&entities) {
+    lines.push(match form.args() {
         Ok(args) => Line::from(format!("› {}", forms::command_line(&args)).green()),
         Err(missing) => Line::from(format!("› {missing}").dark_gray()),
     });
+    // Keep the focused input on screen: the about line, the blank one, then one per input.
+    let visible = inputs_area.height.saturating_sub(2);
+    let focus_line = form.focus as u16 + 2;
+    let scroll = (focus_line + 1).saturating_sub(visible);
     frame.render_widget(
         Paragraph::new(lines)
-            .block(Block::bordered().title(format!(" {} ", generator.name)))
-            .wrap(Wrap { trim: false }),
-        right,
+            .block(Block::bordered().title(title))
+            .scroll((scroll, 0)),
+        inputs_area,
     );
+    let help = generator
+        .inputs
+        .get(form.focus)
+        .map(|i| format!("{}: {}", i.label, i.help))
+        .unwrap_or_default();
+    frame.render_widget(
+        Paragraph::new(help)
+            .block(Block::bordered().title(" Qué hace "))
+            .wrap(Wrap { trim: false }),
+        help_area,
+    );
+}
+
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or_default().to_string()
+}
+
+fn manual(frame: &mut Frame, app: &App, area: Rect) {
+    let [left, right] =
+        Layout::horizontal([Constraint::Length(36), Constraint::Min(0)]).areas(area);
+    let items: Vec<ListItem> = app
+        .manual
+        .iter()
+        .map(|page| ListItem::new(page.command.clone()))
+        .collect();
+    let mut state = ListState::default().with_selected(Some(app.page));
+    frame.render_stateful_widget(
+        List::new(items)
+            .block(Block::bordered().title(" Manual "))
+            .highlight_style(SELECTED)
+            .highlight_symbol("▸ "),
+        left,
+        &mut state,
+    );
+    if let Some(page) = app.manual.get(app.page) {
+        // clap wraps it to the pane, with its own indentation; the paragraph does not again.
+        let width = usize::from(right.width.saturating_sub(2)).max(20);
+        frame.render_widget(
+            Paragraph::new(page.help(width))
+                .block(Block::bordered().title(format!(" {} --help ", page.command)))
+                .scroll((app.scroll, 0)),
+            right,
+        );
+    }
 }

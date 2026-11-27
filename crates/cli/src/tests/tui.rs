@@ -1,6 +1,6 @@
 // Fase 35: `puerto` alone — the explorer (contexts, relations) and the generator forms.
 use crate::puerto_toml::{Consumer, Entity, Field, Mail, PuertoConfig};
-use crate::tui::forms::{self, Form, split_words};
+use crate::tui::forms::{self, Form, Generator, Kind, split_words};
 use crate::tui::map::{EdgeKind, ProjectMap};
 use crate::tui::{Action, App, Tab};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -247,12 +247,31 @@ fn the_relations_tab_draws_every_context_and_the_references_of_the_selected_one(
     assert!(screen.contains("cliente_id → Cliente"), "{screen}");
 }
 
-// ── 35.2: generating ─────────────────────────────────────────────────────────
+// ── 35.2 and 35.3: generating, from the CLI's own definition ─────────────────
+
+fn generator(config: &PuertoConfig, name: &str) -> Generator {
+    forms::generators(config)
+        .into_iter()
+        .find(|g| g.name == name)
+        .unwrap_or_else(|| panic!("no generator {name}"))
+}
+
+/// Where the input of `flag` (or of the positional `<VALUE>`) is in `generator`'s form.
+fn input(generator: &Generator, label: &str) -> usize {
+    generator
+        .inputs
+        .iter()
+        .position(|i| i.label == label)
+        .unwrap_or_else(|| panic!("no input {label} in {:?}", generator.inputs))
+}
 
 #[test]
 fn the_generators_on_offer_follow_the_project() {
-    let names = |config: &PuertoConfig| -> Vec<&str> {
-        forms::available(config).iter().map(|g| g.name).collect()
+    let names = |config: &PuertoConfig| -> Vec<String> {
+        forms::generators(config)
+            .into_iter()
+            .map(|g| g.name)
+            .collect()
     };
     let plain = config(vec![]);
     let mut full = config(vec![]);
@@ -268,34 +287,77 @@ fn the_generators_on_offer_follow_the_project() {
         "campo",
         "caso-de-uso",
         "transicion",
+        "objeto-valor",
         "bootstrap",
         "validar",
     ] {
-        assert!(plain.contains(&always), "{always}: {plain:?}");
+        assert!(plain.iter().any(|n| n == always), "{always}: {plain:?}");
     }
     for feature in ["evento", "consumidor", "migracion", "web-bloque"] {
-        assert!(!plain.contains(&feature), "{feature}: {plain:?}");
-        assert!(full.contains(&feature), "{feature}: {full:?}");
+        assert!(!plain.iter().any(|n| n == feature), "{feature}: {plain:?}");
+        assert!(full.iter().any(|n| n == feature), "{feature}: {full:?}");
     }
 }
 
 #[test]
+fn the_scaffold_form_has_every_option_of_the_command_each_with_what_it_does() {
+    let scaffold = generator(&shop(), "scaffold");
+
+    for flag in [
+        "--forzar",
+        "--publico",
+        "--rol",
+        "--unico",
+        "--orden",
+        "--privado",
+        "--por-defecto",
+        "--generado",
+        "--propietario",
+        "--solo-rol",
+        "--ejemplo",
+        "--textos",
+    ] {
+        let at = input(&scaffold, flag);
+        assert!(!scaffold.inputs[at].help.is_empty(), "{flag} says nothing");
+    }
+    assert_eq!(
+        scaffold.inputs[input(&scaffold, "<NOMBRE>")].kind,
+        Kind::Positional
+    );
+    assert_eq!(
+        scaffold.inputs[input(&scaffold, "-- <CAMPOS>...")].kind,
+        Kind::Fields
+    );
+    assert_eq!(
+        scaffold.inputs[input(&scaffold, "--forzar")].kind,
+        Kind::Switch
+    );
+    assert!(
+        scaffold.about.contains("Todas las capas"),
+        "{}",
+        scaffold.about
+    );
+}
+
+#[test]
 fn a_form_builds_the_arguments_of_its_command() {
-    let config = shop();
-    let scaffold = forms::available(&config)
-        .into_iter()
-        .find(|g| g.name == "scaffold")
-        .unwrap();
-    let mut form = Form::new(scaffold);
-    form.set_text(0, "Producto");
-    form.set_text(1, "nombre:String  precio:i64!");
-    form.toggle(2);
+    let scaffold = generator(&shop(), "scaffold");
+    let mut form = Form::new(scaffold.clone());
+    form.set_text(input(&scaffold, "<NOMBRE>"), "Producto");
     form.set_text(
-        3,
-        "--publico listar_productos --textos 'estado.AlaVenta=A la venta'",
+        input(&scaffold, "-- <CAMPOS>..."),
+        "nombre:String  precio:i64!",
+    );
+    form.toggle(input(&scaffold, "--forzar"));
+    form.set_text(input(&scaffold, "--publico"), "listar_productos");
+    // A value with spaces is one argument: no quotes.
+    form.set_text(input(&scaffold, "--textos"), "estado.AlaVenta=A la venta");
+    form.set_text(
+        input(&scaffold, "Más opciones"),
+        "--unico a,b --unico 'c,d'",
     );
 
-    let args = form.args(&["Cliente".into(), "Pedido".into()]);
+    let args = form.args();
 
     assert_eq!(
         args,
@@ -308,6 +370,10 @@ fn a_form_builds_the_arguments_of_its_command() {
             "listar_productos".into(),
             "--textos".into(),
             "estado.AlaVenta=A la venta".into(),
+            "--unico".into(),
+            "a,b".into(),
+            "--unico".into(),
+            "c,d".into(),
             "--".into(),
             "nombre:String".into(),
             "precio:i64!".into(),
@@ -318,15 +384,15 @@ fn a_form_builds_the_arguments_of_its_command() {
 #[test]
 fn a_form_picks_the_entity_and_leaves_empty_options_out() {
     let config = shop();
-    let use_case = forms::available(&config)
-        .into_iter()
-        .find(|g| g.name == "transicion")
-        .unwrap();
-    let mut form = Form::new(use_case);
-    form.step_choice(0, 2, false);
-    form.set_text(1, "cancelar");
+    let transition = generator(&config, "transicion");
+    let mut form = Form::new(transition.clone());
+    let entity = input(&transition, "<ENTIDAD>");
+    let entities = vec!["Cliente".to_string(), "Pedido".to_string()];
+    form.suggest(entity, &entities, false);
+    form.suggest(entity, &entities, false);
+    form.set_text(input(&transition, "<VERBO>"), "cancelar");
 
-    let args = form.args(&["Cliente".into(), "Pedido".into()]);
+    let args = form.args();
 
     assert_eq!(
         args,
@@ -341,15 +407,20 @@ fn a_form_picks_the_entity_and_leaves_empty_options_out() {
 
 #[test]
 fn a_form_with_an_empty_required_value_does_not_run() {
-    let config = shop();
-    let scaffold = forms::available(&config)
-        .into_iter()
-        .find(|g| g.name == "scaffold")
-        .unwrap();
+    let consumer = {
+        let mut config = shop();
+        config.project.db = true;
+        config.project.events = Some("db".into());
+        generator(&config, "consumidor")
+    };
+    let mut form = Form::new(consumer.clone());
+    form.set_text(input(&consumer, "<NOMBRE>"), "avisar");
 
-    let args = Form::new(scaffold).args(&[]);
+    let missing_name = Form::new(generator(&shop(), "scaffold")).args();
+    let missing_flag = form.args();
 
-    assert!(args.is_err_and(|e| e.contains("Nombre")));
+    assert!(missing_name.is_err_and(|e| e.contains("<NOMBRE>")));
+    assert!(missing_flag.is_err_and(|e| e.contains("--tras")));
 }
 
 #[test]
@@ -372,20 +443,24 @@ fn the_options_line_splits_like_a_shell_with_quotes() {
 fn typing_in_a_form_and_pressing_enter_runs_the_command() {
     let mut app = App::new(shop());
     app.handle(key(KeyCode::Char('3')));
-    // `scaffold` is the first generator.
+    // `scaffold` is the first generator, and its name the first input.
     app.handle(key(KeyCode::Enter));
     type_text(&mut app, "Factura");
-    app.handle(key(KeyCode::Down));
+    let fields = input(&app.form.as_ref().unwrap().generator, "-- <CAMPOS>...");
+    for _ in 0..fields {
+        app.handle(key(KeyCode::Down));
+    }
     type_text(&mut app, "total:i64");
 
     let screen = rendered(&app);
     let action = app.handle(key(KeyCode::Enter));
 
-    // The command it runs is always on screen.
+    // The command it runs is always on screen, and so is what the focused input does.
     assert!(
         screen.contains("puerto generar scaffold Factura -- total:i64"),
         "{screen}"
     );
+    assert!(screen.contains("Los campos, tras --"), "{screen}");
     assert_eq!(
         action,
         Action::Run(vec![
@@ -413,17 +488,26 @@ fn q_quits_from_the_lists_but_types_into_a_form() {
 }
 
 #[test]
-fn a_form_starts_on_the_entity_selected_in_the_contexts() {
+fn a_form_starts_on_the_entity_selected_in_the_contexts_unless_it_creates_one() {
     let mut app = App::new(shop());
     app.handle(key(KeyCode::Down));
     app.handle(key(KeyCode::Char('3')));
-    app.handle(key(KeyCode::Down));
-    app.handle(key(KeyCode::Down));
+    let use_case = app
+        .generators
+        .iter()
+        .position(|g| g.name == "caso-de-uso")
+        .unwrap();
+    for _ in 0..use_case {
+        app.handle(key(KeyCode::Down));
+    }
     app.handle(key(KeyCode::Enter));
     app.handle(key(KeyCode::Down));
     type_text(&mut app, "pagar_pedido");
 
     let action = app.handle(key(KeyCode::Enter));
+    app.handle(key(KeyCode::Esc));
+    app.generator = 0;
+    app.handle(key(KeyCode::Enter));
 
     assert_eq!(
         action,
@@ -434,4 +518,29 @@ fn a_form_starts_on_the_entity_selected_in_the_contexts() {
             "pagar_pedido".into()
         ])
     );
+    // `scaffold` makes a new entity: its name starts empty.
+    assert!(app.form.unwrap().args().is_err());
+}
+
+#[test]
+fn the_manual_tab_shows_the_long_help_of_every_command() {
+    let mut app = App::new(shop());
+    app.handle(key(KeyCode::Char('4')));
+    let scaffold = app
+        .manual
+        .iter()
+        .position(|page| page.command == "puerto generar scaffold")
+        .expect("a page for scaffold");
+    for _ in 0..scaffold {
+        app.handle(key(KeyCode::Down));
+    }
+
+    let screen = rendered(&app);
+
+    assert_eq!(app.tab, Tab::Manual);
+    assert!(app.manual.iter().any(|p| p.command == "puerto nuevo"));
+    assert!(screen.contains("puerto generar scaffold"), "{screen}");
+    assert!(screen.contains("Uso:"), "{screen}");
+    assert!(screen.contains("--publico"), "{screen}");
+    assert!(!screen.contains("Usage:"), "{screen}");
 }
