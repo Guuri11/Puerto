@@ -49,8 +49,10 @@ fn task_command(output: &Path) -> std::process::Command {
         })
         .expect("Task (go-task or task) is not on the PATH");
     let mut command = std::process::Command::new(bin);
+    // Task colours its output when `CI` is set (GitHub Actions sets it): the tests read plain text.
     command
         .current_dir(output)
+        .env("NO_COLOR", "1")
         .stdin(std::process::Stdio::null());
     command
 }
