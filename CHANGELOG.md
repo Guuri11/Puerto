@@ -1,3 +1,54 @@
+## [0.31.0] - 2026-11-27
+
+Las herramientas y las tareas de un proyecto generado, como ya se hace en otros proyectos
+(PLAN Fase 34): devenv las instala y un `Taskfile.yml` sustituye al `Makefile`. Y `puerto`, a secas,
+abre una TUI para ver los contextos y sus relaciones y lanzar los generadores (Fase 35).
+
+### Added
+
+- **`puerto` a secas abre una TUI** (Fase 35), en una terminal y dentro de un proyecto (fuera, la
+  ayuda). *Contextos*: el detalle de cada entidad (sus campos, con `→` en una referencia, `⇉` en un
+  conjunto y `↺` en una autorreferencia; sus casos de uso, público, con rol o interno; transiciones,
+  eventos y quién los escucha). *Relaciones*: el mapa de contextos, cada uno en una capa sobre los
+  que referencia. *Generar*: un formulario por comando, leído de la propia definición de la CLI,
+  con todas sus opciones y lo que hace cada una (el mismo texto que `--help`), y el comando que va
+  a ejecutar siempre a la vista; la TUI lanza la propia CLI, con sus preguntas, y vuelve con
+  `puerto.toml` releído. *Manual*: la ayuda larga de cada comando de `puerto`.
+- **devenv** (Fase 34.2, ADR-0031): `devenv.nix`, `devenv.yaml` y `.envrc` en cada proyecto.
+  Instala la toolchain de `rust-toolchain.toml` (un solo sitio para la versión), Task,
+  cargo-nextest, cargo-audit y, según el proyecto, bun, sqlx-cli y lo que pide librdkafka. Los
+  servicios siguen en `docker-compose.yml`. `.gitignore` en la raíz con `.devenv*` y `.direnv/`.
+
+### Changed
+
+- **`Taskfile.yml` en vez del `Makefile`** (Fase 34.1, ADR-0031): las mismas tareas con `:` en
+  vez de `/` (`task test:dominio`, `task web:sync`, `task sqlx:prepare`); `task` las lista. Las
+  que piden un valor lo dicen si falta (`task generar:entidad NOMBRE=Producto`).
+  `task --yes db:reiniciar` no pregunta (sustituye a `CONFIRM=DESTRUIR`) y
+  `task auth:token -- user@<proyecto>.localhost` toma la cuenta tras `--`: un `EMAIL` de la shell
+  ya no cuenta. Todo lo que decía `make …` en lo generado (los `AGENTS.md`, las pistas de
+  arranque, los mensajes de la CLI, `scripts/sembrar.sh`) dice `task …`.
+- `puerto nuevo` termina sugiriendo `devenv shell` antes de `task run`.
+- Compilar la CLI pide Rust 1.88 (ratatui); los crates del runtime siguen en 1.85.
+
+### Breaking
+
+- Un proyecto nuevo no trae `Makefile` ni el target `setup`: sus tareas son las de `Taskfile.yml`
+  (con Task) y sus herramientas, las de `devenv.nix`.
+- Los generadores de la 0.31 añaden sus tareas a `Taskfile.yml`: en un proyecto de la 0.30, un
+  primer correo, `--auth` o el worker ya no tocan su `Makefile`.
+
+### Migration Guide
+
+Un proyecto de la 0.30 sigue funcionando con su `Makefile`. Para pasarlo a Task y devenv:
+
+1. Genera uno vacío con los mismos flags (`puerto nuevo --nombre <nombre> --db …` en otro
+   directorio, con el primer correo si el tuyo tiene alguno) y copia a tu proyecto `Taskfile.yml`,
+   `devenv.nix`, `devenv.yaml` y `.envrc`; añade `.devenv*` y `.direnv/` a tu `.gitignore`.
+2. Pasa a `Taskfile.yml` los targets que añadiste tú al `Makefile`, y bórralo.
+3. Cambia `make <grupo>/<tarea>` por `task <grupo>:<tarea>` en tus scripts y en tu CI
+   (`scripts/sembrar.sh` llama a `task -s auth:conceder` y `task auth:token -- <email>`).
+
 ## [0.30.0] - 2026-11-26
 
 Extender lo generado sin perderlo (PLAN Fase 33) y lo que encontró la Aforo de la 0.28 (Fase 28).
