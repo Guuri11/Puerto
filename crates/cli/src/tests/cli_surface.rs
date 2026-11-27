@@ -47,7 +47,7 @@ fn clap_help_and_errors_are_in_spanish() {
             assert!(!text.contains(english), "{help}: {english}\n{text}");
         }
     }
-    assert!(root.contains("Uso: puerto <COMANDO>"), "{root}");
+    assert!(root.contains("Uso: puerto [COMANDO]"), "{root}");
     assert!(root.contains("-h, --help     Muestra la ayuda"), "{root}");
     assert!(
         scaffold.contains("[OPCIONES] <NOMBRE> [-- <CAMPOS>...]"),

@@ -2,7 +2,8 @@
 name = "puerto"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# ratatui 0.30 (the TUI, Fase 35) needs 1.88; the runtime crates keep the workspace's.
+rust-version = "1.88"
 description = "Puerto: la CLI de un framework full-stack DDD en Rust. Genera proyectos con Clean Architecture, la inyección de dependencias cableada sola y soporte de SQLx, sin cablear nada a mano. Antes, puerto-framework."
 license.workspace = true
 repository.workspace = true
@@ -30,6 +31,8 @@ dialoguer = "0.11"
 # `puerto generar campo` (Fase 33.3): the three-way merge of the user's files.
 diffy = "0.4"
 include_dir = "0.7"
+# `puerto` alone (Fase 35): the explorer and the generator forms. Its crossterm backend, re-exported.
+ratatui = "0.30"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

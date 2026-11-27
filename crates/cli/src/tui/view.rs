@@ -1,0 +1,390 @@
+//! What each tab draws. Reads the `App`, never changes it.
+use super::forms::{self, Input, Value};
+use super::map::EdgeKind;
+use super::{App, Tab};
+use crate::generators::naming::pascal_to_snake;
+use crate::puerto_toml::{Entity, Field};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style, Stylize};
+use ratatui::symbols::Marker;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::canvas::{Canvas, Line as Segment};
+use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph, Tabs, Wrap};
+
+const SELECTED: Style = Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD);
+
+pub fn render(frame: &mut Frame, app: &App) {
+    let [top, body, bottom] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(1),
+    ])
+    .areas(frame.area());
+    let tab = match app.tab {
+        Tab::Contexts => 0,
+        Tab::Relations => 1,
+        Tab::Generate => 2,
+    };
+    frame.render_widget(
+        Tabs::new(["1 Contextos", "2 Relaciones", "3 Generar"])
+            .select(tab)
+            .highlight_style(SELECTED)
+            .divider("│"),
+        top,
+    );
+    match app.tab {
+        Tab::Contexts => contexts(frame, app, body),
+        Tab::Relations => relations(frame, app, body),
+        Tab::Generate => generate(frame, app, body),
+    }
+    let keys = if app.form.is_some() {
+        "↑↓ campo · ←→ entidad · Espacio casilla · Intro ejecutar · Esc volver"
+    } else {
+        "1 2 3 / Tab pestaña · ↑↓ elegir · Intro abrir · q salir"
+    };
+    let status = if app.status.is_empty() {
+        Line::from(keys.dark_gray())
+    } else {
+        Line::from(vec![
+            app.status.clone().bold(),
+            "  ·  ".into(),
+            keys.dark_gray(),
+        ])
+    };
+    frame.render_widget(Paragraph::new(status), bottom);
+}
+
+fn entity_list(app: &App, title: &str) -> (List<'static>, ListState) {
+    let items: Vec<ListItem> = app
+        .config
+        .entity
+        .iter()
+        .map(|e| ListItem::new(e.name.clone()))
+        .collect();
+    let state = ListState::default().with_selected((!items.is_empty()).then_some(app.entity));
+    let list = List::new(items)
+        .block(Block::bordered().title(format!(" {title} ")))
+        .highlight_style(SELECTED)
+        .highlight_symbol("▸ ");
+    (list, state)
+}
+
+fn contexts(frame: &mut Frame, app: &App, area: Rect) {
+    let [left, right] =
+        Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(area);
+    let (list, mut state) = entity_list(app, &app.config.project.name);
+    frame.render_stateful_widget(list, left, &mut state);
+    let (title, lines) = match app.config.entity.get(app.entity) {
+        Some(entity) => (format!(" {} ", entity.name), detail(app, entity)),
+        None => (
+            String::new(),
+            vec![Line::from(
+                "puerto.toml no declara entidades: pestaña 3, scaffold".dark_gray(),
+            )],
+        ),
+    };
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(Block::bordered().title(title))
+            .wrap(Wrap { trim: false }),
+        right,
+    );
+}
+
+fn heading(text: &str) -> Line<'static> {
+    Line::from(text.to_string().bold().cyan())
+}
+
+/// `name` padded, then what follows it.
+fn row(name: &str, rest: Vec<Span<'static>>) -> Line<'static> {
+    let mut spans = vec![format!("  {name:<22}").into()];
+    spans.extend(rest);
+    Line::from(spans)
+}
+
+fn field_type(entity: &Entity, field: &Field) -> Vec<Span<'static>> {
+    let optional = field.field_type.starts_with("Option<");
+    let mut spans: Vec<Span> = match (&field.references, &field.value_object) {
+        (Some(target), _) => {
+            let arrow = if field.field_type.starts_with("Vec<") {
+                "⇉"
+            } else if *target == entity.name {
+                "↺"
+            } else {
+                "→"
+            };
+            let mut spans = vec![format!("{arrow} {target}").green()];
+            if optional {
+                spans.push(" (opcional)".dark_gray());
+            }
+            spans
+        }
+        (None, Some(vo)) => match &field.enum_variants {
+            Some(variants) => vec![
+                vo.clone().magenta(),
+                format!(" enum {}", variants.join("/")).dark_gray(),
+            ],
+            None => vec![
+                vo.clone().magenta(),
+                format!(" {}", field.field_type).dark_gray(),
+            ],
+        },
+        (None, None) => vec![field.field_type.clone().into()],
+    };
+    if field.unique {
+        spans.push(" !".yellow());
+    }
+    for (on, mark) in [
+        (field.private, " privado".to_string()),
+        (field.generated, " generado".to_string()),
+        (
+            field.default.is_some(),
+            format!(" por defecto {}", field.default.clone().unwrap_or_default()),
+        ),
+    ] {
+        if on {
+            spans.push(mark.dark_gray());
+        }
+    }
+    spans
+}
+
+fn detail(app: &App, entity: &Entity) -> Vec<Line<'static>> {
+    let snake = pascal_to_snake(&entity.name);
+    let mut lines = vec![
+        Line::from(format!("contextos/{snake}/").dark_gray()),
+        Line::default(),
+        heading("Campos"),
+    ];
+    for field in crate::generators::effective_fields(&entity.fields) {
+        lines.push(row(&field.name, field_type(entity, &field)));
+    }
+    lines.push(Line::default());
+    lines.push(heading("Casos de uso"));
+    for use_case in &entity.use_cases {
+        let mut marks: Vec<String> = Vec::new();
+        if entity.public.contains(use_case) {
+            marks.push("público".into());
+        }
+        if let Some(roles) = entity.roles.get(use_case) {
+            marks.push(format!("rol {}", roles.join(", ")));
+        }
+        if entity.role_only.contains(use_case) {
+            marks.push("solo rol".into());
+        }
+        if entity.internal.contains(use_case) {
+            marks.push("interno".into());
+        }
+        lines.push(row(use_case, vec![marks.join(" · ").dark_gray()]));
+    }
+    let lists = [
+        ("Transiciones", entity.transitions.join(", ")),
+        ("Eventos propios", entity.events.join(", ")),
+        ("Propietario", entity.owner.clone().unwrap_or_default()),
+        (
+            "Únicos",
+            entity
+                .uniques
+                .iter()
+                .map(|u| u.join(" + "))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        ("Orden", entity.order.join(", ")),
+    ];
+    for (label, value) in lists.into_iter().filter(|(_, v)| !v.is_empty()) {
+        lines.push(Line::default());
+        lines.push(Line::from(vec![
+            format!("{label:<17}").bold().cyan(),
+            value.into(),
+        ]));
+    }
+    let listeners = super::map::listeners(&app.config, &entity.name);
+    if !listeners.is_empty() {
+        lines.push(Line::default());
+        lines.push(heading("Escuchan sus eventos"));
+        for (event, who) in listeners {
+            lines.push(row(&event, vec![format!("→ {}", who.join(", ")).green()]));
+        }
+    }
+    lines
+}
+
+fn relations(frame: &mut Frame, app: &App, area: Rect) {
+    let [canvas_area, list_area] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(7)]).areas(area);
+    let map = &app.map;
+    let layers = map.layer_count().max(1);
+    // Where each node goes: its layer from the bottom, spread evenly along it.
+    let positions: Vec<(f64, f64)> = (0..map.nodes.len())
+        .map(|node| {
+            let layer = map.layer(node);
+            let row: Vec<usize> = (0..map.nodes.len())
+                .filter(|n| map.layer(*n) == layer)
+                .collect();
+            let at = row.iter().position(|n| *n == node).unwrap_or(0);
+            (
+                (at as f64 + 0.5) * 100.0 / row.len() as f64,
+                (layer as f64 + 0.5) * 100.0 / layers as f64,
+            )
+        })
+        .collect();
+    // A canvas unit per terminal cell, to centre the names.
+    let cell = 100.0 / f64::from(canvas_area.width.saturating_sub(2).max(1));
+    let selected = app.entity;
+    let canvas = Canvas::default()
+        .block(
+            Block::bordered().title(" El mapa de contextos: cada uno, sobre los que referencia "),
+        )
+        .marker(Marker::Braille)
+        .x_bounds([0.0, 100.0])
+        .y_bounds([0.0, 100.0])
+        .paint(|ctx| {
+            for edge in map.edges.iter().filter(|e| e.from != e.to) {
+                let ((x1, y1), (x2, y2)) = (positions[edge.from], positions[edge.to]);
+                let color = if edge.from == selected || edge.to == selected {
+                    Color::Yellow
+                } else {
+                    Color::DarkGray
+                };
+                ctx.draw(&Segment::new(x1, y1, x2, y2, color));
+            }
+            ctx.layer();
+            for (node, (x, y)) in map.nodes.iter().zip(&positions) {
+                let index = map.nodes.iter().position(|n| n.name == node.name);
+                let self_ref =
+                    index.is_some_and(|i| map.edges.iter().any(|e| e.from == i && e.to == i));
+                let label = format!(" {}{} ", node.name, if self_ref { " ↺" } else { "" });
+                let style = if index == Some(selected) {
+                    SELECTED.bg(Color::Black)
+                } else if node.declared {
+                    Style::new().bg(Color::Black)
+                } else {
+                    Style::new().fg(Color::DarkGray).bg(Color::Black)
+                };
+                let width = label.chars().count() as f64 * cell;
+                ctx.print(x - width / 2.0, *y, Line::from(Span::styled(label, style)));
+            }
+        });
+    frame.render_widget(canvas, canvas_area);
+
+    let describe = |kind: EdgeKind| match kind {
+        EdgeKind::Required => "",
+        EdgeKind::Optional => " (opcional)",
+        EdgeKind::Set => " (conjunto)",
+    };
+    let mut lines = Vec::new();
+    if selected < map.nodes.len() {
+        for edge in map.outgoing(selected) {
+            lines.push(Line::from(format!(
+                "{} → {}{}",
+                edge.field,
+                map.nodes[edge.to].name,
+                describe(edge.kind)
+            )));
+        }
+        for edge in map.incoming(selected) {
+            lines.push(Line::from(
+                format!(
+                    "{}.{} → {}{}",
+                    map.nodes[edge.from].name,
+                    edge.field,
+                    map.nodes[selected].name,
+                    describe(edge.kind)
+                )
+                .dark_gray(),
+            ));
+        }
+        if lines.is_empty() {
+            lines.push(Line::from("ni referencia ni la referencian".dark_gray()));
+        }
+    }
+    let title = app
+        .config
+        .entity
+        .get(selected)
+        .map(|e| format!(" {} (↑↓ otra) ", e.name))
+        .unwrap_or_default();
+    frame.render_widget(
+        Paragraph::new(lines).block(Block::bordered().title(title)),
+        list_area,
+    );
+}
+
+fn generate(frame: &mut Frame, app: &App, area: Rect) {
+    let [left, right] =
+        Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(area);
+    let items: Vec<ListItem> = app
+        .generators
+        .iter()
+        .map(|g| ListItem::new(g.name))
+        .collect();
+    let mut state = ListState::default().with_selected(Some(app.generator));
+    frame.render_stateful_widget(
+        List::new(items)
+            .block(Block::bordered().title(" Generar "))
+            .highlight_style(SELECTED)
+            .highlight_symbol("▸ "),
+        left,
+        &mut state,
+    );
+    let Some(generator) = app.generators.get(app.generator) else {
+        return;
+    };
+    let mut lines = vec![Line::from(generator.help.dark_gray()), Line::default()];
+    let Some(form) = &app.form else {
+        lines.push(Line::from("Intro para rellenarlo"));
+        frame.render_widget(
+            Paragraph::new(lines).block(Block::bordered().title(format!(" {} ", generator.name))),
+            right,
+        );
+        return;
+    };
+    let entities = app.entity_names();
+    for (at, (input, value)) in generator.inputs.iter().zip(&form.values).enumerate() {
+        let label = match input {
+            Input::Text { label, flag, .. } => {
+                flag.map_or(label.to_string(), |f| format!("{label} ({f})"))
+            }
+            Input::Entity => "Entidad".into(),
+            Input::Check { flag } => flag.to_string(),
+            Input::Fields { .. } => "Campos (tras --)".into(),
+            Input::Options => "Más opciones".into(),
+        };
+        let shown = match value {
+            Value::Text(text) => text.clone(),
+            Value::Choice(chosen) => entities
+                .get(*chosen)
+                .map_or("(ninguna)".into(), |e| format!("‹ {e} ›")),
+            Value::Check(ticked) => if *ticked { "[x]" } else { "[ ]" }.into(),
+        };
+        let focused = at == form.focus;
+        let cursor = if focused && matches!(value, Value::Text(_)) {
+            "▏"
+        } else {
+            ""
+        };
+        let line = Line::from(vec![
+            if focused { "▸ " } else { "  " }.into(),
+            format!("{label:<22}").bold(),
+            format!("{shown}{cursor}").into(),
+        ]);
+        lines.push(if focused {
+            line.style(Style::new().fg(Color::Yellow))
+        } else {
+            line
+        });
+    }
+    lines.push(Line::default());
+    lines.push(match form.args(&entities) {
+        Ok(args) => Line::from(format!("› {}", forms::command_line(&args)).green()),
+        Err(missing) => Line::from(format!("› {missing}").dark_gray()),
+    });
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(Block::bordered().title(format!(" {} ", generator.name)))
+            .wrap(Wrap { trim: false }),
+        right,
+    );
+}

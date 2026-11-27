@@ -85,6 +85,10 @@ crates/
                       campos, fusionada a tres bandas con lo que hay en disco)
     src/templates/  — Las plantillas .tera que renderizan los generadores (embebidas con include_dir)
     src/patchers/   — `routes_rs.rs`: añade a `Api<Entidad>` el campo de cada caso de uso nuevo
+    src/tui/        — `puerto` a secas, en una terminal y en un proyecto (Fase 35): `map` (contextos,
+                      referencias, capas, oyentes de eventos), `forms` (un formulario por generador:
+                      solo construye argumentos; la TUI lanza la propia CLI como proceso hijo),
+                      `view` (ratatui). Solo lee `puerto.toml`
     src/runtime.rs  — De qué crates del runtime depende un proyecto y en qué versión (se renderiza con
                       la de la CLI; `puerto validar` avisa si la minor no coincide)
     src/puerto_toml.rs — Structs serde de puerto.toml + read/write/add_entity + parser de campos
@@ -253,6 +257,7 @@ Cargo no admite ciclos, así que el mapa de contextos lo vigila el compilador.
 ## Comandos de la CLI
 
 ```bash
+puerto                                         # A secas, en un proyecto: la TUI (contextos, mapa, generadores)
 puerto nuevo                                   # Interactivo: pide el nombre y si lleva base de datos
 puerto nuevo --nombre <nombre>                 # Sin preguntar el nombre
 puerto nuevo --db                              # Sin preguntar por la base de datos (SQLx/Postgres)

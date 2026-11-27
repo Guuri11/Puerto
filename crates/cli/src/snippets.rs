@@ -1298,10 +1298,10 @@ fn vscode_web_snippets() -> Result<String, serde_json::Error> {
 
 /// `puerto generar snippets [--ide <ide>]`
 pub fn run(base: &Path, ide: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(i) = ide {
-        if !matches!(i, "zed" | "vscode") {
-            return Err(format!("IDE desconocido '{i}': valen zed, vscode").into());
-        }
+    if let Some(i) = ide
+        && !matches!(i, "zed" | "vscode")
+    {
+        return Err(format!("IDE desconocido '{i}': valen zed, vscode").into());
     }
     apply(base, ide)
 }

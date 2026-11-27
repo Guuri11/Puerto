@@ -122,6 +122,7 @@ mod server_fields;
 mod startup_errors;
 mod taskfile;
 mod transitions;
+mod tui;
 mod typed_fields;
 mod typed_ids;
 mod use_cases;

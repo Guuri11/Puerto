@@ -1390,13 +1390,12 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
         }
         let display = match &f.references {
             Some(target) => {
-                if let Some(t) = all_targets.iter().find(|t| &t.entity.pascal == target) {
-                    if !targets
+                if let Some(t) = all_targets.iter().find(|t| &t.entity.pascal == target)
+                    && !targets
                         .iter()
                         .any(|known: &&WebTargetCtx| known.entity.pascal == *target)
-                    {
-                        targets.push(t);
-                    }
+                {
+                    targets.push(t);
                 }
                 helpers.push("etiquetasReferencia");
                 format!(

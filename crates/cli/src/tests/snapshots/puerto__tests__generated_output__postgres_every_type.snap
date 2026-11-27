@@ -81,8 +81,8 @@ caso-de-uso` escribe las dos cosas.
 
 Describe cada entidad, sus campos y casos de uso, y las funcionalidades del proyecto (`db`, `web`,
 `eventos`, `auth`). La CLI `puerto` genera a partir de él el código y el cableado; `puerto validar`
-comprueba que los dos siguen de acuerdo. `puerto listar` muestra lo que declara, y `puerto
-<comando> --help` cuenta con más detalle todo lo que sigue.
+comprueba que los dos siguen de acuerdo. `puerto listar` muestra lo que declara (`puerto`, a secas, lo enseña en una TUI: los contextos, el
+mapa de sus referencias y un formulario por generador), y `puerto <comando> --help` cuenta con más detalle todo lo que sigue.
 
 | Comando | Qué escribe |
 |---|---|

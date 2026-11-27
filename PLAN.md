@@ -4703,3 +4703,45 @@ admin; ningún fichero generado dice `make `. `make test/auth` pide el token con
 
 Escenarios: `devenv.nix` con y sin web, con `--db` y con kafka; cada paquete una vez; el
 `.gitignore` raíz con `.devenv*` (y `.env` con `--db`).
+
+## Fase 35 — Una TUI: `puerto` a secas
+
+**Estado:** hecha (2026-11-27). Decidido con Sergio el 2026-11-27: `puerto` sin argumentos,
+en una terminal y dentro de un proyecto (hay `puerto.toml`), abre una TUI (ratatui); fuera de un
+proyecto o sin terminal, la ayuda de siempre. Los subcomandos no cambian. Primero el explorador,
+luego los generadores.
+
+### 35.1 — El explorador: contextos y relaciones ✅
+
+- Lee `puerto.toml` (`puerto_toml::read`) y no escribe nada. Dos pestañas (`1`/`2`, `Tab`), `q` o
+  `Esc` sale, `↑`/`↓` (o `k`/`j`) mueven la selección, que comparten las dos:
+  - **Contextos**: la lista de entidades a la izquierda; a la derecha, la elegida — sus campos (tipo,
+    `!` único, la referencia `→ Cliente`, `⇉` en un `vec:ref`, `↺` en una autorreferencia, objeto
+    valor, privado, por defecto, generado), sus casos de uso (público, rol, interno, solo rol), sus
+    transiciones, sus eventos propios, propietario, únicos y orden; y quién escucha sus eventos (los
+    consumidores y los correos con `tras`).
+  - **Relaciones**: el mapa de contextos — cada uno en una capa por debajo de los que lo referencian
+    (los que no referencian a nadie, abajo), una línea por referencia y las de la elegida resaltadas;
+    debajo, sus referencias salientes y entrantes. `Usuario` aparece cuando alguien lo referencia.
+- Un `puerto.toml` con un ciclo (que `validar` rechaza) no cuelga el mapa.
+
+Escenarios: el modelo de una referencia obligatoria, una opcional, un `vec:ref`, una autorreferencia
+y `ref:Usuario`; las capas de una cadena y de un rombo; un ciclo; los oyentes de un evento; lo que
+pinta cada pestaña (con el `TestBackend` de ratatui).
+
+### 35.2 — Generar desde la TUI ✅
+
+- Una tercera pestaña (`3`), **Generar**: la lista de generadores — `scaffold`, `campo`,
+  `caso-de-uso`, `transicion`, `objeto-valor`, `correo`, `bootstrap`, `validar` y, según el
+  proyecto, `evento` y `consumidor` (eventos), `migracion` (`--db`), `web-bloque` (web). Cada uno, un
+  formulario: textos, la entidad (se elige entre las de `puerto.toml` con `←`/`→`; empieza en la elegida en Contextos), casillas
+  (`Espacio`) y una línea de opciones libres (admite comillas); debajo, siempre, el comando que va a
+  ejecutar.
+- `Intro` lo ejecuta: la TUI deja la terminal, lanza la propia CLI (`std::env::current_exe()`) con
+  esos argumentos en el directorio del proyecto — su salida y sus preguntas, las de siempre — espera
+  `Intro` y vuelve, con `puerto.toml` releído y el resultado en la barra de estado. Ningún generador
+  se duplica: la TUI solo construye argumentos.
+
+Escenarios: los argumentos de cada formulario (posicionales, `--flag valor`, casillas, `--` y los
+campos, opciones con comillas, vacíos fuera); qué generadores salen en cada proyecto; un campo
+obligatorio vacío no ejecuta.

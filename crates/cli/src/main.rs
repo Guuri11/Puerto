@@ -5,6 +5,7 @@ mod puerto_toml;
 mod runtime;
 mod scaffold;
 mod snippets;
+mod tui;
 mod validation;
 
 use clap::{CommandFactory, Parser, Subcommand};
@@ -24,8 +25,9 @@ pub(crate) static TEMPLATE_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/template
     about = "Puerto: framework full-stack DDD en Rust"
 )]
 struct Cli {
+    /// Without one, in a terminal inside a project: the TUI (Fase 35).
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand)]
@@ -438,6 +440,7 @@ const CLAP_EN_CASTELLANO: &[(&str, &str)] = &[
     ("Options:", "Opciones:"),
     ("[OPTIONS]", "[OPCIONES]"),
     ("<COMMAND>", "<COMANDO>"),
+    ("[COMMAND]", "[COMANDO]"),
     ("[possible values: ", "[valores posibles: "),
     ("[subcommands: ", "[subcomandos: "),
     (
@@ -547,10 +550,29 @@ fn exit_with(e: clap::Error) -> ! {
 
 fn main() {
     let cli = Cli::try_parse().unwrap_or_else(|e| exit_with(e));
-    if let Err(e) = run(cli.command) {
+    let result = match cli.command {
+        Some(command) => run(command),
+        None => explore(),
+    };
+    if let Err(e) = result {
         eprintln!("Error: {e}");
         std::process::exit(1);
     }
+}
+
+/// `puerto` alone: the TUI in a terminal inside a project; the help anywhere else.
+fn explore() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::IsTerminal;
+    let cwd = std::env::current_dir()?;
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if terminal && cwd.join("puerto.toml").is_file() {
+        return tui::run(&cwd);
+    }
+    print!(
+        "{}",
+        clap_en_castellano(&Cli::command().render_help().to_string())
+    );
+    Ok(())
 }
 
 fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {

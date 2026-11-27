@@ -711,14 +711,15 @@ pub fn validate_vo_coherence(
             declared.push((vo_name, inner));
         }
 
-        if let Some(shared) = shared_vos.iter().find(|v| v.name == vo_name) {
-            if inner != "enum" && shared.inner_type != inner {
-                errors.push(format!(
-                    "el objeto valor '{vo_name}' está declarado en [[objeto_valor]] con el tipo \
+        if let Some(shared) = shared_vos.iter().find(|v| v.name == vo_name)
+            && inner != "enum"
+            && shared.inner_type != inner
+        {
+            errors.push(format!(
+                "el objeto valor '{vo_name}' está declarado en [[objeto_valor]] con el tipo \
                      '{}', pero el campo '{}' lo usa como '{inner}'",
-                    shared.inner_type, field.name
-                ));
-            }
+                shared.inner_type, field.name
+            ));
         }
     }
 
@@ -737,14 +738,14 @@ pub fn validate_field(field: &Field) -> Result<(), String> {
     if field.references.is_some() {
         validate_reference_shape(field)?;
     }
-    if let Some(label) = &field.label {
-        if !is_screen_text(label) {
-            return Err(format!(
-                "la etiqueta del campo '{}' no puede estar vacía ni llevar comillas, `\\` o saltos \
+    if let Some(label) = &field.label
+        && !is_screen_text(label)
+    {
+        return Err(format!(
+            "la etiqueta del campo '{}' no puede estar vacía ni llevar comillas, `\\` o saltos \
                  de línea: {label:?}",
-                field.name
-            ));
-        }
+            field.name
+        ));
     }
     if let Some(texts) = &field.texts {
         if !crate::generators::types::is_enum_vo(field) {

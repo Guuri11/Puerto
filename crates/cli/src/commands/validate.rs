@@ -243,13 +243,13 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
                         entity.name, field.name, e
                     ));
                 }
-                if let Some(class) = field.value_object_kind.as_deref().filter(|c| *c != "enum") {
-                    if let Err(e) = crate::validation::validate_vo_class(class, &field.field_type) {
-                        errors.push(format!(
-                            "entidad '{}': campo '{}': {e}",
-                            entity.name, field.name
-                        ));
-                    }
+                if let Some(class) = field.value_object_kind.as_deref().filter(|c| *c != "enum")
+                    && let Err(e) = crate::validation::validate_vo_class(class, &field.field_type)
+                {
+                    errors.push(format!(
+                        "entidad '{}': campo '{}': {e}",
+                        entity.name, field.name
+                    ));
                 }
                 if is_enum_vo(field) {
                     if field.field_type != "String" {
@@ -264,13 +264,13 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
                             entity.name, field.name
                         ));
                     }
-                    if let Some(variants) = &field.enum_variants {
-                        if let Err(e) = crate::validation::validate_enum_variants(variants) {
-                            errors.push(format!(
-                                "entidad '{}': campo '{}': {}",
-                                entity.name, field.name, e
-                            ));
-                        }
+                    if let Some(variants) = &field.enum_variants
+                        && let Err(e) = crate::validation::validate_enum_variants(variants)
+                    {
+                        errors.push(format!(
+                            "entidad '{}': campo '{}': {}",
+                            entity.name, field.name, e
+                        ));
                     }
                 } else if is_composite_vo(field) {
                     // Fase 31: its shape is `validate_vo_coherence`'s, its parts the declaration's.
@@ -352,15 +352,15 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }
         // A composite one's class and example are its own error, below.
         let simple = vo_def.fields.is_empty();
-        if let Some(class) = vo_def.class.as_ref().filter(|_| simple) {
-            if let Err(e) = crate::validation::validate_vo_class(class, &vo_def.inner_type) {
-                errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
-            }
+        if let Some(class) = vo_def.class.as_ref().filter(|_| simple)
+            && let Err(e) = crate::validation::validate_vo_class(class, &vo_def.inner_type)
+        {
+            errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
         }
-        if let Some(example) = vo_def.example.as_ref().filter(|_| simple) {
-            if let Err(e) = crate::validation::validate_vo_example(&vo_def.inner_type, example) {
-                errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
-            }
+        if let Some(example) = vo_def.example.as_ref().filter(|_| simple)
+            && let Err(e) = crate::validation::validate_vo_example(&vo_def.inner_type, example)
+        {
+            errors.push(format!("objeto_valor compartido '{}': {e}", vo_def.name));
         }
         if seen_shared_vo_names.contains(&vo_def.name) {
             errors.push(format!(
