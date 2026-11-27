@@ -28,6 +28,13 @@ jobs:
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
 
+      # Generated projects run their tasks with Task (Taskfile.yml, Fase 34): the tests run it too.
+      - name: Install Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
       # `puerto-kafka` builds librdkafka from source (`rdkafka/cmake-build`); librdkafka 2.12
       # includes `curl/curl.h` even without curl support, so the headers are needed too.
       - name: Install cmake and the libcurl headers
@@ -60,6 +67,13 @@ jobs:
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
+
+      # Generated projects run their tasks with Task (Taskfile.yml, Fase 34): the tests run it too.
+      - name: Install Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # `puerto-kafka`, and the `--events kafka` scenario's worker, build librdkafka from source.
       - name: Install cmake and the libcurl headers

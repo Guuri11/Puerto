@@ -31,7 +31,7 @@ presentacion/worker/src/
   vuelve a entregar con una espera creciente de 1 s → 300 s, `MAX_DELIVERIES` veces);
   `ResultadoManejo::descartar(motivo, detalle)` para uno que no pasará nunca. Un payload que no se
   decodifica es `MOTIVO_PAYLOAD_INVALIDO`. Nada se tira sin una fila en `descartados`
-  (`make eventos/descartados`).
+  (`task eventos:descartados`).
 - **Lo que necesita un consumidor se construye en su `construir(pool)`**, que `generado/registro.rs`
   llama al arrancar: guárdalo en un campo del struct. `puerto generar consumidor … --usa
   <caso_de_uso>[,…]` lo escribe: un campo `Arc<dyn …>` por caso de uso, sacado de
@@ -57,7 +57,7 @@ presentacion/worker/src/
   confirma cuando el resultado está resuelto. Un `Reintentar` retiene los registros que vienen
   detrás en su partición hasta que se confirma o se descarta; tras un reinicio, sus intentos vuelven
   a empezar.
-- `make docker-compose/up` arranca Redpanda junto a Postgres; los topics se crean cuando arranca el
+- `task docker-compose:up` arranca Redpanda junto a Postgres; los topics se crean cuando arranca el
   worker. Los descartados se quedan en Postgres.
 
 {% endif -%}

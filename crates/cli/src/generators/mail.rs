@@ -216,7 +216,7 @@ fn add_mail_env(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Er
     // A host name has no `_`: `MAIL_FROM` has to parse as an address.
     let host = project.replace('_', "-");
     let vars = format!(
-        "\n# Correo — Mailpit (docker-compose.yml) recoge cada correo en desarrollo: `make correo/ui`\n\
+        "\n# Correo — Mailpit (docker-compose.yml) recoge cada correo en desarrollo: `task correo:ui`\n\
          SMTP_HOST_PORT=1025\nMAILPIT_UI_PORT=8025\n\
          SMTP_URL=smtp://localhost:1025\nMAIL_FROM=no-reply@{host}.localhost\n"
     );
@@ -235,47 +235,19 @@ fn add_mail_env(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-/// The compose targets a project without a database lacks (a `--db` one has them already).
-const COMPOSE_MAKEFILE_TARGETS: &str = r#"
-.PHONY: docker-compose/up docker-compose/down
-
-DOCKER_COMPOSE := docker compose
-
-docker-compose/up: ## Arranca los contenedores (Mailpit)
-	@echo "${CYAN}Arrancando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) up -d --wait
-
-docker-compose/down: ## Para los contenedores
-	@echo "${CYAN}Parando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) down
+const MAIL_TASKS: &str = r#"
+  correo:ui:
+    desc: Dónde llegan los correos enviados en desarrollo (Mailpit)
+    deps: [docker-compose:up]
+    dotenv: [".env"]
+    silent: true
+    cmd: 'echo "Mailpit: http://localhost:${MAILPIT_UI_PORT:-8025}"'
 "#;
 
-const MAIL_MAKEFILE_TARGETS: &str = r#"
-.PHONY: correo/ui
-
-correo/ui: docker-compose/up ## Dónde llegan los correos enviados en desarrollo (Mailpit)
-	@set -a; [ ! -f .env ] || . ./.env; set +a; \
-	echo "${GREEN}Mailpit: http://localhost:$${MAILPIT_UI_PORT:-8025}${NC}"
-"#;
-
-fn add_mail_makefile_targets(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let path = base.join("Makefile");
-    if !path.exists() {
-        return Ok(());
-    }
-    let mut src = fs::read_to_string(&path)?;
-    if src.contains("correo/ui:") {
-        return Ok(());
-    }
-    if !src.ends_with('\n') {
-        src.push('\n');
-    }
-    if !src.contains("docker-compose/up:") {
-        src.push_str(COMPOSE_MAKEFILE_TARGETS);
-    }
-    src.push_str(MAIL_MAKEFILE_TARGETS);
-    fs::write(&path, src)?;
-    Ok(())
+/// `correo:ui`, and the containers' tasks a project without a database lacks.
+fn add_mail_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    crate::generators::project::add_compose_tasks(base)?;
+    crate::generators::project::add_tasks(base, "correo:ui", MAIL_TASKS)
 }
 
 /// The root `AGENTS.md` section a project gets with its first mail (ADR-0010: tested).
@@ -290,13 +262,13 @@ y que desde entonces son tuyas (ADR-0020 de Puerto):
   puerto; los tests usan `dobles::MockEnviadorCorreo<Nombre>`.
 - `contextos/correo/infraestructura/src/<nombre>.rs`: `EnviadorCorreo<Nombre>Plantilla`, que
   renderiza las plantillas y entrega el mensaje al `EnviadorCorreo` (SMTP). Sus tests renderizan
-  todas las plantillas, así que una errata en una hace fallar `make test`.
+  todas las plantillas, así que una errata en una hace fallar `task test`.
 - `contextos/correo/infraestructura/plantillas/<nombre>/`: `asunto.txt`, `cuerpo.html`,
   `cuerpo.txt`; minijinja, estricto (una variable desconocida es un error). Envuelve un campo
   opcional en `{% if x is not none %}`.
 
-`SMTP_URL` y `MAIL_FROM` están en `.env`. En desarrollo Mailpit (`make docker-compose/up`) recoge
-todos los correos (`make correo/ui`), y ninguno llega a un buzón real hasta que `SMTP_URL` apunta a
+`SMTP_URL` y `MAIL_FROM` están en `.env`. En desarrollo Mailpit (`task docker-compose:up`) recoge
+todos los correos (`task correo:ui`), y ninguno llega a un buzón real hasta que `SMTP_URL` apunta a
 un proveedor.
 
 **Quién lo envía.** En un proyecto con eventos de dominio, `puerto generar correo <nombre> --tras
@@ -330,7 +302,7 @@ fn set_up_mail(base: &Path, config: &PuertoConfig) -> Result<(), Box<dyn std::er
     add_workspace_dependency(base, "puerto-correo")?;
     add_mailpit_to_compose(base, project)?;
     add_mail_env(base, project)?;
-    add_mail_makefile_targets(base)?;
+    add_mail_tasks(base)?;
     add_agents_section(base)?;
     Ok(())
 }
@@ -694,7 +666,7 @@ pub fn run_generate_mail_on(
     if first {
         println!(
             "  Mailpit añadido a docker-compose.yml; SMTP_URL y MAIL_FROM, a .env. \
-             Mira los correos con `make correo/ui`."
+             Mira los correos con `task correo:ui`."
         );
         for warning in crate::generators::ports::taken(base, crate::generators::ports::MAIL_PORTS) {
             eprintln!("{warning}");

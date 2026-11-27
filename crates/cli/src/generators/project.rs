@@ -4,74 +4,151 @@ use std::{fs, path::Path};
 use crate::generators::naming::write_file;
 use crate::generators::render::render;
 
-const DB_MAKEFILE_TARGETS: &str = r#"
-.PHONY: db/arrancar db/parar docker-compose/up docker-compose/down db/reiniciar \
-        sqlx/online sqlx/offline sqlx/migrate sqlx/prepare sqlx/check \
-        generar/migracion
+/// The containers' tasks (`docker-compose.yml`): `--db`, the first mail and auth add them, once.
+const COMPOSE_TASKS: &str = r#"
+  docker-compose:up:
+    desc: Arranca todos los contenedores (y espera a que estén sanos)
+    cmd: docker compose up -d --wait
 
-DOCKER         := docker
-DOCKER_COMPOSE := docker compose
-
-db/arrancar: docker-compose/up ## Arranca los contenedores de la base de datos
-
-db/parar: docker-compose/down ## Para los contenedores de la base de datos
-
-docker-compose/up: ## Arranca todos los contenedores
-	@echo "${CYAN}Arrancando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) up -d --wait
-
-docker-compose/down: ## Para todos los contenedores
-	@echo "${CYAN}Parando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) down
-
-db/reiniciar: ## Vacía la base de datos y vuelve a aplicar las migraciones (DESTRUCTIVO; sin preguntar: CONFIRM=DESTRUIR)
-	@if [ "$${CONFIRM:-}" != "DESTRUIR" ]; then \
-		printf "${RED}Esto destruye TODOS los datos de la base de datos. Escribe DESTRUIR para confirmar: ${NC}"; \
-		read CONFIRM; \
-	fi; \
-	if [ "$$CONFIRM" != "DESTRUIR" ]; then \
-		echo "${GREEN}Cancelado${NC}"; \
-		exit 1; \
-	fi; \
-	echo "${CYAN}Parando los contenedores y borrando los volúmenes...${NC}"; \
-	$(DOCKER_COMPOSE) down -v; \
-	echo "${CYAN}Volviendo a arrancar los contenedores...${NC}"; \
-	$(DOCKER_COMPOSE) up -d --wait; \
-	echo "${GREEN}Aplicando las migraciones...${NC}"; \
-	sqlx migrate run --source migraciones
-
-# El `run` y el `test/infraestructura` de la plantilla conservan su receta; aquí ganan la base
-# de datos.
-run test/infraestructura: docker-compose/up
-
-sqlx/online: ## Pasa SQLx a modo ONLINE (comprueba contra la base de datos en marcha)
-	@printf '[env]\nSQLX_OFFLINE = "false"\n' > .cargo/config.toml
-	@echo "${GREEN}SQLx en modo ONLINE${NC}"
-
-sqlx/offline: ## Pasa SQLx a modo OFFLINE (usa la caché guardada)
-	@printf '[env]\nSQLX_OFFLINE = "true"\n' > .cargo/config.toml
-	@echo "${GREEN}SQLx en modo OFFLINE${NC}"
-
-sqlx/migrate: docker-compose/up ## Aplica las migraciones pendientes
-	@echo "${GREEN}Aplicando las migraciones...${NC}"
-	sqlx migrate run --source migraciones
-
-sqlx/prepare: docker-compose/up ## Regenera la caché offline de SQLx (necesita la base de datos en marcha)
-	@echo "${GREEN}Preparando la caché de SQLx...${NC}"
-	SQLX_OFFLINE=false $(CARGO) sqlx prepare --workspace
-
-sqlx/check: docker-compose/up ## Comprueba que la caché de SQLx coincide con las consultas actuales
-	@echo "${GREEN}Comprobando la caché de SQLx...${NC}"
-	SQLX_OFFLINE=false $(CARGO) sqlx prepare --workspace --check
-
-generar/migracion: ## Crea una migración SQLx nueva — make generar/migracion NOMBRE=anadir_usuarios
-	@if [ -z "$$NOMBRE" ]; then \
-		echo "${RED}Error: falta el nombre — make generar/migracion NOMBRE=anadir_tabla_usuarios${NC}"; \
-		exit 1; \
-	fi
-	@echo "${GREEN}Creando la migración '$$NOMBRE'...${NC}"
-	puerto generar migracion $$NOMBRE
+  docker-compose:down:
+    desc: Para todos los contenedores
+    cmd: docker compose down
 "#;
+
+const DB_TASKS: &str = r#"
+  db:arrancar:
+    desc: Arranca los contenedores de la base de datos
+    deps: [docker-compose:up]
+
+  db:parar:
+    desc: Para los contenedores de la base de datos
+    deps: [docker-compose:down]
+
+  db:reiniciar:
+    desc: "Vacía la base de datos y vuelve a aplicar las migraciones (DESTRUCTIVO; sin preguntar: task --yes db:reiniciar)"
+    prompt: Esto destruye TODOS los datos de la base de datos. ¿Seguro?
+    cmds:
+      - docker compose down -v
+      - docker compose up -d --wait
+      - sqlx migrate run --source migraciones
+
+  sqlx:online:
+    desc: Pasa SQLx a modo ONLINE (comprueba contra la base de datos en marcha)
+    cmd: printf '[env]\nSQLX_OFFLINE = "false"\n' > .cargo/config.toml
+
+  sqlx:offline:
+    desc: Pasa SQLx a modo OFFLINE (usa la caché guardada)
+    cmd: printf '[env]\nSQLX_OFFLINE = "true"\n' > .cargo/config.toml
+
+  sqlx:migrate:
+    desc: Aplica las migraciones pendientes
+    deps: [docker-compose:up]
+    cmd: sqlx migrate run --source migraciones
+
+  sqlx:prepare:
+    desc: Regenera la caché offline de SQLx (necesita la base de datos en marcha)
+    deps: [docker-compose:up]
+    cmd: SQLX_OFFLINE=false cargo sqlx prepare --workspace
+
+  sqlx:check:
+    desc: Comprueba que la caché de SQLx coincide con las consultas actuales
+    deps: [docker-compose:up]
+    cmd: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check
+
+  generar:migracion:
+    desc: Crea una migración SQLx nueva — task generar:migracion NOMBRE=anadir_usuarios
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar migracion {{.NOMBRE}}
+"#;
+
+/// Appends `tasks` (indented as entries of `tasks:`, the Taskfile's last key) to the project's
+/// `Taskfile.yml`, unless the task `first` is already there. No Taskfile, nothing to do.
+pub(crate) fn add_tasks(
+    base: &Path,
+    first: &str,
+    tasks: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(layout::TASKFILE);
+    let Ok(mut src) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    if src.contains(&format!("\n  {first}:\n")) {
+        return Ok(());
+    }
+    if !src.ends_with('\n') {
+        src.push('\n');
+    }
+    src.push_str(tasks);
+    fs::write(&path, src)?;
+    Ok(())
+}
+
+/// Adds `packages` to the `packages` list of the project's `devenv.nix` (Fase 34.2), after a
+/// `comment` line that says who needs them, unless the first one is there. No devenv.nix, nothing.
+pub(crate) fn add_devenv_packages(
+    base: &Path,
+    comment: &str,
+    packages: &[&str],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(layout::DEVENV_NIX);
+    let Ok(src) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let list = "packages = with pkgs; [\n";
+    let (Some(start), Some(first)) = (src.find(list), packages.first()) else {
+        return Ok(());
+    };
+    let Some(end) = src[start..].find("\n  ]").map(|at| start + at + 1) else {
+        return Ok(());
+    };
+    if src[start..end].lines().any(|line| line.trim() == *first) {
+        return Ok(());
+    }
+    let lines: String = packages.iter().map(|p| format!("    {p}\n")).collect();
+    fs::write(
+        &path,
+        format!("{}    # {comment}\n{lines}{}", &src[..end], &src[end..]),
+    )?;
+    Ok(())
+}
+
+/// `docker-compose:up` / `docker-compose:down`, once.
+pub(crate) fn add_compose_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    add_tasks(base, "docker-compose:up", COMPOSE_TASKS)
+}
+
+/// The task `task` of the Taskfile starts the containers first (`deps: [docker-compose:up]`),
+/// once however many features ask.
+pub(crate) fn add_compose_dependency(
+    base: &Path,
+    task: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(layout::TASKFILE);
+    let Ok(src) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let header = format!("\n  {task}:\n");
+    let Some(at) = src.find(&header) else {
+        return Ok(());
+    };
+    let body = at + header.len();
+    let mut block = src[body..]
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with("   "));
+    if block.any(|line| line.starts_with("    deps:")) {
+        return Ok(());
+    }
+    fs::write(
+        &path,
+        format!(
+            "{}    deps: [docker-compose:up]\n{}",
+            &src[..body],
+            &src[body..]
+        ),
+    )?;
+    Ok(())
+}
 
 fn docker_compose_content(project_name: &str, db_name: &str) -> String {
     format!(
@@ -92,53 +169,29 @@ fn add_env_to_gitignore(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }
     } else {
         // `.sqlx/` is deliberately *not* ignored: `--db` projects compile with SQLX_OFFLINE=true,
-        // so the query cache written by `make sqlx/prepare` must be committed for a clone (or CI)
+        // so the query cache written by `task sqlx:prepare` must be committed for a clone (or CI)
         // to build without a live database.
         write_file(&path, "/target\n.env\n")?;
     }
     Ok(())
 }
 
-fn add_db_makefile_targets(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let path = base.join("Makefile");
-    if !path.exists() {
-        return Ok(());
+/// The tasks of a `--db` project: the containers, the database, SQLx; `run` and
+/// `test:infraestructura` start the database first, and `run` no longer warns of the in-memory
+/// repositories.
+fn add_db_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    add_compose_tasks(base)?;
+    add_tasks(base, "db:arrancar", DB_TASKS)?;
+    for task in ["run", "test:infraestructura"] {
+        add_compose_dependency(base, task)?;
     }
-    let src = fs::read_to_string(&path)?;
-    if src.contains("docker-compose/up") {
-        return Ok(()); // idempotent
+    let path = base.join(layout::TASKFILE);
+    if let Ok(src) = fs::read_to_string(&path) {
+        fs::write(
+            &path,
+            src.replace(" (en memoria: los datos se pierden al reiniciar)", ""),
+        )?;
     }
-    let mut patched = src;
-    if !patched.ends_with('\n') {
-        patched.push('\n');
-    }
-    patched.push_str(DB_MAKEFILE_TARGETS);
-    fs::write(&path, patched)?;
-    Ok(())
-}
-
-fn patch_makefile_setup_for_db(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let path = base.join("Makefile");
-    if !path.exists() {
-        return Ok(()); // no Makefile — nothing to patch
-    }
-    let src = fs::read_to_string(&path)?;
-    let sqlx_line =
-        "\t$(CARGO) install sqlx-cli --no-default-features --features postgres --locked\n";
-    if src.contains("sqlx-cli") {
-        return Ok(()); // idempotent
-    }
-    let patched = src
-        .replace(
-            "\t$(CARGO) install cargo-nextest --locked\n",
-            &format!("\t$(CARGO) install cargo-nextest --locked\n{sqlx_line}"),
-        )
-        // The template's banner speaks of the in-memory repositories.
-        .replace(
-            "Arrancando el servidor de la API (en memoria: los datos se pierden al reiniciar)...",
-            "Arrancando el servidor de la API...",
-        );
-    fs::write(&path, patched)?;
     Ok(())
 }
 
@@ -304,7 +357,7 @@ pub(crate) fn insert_workspace_dependency(
 }
 
 /// Write the base `.env` and `.env.example` for every new project (db or not).
-/// `scripts/sembrar.sh` (27.21): the example data `make sembrar` sends to the running API, with the
+/// `scripts/sembrar.sh` (27.21): the example data `task sembrar` sends to the running API, with the
 /// helpers of the project's auth. Written once, executable; the user's from then on.
 pub fn write_seed_script(
     base: &Path,
@@ -381,9 +434,12 @@ pub fn apply_db_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Er
     fs::create_dir_all(base.join(layout::MIGRATIONS_DIR))?;
     add_migrador(base)?;
 
-    // Patch Makefile: setup target + docker/sqlx targets
-    patch_makefile_setup_for_db(base)?;
-    add_db_makefile_targets(base)?;
+    add_db_tasks(base)?;
+    add_devenv_packages(
+        base,
+        "--db: las migraciones y la caché de consultas (task sqlx:*)",
+        &["sqlx-cli"],
+    )?;
 
     // Mark the project as db-enabled in puerto.toml
     let mut config = crate::puerto_toml::read(base)?;
@@ -407,14 +463,14 @@ lee.
   entidad y su `Creado`; `actualizar` y `borrar`, su evento. Un evento propio lo emite un método
   tuyo de la entidad: `pub fn publicar(&mut self) -> EventoProducto { …;
   EventoProducto::Publicado(SnapshotProducto::from_entidad(self)) }`. Un evento que nadie guarda
-  es un aviso (`#[must_use]`), y `make lint` lo rechaza.
+  es un aviso (`#[must_use]`), y `task lint` lo rechaza.
 - Un caso de uso de escritura guarda la entidad y su evento con `uow_factory.guardar(&entidad,
   evento)`: los dos en una transacción, o ninguno. Para escribir más de una vez, la unidad de
   trabajo a mano: `begin()` → `guardar` → `registrar` → `commit`; salir antes con `?`, sin llegar
   al `commit`, deshace todo.
 - El snapshot es un contrato público: los consumidores lo decodifican. Renombrar un campo lo cambia.
 - `presentacion/worker/` es el segundo proceso: hace de relay del outbox y ejecuta los consumidores
-  (`make worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
+  (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
   Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
   debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
 
@@ -519,8 +575,8 @@ pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
     let agents_path = base.join("AGENTS.md");
     let agents = fs::read_to_string(&agents_path)?;
-    let agents = without_section(&agents, AGENTS_WEB_SECTION);
-    fs::write(&agents_path, web_blocks(&agents, false))?;
+    fs::write(&agents_path, without_section(&agents, AGENTS_WEB_SECTION))?;
+    write_web_blocks(base, false)?;
 
     let mut config = crate::puerto_toml::read(base)?;
     config.project.web = false;
@@ -531,17 +587,20 @@ pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The markers around the root `AGENTS.md` lines that only hold with `web/` — inside sections
-/// that stay, so [`without_section`] cannot drop them.
+/// The markers around the lines that only hold with `web/` — inside sections that stay, so
+/// [`without_section`] cannot drop them. In a YAML or nix file they are a comment (`# <!-- web -->`).
 const WEB_BLOCK_START: &str = "<!-- web -->";
 const WEB_BLOCK_END: &str = "<!-- /web -->";
 
-/// `markdown` with its web-only blocks kept (`web`) or dropped, and the marker lines gone.
-fn web_blocks(markdown: &str, web: bool) -> String {
-    let mut out = String::with_capacity(markdown.len());
+/// The project files with web-only blocks.
+const WEB_BLOCK_FILES: [&str; 3] = ["AGENTS.md", "Taskfile.yml", "devenv.nix"];
+
+/// `text` with its web-only blocks kept (`web`) or dropped, and the marker lines gone.
+fn web_blocks(text: &str, web: bool) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut inside = false;
-    for line in markdown.split_inclusive('\n') {
-        match line.trim_end() {
+    for line in text.split_inclusive('\n') {
+        match line.trim().trim_start_matches('#').trim_start() {
             WEB_BLOCK_START => inside = true,
             WEB_BLOCK_END => inside = false,
             _ if inside && !web => {}
@@ -551,12 +610,18 @@ fn web_blocks(markdown: &str, web: bool) -> String {
     out
 }
 
-/// Keeps the root `AGENTS.md`'s web-only blocks of a project with `web/`, without their markers.
-pub fn keep_web_blocks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let agents_path = base.join("AGENTS.md");
-    let agents = fs::read_to_string(&agents_path)?;
-    fs::write(&agents_path, web_blocks(&agents, true))?;
+/// Keeps (`web`) or drops the web-only blocks of [`WEB_BLOCK_FILES`], without their markers.
+fn write_web_blocks(base: &Path, web: bool) -> Result<(), Box<dyn std::error::Error>> {
+    for file in WEB_BLOCK_FILES {
+        let path = base.join(file);
+        fs::write(&path, web_blocks(&fs::read_to_string(&path)?, web))?;
+    }
     Ok(())
+}
+
+/// Keeps the web-only blocks of a project with `web/`, without their markers.
+pub fn keep_web_blocks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    write_web_blocks(base, true)
 }
 
 /// `puerto nuevo --portada` (ADR-0028): `[proyecto] portada` and `ruta_app`, the welcome portada

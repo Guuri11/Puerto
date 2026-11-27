@@ -108,18 +108,3 @@ fn infrastructure_crate_can_run_async_tests() {
     assert!(cargo.contains("tokio = { workspace = true }"), "{cargo}");
     cleanup(&dir);
 }
-
-#[test]
-fn make_run_says_an_inmemory_project_forgets_on_restart() {
-    let dir = temp_dir("inmemory_banner");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let plain = new_project_non_interactive(Some("banner-mem".into()), false, &dir).unwrap();
-    let db = new_project_non_interactive(Some("banner-db".into()), true, &dir).unwrap();
-
-    let note = "en memoria: los datos se pierden al reiniciar";
-    assert!(read(&plain, "Makefile").contains(note));
-    assert!(!read(&db, "Makefile").contains(note));
-
-    cleanup(&dir);
-}

@@ -42,7 +42,7 @@ fn db_bootstrap_reports_a_database_it_cannot_use_instead_of_panicking() {
     ));
     assert!(!code.contains(".expect("), "{code}");
     assert!(code.contains("defínela en .env"));
-    assert!(code.contains("¿está arrancada la base de datos? `make docker-compose/up`"));
+    assert!(code.contains("¿está arrancada la base de datos? `task docker-compose:up`"));
     assert!(code.contains("Ok(crate::app::configurar("));
 
     cleanup(&dir);
@@ -84,7 +84,7 @@ fn worker_reports_what_it_cannot_reach_instead_of_panicking() {
         );
         assert!(!code.contains(".expect("), "{transport}: {code}");
         assert!(
-            code.contains("¿está arrancada la base de datos? `make docker-compose/up`"),
+            code.contains("¿está arrancada la base de datos? `task docker-compose:up`"),
             "{transport}"
         );
 

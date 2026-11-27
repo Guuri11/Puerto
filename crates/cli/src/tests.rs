@@ -36,6 +36,36 @@ fn generate_project(name: &str, destination: &Path) -> Result<PathBuf, Box<dyn s
     Ok(output_dir)
 }
 
+/// Task in `output`. Arch and Fedora package it as `go-task` (`task` is Taskwarrior there);
+/// devenv and the rest, as `task`.
+fn task_command(output: &Path) -> std::process::Command {
+    let bin = ["go-task", "task"]
+        .into_iter()
+        .find(|bin| {
+            std::process::Command::new(bin)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        })
+        .expect("Task (go-task or task) is not on the PATH");
+    let mut command = std::process::Command::new(bin);
+    command
+        .current_dir(output)
+        .stdin(std::process::Stdio::null());
+    command
+}
+
+/// (exit success, stdout + stderr).
+fn output_of(mut command: std::process::Command) -> (bool, String) {
+    let out = command.output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), text)
+}
+
 /// The generated wiring of a project: `presentacion/cableado/src/lib.rs` (repositories), each
 /// context's `casos.rs` (its use cases, Fase 33.2), then `presentacion/api/src/generado/bootstrap.rs`
 /// (the APIs on them).
@@ -90,6 +120,7 @@ mod runtime_crates;
 mod scaffolding;
 mod server_fields;
 mod startup_errors;
+mod taskfile;
 mod transitions;
 mod typed_fields;
 mod typed_ids;

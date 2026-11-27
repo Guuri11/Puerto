@@ -1,5 +1,5 @@
 // Phase 16.8 end to end: a generated auth project's API as a real process. OIDC (`make test/auth`):
-// the project's own realm imported into a throwaway Keycloak, tokens from `make auth/token` (its
+// the project's own realm imported into a throwaway Keycloak, tokens from `task auth:token` (its
 // `dev-cli` client), `admin@` the caller with the role and `user@` the one without; the first call
 // provisions one `users` row, later ones (a restart included) add none. Local (`make test/db`):
 // register → login → `/me` → logout, and the revoked token is refused.
@@ -118,18 +118,18 @@ fn import_realm(keycloak: &str, output: &Path) {
     ]);
 }
 
-/// `make -s auth/token EMAIL=<email>@…` in the project: what a developer runs.
+/// `task auth:token -- <email>@…` in the project: what a developer runs. The shell's
+/// `AUTH_ISSUER` wins over `.env`'s.
 fn token(project: &Project, issuer: &str, email: &str) -> String {
-    let out = Command::new("make")
-        .args(["-s", "auth/token"])
-        .arg(format!("EMAIL={email}@{OIDC_PROJECT}.localhost"))
-        .arg(format!("AUTH_ISSUER={issuer}"))
-        .current_dir(&project.output)
+    let out = task_command(&project.output)
+        .args(["auth:token", "--"])
+        .arg(format!("{email}@{OIDC_PROJECT}.localhost"))
+        .env("AUTH_ISSUER", issuer)
         .output()
-        .expect("make not found");
+        .expect("task not found");
     assert!(
         out.status.success(),
-        "make auth/token EMAIL={email}@…: {}",
+        "task auth:token -- {email}@…: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let token = String::from_utf8_lossy(&out.stdout).trim().to_string();

@@ -128,10 +128,10 @@ fn web_project_syncs_the_spec_into_typescript_types() {
     fs::create_dir_all(&dir).unwrap();
     let output = generate_project("web-sync", &dir).unwrap();
 
-    let makefile = fs::read_to_string(output.join("Makefile")).unwrap();
-    assert!(makefile.contains("web/sync:"), "{makefile}");
-    assert!(makefile.contains("UPDATE_OPENAPI=1"), "{makefile}");
-    assert!(makefile.contains("run openapi:types"), "{makefile}");
+    let taskfile = fs::read_to_string(output.join("Taskfile.yml")).unwrap();
+    assert!(taskfile.contains("\n  web:sync:\n"), "{taskfile}");
+    assert!(taskfile.contains("UPDATE_OPENAPI=1"), "{taskfile}");
+    assert!(taskfile.contains("run openapi:types"), "{taskfile}");
 
     let package = fs::read_to_string(output.join("web/package.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&package).unwrap();

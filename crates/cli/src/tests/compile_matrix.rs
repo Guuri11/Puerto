@@ -1090,8 +1090,8 @@ pub(super) const WEB_BLOCKS_PLAIN: Scenario = Scenario {
 };
 
 /// Generates the project, applies the scenario, and asserts the result compiles, **passes its own
-/// `make lint`** and **its tests pass**. `cargo check` is not enough: T-01 only broke test targets,
-/// and every generated project ships a `make lint` with `-D warnings` that a fresh `puerto nuevo`
+/// `task lint`** and **its tests pass**. `cargo check` is not enough: T-01 only broke test targets,
+/// and every generated project ships a `task lint` with `-D warnings` that a fresh `puerto nuevo`
 /// used to fail.
 fn assert_scenario_compiles(scenario: &Scenario) {
     let dir = scenario_workspace(scenario.name);
@@ -1266,7 +1266,7 @@ pub(super) fn assert_generated_project_is_clean(
             "warnings",
         ][..],
         &["test", "--workspace"][..],
-        // The project's own `make format`: generated code is formatted as it is written.
+        // The project's own `task format`: generated code is formatted as it is written.
         &["fmt", "--all", "--", "--check"][..],
     ] {
         let result = std::process::Command::new("cargo")
@@ -1494,7 +1494,7 @@ fn compiles_with_custom_use_case_after_scaffold() {
 /// then calls this for every web scenario: a few seconds each, against minutes of `cargo`).
 ///
 /// `bun run lint` runs **before** any formatting: the generated TypeScript must come out
-/// Biome-clean. (`make web/sync` formats too — the net for names long enough to wrap a line.)
+/// Biome-clean. (`task web:sync` formats too — the net for names long enough to wrap a line.)
 fn assert_web_is_clean(output: &Path, name: &str) {
     let web = output.join("web");
     // 27.3: the messages are the user's; the tests read them from mensajes.ts, so a changed one
@@ -1787,7 +1787,7 @@ fn assert_startup_reports_a_database_that_is_down(output: &Path, dir: &Path, dat
         assert_eq!(run.status.code(), Some(1), "{binary}: {stderr}");
         assert!(stderr.contains("127.0.0.1:1/shop"), "{binary}: {stderr}");
         assert!(
-            stderr.contains("¿está arrancada la base de datos? `make docker-compose/up`"),
+            stderr.contains("¿está arrancada la base de datos? `task docker-compose:up`"),
             "{binary}: {stderr}"
         );
         assert!(!stderr.contains("panicked"), "{binary}: {stderr}");

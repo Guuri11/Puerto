@@ -108,7 +108,7 @@ Postgres) están tras la feature `pruebas` de cada crate, que los demás crates 
   desechable por test, migrada por el único migrador del proyecto. Siembran filas con
   `pruebas::siembra::sembrar`, y las filas a las que se refiere una entidad con la del destino
   (`infra_cliente::pruebas::siembra::sembrar`).
-- `cargo test -p dominio_producto`, o todos los dominios a la vez: `make test/dominio`.
+- `cargo test -p dominio_producto`, o todos los dominios a la vez: `task test:dominio`.
 
 ## Madres (Object Mother)
 

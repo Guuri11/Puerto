@@ -5,7 +5,7 @@ import { useCarga } from "../compartido/use-carga";
 import { useDependencias } from "../dependencias";
 import { marca } from "../marca/marca";
 
-/** La API sirve su Swagger UI en su raíz (`make run`). */
+/** La API sirve su Swagger UI en su raíz (`task run`). */
 const URL_DOCS_API = "http://localhost:8080/";
 
 /** La página de inicio: una banda con la marca y, debajo, una fila con el total de cada sección. */

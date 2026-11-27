@@ -65,9 +65,9 @@ fn a_rejected_request_is_logged_once_by_its_use_case_not_again_by_its_route() {
 }
 
 #[test]
-fn the_makefile_help_names_the_port_variables_not_fixed_ports() {
+fn the_task_list_names_the_port_variables_not_fixed_ports() {
     let (dir, output) = project(
-        "aforo_makefile_ports",
+        "aforo_task_ports",
         no_portada(NewOptions {
             db: true,
             events: Some("db".into()),
@@ -75,18 +75,17 @@ fn the_makefile_help_names_the_port_variables_not_fixed_ports() {
             ..Default::default()
         }),
     );
-    let makefile = read(&output, "Makefile");
-    for target in ["run:", "worker:"] {
-        let line = makefile
+    let taskfile = read(&output, "Taskfile.yml");
+    for (task, port) in [("run", "SERVICE_PORT"), ("worker", "WORKER_PORT")] {
+        let header = format!("  {task}:");
+        let desc = taskfile
             .lines()
-            .find(|l| l.starts_with(target))
-            .unwrap_or_else(|| panic!("no {target} in:\n{makefile}"));
-        assert!(!line.contains(":808"), "{line}");
+            .skip_while(|l| *l != header)
+            .find(|l| l.trim_start().starts_with("desc:"))
+            .unwrap_or_else(|| panic!("no {task} in:\n{taskfile}"));
+        assert!(!desc.contains(":808"), "{desc}");
+        assert!(desc.contains(port), "{desc}");
     }
-    let run = makefile.lines().find(|l| l.starts_with("run:")).unwrap();
-    assert!(run.contains("SERVICE_PORT"), "{run}");
-    let worker = makefile.lines().find(|l| l.starts_with("worker:")).unwrap();
-    assert!(worker.contains("WORKER_PORT"), "{worker}");
     cleanup(&dir);
 }
 

@@ -1,7 +1,7 @@
 //! Renderiza el correo `{{ name }}` con sus plantillas y se lo pasa al enviador. Lo escribe una
 //! vez `puerto generar correo`; desde entonces es tuyo. El texto está en `plantillas/{{ name }}/`:
 //! cámbialo allí; los tests de abajo lo vuelven a renderizar, así que una errata hace fallar
-//! `make test`.
+//! `task test`.
 
 use std::sync::Arc;
 

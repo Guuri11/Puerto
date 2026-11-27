@@ -4,7 +4,6 @@ cargo_generate_version = ">=0.23.0"
 include = [
     "presentacion/api/Cargo.toml",
     "puerto.toml",
-    "Makefile",
     "web/index.html",
     "web/src/marca/marca.ts",
 ]

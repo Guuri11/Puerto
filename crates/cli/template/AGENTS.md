@@ -147,7 +147,7 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 
 <!-- web -->
 Con `web/`: `web/src/generado/*`, `web/src/api/esquema.d.ts` y `docs/api/openapi.json` también se
-reescriben (`generar bootstrap`, `make web/sync`); las pantallas de una entidad son ficheros suyos
+reescriben (`generar bootstrap`, `task web:sync`); las pantallas de una entidad son ficheros suyos
 como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle, en
 `web/AGENTS.md`.
 <!-- /web -->
@@ -162,7 +162,7 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
   `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
   obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
-  `make sqlx/migrate && make sqlx/prepare`. No añade un campo único (`!`) ni, con `db`, una
+  `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
   referencia obligatoria: las filas que ya existen no tendrían valor válido.
 - **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
   generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
@@ -174,7 +174,7 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
   ha aplicado: `puerto generar migracion <nombre>` con el `ALTER TABLE`, y después
-  `make sqlx/migrate && make sqlx/prepare`.
+  `task sqlx:migrate && task sqlx:prepare`.
 
 ## Trabajar con Puerto
 
@@ -207,13 +207,13 @@ caso de uso una dependencia más (un campo en su `Impl` y la línea que lo const
 
 Una app React + daisyUI sobre Bun que habla con la API bajo `/api`. Es solo presentación: los
 contenedores llaman a la API con su cliente tipado y las vistas pintan lo que reciben; las reglas
-viven en el backend. `make web/lint` comprueba que una vista no llama a la API. Sus reglas
+viven en el backend. `task web:lint` comprueba que una vista no llama a la API. Sus reglas
 (carpetas, ficheros generados, tests) están en `web/AGENTS.md`.
 
 La spec OpenAPI es el contrato entre las dos mitades: `docs/api/openapi.json`, exportada por un test
 de `generado/bootstrap.rs`. **Después de un scaffold y después de tocar una ruta o un DTO, ejecuta
-`make web/sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
-`web/`) y haz commit de las dos cosas. Hasta entonces `make test` falla: ese fallo es la
+`task web:sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
+`web/`) y haz commit de las dos cosas. Hasta entonces `task test` falla: ese fallo es la
 comprobación de desfase. `puerto generar scaffold` también escribe las pantallas de una entidad
 CRUD; `puerto generar web <Nombre>` las escribe solas.
 
@@ -242,33 +242,40 @@ https://puerto-rs.vercel.app/bloques.
 ## Datos de ejemplo
 
 `scripts/sembrar.sh` es tuyo: escribe ahí, con sus helpers (`peticion`, `crear` y, con auth,
-`sesion`), las filas con las que quieres probar la app, y siémbralas con `make sembrar` con la API
+`sesion`), las filas con las que quieres probar la app, y siémbralas con `task sembrar` con la API
 en marcha.
+
+## Entorno
+
+Las herramientas (la toolchain de `rust-toolchain.toml`, `task` y lo que usan sus tareas) las da
+devenv, en `devenv.nix`: `devenv shell`, o `direnv allow` una vez y se cargan al entrar en el
+directorio. Las tareas están en `Taskfile.yml`: `task` las lista. Los servicios (la base de datos,
+el correo, el proveedor de auth) corren en `docker-compose.yml`.
 
 ## Comprueba antes de terminar
 
 ```bash
 puerto validar   # el manifiesto y el código están de acuerdo
-make test        # tests unitarios y de integración
-make lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
-make format      # comprobación de rustfmt; `make format/fix` lo aplica
+task test        # tests unitarios y de integración
+task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
+task format      # comprobación de rustfmt; `task format:fix` lo aplica
 ```
 
 <!-- web -->
-- **Con `web/`:** `make web/sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
-  que escribió; hasta entonces `make test` falla por el desfase. `make test` y `make lint` también
+- **Con `web/`:** `task web:sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
+  que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
   pasan las comprobaciones del frontend.
 <!-- /web -->
-- **En un proyecto `--db`:** `make docker-compose/up` antes de `make test` (los `#[sqlx::test]`
-  necesitan Postgres), y `make sqlx/prepare` tras cambiar una consulta o una migración; haz commit
+- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
+  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.
 
 `rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
-toolchain fijada es lo que hace que `make lint` dé la misma respuesta en todas las máquinas.
+toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
 
 ## Cómo se trabaja aquí
 
-**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `make test` y `make lint`
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
 en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
 nada comprobable no se cumple; un commit por pieza se ve en `git log`.
 

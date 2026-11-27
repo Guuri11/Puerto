@@ -110,7 +110,7 @@ pub fn run_add_fields(
     }
     if config.project.web {
         println!(
-            "\nLa API cambió. Siguiente: make web/sync   (exporta la especificación y regenera los \
+            "\nLa API cambió. Siguiente: task web:sync   (exporta la especificación y regenera los \
              tipos de la web)"
         );
     }

@@ -376,7 +376,7 @@ make format/fix    # cargo fmt --all
 - Formateado: todo comando que escribe Rust termina con `cargo fmt --all` en el proyecto, así que
   su `make format` pasa; si el formateo falla, solo avisa (ADR-0019)
 - Un fallo de arranque es un mensaje, no un panic: `construir_app` / `construir_worker` devuelven
-  `Result<_, String>` (`?`, una pista por causa: `.env`, `make docker-compose/up`), y `main` los
+  `Result<_, String>` (`?`, una pista por causa: `.env`, `task docker-compose:up`), y `main` los
   pasa a `intentar_servir` / `intentar_ejecutar`, que registran el error y salen con 1.
   `puerto_sqlx::ErrorBaseDatos` dice `host:puerto/base` y la causa del driver, nunca la contraseña
 - Logs con `tracing` directamente — sin puerto de logger (ADR-0006)
@@ -387,11 +387,15 @@ make format/fix    # cargo fmt --all
 - Toolchain fijada + edition 2024 (ADR-0009); `AGENTS.md` + `CLAUDE.md` en la raíz, y
   `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010)
 - `scripts/sembrar.sh` (27.21), escrito una vez y ejecutable: `peticion`, `crear` y, según el auth,
-  `sesion` / `conceder`; `make sembrar` lo ejecuta con el `.env` cargado
-- Targets de make: `test/dominio`, `test/aplicacion`, `test/infraestructura` (un glob de paquetes
-  cada uno), `generar/entidad`, `generar/caso-de-uso`, `generar/bootstrap`, `clean/incremental`;
-  con `--db`, `db/arrancar`, `db/parar`, `db/reiniciar`, `sqlx/*`, `generar/migracion`
-- `web/` salvo con `--sin-web`: `[proyecto] web = true`, targets `make web/*` (ADR-0013). Es
+  `sesion` / `conceder`; `task sembrar` lo ejecuta con el `.env` cargado
+- Tareas en `Taskfile.yml` (Fase 34, ADR-0031; sin `Makefile`; `task` las lista): `test:dominio`,
+  `test:aplicacion`, `test:infraestructura` (un glob de paquetes cada una), `generar:entidad`,
+  `generar:caso-de-uso`, `generar:bootstrap`, `clean:incremental`; con `--db`, `db:arrancar`,
+  `db:parar`, `db:reiniciar` (`prompt:`; `task --yes db:reiniciar` no pregunta), `sqlx:*`,
+  `generar:migracion`. Los generadores añaden las suyas al final de `tasks:`
+  (`project::add_tasks`); un requisito de otra tarea es su `deps: [docker-compose:up]`
+  (`project::add_compose_dependency`). Los bloques solo de web van entre `# <!-- web -->`
+- `web/` salvo con `--sin-web`: `[proyecto] web = true`, tareas `task web:*` (ADR-0013). Es
   solo presentación (ADR-0025) y va en castellano (Fase 22, `docs/glosario.md`): `scaffold` escribe
   las pantallas de una entidad CRUD en `web/src/contextos/<entidad>/` (contenedores que llaman al
   cliente tipado de `api/` con `useDependencias()` + `desenvolver`, vistas que solo reciben los DTO
@@ -402,7 +406,7 @@ make format/fix    # cargo fmt --all
   impide que una vista llame a la API (`generado/textos.ts` sí lo importan). Los textos de la interfaz son frases
   neutras (`Crear producto`, `¿Borrar producto?`): Puerto no sabe el género de una entidad.
   `bootstrap.rs` exporta la especificación OpenAPI a `docs/api/openapi.json` desde los dobles de
-  los casos de uso, y `make web/sync` la convierte en los tipos del frontend
+  los casos de uso, y `task web:sync` la convierte en los tipos del frontend
 - La marca y las pantallas base de `web/` (Fase 25, ADR-0027): `web/src/marca/marca.ts` (nombre del
   proyecto, eslogan, logo; en el `include` de `cargo-generate.toml`), `web/src/marca/tema.css` (el
   `@plugin "daisyui"` y los temas `light`/`dark` recoloreados; `index.css` solo lo importa) y
@@ -442,7 +446,7 @@ make format/fix    # cargo fmt --all
   (`puerto-eventos`), `generado/registro.rs` (GENERADO desde `[[consumidor]]`: construye cada uno con
   `<Consumidor>::construir(&pool)`), `consumidores/<nombre>.rs` (del usuario; su `construir(pool)`
   saca de `cableado` los casos de uso que necesita, tras añadirlo al `Cargo.toml` del worker),
-  `make worker`, `make eventos/descartados`, `WORKER_PORT`. Con `db`, el registro pasa
+  `task worker`, `task eventos:descartados`, `WORKER_PORT`. Con `db`, el registro pasa
   `OutboxPostgres` → `EntregasPostgres`, con una `SuscripcionPostgres` por consumidor. Con `kafka`,
   pasa a `PublicadorKafka` (los topics se crean al arrancar), con una `SuscripcionKafka` por
   consumidor (`puerto-kafka`); la migración del outbox no tiene `entregas_eventos`,
@@ -458,8 +462,8 @@ make format/fix    # cargo fmt --all
   a las rutas `.data(Arc<dyn Autenticador>)`. Keycloak 26.8 en `docker-compose.yml` con
   `keycloak/realm.json` (cliente `web`, mapper de audiencia `api`, usuario
   `admin@<proyecto>.localhost`; un cliente solo de desarrollo `dev-cli` con password grant y un
-  usuario `user@<proyecto>.localhost` sin roles), `AUTH_*` en `.env`, `make auth/ui`,
-  `make -s auth/token [EMAIL=…]` (un access token de `dev-cli`), una sección del `AGENTS.md` raíz.
+  usuario `user@<proyecto>.localhost` sin roles), `AUTH_*` en `.env`, `task auth:ui`,
+  `task auth:token [-- <email>]` (un access token de `dev-cli`), una sección del `AGENTS.md` raíz.
   El demo Saludo es público. `scaffold` en un proyecto con auth: cada handler CRUD recibe
   `auth: BearerAuth` salvo los `--publico`, `--rol` añade `#[requiere_rol]` (los dos quedan en
   `[[entidad]] publicos` / `roles`); los params protegidos llevan `actor: Principal` y sus
@@ -474,7 +478,7 @@ make format/fix    # cargo fmt --all
   `POST /auth/{registro,login,logout}` (`contextos/usuario/rest/src/auth/`, 422/401/409/500, tests
   de rutas). `bootstrap.rs` construye `HasherArgon2`, `CredencialesPostgres` y `SesionesPostgres` —
   el autenticador. Las migraciones de `usuarios` y de `auth`, `AUTH_SESSION_TTL=30d` en `.env`,
-  `make auth/conceder EMAIL= ROL=`, su propia sección Auth en el `AGENTS.md` raíz
+  `task auth:conceder EMAIL= ROL=`, su propia sección Auth en el `AGENTS.md` raíz
 - `--auth local` con `web/`: los mismos ficheros compartidos que OIDC (`sesion.ts`, el middleware
   bearer, `auth.tsx`, el menú de usuario, `renderizarPantalla`), más `auth/{cuentas,mensajes}.ts`
   (el puerto `Cuentas`, los códigos de la API como mensajes de formulario),
@@ -570,7 +574,7 @@ make format/fix    # cargo fmt --all
   `infra_correo::<nombre>` (`EnviadorCorreo<Nombre>Plantilla` sobre `puerto-correo`, con tests de
   renderizado) y `contextos/correo/infraestructura/plantillas/<nombre>/{asunto.txt,cuerpo.html,
   cuerpo.txt}` — escritos una vez, del usuario. El primer correo añade `puerto-correo`, Mailpit a
-  `docker-compose.yml` (que se crea si no hay `--db`; sus puertos, `SMTP_HOST_PORT` / `MAILPIT_UI_PORT`), `SMTP_URL` / `MAIL_FROM`, `make correo/ui` y
+  `docker-compose.yml` (que se crea si no hay `--db`; sus puertos, `SMTP_HOST_PORT` / `MAILPIT_UI_PORT`), `SMTP_URL` / `MAIL_FROM`, `task correo:ui` y
   una sección del `AGENTS.md` raíz. Una entidad no puede llamarse `Correo`. Con
   `--tras <tipo_evento> --para <campo>` (proyectos con eventos), también
   `presentacion/worker/src/consumidores/correo_<nombre>.rs` (`EnviarCorreo<Nombre>`: snapshot →

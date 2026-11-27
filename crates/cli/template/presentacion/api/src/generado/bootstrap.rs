@@ -31,11 +31,11 @@ mod tests {
 
     use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
 
-    /// El contrato de la API del que se generan los tipos del frontend (`make web/sync`).
+    /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
-    /// se escribe; si es distinto, falla: ejecuta `make web/sync` (pone `UPDATE_OPENAPI=1`) y haz
+    /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
@@ -52,7 +52,7 @@ mod tests {
         let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
         assert!(
             en_disco == spec,
-            "docs/api/openapi.json no es la API que sirve este código: ejecuta `make web/sync`"
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
         );
     }
 }

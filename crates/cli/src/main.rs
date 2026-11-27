@@ -593,9 +593,10 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 println!("✓ Proyecto '{project_name}' creado.\n");
                 println!("Siguientes pasos:");
                 println!("  cd {project_name}");
-                println!("  make run");
+                println!("  devenv shell       # las herramientas (o `direnv allow`, una vez)");
+                println!("  task run");
                 if web {
-                    println!("  make web/install && make web/dev   # en otra terminal");
+                    println!("  task web:install && task web:dev   # en otra terminal");
                 }
                 println!();
                 println!("Docs de la API en:     http://localhost:8080");
@@ -616,7 +617,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if web && ports::is_taken(ports::WEB_PORT) {
                     eprintln!(
-                        "aviso: el puerto {} está ocupado; `make web/dev` usará el siguiente libre",
+                        "aviso: el puerto {} está ocupado; `task web:dev` usará el siguiente libre",
                         ports::WEB_PORT
                     );
                 }

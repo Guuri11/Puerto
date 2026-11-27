@@ -302,182 +302,6 @@ fn db_project_has_docker_compose_with_project_name() {
 }
 
 #[test]
-fn db_project_has_gitignore_with_env() {
-    let dir = temp_dir("db_gitignore");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_db_project("db-app", &dir).unwrap();
-    let gitignore_path = output.join(".gitignore");
-    if gitignore_path.exists() {
-        let content = fs::read_to_string(&gitignore_path).unwrap();
-        assert!(content.contains(".env"));
-    }
-    cleanup(&dir);
-}
-
-#[test]
-fn db_project_makefile_has_docker_and_sqlx_targets() {
-    let dir = temp_dir("db_makefile_targets");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_db_project("db-app", &dir).unwrap();
-    let content = fs::read_to_string(output.join("Makefile")).unwrap();
-    assert!(content.contains("docker-compose/up"));
-    assert!(content.contains("docker-compose/down"));
-    assert!(content.contains("sqlx/migrate"));
-    assert!(content.contains("sqlx/prepare"));
-    assert!(content.contains("sqlx/check"));
-    assert!(content.contains("sqlx/online"));
-    assert!(content.contains("sqlx/offline"));
-    assert!(content.contains("db/reiniciar"));
-    assert!(content.contains("test/infraestructura"));
-    cleanup(&dir);
-}
-
-/// `make <args>` in a generated project: (exit success, stdout + stderr).
-fn make(output: &Path, args: &[&str]) -> (bool, String) {
-    let result = std::process::Command::new("make")
-        .args(args)
-        .current_dir(output)
-        .output()
-        .expect("make not found");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    (result.status.success(), text)
-}
-
-#[test]
-fn should_define_each_db_make_target_once_when_the_project_has_a_database() {
-    // `test/infraestructura` had a recipe in the template and another in the db targets: every
-    // `make` call of a --db project printed "warning: overriding recipe".
-    let dir = temp_dir("db_makefile_once");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_db_project("db-make", &dir).unwrap();
-
-    // Act
-    let (ok, text) = make(&output, &["-n", "help"]);
-
-    // Assert
-    assert!(ok, "{text}");
-    assert!(!text.contains("overriding recipe"), "{text}");
-    cleanup(&dir);
-}
-
-#[test]
-fn should_reset_the_database_without_asking_when_confirm_says_destruir() {
-    // 27.22: scripts and agents had to pipe `echo DESTRUIR |` into the prompt.
-    let dir = temp_dir("db_reset_confirm");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_db_project("db-reset", &dir).unwrap();
-    // No Docker or sqlx here: the recipe's steps succeed without doing anything.
-    let bin = dir.join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    fs::write(bin.join("sqlx"), "#!/bin/sh\nexit 0\n").unwrap();
-    let mut perms = fs::metadata(bin.join("sqlx")).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
-    fs::set_permissions(bin.join("sqlx"), perms).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let reset = |confirm: Option<&str>| {
-        let mut command = std::process::Command::new("make");
-        command
-            .args(["db/reiniciar", "DOCKER_COMPOSE=true"])
-            .current_dir(&output)
-            .env("PATH", &path)
-            .env_remove("CONFIRM")
-            .stdin(std::process::Stdio::null());
-        if let Some(value) = confirm {
-            command.env("CONFIRM", value);
-        }
-        let result = command.output().unwrap();
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
-        (result.status.success(), text)
-    };
-
-    let (asked_ok, asked) = reset(None);
-    let (confirmed_ok, confirmed) = reset(Some("DESTRUIR"));
-    let (wrong_ok, wrong) = reset(Some("si"));
-
-    assert!(!asked_ok && asked.contains("Cancelado"), "{asked}");
-    assert!(confirmed_ok, "{confirmed}");
-    assert!(!confirmed.contains("Escribe DESTRUIR"), "{confirmed}");
-    assert!(!wrong_ok && wrong.contains("Escribe DESTRUIR"), "{wrong}");
-    cleanup(&dir);
-}
-
-#[test]
-fn should_start_postgres_and_wait_for_it_when_running_a_db_project() {
-    // `up -d` returns before Postgres accepts connections: the first `make sqlx/migrate` of a
-    // fresh project failed with "connection reset by peer". And `make run` started an API whose
-    // database was not up.
-    let dir = temp_dir("db_makefile_wait");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_db_project("db-wait", &dir).unwrap();
-
-    for target in ["sqlx/migrate", "run", "test/infraestructura"] {
-        // Act
-        let (ok, text) = make(&output, &["-n", target]);
-
-        // Assert
-        assert!(ok, "{text}");
-        assert!(
-            text.contains("docker compose up -d --wait"),
-            "`make {target}` does not wait for the database:\n{text}"
-        );
-    }
-    cleanup(&dir);
-}
-
-#[test]
-fn should_print_colors_not_escape_codes_when_make_echoes() {
-    // `echo "\033[…"` prints the escape literally where `sh` is bash (Arch, Fedora…).
-    let dir = temp_dir("makefile_colors");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_db_project("colors", &dir).unwrap();
-
-    // Act
-    let (ok, text) = make(&output, &["help"]);
-
-    // Assert
-    assert!(ok, "{text}");
-    assert!(!text.contains("\\033"), "{text}");
-    cleanup(&dir);
-}
-
-#[test]
-fn should_ask_for_web_install_when_the_frontend_dependencies_are_missing() {
-    // Without `make web/install`, `make lint` / `make test` failed with bun's "exited with code
-    // 127" — nothing said what to run.
-    let dir = temp_dir("web_not_installed");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_project("web-missing", &dir).unwrap();
-
-    for target in ["web/lint", "web/test", "web/dev"] {
-        // Act
-        let (ok, text) = make(&output, &[target]);
-
-        // Assert
-        assert!(!ok, "`make {target}` should fail without node_modules");
-        assert!(
-            text.contains("make web/install"),
-            "`make {target}` does not say how to fix it:\n{text}"
-        );
-    }
-    cleanup(&dir);
-}
-
-#[test]
 fn db_project_has_cargo_config_with_sqlx_offline() {
     let dir = temp_dir("db_cargo_config");
     cleanup(&dir);
@@ -799,7 +623,7 @@ fn web_brand_is_named_after_the_project_and_its_logo_is_the_tab_icon() {
     assert!(marca.contains("nombre: \"shop-front\","), "{marca}");
     assert!(marca.contains("logo: \"/logo.svg\","), "{marca}");
     let logo = fs::read_to_string(output.join("web/public/logo.svg")).unwrap();
-    // Biome lints SVG: one without a <title> fails the project's `make web/lint`.
+    // Biome lints SVG: one without a <title> fails the project's `task web:lint`.
     assert!(logo.contains("<title>"), "{logo}");
     let index = fs::read_to_string(output.join("web/index.html")).unwrap();
     assert!(
@@ -902,24 +726,6 @@ fn web_dates_are_written_in_spanish_whatever_the_browser_language() {
 }
 
 #[test]
-fn makefile_runs_the_frontend_checks_when_web_exists() {
-    let dir = temp_dir("web_makefile");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-
-    let output = generate_project("web-make", &dir).unwrap();
-
-    let makefile = fs::read_to_string(output.join("Makefile")).unwrap();
-    for target in ["web/install:", "web/dev:", "web/test:", "web/lint:"] {
-        assert!(makefile.contains(target), "Makefile misses {target}");
-    }
-    for recipe in ["$(MAKE) web/test", "$(MAKE) web/lint"] {
-        assert!(makefile.contains(recipe), "Makefile misses {recipe}");
-    }
-    cleanup(&dir);
-}
-
-#[test]
 fn web_only_agent_rules_stay_in_a_web_project_without_their_markers() {
     // 17.3: the root AGENTS.md keeps its web-only lines between `<!-- web -->` markers, so
     // `--no-web` drops them; a web project keeps the lines and never shows the markers.
@@ -939,11 +745,11 @@ fn web_only_agent_rules_stay_in_a_web_project_without_their_markers() {
     let agents = fs::read_to_string(output.join("AGENTS.md")).unwrap();
     assert!(!agents.contains("<!--"), "{agents}");
     assert!(agents.contains("puerto generar web <Nombre>"), "{agents}");
-    assert!(agents.contains("make web/sync"), "{agents}");
+    assert!(agents.contains("task web:sync"), "{agents}");
     cleanup(&dir);
 }
 
-// ── 27.21: example data, `scripts/sembrar.sh` and `make sembrar` ────────────
+// ── 27.21: example data, `scripts/sembrar.sh` and `task sembrar` ────────────
 
 #[test]
 fn new_writes_an_executable_seed_script_with_the_helpers_of_its_auth() {
@@ -972,9 +778,9 @@ fn new_writes_an_executable_seed_script_with_the_helpers_of_its_auth() {
                 "sesion() {",
                 "/auth/login",
                 "conceder() {",
-                "make -s auth/conceder",
+                "task -s auth:conceder",
             ][..],
-            &["auth/token"][..],
+            &["auth:token"][..],
         ),
         (
             "seed_oidc",
@@ -984,7 +790,7 @@ fn new_writes_an_executable_seed_script_with_the_helpers_of_its_auth() {
                 auth: Some("oidc".into()),
                 ..Default::default()
             },
-            &["sesion() {", "make -s auth/token EMAIL=\"$1\""][..],
+            &["sesion() {", "task auth:token -- \"$1\""][..],
             &["conceder() {"][..],
         ),
     ] {
@@ -1025,9 +831,9 @@ fn new_writes_an_executable_seed_script_with_the_helpers_of_its_auth() {
             "{name}: {}",
             String::from_utf8_lossy(&syntax.stderr)
         );
-        let makefile = fs::read_to_string(output.join("Makefile")).unwrap();
-        assert!(makefile.contains("\nsembrar: ##"), "{name}");
-        assert!(makefile.contains("; scripts/sembrar.sh\n"), "{name}");
+        let taskfile = fs::read_to_string(output.join("Taskfile.yml")).unwrap();
+        assert!(taskfile.contains("\n  sembrar:\n"), "{name}");
+        assert!(taskfile.contains("cmd: scripts/sembrar.sh\n"), "{name}");
         cleanup(&dir);
     }
 }

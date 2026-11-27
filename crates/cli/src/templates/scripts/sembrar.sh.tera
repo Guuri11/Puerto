@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Datos de ejemplo, contra la API en marcha (`make run`): `make sembrar` lo ejecuta con el `.env`
+# Datos de ejemplo, contra la API en marcha (`task run`): `task sembrar` lo ejecuta con el `.env`
 # cargado. Es tuyo: `puerto` lo escribe una vez y no lo vuelve a tocar. Escribe aquí las filas con
 # las que quieres probar la app; sobre una base de datos vacía, una segunda pasada choca (409) con
 # lo que sembró la primera. Necesita `curl` y `jq`.
@@ -39,20 +39,20 @@ sesion() {
   peticion POST /auth/login "" "{\"email\":\"$1\",\"contrasena\":\"$CONTRASENA\"}" | cut -d' ' -f2- | jq -r .token
 }
 
-# conceder EMAIL ROL → le da el rol a la cuenta (`make auth/conceder`); su salida (la de `docker
+# conceder EMAIL ROL → le da el rol a la cuenta (`task auth:conceder`); su salida (la de `docker
 # compose` incluida) solo sale si falla
 conceder() {
   local salida
-  if ! salida=$(make -s auth/conceder EMAIL="$1" ROL="$2" 2>&1); then
+  if ! salida=$(task -s auth:conceder EMAIL="$1" ROL="$2" 2>&1); then
     echo "$salida" >&2
     exit 1
   fi
 }
 {%- elif auth == "oidc" %}
 
-# sesion EMAIL → un token del proveedor de desarrollo (`make -s auth/token`, el usuario de Keycloak)
+# sesion EMAIL → un token del proveedor de desarrollo (`task auth:token`, el usuario de Keycloak)
 sesion() {
-  make -s auth/token EMAIL="$1"
+  task auth:token -- "$1"
 }
 {%- endif %}
 

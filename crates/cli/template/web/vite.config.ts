@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     server: {
       port: 5173,
-      // La API responde bajo /api en SERVICE_PORT (`make run`). Con el proxy, el navegador ve un
+      // La API responde bajo /api en SERVICE_PORT (`task run`). Con el proxy, el navegador ve un
       // solo origen: sin CORS en desarrollo.
       proxy: { "/api": `http://localhost:${env.SERVICE_PORT || "8080"}` },
     },

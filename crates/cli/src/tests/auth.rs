@@ -215,10 +215,13 @@ fn new_with_auth_points_env_and_make_at_the_development_provider() {
             "{env}"
         );
     }
-    let makefile = read(&output, "Makefile");
-    assert!(makefile.contains("auth/ui: docker-compose/up"));
-    assert!(makefile.contains("docker-compose/up: ##"));
-    assert!(makefile.contains("\nrun: docker-compose/up\n"));
+    let taskfile = read(&output, "Taskfile.yml");
+    assert!(taskfile.contains("\n  auth:ui:\n"), "{taskfile}");
+    assert!(taskfile.contains("\n  docker-compose:up:\n"), "{taskfile}");
+    assert!(
+        taskfile.contains("\n  run:\n    deps: [docker-compose:up]\n"),
+        "{taskfile}"
+    );
     let realm = read(&output, "keycloak/realm.json");
     let realm: serde_json::Value = serde_json::from_str(&realm).expect("realm.json is JSON");
     assert_eq!(realm["realm"], "auth-new-env");
@@ -270,15 +273,15 @@ fn new_with_auth_gives_development_a_password_grant_client_and_a_user_without_ro
         "same dev password"
     );
 
-    let makefile = read(&output, "Makefile");
-    assert!(makefile.contains("\nauth/token: ##"), "{makefile}");
-    assert!(makefile.contains("client_id=dev-cli"), "{makefile}");
+    let taskfile = read(&output, "Taskfile.yml");
+    assert!(taskfile.contains("\n  auth:token:\n"), "{taskfile}");
+    assert!(taskfile.contains("client_id=dev-cli"), "{taskfile}");
     assert!(
-        makefile.contains("admin@auth-new-token.localhost"),
-        "admin@ by default: {makefile}"
+        taskfile.contains("admin@auth-new-token.localhost"),
+        "admin@ by default: {taskfile}"
     );
     let agents = read(&output, "AGENTS.md");
-    assert!(agents.contains("make -s auth/token"), "{agents}");
+    assert!(agents.contains("task auth:token"), "{agents}");
     assert!(agents.contains("`dev-cli`"), "{agents}");
     cleanup(&dir);
 }
@@ -305,7 +308,7 @@ fn new_with_auth_adds_the_auth_section_to_agents_md() {
         assert!(AGENTS_AUTH_SECTION.contains(path), "{path}");
         assert!(output.join(path).exists(), "{path}");
     }
-    assert!(read(&output, "Makefile").contains("auth/ui:"));
+    assert!(read(&output, "Taskfile.yml").contains("\n  auth:ui:\n"));
     cleanup(&dir);
 }
 
@@ -961,13 +964,13 @@ fn new_with_local_auth_grants_roles_from_make_and_reads_the_session_lifetime() {
     let env = read(&output, ".env.example");
     assert!(env.contains("AUTH_SESSION_TTL=30d"), "{env}");
     assert!(!env.contains("AUTH_ISSUER"), "{env}");
-    let makefile = read(&output, "Makefile");
-    assert!(makefile.contains("auth/conceder:"), "{makefile}");
-    assert!(makefile.contains("array_append(roles"), "{makefile}");
-    assert!(!makefile.contains("auth/ui:"), "{makefile}");
+    let taskfile = read(&output, "Taskfile.yml");
+    assert!(taskfile.contains("\n  auth:conceder:\n"), "{taskfile}");
+    assert!(taskfile.contains("array_append(roles"), "{taskfile}");
+    assert!(!taskfile.contains("auth:ui:"), "{taskfile}");
     let agents = read(&output, "AGENTS.md");
     assert!(agents.contains("## Auth (`[proyecto] auth`)"), "{agents}");
-    assert!(agents.contains("make auth/conceder"), "{agents}");
+    assert!(agents.contains("task auth:conceder"), "{agents}");
     assert!(!agents.contains("Keycloak"), "{agents}");
     cleanup(&dir);
 }

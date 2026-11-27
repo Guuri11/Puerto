@@ -67,7 +67,7 @@ pub fn parsear_ttl(value: &str) -> Option<Duration> {
 
 /// `sesiones`: an [`AlmacenSesiones`] for `login` and `logout`, and the [`Autenticador`] of a
 /// local project — the presented token's hash, joined with its user. The roles are the
-/// `usuarios.roles` column (`make auth/conceder`).
+/// `usuarios.roles` column (`task auth:conceder`).
 pub struct SesionesPostgres {
     pool: PgPool,
     ttl: TimeDelta,

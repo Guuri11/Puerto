@@ -181,7 +181,7 @@ async fn deberia_rechazar_producto_cuando_el_nombre_esta_vacio() {
 }
 ```
 
-Ejecuta `make test` (o `make test/dominio`, `make test/aplicacion`) → lo esperado: los tests
+Ejecuta `task test` (o `task test:dominio`, `task test:aplicacion`) → lo esperado: los tests
 fallan. Es lo correcto.
 
 #### 3. Implementar el modelo de dominio — VERDE
@@ -202,7 +202,7 @@ escribe el fichero y su `pub mod`), todo junto:
 - `<Accion>Impl`, que implementa el trait con `Arc<dyn RepositorioProducto>`
 - Sus tests
 
-Ejecuta `make test` → todos los tests deberían pasar.
+Ejecuta `task test` → todos los tests deberían pasar.
 
 #### 5. Refactor
 
@@ -223,15 +223,15 @@ Actualiza `rutas.rs` + `dto.rs` ANTES de escribir el handler. Después, en orden
 
 #### 8. Cablear
 
-Ejecuta `puerto generar bootstrap` (o `make generar/bootstrap`) desde la raíz del proyecto si
+Ejecuta `puerto generar bootstrap` (o `task generar:bootstrap`) desde la raíz del proyecto si
 `cableado` o `bootstrap.rs` no están al día. Si no, ya los regeneró `puerto generar scaffold`.
 
 #### 9. Comprobación final
 
 ```bash
-make test
-make lint
-make format
+task test
+task lint
+task format
 ```
 
 ---

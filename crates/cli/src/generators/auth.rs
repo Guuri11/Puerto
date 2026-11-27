@@ -363,7 +363,7 @@ fn keycloak_service(project: &str) -> String {
     image: {KEYCLOAK_IMAGE}
     container_name: {project}-keycloak
     # Importa keycloak/realm.json en el primer arranque: el cliente `web`, el
-    # rol `admin` y un usuario que lo tiene (`make auth/ui`).
+    # rol `admin` y un usuario que lo tiene (`task auth:ui`).
     command: start-dev --import-realm
     ports:
       - "{KEYCLOAK_PORT}:8080"
@@ -400,7 +400,7 @@ fn write_keycloak(base: &Path, project: &str) -> Result<(), Box<dyn std::error::
 fn add_env(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Error>> {
     let vars = format!(
         "\n# Auth — el proveedor OpenID Connect (ADR-0021). Keycloak (docker-compose.yml) en\n\
-         # desarrollo: `make auth/ui`; inicia sesión como admin@{host}.localhost / {DEV_PASSWORD}.\n\
+         # desarrollo: `task auth:ui`; inicia sesión como admin@{host}.localhost / {DEV_PASSWORD}.\n\
          # Auth0: AUTH_ISSUER=https://<tenant>.auth0.com/, AUTH_AUDIENCE=<el identificador de la API>,\n\
          # AUTH_ROLES_CLAIM=<el claim que añade una Action, p. ej. https://example.com/roles>\n\
          AUTH_ISSUER=http://localhost:{KEYCLOAK_PORT}/realms/{project}\n\
@@ -441,90 +441,61 @@ fn add_local_env(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The compose targets a project without a database lacks (a `--db` one has them already).
-const COMPOSE_MAKEFILE_TARGETS: &str = r#"
-.PHONY: docker-compose/up docker-compose/down
+/// The OIDC tasks: Keycloak's console and a development token from the realm's `dev-cli` client
+/// (password grant): `curl -H "Authorization: Bearer $(task auth:token)" …`. The account is the
+/// argument after `--`, not a variable: an `EMAIL` in the shell is not one.
+const OIDC_TASKS: &str = r#"
+  auth:ui:
+    desc: "La consola de Keycloak: usuarios, roles, sesiones"
+    deps: [docker-compose:up]
+    silent: true
+    cmds:
+      - 'echo "Keycloak: http://localhost:@KEYCLOAK_PORT@/admin/master/console/#/@PROJECT@ (admin / admin)"'
+      - 'echo "Inicia sesión en la app como admin@@HOST@.localhost / @PASSWORD@ (rol admin)"'
 
-DOCKER_COMPOSE := docker compose
-
-docker-compose/up: ## Arranca los contenedores
-	@echo "${CYAN}Arrancando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) up -d --wait
-
-docker-compose/down: ## Para los contenedores
-	@echo "${CYAN}Parando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) down
-
-# El `run` de la plantilla conserva su receta; aquí gana el proveedor que descubre `bootstrap.rs`.
-run: docker-compose/up
+  auth:token:
+    desc: "Un token de acceso de desarrollo: task auth:token [-- user@@HOST@.localhost]"
+    dotenv: [".env"]
+    silent: true
+    vars:
+      CUENTA: '{{.CLI_ARGS | default "admin@@HOST@.localhost"}}'
+    cmd: >-
+      curl -sf "$AUTH_ISSUER/protocol/openid-connect/token" -d grant_type=password -d client_id=dev-cli
+      --data-urlencode "username={{.CUENTA}}" --data-urlencode "password=@PASSWORD@"
+      | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' | grep .
+      || { echo "sin token para {{.CUENTA}} de $AUTH_ISSUER: ¿está arrancado Keycloak? task docker-compose:up" >&2; exit 1; }
 "#;
 
-fn auth_makefile_targets(project: &str) -> String {
-    format!(
-        r#"
-.PHONY: auth/ui auth/token
-
-auth/ui: docker-compose/up ## La consola de Keycloak: usuarios, roles, sesiones
-	@echo "${{GREEN}}Keycloak: http://localhost:{KEYCLOAK_PORT}/admin/master/console/#/{project} (admin / admin)${{NC}}"
-	@echo "${{GREEN}}Inicia sesión en la app como admin@{host}.localhost / {DEV_PASSWORD} (rol admin)${{NC}}"
-
-# El cliente `dev-cli` del realm de desarrollo (password grant): curl -H "Authorization: Bearer
-# $(make -s auth/token)" … Un EMAIL del entorno de la shell no se toma por uno.
-AUTH_ISSUER ?= $(shell sed -n 's/^AUTH_ISSUER=//p' .env 2>/dev/null)
-TOKEN_EMAIL = $(if $(filter command line,$(origin EMAIL)),$(EMAIL),admin@{host}.localhost)
-
-auth/token: ## Un token de acceso de desarrollo: make -s auth/token [EMAIL=user@{host}.localhost]
-	@curl -sf "$(AUTH_ISSUER)/protocol/openid-connect/token" -d grant_type=password -d client_id=dev-cli \
-		--data-urlencode "username=$(TOKEN_EMAIL)" --data-urlencode "password={DEV_PASSWORD}" \
-		| sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' | grep . \
-		|| {{ echo "${{RED}}sin token para $(TOKEN_EMAIL) de $(AUTH_ISSUER): ¿está arrancado Keycloak? make docker-compose/up${{NC}}" >&2; exit 1; }}
-"#,
-        host = host(project)
-    )
-}
-
-/// `make auth/conceder`: a role is a row's `roles` entry in a local project, applied from the next
+/// `task auth:conceder`: a role is a row's `roles` entry in a local project, applied from the next
 /// request (no cache in between).
-fn local_makefile_targets(project: &str) -> String {
-    let db_name = project.replace('-', "_");
-    format!(
-        r#"
-.PHONY: auth/conceder
+const LOCAL_TASKS: &str = r#"
+  auth:conceder:
+    desc: "Concede un rol a una cuenta: task auth:conceder EMAIL=ada@example.com ROL=admin"
+    deps: [docker-compose:up]
+    requires:
+      vars: [EMAIL, ROL]
+    cmd: >-
+      docker compose exec -T postgres psql -U devuser -d @DB@ -v ON_ERROR_STOP=1 -c
+      "UPDATE usuarios SET roles = array_append(roles, '{{.ROL}}'), actualizado_en = now() WHERE emisor = 'local' AND sujeto = lower(trim('{{.EMAIL}}')) AND NOT '{{.ROL}}' = ANY(roles)"
+"#;
 
-auth/conceder: docker-compose/up ## Concede un rol a una cuenta: make auth/conceder EMAIL=ada@example.com ROL=admin
-	@test -n "$(EMAIL)" -a -n "$(ROL)" || {{ echo "${{RED}}uso: make auth/conceder EMAIL=… ROL=…${{NC}}"; exit 1; }}
-	$(DOCKER_COMPOSE) exec -T postgres psql -U devuser -d {db_name} -v ON_ERROR_STOP=1 -c \
-		"UPDATE usuarios SET roles = array_append(roles, '$(ROL)'), actualizado_en = now() WHERE emisor = 'local' AND sujeto = lower(trim('$(EMAIL)')) AND NOT '$(ROL)' = ANY(roles)"
-"#
-    )
-}
-
-fn add_makefile_targets(
-    base: &Path,
-    project: &str,
-    local: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let path = base.join("Makefile");
-    if !path.exists() {
-        return Ok(());
-    }
-    let mut src = fs::read_to_string(&path)?;
-    if src.contains("auth/ui:") || src.contains("auth/conceder:") {
-        return Ok(());
-    }
-    if !src.ends_with('\n') {
-        src.push('\n');
-    }
-    if !src.contains("docker-compose/up:") {
-        src.push_str(COMPOSE_MAKEFILE_TARGETS);
-    }
-    src.push_str(&if local {
-        local_makefile_targets(project)
+/// The auth tasks, and the containers' tasks a project without a database lacks; `run` starts
+/// the containers first (the provider `bootstrap.rs` discovers, or the database).
+fn add_tasks(base: &Path, project: &str, local: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::generators::project;
+    project::add_compose_tasks(base)?;
+    project::add_compose_dependency(base, "run")?;
+    if local {
+        let tasks = LOCAL_TASKS.replace("@DB@", &project.replace('-', "_"));
+        project::add_tasks(base, "auth:conceder", &tasks)
     } else {
-        auth_makefile_targets(project)
-    });
-    fs::write(&path, src)?;
-    Ok(())
+        let tasks = OIDC_TASKS
+            .replace("@KEYCLOAK_PORT@", &KEYCLOAK_PORT.to_string())
+            .replace("@PROJECT@", project)
+            .replace("@HOST@", &host(project))
+            .replace("@PASSWORD@", DEV_PASSWORD);
+        project::add_tasks(base, "auth:ui", &tasks)
+    }
 }
 
 /// The frontend's auth files of both modes, written once under `web/` (their templates mirror the
@@ -663,7 +634,7 @@ pub const AGENTS_AUTH_SECTION: &str = r#"## Auth (`[proyecto] auth`)
 
 La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
 petición protegida contra el proveedor de `AUTH_ISSUER`: Keycloak en desarrollo
-(`make docker-compose/up`, `make auth/ui`), Auth0 o cualquier proveedor OpenID Connect en
+(`task docker-compose:up`, `task auth:ui`), Auth0 o cualquier proveedor OpenID Connect en
 producción.
 
 - Un handler que recibe `auth: BearerAuth` está protegido: sin token o con uno malo se responde
@@ -678,8 +649,8 @@ producción.
   tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
   también lo añade.
 - **Los roles salen solo del token** (`AUTH_ROLES_CLAIM`); la columna `usuarios.roles` no se lee.
-- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(make -s auth/token)" …`;
-  `admin@…` tiene `admin`, y `make -s auth/token EMAIL=user@…` ningún rol. Lo pide al cliente
+- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(task auth:token)" …`;
+  `admin@…` tiene `admin`, y `task auth:token -- user@…` ningún rol. Lo pide al cliente
   `dev-cli` del realm de desarrollo (password grant): no crees nunca un cliente así en un proveedor
   real.
 - Cada quien llama es un `Usuario` (`contextos/usuario/dominio/`), que crea en su primera petición
@@ -714,7 +685,7 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
 - Los params de un caso de uso protegido llevan `actor: Principal` (el handler pasa `auth.0`); los
   tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
   también lo añade.
-- **Los roles son la columna `usuarios.roles`**: `make auth/conceder EMAIL=… ROL=…`. Se aplican
+- **Los roles son la columna `usuarios.roles`**: `task auth:conceder EMAIL=… ROL=…`. Se aplican
   desde la petición siguiente.
 - Las contraseñas son hashes argon2id en `credenciales`; `Usuario` no lleva ningún secreto. Un login
   con un email desconocido y otro con una contraseña equivocada reciben el mismo
@@ -744,7 +715,7 @@ pub const AGENTS_AUTH_WEB_SECTION: &str = r#"### Auth en `web/`
 - `/auth/callback` va en `main.tsx`, dentro de `MarcoAcceso` (sin el menú de la app); `/perfil`
   (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de usuario.
 - El token se queda en memoria y `oidc-client-ts` se queda en `auth/pasarela-oidc.ts`
-  (`make web/lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
+  (`task web:lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
   proveedor. `web/.env` guarda `VITE_AUTH_*`.
 - Los tests de pantalla inician sesión con alguien que tiene todos los roles
   (`renderizarPantalla`); pasa `{ usuario }` para otro (`MadreUsuarioActual`), o
@@ -837,7 +808,7 @@ pub fn apply_auth_to_new_project(
         write_keycloak(base, &project)?;
         add_env(base, &project)?;
     }
-    add_makefile_targets(base, &project, local)?;
+    add_tasks(base, &project, local)?;
     if config.project.web {
         write_web(base, &project, local)?;
         crate::generators::project::write_main(base)?;

@@ -469,7 +469,7 @@ fn validate_and_bootstrap_report_a_crud_entity_without_its_screens() {
 #[test]
 fn web_agents_rules_describe_the_slice_and_the_sync_step() {
     let web_agents = TEMPLATE_DIR_WEB_AGENTS;
-    assert!(web_agents.contains("make web/sync"));
+    assert!(web_agents.contains("task web:sync"));
     assert!(web_agents.contains("puerto generar web"));
     assert!(web_agents.contains("pruebas/"));
 }

@@ -58,7 +58,7 @@ pub fn web_required_files(snake: &str) -> Vec<PathBuf> {
 }
 
 /// Written with the first entity, never overwritten: both import `api/esquema.d.ts`, which exists
-/// only after `make web/sync`, and a fresh project's `bun run typecheck` must pass.
+/// only after `task web:sync`, and a fresh project's `bun run typecheck` must pass.
 const ONCE_FILES: [(&str, &str); 3] = [
     ("web/src/api/cliente.ts", "web/client.tera"),
     ("web/src/pruebas/api-falsa.ts", "web/fake_api.tera"),
@@ -2031,7 +2031,7 @@ pub fn run_generate_web(
     println!("✓ web/src/contextos/{kebab}/: contenedores, vistas, mensajes");
     println!("✓ web/src/generado/: dependencias.ts, rutas.tsx");
     println!(
-        "\nSiguiente: make web/sync   (exporta la especificación y regenera los tipos de la web)"
+        "\nSiguiente: task web:sync   (exporta la especificación y regenera los tipos de la web)"
     );
     Ok(())
 }

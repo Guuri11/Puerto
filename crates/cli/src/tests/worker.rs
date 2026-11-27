@@ -103,14 +103,14 @@ fn new_with_db_events_relays_to_nobody_until_a_consumer_is_added() {
 fn new_with_db_events_adds_the_worker_targets_and_port() {
     let (dir, output) = events_project("worker_make", "db");
 
-    let makefile = read(&output, "Makefile");
+    let taskfile = read(&output, "Taskfile.yml");
+    assert!(taskfile.contains("\n  worker:\n"), "{taskfile}");
+    assert!(taskfile.contains("cmd: cargo run -p worker"), "{taskfile}");
     assert!(
-        makefile.contains("\nworker: docker-compose/up ## "),
-        "{makefile}"
+        taskfile.contains("\n  eventos:descartados:\n"),
+        "{taskfile}"
     );
-    assert!(makefile.contains("$(CARGO) run -p worker"), "{makefile}");
-    assert!(makefile.contains("\neventos/descartados: "), "{makefile}");
-    assert!(makefile.contains("FROM descartados"), "{makefile}");
+    assert!(taskfile.contains("FROM descartados"), "{taskfile}");
     for env in [".env", ".env.example"] {
         assert!(read(&output, env).contains("WORKER_PORT=8081"), "{env}");
     }
@@ -234,7 +234,7 @@ fn new_without_events_writes_no_worker() {
 
     assert!(!output.join("worker").exists());
     assert!(!read(&output, "Cargo.toml").contains("puerto-eventos"));
-    assert!(!read(&output, "Makefile").contains("eventos/descartados"));
+    assert!(!read(&output, "Taskfile.yml").contains("eventos:descartados"));
     cleanup(&dir);
 }
 

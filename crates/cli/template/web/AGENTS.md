@@ -101,7 +101,7 @@ hueco (el mismo export, las mismas props, los textos que buscan sus tests).
   lleva su ruta en **`src/rutas.tsx`** (`rutasPropias`, cada `<Route>` con su `key`): es tuyo, se
   comprueba antes que las rutas generadas y nunca se reescribe.
 - **No edites nunca a mano `src/api/esquema.d.ts`**: son los tipos de red, generados por
-  `openapi-typescript` a partir de `../docs/api/openapi.json`. **`make web/sync`** (en la raíz del
+  `openapi-typescript` a partir de `../docs/api/openapi.json`. **`task web:sync`** (en la raíz del
   proyecto) vuelve a exportar la spec desde el código Rust, los regenera y formatea `web/` con
   Biome; ejecútalo tras un scaffold y tras cualquier cambio de DTO o de ruta. Hasta entonces
   `bun run typecheck` falla en la pantalla que ya no coincide con la API.
@@ -124,8 +124,8 @@ hueco (el mismo export, las mismas props, los textos que buscan sus tests).
 ## Comprueba antes de terminar
 
 ```bash
-make web/test   # bun test
-make web/lint   # tsc + Biome + dependency-cruiser
+task web:test   # bun test
+task web:lint   # tsc + Biome + dependency-cruiser
 ```
 
-`make test` y `make lint` en la raíz del proyecto también los ejecutan.
+`task test` y `task lint` en la raíz del proyecto también los ejecutan.

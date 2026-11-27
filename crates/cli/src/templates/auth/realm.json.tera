@@ -34,7 +34,7 @@
     },
     {
       "clientId": "dev-cli",
-      "name": "{{ project }} development tokens (make auth/token) — never in a real provider",
+      "name": "{{ project }} development tokens (task auth:token) — never in a real provider",
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,

@@ -515,25 +515,23 @@ pub(crate) fn with_module(src: &str, name: &str) -> String {
         .collect()
 }
 
-/// The Makefile targets a project with a worker gets.
-fn makefile_targets(db_name: &str) -> String {
-    format!(
-        r#"
-.PHONY: worker eventos/descartados
+/// The tasks a project with a worker gets.
+const WORKER_TASKS: &str = r#"
+  worker:
+    desc: "Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)"
+    deps: [docker-compose:up]
+    cmd: cargo run -p worker
 
-worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)
-	@echo "${{GREEN}}Arrancando el worker...${{NC}}"
-	$(CARGO) run -p worker
-
-eventos/descartados: docker-compose/up ## Lista los 20 eventos descartados más recientes
-	$(DOCKER_COMPOSE) exec -T postgres psql -U devuser -d {db_name} -c \
-		"SELECT registrado_en, consumidor, tipo_evento, intentos, motivo, detalle FROM descartados ORDER BY registrado_en DESC LIMIT 20"
-"#
-    )
-}
+  eventos:descartados:
+    desc: Lista los 20 eventos descartados más recientes
+    deps: [docker-compose:up]
+    cmd: >-
+      docker compose exec -T postgres psql -U devuser -d @DB@ -c
+      "SELECT registrado_en, consumidor, tipo_evento, intentos, motivo, detalle FROM descartados ORDER BY registrado_en DESC LIMIT 20"
+"#;
 
 /// The `worker/` crate of a fresh `events` project: the member, its runtime dependencies, the
-/// files, `make worker` / `make eventos/descartados` and `WORKER_PORT` — and on the `kafka`
+/// files, `task worker` / `task eventos:descartados` and `WORKER_PORT` — and on the `kafka`
 /// transport `puerto-kafka`, Redpanda in `docker-compose.yml` and `KAFKA_BROKERS`.
 pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
@@ -570,15 +568,11 @@ pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error
     )?;
     crate::generators::crates::sync_workspace_dependencies(base)?;
 
-    let makefile = base.join("Makefile");
-    if makefile.exists() {
-        let mut src = fs::read_to_string(&makefile)?;
-        if !src.contains("eventos/descartados") {
-            let db_name = config.project.name.replace('-', "_");
-            src.push_str(&makefile_targets(&db_name));
-            fs::write(&makefile, src)?;
-        }
-    }
+    crate::generators::project::add_tasks(
+        base,
+        "worker",
+        &WORKER_TASKS.replace("@DB@", &config.project.name.replace('-', "_")),
+    )?;
 
     for file in [".env", ".env.example"] {
         let path = base.join(file);
@@ -596,6 +590,11 @@ pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error
     }
     if kafka {
         add_redpanda_to_compose(base, &config.project.name)?;
+        crate::generators::project::add_devenv_packages(
+            base,
+            "--eventos kafka: librdkafka se compila con cmake y las cabeceras de curl",
+            &["cmake", "curl", "pkg-config"],
+        )?;
     }
     Ok(())
 }
@@ -772,7 +771,7 @@ pub fn run_generate_consumer_with(
          un evento dos veces."
     );
     println!(
-        "  presentacion/worker/src/generado/registro.rs regenerado. Arráncalo con `make worker`."
+        "  presentacion/worker/src/generado/registro.rs regenerado. Arráncalo con `task worker`."
     );
     Ok(())
 }

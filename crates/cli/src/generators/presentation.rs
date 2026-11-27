@@ -291,7 +291,7 @@ pub fn run_generate_presentation(
         regenerate_bootstrap(base)?;
         println!("✓ bootstrap.rs regenerado");
         println!();
-        println!("  Todas las capas cableadas. Arranca con `make run`.");
+        println!("  Todas las capas cableadas. Arranca con `task run`.");
         return Ok(());
     }
 

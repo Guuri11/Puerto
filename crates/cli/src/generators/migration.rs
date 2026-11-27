@@ -26,7 +26,7 @@ pub fn run_migration(
     let version = next_version(&migrations_dir, utc_timestamp_now())?;
     let path = migrations_dir.join(format!("{version}_{normalised}.sql"));
     let header = format!(
-        "-- Migración de Puerto: {normalised}\n-- Ejecuta `make sqlx/prepare` después de editar este fichero.\n\n"
+        "-- Migración de Puerto: {normalised}\n-- Ejecuta `task sqlx:prepare` después de editar este fichero.\n\n"
     );
     let body = content.unwrap_or("-- Escribe aquí la migración\n");
     fs::write(&path, format!("{header}{body}"))?;
@@ -35,9 +35,9 @@ pub fn run_migration(
     // The project builds with SQLX_OFFLINE=true: until the query cache knows the new schema, the
     // queries that use it do not compile.
     if content.is_some() {
-        println!("  Esquema ya escrito; ejecuta: make sqlx/migrate && make sqlx/prepare");
+        println!("  Esquema ya escrito; ejecuta: task sqlx:migrate && task sqlx:prepare");
     } else {
-        println!("  Edita el fichero y ejecuta: make sqlx/migrate && make sqlx/prepare");
+        println!("  Edita el fichero y ejecuta: task sqlx:migrate && task sqlx:prepare");
     }
 
     Ok(())
@@ -66,7 +66,7 @@ pub fn run_create_table_migration(
     println!("• migraciones/{existing} ya crea la tabla: no hay migración nueva.");
     println!("  Si cambiaron los campos: sin aplicar todavía → edita ese fichero;");
     println!("  ya aplicada → `puerto generar migracion <nombre>` con el ALTER TABLE.");
-    println!("  Después: make sqlx/migrate && make sqlx/prepare");
+    println!("  Después: task sqlx:migrate && task sqlx:prepare");
     Ok(())
 }
 

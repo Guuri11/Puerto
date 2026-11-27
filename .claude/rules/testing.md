@@ -178,9 +178,9 @@ make test/mutation  # Lento — cargo-mutants sobre la lógica pura de Puerto (v
 En un proyecto generado, por capa (un glob de paquetes cada uno):
 
 ```bash
-make test/dominio          # dominio_*
-make test/aplicacion       # aplicacion_*
-make test/infraestructura  # infra_* (con --db, arranca la base de datos)
+task test:dominio          # dominio_*
+task test:aplicacion       # aplicacion_*
+task test:infraestructura  # infra_* (con --db, arranca la base de datos)
 ```
 
 Un solo test con su salida:

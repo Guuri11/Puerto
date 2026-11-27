@@ -4650,3 +4650,56 @@ escrita a mano en `modelo.rs` y una línea en `repositorio.rs`, `generar campo` 
 ficheros de la entidad iguales que un `scaffold` con el campo; un conflicto deja marcas y falla.
 Compile matrix (y `make test/db` para `--db`): `scaffold`, una regla a mano y `generar campo` con un
 campo obligatorio y uno `opt:`.
+
+## Fase 34 — Las herramientas con devenv y las tareas con Taskfile
+
+**Estado:** hecha (2026-11-27). Decidido con Sergio el 2026-11-27: los proyectos generados
+siguen lo que ya hace `~/digitalia-dev` — devenv da las herramientas y Taskfile las tareas. El
+`Makefile` desaparece; los servicios (Postgres, Mailpit, Keycloak, Redpanda) siguen en
+`docker-compose.yml`. El repositorio de Puerto no cambia (su `Makefile` se queda).
+
+### 34.1 — `Taskfile.yml` en vez del `Makefile` (ADR-0031) ✅
+
+- La plantilla lleva `Taskfile.yml` (`version: "3"`, `dotenv: [".env"]`) y no `Makefile`; `task`
+  sin argumentos lista las tareas (`task --list`). Cada target pasa a una tarea con el mismo nombre
+  y `:` en vez de `/` (`test/dominio` → `test:dominio`, `web/sync` → `web:sync`,
+  `docker-compose/up` → `docker-compose:up`, `generar/caso-de-uso` → `generar:caso-de-uso`), su
+  texto de ayuda en `desc`. `setup` desaparece (las herramientas son de devenv, 34.2).
+- Los parámetros: `task generar:entidad NOMBRE=Producto`, `task generar:caso-de-uso ENTIDAD=…
+  ACCION=…`, `task generar:migracion NOMBRE=…` y `task auth:conceder EMAIL=… ROL=…` con
+  `requires: vars`; `task auth:token -- user@<proyecto>.localhost` (`CLI_ARGS`, por defecto el admin:
+  un `EMAIL` de la shell no se toma por uno; `silent`, así que `$(task auth:token)` es solo el
+  token). `db:reiniciar` pregunta con `prompt:` y `task --yes db:reiniciar` no pregunta (sustituye a
+  `CONFIRM=DESTRUIR`); sin terminal y sin `--yes`, no hace nada.
+- Las tareas de `web/` las llevan los proyectos con web; `--sin-web` las quita, con las líneas de
+  `test` y `lint` que las llaman (los mismos marcadores que el `AGENTS.md`). sin `web/node_modules`, las
+  `web:*` se niegan y dicen `task web:install`.
+- Los generadores añaden sus tareas al final de `tasks:` donde antes añadían targets: `--db`
+  (`docker-compose:*`, `db:*`, `sqlx:*`, `generar:migracion`), el primer correo (`correo:ui`, y
+  `docker-compose:*` si faltan), auth (`auth:ui`, `auth:token` / `auth:conceder`), el worker
+  (`worker`, `eventos:descartados`). Donde un target ganaba un requisito (`run`,
+  `test:infraestructura` → `docker-compose:up`), la tarea gana `deps: [docker-compose:up]`, una
+  sola vez aunque lo pidan `--db` y auth.
+- Todo lo que dice `make <target>` en lo generado y en los crates del runtime (los `AGENTS.md`, las
+  pistas de arranque, los mensajes de la CLI, `sembrar.sh`, los comentarios de las plantillas) pasa
+  a `task <tarea>`.
+
+Escenarios: el Taskfile de cada combinación (`--db`, `--eventos db|kafka`, `--auth oidc|local`, un
+correo, `--sin-web`) lo lee `task --list-all` sin error y tiene cada tarea una vez; `--sin-web` no
+deja tareas `web:*`; `run` con `--db` y auth tiene un solo `deps`; `task --yes db:reiniciar` corre
+sin preguntar y sin terminal ni `--yes` no corre; `task auth:token` sin argumentos pide el token del
+admin; ningún fichero generado dice `make `. `make test/auth` pide el token con `task auth:token`.
+
+### 34.2 — devenv: la toolchain del proyecto (ADR-0031) ✅
+
+- La plantilla lleva `devenv.nix`, `devenv.yaml` (el input `rust-overlay`) y `.envrc`
+  (`use devenv`, para direnv), y un `.gitignore` raíz con `/target`, `.devenv*` y `.direnv/`.
+  `devenv.nix`: `languages.rust.toolchainFile = ./rust-toolchain.toml` (la versión fijada, ADR-0009,
+  en un solo sitio) y `packages` con `go-task`, `cargo-nextest`, `cargo-audit` y, con web, `bun`.
+- Los generadores añaden lo que piden: `--db` → `sqlx-cli`; `--eventos kafka` → `cmake`, `curl` y
+  `pkg-config` (librdkafka); `--sin-web` quita `bun`.
+- El `AGENTS.md` raíz dice cómo se entra (`devenv shell`, o `direnv allow`) y que `task` lista las
+  tareas.
+
+Escenarios: `devenv.nix` con y sin web, con `--db` y con kafka; cada paquete una vez; el
+`.gitignore` raíz con `.devenv*` (y `.env` con `--db`).

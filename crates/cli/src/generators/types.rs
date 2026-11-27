@@ -332,7 +332,7 @@ pub fn type_import(field: &Field) -> Option<&'static str> {
 /// Test Props/Params literals and Object Mother defaults write `Utc::now()`, `Uuid::new_v4()` or
 /// `HashMap::new()`, never the type itself, so a `DateTime<Utc>` field needs `chrono::Utc` only —
 /// importing `chrono::{DateTime, Utc}` there was an `unused_imports` warning (an error under the
-/// generated project's `make lint`). `Option<…>` / `Vec<…>` literals are `None` / `vec![]`, and
+/// generated project's `task lint`). `Option<…>` / `Vec<…>` literals are `None` / `vec![]`, and
 /// enum VOs a variant path: none needs a primitive import.
 pub fn literal_import(field: &Field) -> Option<&'static str> {
     // A reference's literal is its id type's (`CustomerId::generate()`): see [`reference_import`].

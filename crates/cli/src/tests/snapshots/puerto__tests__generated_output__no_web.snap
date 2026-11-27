@@ -156,7 +156,7 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
   `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
   obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
-  `make sqlx/migrate && make sqlx/prepare`. No añade un campo único (`!`) ni, con `db`, una
+  `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
   referencia obligatoria: las filas que ya existen no tendrían valor válido.
 - **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
   generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
@@ -168,7 +168,7 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
   ha aplicado: `puerto generar migracion <nombre>` con el `ALTER TABLE`, y después
-  `make sqlx/migrate && make sqlx/prepare`.
+  `task sqlx:migrate && task sqlx:prepare`.
 
 ## Trabajar con Puerto
 
@@ -214,28 +214,35 @@ caso de uso una dependencia más (un campo en su `Impl` y la línea que lo const
 ## Datos de ejemplo
 
 `scripts/sembrar.sh` es tuyo: escribe ahí, con sus helpers (`peticion`, `crear` y, con auth,
-`sesion`), las filas con las que quieres probar la app, y siémbralas con `make sembrar` con la API
+`sesion`), las filas con las que quieres probar la app, y siémbralas con `task sembrar` con la API
 en marcha.
+
+## Entorno
+
+Las herramientas (la toolchain de `rust-toolchain.toml`, `task` y lo que usan sus tareas) las da
+devenv, en `devenv.nix`: `devenv shell`, o `direnv allow` una vez y se cargan al entrar en el
+directorio. Las tareas están en `Taskfile.yml`: `task` las lista. Los servicios (la base de datos,
+el correo, el proveedor de auth) corren en `docker-compose.yml`.
 
 ## Comprueba antes de terminar
 
 ```bash
 puerto validar   # el manifiesto y el código están de acuerdo
-make test        # tests unitarios y de integración
-make lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
-make format      # comprobación de rustfmt; `make format/fix` lo aplica
+task test        # tests unitarios y de integración
+task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
+task format      # comprobación de rustfmt; `task format:fix` lo aplica
 ```
 
-- **En un proyecto `--db`:** `make docker-compose/up` antes de `make test` (los `#[sqlx::test]`
-  necesitan Postgres), y `make sqlx/prepare` tras cambiar una consulta o una migración; haz commit
+- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
+  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.
 
 `rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
-toolchain fijada es lo que hace que `make lint` dé la misma respuesta en todas las máquinas.
+toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
 
 ## Cómo se trabaja aquí
 
-**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `make test` y `make lint`
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
 en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
 nada comprobable no se cumple; un commit por pieza se ve en `git log`.
 
@@ -256,6 +263,92 @@ Un cambio que toca los dos niveles es de Nivel 1.
 **Deja las decisiones por escrito.** Cuando una decisión de diseño se apoya en un contexto que no
 está en el código, regístralo (una ADR en `docs/adr/` o un cambio en estos ficheros) para que la
 siguiente sesión herede el motivo en vez de volver a deducirlo o de deshacerlo.
+
+=== Taskfile.yml ===
+# Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
+# devenv (devenv.nix): entra con `devenv shell`, o con `direnv allow` una vez.
+version: "3"
+
+tasks:
+  default:
+    desc: Lista las tareas
+    silent: true
+    cmd: "{{.TASK_EXE}} --list"
+
+  run:
+    desc: "Arranca el servidor de la API en el SERVICE_PORT de .env (en memoria: los datos se pierden al reiniciar)"
+    cmd: cargo run -p api
+
+  sembrar:
+    desc: Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
+    dotenv: [".env"]
+    cmd: scripts/sembrar.sh
+
+  test:
+    desc: Ejecuta todos los tests
+    cmds:
+      - cargo nextest run --workspace
+
+  test:dominio:
+    desc: Ejecuta los tests de cada crate de dominio (dominio_*)
+    cmd: cargo nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
+
+  test:aplicacion:
+    desc: Ejecuta los tests de cada crate de aplicación (aplicacion_*)
+    cmd: cargo nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
+
+  test:infraestructura:
+    desc: Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
+    cmd: cargo nextest run --workspace -E 'package(infra_*)' --no-tests=warn
+
+  lint:
+    desc: Clippy con -D warnings
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+
+  format:
+    desc: Comprueba el formato del código
+    cmd: cargo fmt --all -- --check
+
+  format:fix:
+    desc: Corrige el formato del código
+    cmd: cargo fmt --all
+
+  check:
+    desc: Comprobación rápida de compilación (sin binario)
+    cmd: cargo check --workspace
+
+  clean:
+    desc: Borra lo compilado
+    cmd: cargo clean
+
+  clean:incremental:
+    desc: Borra las cachés incrementales (crecen deprisa con un crate por contexto)
+    cmd: rm -rf target/debug/incremental target/release/incremental
+
+  audit:
+    desc: Audita la seguridad de las dependencias
+    cmd: cargo audit
+
+  audit:fix:
+    desc: Muestra los arreglos de seguridad sin aplicarlos (dry-run)
+    cmd: cargo audit fix --dry-run
+
+  generar:entidad:
+    desc: Genera una entidad DDD nueva — task generar:entidad NOMBRE=Producto
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar scaffold {{.NOMBRE}}
+
+  generar:caso-de-uso:
+    desc: Añade un caso de uso a una entidad — task generar:caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
+    requires:
+      vars: [ENTIDAD, ACCION]
+    cmd: puerto generar caso-de-uso {{.ENTIDAD}} {{.ACCION}}
+
+  generar:bootstrap:
+    desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
+    cmd: puerto generar bootstrap
 
 === contextos/saludo/aplicacion/src/obtener_saludo.rs ===
 use std::sync::Arc;
@@ -482,6 +575,28 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
     }
+}
+
+=== devenv.nix ===
+# Las herramientas del proyecto: `devenv shell` las pone en el PATH (o direnv, al entrar en el
+# directorio, tras un `direnv allow`). Las tareas que las usan están en Taskfile.yml: `task` las
+# lista. Las bases de datos y los demás servicios siguen en docker-compose.yml.
+{ pkgs, lib, ... }:
+
+{
+  # La toolchain de rust-toolchain.toml, con sus componentes: la versión se fija en un solo sitio.
+  languages.rust = {
+    enable = true;
+    toolchainFile = ./rust-toolchain.toml;
+  };
+
+  packages = with pkgs; [
+    go-task
+    cargo-nextest
+    cargo-audit
+  ] ++ lib.optionals stdenv.isDarwin [
+    libiconv # el enlazado de Rust en macOS
+  ];
 }
 
 === presentacion/api/src/generado/bootstrap.rs ===

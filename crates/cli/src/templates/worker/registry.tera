@@ -18,7 +18,7 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
         .map_err(|_| "DATABASE_URL no está definida — defínela en .env (.env.example trae una)".to_string())?;
     let pool = puerto_sqlx::crear_pool_postgres(&database_url)
         .await
-        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `make docker-compose/up`"))?;
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;

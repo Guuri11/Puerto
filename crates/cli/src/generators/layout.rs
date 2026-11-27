@@ -7,6 +7,10 @@
 
 // ── workspace ─────────────────────────────────────────────────────────────────────────────────
 pub const WORKSPACE_MANIFEST: &str = "Cargo.toml";
+/// The project's tasks (Fase 34): generators append theirs at the end of its `tasks:`.
+pub const TASKFILE: &str = "Taskfile.yml";
+/// The project's tools (Fase 34.2): generators add the packages their tasks use.
+pub const DEVENV_NIX: &str = "devenv.nix";
 pub const CONTEXTS_DIR: &str = "contextos";
 
 // ── nucleo: the shared value objects ──────────────────────────────────────────────────────────

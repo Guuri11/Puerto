@@ -5,7 +5,7 @@ expression: generated_output(& WEB_BLOCKS)
 === .env ===
 
 # Auth — el proveedor OpenID Connect (ADR-0021). Keycloak (docker-compose.yml) en
-# desarrollo: `make auth/ui`; inicia sesión como admin@snapshot.localhost / admin-dev-only.
+# desarrollo: `task auth:ui`; inicia sesión como admin@snapshot.localhost / admin-dev-only.
 # Auth0: AUTH_ISSUER=https://<tenant>.auth0.com/, AUTH_AUDIENCE=<el identificador de la API>,
 # AUTH_ROLES_CLAIM=<el claim que añade una Action, p. ej. https://example.com/roles>
 AUTH_ISSUER=http://localhost:8180/realms/snapshot
@@ -15,7 +15,7 @@ AUTH_ROLES_CLAIM=realm_access.roles
 === .env.example ===
 
 # Auth — el proveedor OpenID Connect (ADR-0021). Keycloak (docker-compose.yml) en
-# desarrollo: `make auth/ui`; inicia sesión como admin@snapshot.localhost / admin-dev-only.
+# desarrollo: `task auth:ui`; inicia sesión como admin@snapshot.localhost / admin-dev-only.
 # Auth0: AUTH_ISSUER=https://<tenant>.auth0.com/, AUTH_AUDIENCE=<el identificador de la API>,
 # AUTH_ROLES_CLAIM=<el claim que añade una Action, p. ej. https://example.com/roles>
 AUTH_ISSUER=http://localhost:8180/realms/snapshot
@@ -169,7 +169,7 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 | **Se escriben una vez**: tuyos desde el principio | `presentacion/api/src/app.rs` (tus middleware y rutas), la impl de un `generar caso-de-uso`, los ficheros de una transición (su método, su caso de uso, su ruta, su botón), los consumidores, los correos y sus plantillas, las migraciones, los ficheros de auth | editándolos |
 
 Con `web/`: `web/src/generado/*`, `web/src/api/esquema.d.ts` y `docs/api/openapi.json` también se
-reescriben (`generar bootstrap`, `make web/sync`); las pantallas de una entidad son ficheros suyos
+reescriben (`generar bootstrap`, `task web:sync`); las pantallas de una entidad son ficheros suyos
 como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle, en
 `web/AGENTS.md`.
 
@@ -183,7 +183,7 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
   `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
   obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
-  `make sqlx/migrate && make sqlx/prepare`. No añade un campo único (`!`) ni, con `db`, una
+  `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
   referencia obligatoria: las filas que ya existen no tendrían valor válido.
 - **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
   generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
@@ -195,7 +195,7 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
   ha aplicado: `puerto generar migracion <nombre>` con el `ALTER TABLE`, y después
-  `make sqlx/migrate && make sqlx/prepare`.
+  `task sqlx:migrate && task sqlx:prepare`.
 
 ## Trabajar con Puerto
 
@@ -228,13 +228,13 @@ caso de uso una dependencia más (un campo en su `Impl` y la línea que lo const
 
 Una app React + daisyUI sobre Bun que habla con la API bajo `/api`. Es solo presentación: los
 contenedores llaman a la API con su cliente tipado y las vistas pintan lo que reciben; las reglas
-viven en el backend. `make web/lint` comprueba que una vista no llama a la API. Sus reglas
+viven en el backend. `task web:lint` comprueba que una vista no llama a la API. Sus reglas
 (carpetas, ficheros generados, tests) están en `web/AGENTS.md`.
 
 La spec OpenAPI es el contrato entre las dos mitades: `docs/api/openapi.json`, exportada por un test
 de `generado/bootstrap.rs`. **Después de un scaffold y después de tocar una ruta o un DTO, ejecuta
-`make web/sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
-`web/`) y haz commit de las dos cosas. Hasta entonces `make test` falla: ese fallo es la
+`task web:sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
+`web/`) y haz commit de las dos cosas. Hasta entonces `task test` falla: ese fallo es la
 comprobación de desfase. `puerto generar scaffold` también escribe las pantallas de una entidad
 CRUD; `puerto generar web <Nombre>` las escribe solas.
 
@@ -250,7 +250,7 @@ https://puerto-rs.vercel.app/bloques.
 
 La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
 petición protegida contra el proveedor de `AUTH_ISSUER`: Keycloak en desarrollo
-(`make docker-compose/up`, `make auth/ui`), Auth0 o cualquier proveedor OpenID Connect en
+(`task docker-compose:up`, `task auth:ui`), Auth0 o cualquier proveedor OpenID Connect en
 producción.
 
 - Un handler que recibe `auth: BearerAuth` está protegido: sin token o con uno malo se responde
@@ -265,8 +265,8 @@ producción.
   tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
   también lo añade.
 - **Los roles salen solo del token** (`AUTH_ROLES_CLAIM`); la columna `usuarios.roles` no se lee.
-- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(make -s auth/token)" …`;
-  `admin@…` tiene `admin`, y `make -s auth/token EMAIL=user@…` ningún rol. Lo pide al cliente
+- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(task auth:token)" …`;
+  `admin@…` tiene `admin`, y `task auth:token -- user@…` ningún rol. Lo pide al cliente
   `dev-cli` del realm de desarrollo (password grant): no crees nunca un cliente así en un proveedor
   real.
 - Cada quien llama es un `Usuario` (`contextos/usuario/dominio/`), que crea en su primera petición
@@ -291,7 +291,7 @@ producción.
 - `/auth/callback` va en `main.tsx`, dentro de `MarcoAcceso` (sin el menú de la app); `/perfil`
   (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de usuario.
 - El token se queda en memoria y `oidc-client-ts` se queda en `auth/pasarela-oidc.ts`
-  (`make web/lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
+  (`task web:lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
   proveedor. `web/.env` guarda `VITE_AUTH_*`.
 - Los tests de pantalla inician sesión con alguien que tiene todos los roles
   (`renderizarPantalla`); pasa `{ usuario }` para otro (`MadreUsuarioActual`), o
@@ -314,31 +314,38 @@ producción.
 ## Datos de ejemplo
 
 `scripts/sembrar.sh` es tuyo: escribe ahí, con sus helpers (`peticion`, `crear` y, con auth,
-`sesion`), las filas con las que quieres probar la app, y siémbralas con `make sembrar` con la API
+`sesion`), las filas con las que quieres probar la app, y siémbralas con `task sembrar` con la API
 en marcha.
+
+## Entorno
+
+Las herramientas (la toolchain de `rust-toolchain.toml`, `task` y lo que usan sus tareas) las da
+devenv, en `devenv.nix`: `devenv shell`, o `direnv allow` una vez y se cargan al entrar en el
+directorio. Las tareas están en `Taskfile.yml`: `task` las lista. Los servicios (la base de datos,
+el correo, el proveedor de auth) corren en `docker-compose.yml`.
 
 ## Comprueba antes de terminar
 
 ```bash
 puerto validar   # el manifiesto y el código están de acuerdo
-make test        # tests unitarios y de integración
-make lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
-make format      # comprobación de rustfmt; `make format/fix` lo aplica
+task test        # tests unitarios y de integración
+task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
+task format      # comprobación de rustfmt; `task format:fix` lo aplica
 ```
 
-- **Con `web/`:** `make web/sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
-  que escribió; hasta entonces `make test` falla por el desfase. `make test` y `make lint` también
+- **Con `web/`:** `task web:sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
+  que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
   pasan las comprobaciones del frontend.
-- **En un proyecto `--db`:** `make docker-compose/up` antes de `make test` (los `#[sqlx::test]`
-  necesitan Postgres), y `make sqlx/prepare` tras cambiar una consulta o una migración; haz commit
+- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
+  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.
 
 `rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
-toolchain fijada es lo que hace que `make lint` dé la misma respuesta en todas las máquinas.
+toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
 
 ## Cómo se trabaja aquí
 
-**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `make test` y `make lint`
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
 en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
 nada comprobable no se cumple; un commit por pieza se ve en `git log`.
 
@@ -404,175 +411,158 @@ aplicacion_pedido = { path = "contextos/pedido/aplicacion" }
 infra_pedido = { path = "contextos/pedido/infraestructura" }
 rest_pedido = { path = "contextos/pedido/rest" }
 
-=== Makefile ===
-.PHONY: help setup run sembrar \
-        test test/dominio test/aplicacion test/infraestructura \
-        lint format format/fix check clean clean/incremental \
-        audit audit/fix \
-        generar/entidad generar/caso-de-uso generar/bootstrap \
-        web/install web/require-install web/dev web/test web/lint web/sync
+=== Taskfile.yml ===
+# Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
+# devenv (devenv.nix): entra con `devenv shell`, o con `direnv allow` una vez.
+version: "3"
 
-CARGO := cargo
-BUN   := bun
+tasks:
+  default:
+    desc: Lista las tareas
+    silent: true
+    cmd: "{{.TASK_EXE}} --list"
 
-# El byte de escape en sí, no `\033`: `echo` no interpreta escapes donde `sh` es bash.
-GREEN  := $(shell printf '\033[1;32m')
-YELLOW := $(shell printf '\033[1;33m')
-CYAN   := $(shell printf '\033[1;36m')
-RED    := $(shell printf '\033[1;31m')
-NC     := $(shell printf '\033[0m')
+  run:
+    deps: [docker-compose:up]
+    desc: "Arranca el servidor de la API en el SERVICE_PORT de .env (en memoria: los datos se pierden al reiniciar)"
+    cmd: cargo run -p api
 
-help: ## Muestra los comandos disponibles
-	@echo ""
-	@echo "${CYAN}Comandos disponibles:${NC}"
-	@echo ""
-	@grep -E '^[a-zA-Z/_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  ${YELLOW}%-32s${NC} %s\n", $$1, $$2}'
-	@echo ""
+  sembrar:
+    desc: Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
+    dotenv: [".env"]
+    cmd: scripts/sembrar.sh
 
-setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
-	@echo "${CYAN}Preparando el entorno de desarrollo...${NC}"
-	$(CARGO) install cargo-nextest --locked
-	$(CARGO) install cargo-audit --locked
+  test:
+    desc: Ejecuta todos los tests
+    cmds:
+      - cargo nextest run --workspace
+      - task: web:test
 
-run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
-	@echo "${GREEN}Arrancando el servidor de la API (en memoria: los datos se pierden al reiniciar)...${NC}"
-	$(CARGO) run -p api
+  test:dominio:
+    desc: Ejecuta los tests de cada crate de dominio (dominio_*)
+    cmd: cargo nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
 
-sembrar: ## Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
-	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; scripts/sembrar.sh
+  test:aplicacion:
+    desc: Ejecuta los tests de cada crate de aplicación (aplicacion_*)
+    cmd: cargo nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
 
-test: ## Ejecuta todos los tests
-	@echo "${YELLOW}Ejecutando todos los tests...${NC}"
-	$(CARGO) nextest run --workspace
-	@if [ -d web ]; then $(MAKE) web/test; fi
+  test:infraestructura:
+    desc: Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
+    cmd: cargo nextest run --workspace -E 'package(infra_*)' --no-tests=warn
 
-test/dominio: ## Ejecuta los tests de cada crate de dominio (dominio_*)
-	@echo "${YELLOW}Ejecutando los tests de dominio...${NC}"
-	$(CARGO) nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
+  lint:
+    desc: Clippy con -D warnings
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - task: web:lint
 
-test/aplicacion: ## Ejecuta los tests de cada crate de aplicación (aplicacion_*)
-	@echo "${YELLOW}Ejecutando los tests de aplicación...${NC}"
-	$(CARGO) nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
+  format:
+    desc: Comprueba el formato del código
+    cmd: cargo fmt --all -- --check
 
-test/infraestructura: ## Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
-	@echo "${YELLOW}Ejecutando los tests de infraestructura...${NC}"
-	$(CARGO) nextest run --workspace -E 'package(infra_*)' --no-tests=warn
+  format:fix:
+    desc: Corrige el formato del código
+    cmd: cargo fmt --all
 
-lint: ## Clippy con -D warnings
-	@echo "${CYAN}Pasando el lint...${NC}"
-	$(CARGO) clippy --workspace --all-targets -- -D warnings
-	@if [ -d web ]; then $(MAKE) web/lint; fi
+  check:
+    desc: Comprobación rápida de compilación (sin binario)
+    cmd: cargo check --workspace
 
-format: ## Comprueba el formato del código
-	@echo "${CYAN}Comprobando el formato...${NC}"
-	$(CARGO) fmt --all -- --check
+  clean:
+    desc: Borra lo compilado
+    cmd: cargo clean
 
-format/fix: ## Corrige el formato del código
-	@echo "${CYAN}Corrigiendo el formato...${NC}"
-	$(CARGO) fmt --all
+  clean:incremental:
+    desc: Borra las cachés incrementales (crecen deprisa con un crate por contexto)
+    cmd: rm -rf target/debug/incremental target/release/incremental
 
-check: ## Comprobación rápida de compilación (sin binario)
-	@echo "${CYAN}Comprobando el código...${NC}"
-	$(CARGO) check --workspace
+  audit:
+    desc: Audita la seguridad de las dependencias
+    cmd: cargo audit
 
-clean: ## Borra lo compilado
-	@echo "${RED}Borrando lo compilado...${NC}"
-	$(CARGO) clean
+  audit:fix:
+    desc: Muestra los arreglos de seguridad sin aplicarlos (dry-run)
+    cmd: cargo audit fix --dry-run
 
-clean/incremental: ## Borra las cachés incrementales (crecen deprisa con un crate por contexto)
-	@echo "${RED}Borrando las cachés incrementales...${NC}"
-	rm -rf target/debug/incremental target/release/incremental
+  generar:entidad:
+    desc: Genera una entidad DDD nueva — task generar:entidad NOMBRE=Producto
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar scaffold {{.NOMBRE}}
 
-audit: ## Audita la seguridad de las dependencias
-	@echo "${CYAN}Auditando la seguridad...${NC}"
-	$(CARGO) audit
+  generar:caso-de-uso:
+    desc: Añade un caso de uso a una entidad — task generar:caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
+    requires:
+      vars: [ENTIDAD, ACCION]
+    cmd: puerto generar caso-de-uso {{.ENTIDAD}} {{.ACCION}}
 
-audit/fix: ## Muestra los arreglos de seguridad sin aplicarlos (dry-run)
-	@echo "${CYAN}Arreglos de seguridad (dry-run)...${NC}"
-	$(CARGO) audit fix --dry-run
+  generar:bootstrap:
+    desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
+    cmd: puerto generar bootstrap
 
-generar/entidad: ## Genera una entidad DDD nueva — make generar/entidad NOMBRE=Producto
-	@if [ -z "$$NOMBRE" ]; then \
-		echo "${RED}Error: falta el nombre de la entidad — make generar/entidad NOMBRE=Producto${NC}"; \
-		exit 1; \
-	fi
-	@echo "${GREEN}Generando la entidad '$$NOMBRE'...${NC}"
-	puerto generar scaffold $$NOMBRE
+  web:install:
+    desc: Instala las dependencias del frontend
+    cmd: cd web && bun install
 
-generar/caso-de-uso: ## Añade un caso de uso a una entidad — make generar/caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
-	@if [ -z "$$ENTIDAD" ] || [ -z "$$ACCION" ]; then \
-		echo "${RED}Error: faltan la entidad y la acción — make generar/caso-de-uso ENTIDAD=Producto ACCION=publicar_producto${NC}"; \
-		exit 1; \
-	fi
-	@echo "${GREEN}Añadiendo el caso de uso '$$ACCION' a '$$ENTIDAD'...${NC}"
-	puerto generar caso-de-uso $$ENTIDAD $$ACCION
+  web:dev:
+    desc: Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun run dev
 
-generar/bootstrap: ## Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
-	@echo "${GREEN}Regenerando bootstrap.rs...${NC}"
-	puerto generar bootstrap
+  web:test:
+    desc: Ejecuta los tests del frontend
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun test
 
-web/install: ## Instala las dependencias del frontend (necesita Bun)
-	@echo "${CYAN}Instalando las dependencias del frontend...${NC}"
-	cd web && $(BUN) install
+  web:lint:
+    desc: Comprueba tipos, lint y la regla de dependencias del frontend
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun run typecheck && bun run lint && bun run lint:arch
 
-# Fuera de `make help`: el requisito de cada target que usa las herramientas del frontend.
-web/require-install:
-	@if [ ! -d web/node_modules ]; then \
-		echo "${RED}Falta web/node_modules — ejecuta: make web/install${NC}"; \
-		exit 1; \
-	fi
+  web:sync:
+    desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmds:
+      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - cd web && bun run openapi:types
+      # Biome, sin arreglos de lint
+      - cd web && bun run format
 
-web/dev: web/require-install ## Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
-	@echo "${GREEN}Arrancando el servidor de desarrollo del frontend...${NC}"
-	cd web && $(BUN) run dev
+  docker-compose:up:
+    desc: Arranca todos los contenedores (y espera a que estén sanos)
+    cmd: docker compose up -d --wait
 
-web/test: web/require-install ## Ejecuta los tests del frontend
-	@echo "${YELLOW}Ejecutando los tests del frontend...${NC}"
-	cd web && $(BUN) test
+  docker-compose:down:
+    desc: Para todos los contenedores
+    cmd: docker compose down
 
-web/lint: web/require-install ## Comprueba tipos, lint y la regla de dependencias del frontend
-	@echo "${CYAN}Pasando el lint del frontend...${NC}"
-	cd web && $(BUN) run typecheck && $(BUN) run lint && $(BUN) run lint:arch
+  auth:ui:
+    desc: "La consola de Keycloak: usuarios, roles, sesiones"
+    deps: [docker-compose:up]
+    silent: true
+    cmds:
+      - 'echo "Keycloak: http://localhost:8180/admin/master/console/#/snapshot (admin / admin)"'
+      - 'echo "Inicia sesión en la app como admin@snapshot.localhost / admin-dev-only (rol admin)"'
 
-web/sync: web/require-install ## Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend
-	@echo "${CYAN}Exportando docs/api/openapi.json...${NC}"
-	UPDATE_OPENAPI=1 $(CARGO) test -p api openapi
-	@echo "${CYAN}Generando web/src/api/esquema.d.ts...${NC}"
-	cd web && $(BUN) run openapi:types
-	@echo "${CYAN}Formateando web/ (Biome, sin arreglos de lint)...${NC}"
-	cd web && $(BUN) run format
-
-.PHONY: docker-compose/up docker-compose/down
-
-DOCKER_COMPOSE := docker compose
-
-docker-compose/up: ## Arranca los contenedores
-	@echo "${CYAN}Arrancando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) up -d --wait
-
-docker-compose/down: ## Para los contenedores
-	@echo "${CYAN}Parando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) down
-
-# El `run` de la plantilla conserva su receta; aquí gana el proveedor que descubre `bootstrap.rs`.
-run: docker-compose/up
-
-.PHONY: auth/ui auth/token
-
-auth/ui: docker-compose/up ## La consola de Keycloak: usuarios, roles, sesiones
-	@echo "${GREEN}Keycloak: http://localhost:8180/admin/master/console/#/snapshot (admin / admin)${NC}"
-	@echo "${GREEN}Inicia sesión en la app como admin@snapshot.localhost / admin-dev-only (rol admin)${NC}"
-
-# El cliente `dev-cli` del realm de desarrollo (password grant): curl -H "Authorization: Bearer
-# $(make -s auth/token)" … Un EMAIL del entorno de la shell no se toma por uno.
-AUTH_ISSUER ?= $(shell sed -n 's/^AUTH_ISSUER=//p' .env 2>/dev/null)
-TOKEN_EMAIL = $(if $(filter command line,$(origin EMAIL)),$(EMAIL),admin@snapshot.localhost)
-
-auth/token: ## Un token de acceso de desarrollo: make -s auth/token [EMAIL=user@snapshot.localhost]
-	@curl -sf "$(AUTH_ISSUER)/protocol/openid-connect/token" -d grant_type=password -d client_id=dev-cli \
-		--data-urlencode "username=$(TOKEN_EMAIL)" --data-urlencode "password=admin-dev-only" \
-		| sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' | grep . \
-		|| { echo "${RED}sin token para $(TOKEN_EMAIL) de $(AUTH_ISSUER): ¿está arrancado Keycloak? make docker-compose/up${NC}" >&2; exit 1; }
+  auth:token:
+    desc: "Un token de acceso de desarrollo: task auth:token [-- user@snapshot.localhost]"
+    dotenv: [".env"]
+    silent: true
+    vars:
+      CUENTA: '{{.CLI_ARGS | default "admin@snapshot.localhost"}}'
+    cmd: >-
+      curl -sf "$AUTH_ISSUER/protocol/openid-connect/token" -d grant_type=password -d client_id=dev-cli
+      --data-urlencode "username={{.CUENTA}}" --data-urlencode "password=admin-dev-only"
+      | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' | grep .
+      || { echo "sin token para {{.CUENTA}} de $AUTH_ISSUER: ¿está arrancado Keycloak? task docker-compose:up" >&2; exit 1; }
 
 === contextos/pedido/aplicacion/Cargo.toml ===
 [package]
@@ -8253,13 +8243,36 @@ mod tests {
     }
 }
 
+=== devenv.nix ===
+# Las herramientas del proyecto: `devenv shell` las pone en el PATH (o direnv, al entrar en el
+# directorio, tras un `direnv allow`). Las tareas que las usan están en Taskfile.yml: `task` las
+# lista. Las bases de datos y los demás servicios siguen en docker-compose.yml.
+{ pkgs, lib, ... }:
+
+{
+  # La toolchain de rust-toolchain.toml, con sus componentes: la versión se fija en un solo sitio.
+  languages.rust = {
+    enable = true;
+    toolchainFile = ./rust-toolchain.toml;
+  };
+
+  packages = with pkgs; [
+    go-task
+    cargo-nextest
+    cargo-audit
+    bun
+  ] ++ lib.optionals stdenv.isDarwin [
+    libiconv # el enlazado de Rust en macOS
+  ];
+}
+
 === docker-compose.yml ===
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0
     container_name: snapshot-keycloak
     # Importa keycloak/realm.json en el primer arranque: el cliente `web`, el
-    # rol `admin` y un usuario que lo tiene (`make auth/ui`).
+    # rol `admin` y un usuario que lo tiene (`task auth:ui`).
     command: start-dev --import-realm
     ports:
       - "8180:8080"
@@ -8314,7 +8327,7 @@ services:
     },
     {
       "clientId": "dev-cli",
-      "name": "snapshot development tokens (make auth/token) — never in a real provider",
+      "name": "snapshot development tokens (task auth:token) — never in a real provider",
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
@@ -8427,7 +8440,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     let proveedor = puerto_auth::AutenticadorOidc::descubrir(config_auth)
         .await
         .map_err(|e| {
-            format!("{e} — ¿está arrancado el proveedor de auth? `make docker-compose/up`")
+            format!("{e} — ¿está arrancado el proveedor de auth? `task docker-compose:up`")
         })?;
     let usuarios: Arc<dyn RepositorioUsuario> = Arc::new(RepositorioUsuarioEnMemoria::new());
     let autenticador: Arc<dyn Autenticador> = Arc::new(AutenticadorAprovisionador::new(
@@ -8520,11 +8533,11 @@ mod tests {
     use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
     use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
 
-    /// El contrato de la API del que se generan los tipos del frontend (`make web/sync`).
+    /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
-    /// se escribe; si es distinto, falla: ejecuta `make web/sync` (pone `UPDATE_OPENAPI=1`) y haz
+    /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
@@ -8580,7 +8593,7 @@ mod tests {
         let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
         assert!(
             en_disco == spec,
-            "docs/api/openapi.json no es la API que sirve este código: ejecuta `make web/sync`"
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
         );
     }
 }
@@ -9141,7 +9154,7 @@ VITE_AUTH_AUDIENCE=
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
 import type { components, paths } from "./esquema";
 
-/** El cliente tipado de la API. `paths` sale de la especificación del backend (`make web/sync`). */
+/** El cliente tipado de la API. `paths` sale de la especificación del backend (`task web:sync`). */
 export type ClienteApi = Client<paths>;
 
 /** Los DTO de la API por nombre: `Esquemas["DtoProducto"]`, `Esquemas["PeticionCrearProducto"]`. */
@@ -12197,7 +12210,7 @@ import { useCarga } from "../compartido/use-carga";
 import { useDependencias } from "../dependencias";
 import { marca } from "../marca/marca";
 
-/** La API sirve su Swagger UI en su raíz (`make run`). */
+/** La API sirve su Swagger UI en su raíz (`task run`). */
 const URL_DOCS_API = "http://localhost:8080/";
 
 /** La página de inicio: una banda con la marca y, debajo, una fila con el total de cada sección. */

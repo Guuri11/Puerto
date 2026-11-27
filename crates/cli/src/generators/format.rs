@@ -2,7 +2,7 @@
 //!
 //! Templates and patchers produce valid Rust, not rustfmt's layout: blank-line runs, imports in
 //! insertion order, lines past 100 columns once an entity name is long. The generated project's
-//! `make format` (`cargo fmt --check`) would fail on code nobody wrote by hand. So every command
+//! `task format` (`cargo fmt --check`) would fail on code nobody wrote by hand. So every command
 //! that writes Rust ends with `cargo fmt --all`, run with the project's own pinned toolchain and
 //! `rustfmt.toml`, if any.
 //!
@@ -32,7 +32,7 @@ pub fn format_project(root: &Path) -> Result<(), String> {
 pub fn format_after_generation(root: &Path) {
     if let Err(e) = format_project(root) {
         eprintln!("⚠ el código generado se queda sin formatear: {e}");
-        eprintln!("  Ejecuta `make format/fix` cuando el proyecto compile.");
+        eprintln!("  Ejecuta `task format:fix` cuando el proyecto compile.");
     }
 }
 

@@ -422,7 +422,7 @@ fn snippets_compose_an_entity_that_compiles_lints_and_passes_its_tests() {
     let routes = replace_method(&routes, "/// Crea: Artilugio", &s["poem-endpoint"]);
     fs::write(&routes_path, routes).unwrap();
 
-    // Snippets are expanded by an editor, which formats on save (or `make format/fix`).
+    // Snippets are expanded by an editor, which formats on save (or `task format:fix`).
     crate::generators::format::format_project(&output).unwrap();
     assert_generated_project_is_clean(&output, &dir, "snippets_inmemory", &[]);
     cleanup(&dir);
@@ -692,7 +692,7 @@ fn compose_publish_from_snippets(output: &Path) {
     )
     .unwrap();
 
-    // Snippets are expanded by an editor, which formats on save (or `make format/fix`).
+    // Snippets are expanded by an editor, which formats on save (or `task format:fix`).
     crate::generators::format::format_project(output).unwrap();
 }
 

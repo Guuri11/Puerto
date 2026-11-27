@@ -17,7 +17,7 @@ use crate::puerto_toml::{Field, ValueObjectDefinition};
 ///
 /// The impls construct VOs (`Name::new(params.name)?`) but never name a primitive type — the params
 /// carry those — so the file level gets VO imports only; a primitive import there is dead in a
-/// non-test build (`unused_imports`, `-D warnings` in the generated project's `make lint`). The
+/// non-test build (`unused_imports`, `-D warnings` in the generated project's `task lint`). The
 /// tests write no literal of their own: their values come from the mother (Phase 20.5).
 fn use_case_context(
     pascal: &str,

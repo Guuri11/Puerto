@@ -237,15 +237,15 @@ fn first_mail_of_a_project_without_database_creates_compose_with_mailpit_alone()
     );
     assert!(!compose.contains("postgres"), "{compose}");
 
-    let makefile = read(&output, "Makefile");
-    assert!(makefile.contains("docker-compose/up:"), "{makefile}");
-    assert!(makefile.contains("docker-compose/down:"), "{makefile}");
-    assert!(makefile.contains("correo/ui:"), "{makefile}");
-    // The UI's port comes from .env, which make does not read by itself.
-    assert!(makefile.contains(". ./.env"), "{makefile}");
+    let taskfile = read(&output, "Taskfile.yml");
+    for task in ["docker-compose:up", "docker-compose:down", "correo:ui"] {
+        assert!(taskfile.contains(&format!("\n  {task}:\n")), "{taskfile}");
+    }
+    // The UI's port comes from .env.
+    assert!(taskfile.contains("dotenv: [\".env\"]"), "{taskfile}");
     assert!(
-        makefile.contains("http://localhost:$${MAILPIT_UI_PORT:-8025}"),
-        "{makefile}"
+        taskfile.contains("http://localhost:${MAILPIT_UI_PORT:-8025}"),
+        "{taskfile}"
     );
     cleanup(&dir);
 }
@@ -268,13 +268,13 @@ fn first_mail_of_a_database_project_adds_mailpit_next_to_postgres() {
         compose.find("  mailpit:").unwrap() < compose.find("\nvolumes:").unwrap(),
         "{compose}"
     );
-    let makefile = read(&output, "Makefile");
+    let taskfile = read(&output, "Taskfile.yml");
     assert_eq!(
-        makefile.matches("\ndocker-compose/up:").count(),
+        taskfile.matches("\n  docker-compose:up:\n").count(),
         1,
-        "{makefile}"
+        "{taskfile}"
     );
-    assert!(makefile.contains("correo/ui:"), "{makefile}");
+    assert!(taskfile.contains("\n  correo:ui:\n"), "{taskfile}");
     cleanup(&dir);
 }
 
@@ -326,7 +326,7 @@ fn second_mail_does_not_repeat_the_setup() {
         "docker-compose.yml",
         ".env",
         ".env.example",
-        "Makefile",
+        "Taskfile.yml",
         "AGENTS.md",
     ];
     let before: Vec<String> = files.iter().map(|f| read(&output, f)).collect();

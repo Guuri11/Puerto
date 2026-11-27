@@ -171,7 +171,7 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 | **Se escriben una vez**: tuyos desde el principio | `presentacion/api/src/app.rs` (tus middleware y rutas), la impl de un `generar caso-de-uso`, los ficheros de una transición (su método, su caso de uso, su ruta, su botón), los consumidores, los correos y sus plantillas, las migraciones, los ficheros de auth | editándolos |
 
 Con `web/`: `web/src/generado/*`, `web/src/api/esquema.d.ts` y `docs/api/openapi.json` también se
-reescriben (`generar bootstrap`, `make web/sync`); las pantallas de una entidad son ficheros suyos
+reescriben (`generar bootstrap`, `task web:sync`); las pantallas de una entidad son ficheros suyos
 como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle, en
 `web/AGENTS.md`.
 
@@ -185,7 +185,7 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
   `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
   obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
-  `make sqlx/migrate && make sqlx/prepare`. No añade un campo único (`!`) ni, con `db`, una
+  `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
   referencia obligatoria: las filas que ya existen no tendrían valor válido.
 - **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
   generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
@@ -197,7 +197,7 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 - **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
   Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
   ha aplicado: `puerto generar migracion <nombre>` con el `ALTER TABLE`, y después
-  `make sqlx/migrate && make sqlx/prepare`.
+  `task sqlx:migrate && task sqlx:prepare`.
 
 ## Trabajar con Puerto
 
@@ -230,13 +230,13 @@ caso de uso una dependencia más (un campo en su `Impl` y la línea que lo const
 
 Una app React + daisyUI sobre Bun que habla con la API bajo `/api`. Es solo presentación: los
 contenedores llaman a la API con su cliente tipado y las vistas pintan lo que reciben; las reglas
-viven en el backend. `make web/lint` comprueba que una vista no llama a la API. Sus reglas
+viven en el backend. `task web:lint` comprueba que una vista no llama a la API. Sus reglas
 (carpetas, ficheros generados, tests) están en `web/AGENTS.md`.
 
 La spec OpenAPI es el contrato entre las dos mitades: `docs/api/openapi.json`, exportada por un test
 de `generado/bootstrap.rs`. **Después de un scaffold y después de tocar una ruta o un DTO, ejecuta
-`make web/sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
-`web/`) y haz commit de las dos cosas. Hasta entonces `make test` falla: ese fallo es la
+`task web:sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
+`web/`) y haz commit de las dos cosas. Hasta entonces `task test` falla: ese fallo es la
 comprobación de desfase. `puerto generar scaffold` también escribe las pantallas de una entidad
 CRUD; `puerto generar web <Nombre>` las escribe solas.
 
@@ -261,14 +261,14 @@ lee.
   entidad y su `Creado`; `actualizar` y `borrar`, su evento. Un evento propio lo emite un método
   tuyo de la entidad: `pub fn publicar(&mut self) -> EventoProducto { …;
   EventoProducto::Publicado(SnapshotProducto::from_entidad(self)) }`. Un evento que nadie guarda
-  es un aviso (`#[must_use]`), y `make lint` lo rechaza.
+  es un aviso (`#[must_use]`), y `task lint` lo rechaza.
 - Un caso de uso de escritura guarda la entidad y su evento con `uow_factory.guardar(&entidad,
   evento)`: los dos en una transacción, o ninguno. Para escribir más de una vez, la unidad de
   trabajo a mano: `begin()` → `guardar` → `registrar` → `commit`; salir antes con `?`, sin llegar
   al `commit`, deshace todo.
 - El snapshot es un contrato público: los consumidores lo decodifican. Renombrar un campo lo cambia.
 - `presentacion/worker/` es el segundo proceso: hace de relay del outbox y ejecuta los consumidores
-  (`make worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
+  (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
   Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
   debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
 
@@ -289,31 +289,38 @@ lee.
 ## Datos de ejemplo
 
 `scripts/sembrar.sh` es tuyo: escribe ahí, con sus helpers (`peticion`, `crear` y, con auth,
-`sesion`), las filas con las que quieres probar la app, y siémbralas con `make sembrar` con la API
+`sesion`), las filas con las que quieres probar la app, y siémbralas con `task sembrar` con la API
 en marcha.
+
+## Entorno
+
+Las herramientas (la toolchain de `rust-toolchain.toml`, `task` y lo que usan sus tareas) las da
+devenv, en `devenv.nix`: `devenv shell`, o `direnv allow` una vez y se cargan al entrar en el
+directorio. Las tareas están en `Taskfile.yml`: `task` las lista. Los servicios (la base de datos,
+el correo, el proveedor de auth) corren en `docker-compose.yml`.
 
 ## Comprueba antes de terminar
 
 ```bash
 puerto validar   # el manifiesto y el código están de acuerdo
-make test        # tests unitarios y de integración
-make lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
-make format      # comprobación de rustfmt; `make format/fix` lo aplica
+task test        # tests unitarios y de integración
+task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
+task format      # comprobación de rustfmt; `task format:fix` lo aplica
 ```
 
-- **Con `web/`:** `make web/sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
-  que escribió; hasta entonces `make test` falla por el desfase. `make test` y `make lint` también
+- **Con `web/`:** `task web:sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
+  que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
   pasan las comprobaciones del frontend.
-- **En un proyecto `--db`:** `make docker-compose/up` antes de `make test` (los `#[sqlx::test]`
-  necesitan Postgres), y `make sqlx/prepare` tras cambiar una consulta o una migración; haz commit
+- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
+  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.
 
 `rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
-toolchain fijada es lo que hace que `make lint` dé la misma respuesta en todas las máquinas.
+toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
 
 ## Cómo se trabaja aquí
 
-**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `make test` y `make lint`
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
 en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
 nada comprobable no se cumple; un commit por pieza se ve en `git log`.
 
@@ -377,221 +384,196 @@ aplicacion_producto = { path = "contextos/producto/aplicacion" }
 infra_producto = { path = "contextos/producto/infraestructura" }
 rest_producto = { path = "contextos/producto/rest" }
 
-=== Makefile ===
-.PHONY: help setup run sembrar \
-        test test/dominio test/aplicacion test/infraestructura \
-        lint format format/fix check clean clean/incremental \
-        audit audit/fix \
-        generar/entidad generar/caso-de-uso generar/bootstrap \
-        web/install web/require-install web/dev web/test web/lint web/sync
+=== Taskfile.yml ===
+# Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
+# devenv (devenv.nix): entra con `devenv shell`, o con `direnv allow` una vez.
+version: "3"
 
-CARGO := cargo
-BUN   := bun
+tasks:
+  default:
+    desc: Lista las tareas
+    silent: true
+    cmd: "{{.TASK_EXE}} --list"
 
-# El byte de escape en sí, no `\033`: `echo` no interpreta escapes donde `sh` es bash.
-GREEN  := $(shell printf '\033[1;32m')
-YELLOW := $(shell printf '\033[1;33m')
-CYAN   := $(shell printf '\033[1;36m')
-RED    := $(shell printf '\033[1;31m')
-NC     := $(shell printf '\033[0m')
+  run:
+    deps: [docker-compose:up]
+    desc: "Arranca el servidor de la API en el SERVICE_PORT de .env"
+    cmd: cargo run -p api
 
-help: ## Muestra los comandos disponibles
-	@echo ""
-	@echo "${CYAN}Comandos disponibles:${NC}"
-	@echo ""
-	@grep -E '^[a-zA-Z/_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  ${YELLOW}%-32s${NC} %s\n", $$1, $$2}'
-	@echo ""
+  sembrar:
+    desc: Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
+    dotenv: [".env"]
+    cmd: scripts/sembrar.sh
 
-setup: ## Instala las herramientas de desarrollo (una vez, tras clonar)
-	@echo "${CYAN}Preparando el entorno de desarrollo...${NC}"
-	$(CARGO) install cargo-nextest --locked
-	$(CARGO) install sqlx-cli --no-default-features --features postgres --locked
-	$(CARGO) install cargo-audit --locked
+  test:
+    desc: Ejecuta todos los tests
+    cmds:
+      - cargo nextest run --workspace
+      - task: web:test
 
-run: ## Arranca el servidor de la API (en el SERVICE_PORT de .env)
-	@echo "${GREEN}Arrancando el servidor de la API...${NC}"
-	$(CARGO) run -p api
+  test:dominio:
+    desc: Ejecuta los tests de cada crate de dominio (dominio_*)
+    cmd: cargo nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
 
-sembrar: ## Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
-	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; scripts/sembrar.sh
+  test:aplicacion:
+    desc: Ejecuta los tests de cada crate de aplicación (aplicacion_*)
+    cmd: cargo nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
 
-test: ## Ejecuta todos los tests
-	@echo "${YELLOW}Ejecutando todos los tests...${NC}"
-	$(CARGO) nextest run --workspace
-	@if [ -d web ]; then $(MAKE) web/test; fi
+  test:infraestructura:
+    deps: [docker-compose:up]
+    desc: Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
+    cmd: cargo nextest run --workspace -E 'package(infra_*)' --no-tests=warn
 
-test/dominio: ## Ejecuta los tests de cada crate de dominio (dominio_*)
-	@echo "${YELLOW}Ejecutando los tests de dominio...${NC}"
-	$(CARGO) nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
+  lint:
+    desc: Clippy con -D warnings
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - task: web:lint
 
-test/aplicacion: ## Ejecuta los tests de cada crate de aplicación (aplicacion_*)
-	@echo "${YELLOW}Ejecutando los tests de aplicación...${NC}"
-	$(CARGO) nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
+  format:
+    desc: Comprueba el formato del código
+    cmd: cargo fmt --all -- --check
 
-test/infraestructura: ## Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
-	@echo "${YELLOW}Ejecutando los tests de infraestructura...${NC}"
-	$(CARGO) nextest run --workspace -E 'package(infra_*)' --no-tests=warn
+  format:fix:
+    desc: Corrige el formato del código
+    cmd: cargo fmt --all
 
-lint: ## Clippy con -D warnings
-	@echo "${CYAN}Pasando el lint...${NC}"
-	$(CARGO) clippy --workspace --all-targets -- -D warnings
-	@if [ -d web ]; then $(MAKE) web/lint; fi
+  check:
+    desc: Comprobación rápida de compilación (sin binario)
+    cmd: cargo check --workspace
 
-format: ## Comprueba el formato del código
-	@echo "${CYAN}Comprobando el formato...${NC}"
-	$(CARGO) fmt --all -- --check
+  clean:
+    desc: Borra lo compilado
+    cmd: cargo clean
 
-format/fix: ## Corrige el formato del código
-	@echo "${CYAN}Corrigiendo el formato...${NC}"
-	$(CARGO) fmt --all
+  clean:incremental:
+    desc: Borra las cachés incrementales (crecen deprisa con un crate por contexto)
+    cmd: rm -rf target/debug/incremental target/release/incremental
 
-check: ## Comprobación rápida de compilación (sin binario)
-	@echo "${CYAN}Comprobando el código...${NC}"
-	$(CARGO) check --workspace
+  audit:
+    desc: Audita la seguridad de las dependencias
+    cmd: cargo audit
 
-clean: ## Borra lo compilado
-	@echo "${RED}Borrando lo compilado...${NC}"
-	$(CARGO) clean
+  audit:fix:
+    desc: Muestra los arreglos de seguridad sin aplicarlos (dry-run)
+    cmd: cargo audit fix --dry-run
 
-clean/incremental: ## Borra las cachés incrementales (crecen deprisa con un crate por contexto)
-	@echo "${RED}Borrando las cachés incrementales...${NC}"
-	rm -rf target/debug/incremental target/release/incremental
+  generar:entidad:
+    desc: Genera una entidad DDD nueva — task generar:entidad NOMBRE=Producto
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar scaffold {{.NOMBRE}}
 
-audit: ## Audita la seguridad de las dependencias
-	@echo "${CYAN}Auditando la seguridad...${NC}"
-	$(CARGO) audit
+  generar:caso-de-uso:
+    desc: Añade un caso de uso a una entidad — task generar:caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
+    requires:
+      vars: [ENTIDAD, ACCION]
+    cmd: puerto generar caso-de-uso {{.ENTIDAD}} {{.ACCION}}
 
-audit/fix: ## Muestra los arreglos de seguridad sin aplicarlos (dry-run)
-	@echo "${CYAN}Arreglos de seguridad (dry-run)...${NC}"
-	$(CARGO) audit fix --dry-run
+  generar:bootstrap:
+    desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
+    cmd: puerto generar bootstrap
 
-generar/entidad: ## Genera una entidad DDD nueva — make generar/entidad NOMBRE=Producto
-	@if [ -z "$$NOMBRE" ]; then \
-		echo "${RED}Error: falta el nombre de la entidad — make generar/entidad NOMBRE=Producto${NC}"; \
-		exit 1; \
-	fi
-	@echo "${GREEN}Generando la entidad '$$NOMBRE'...${NC}"
-	puerto generar scaffold $$NOMBRE
+  web:install:
+    desc: Instala las dependencias del frontend
+    cmd: cd web && bun install
 
-generar/caso-de-uso: ## Añade un caso de uso a una entidad — make generar/caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
-	@if [ -z "$$ENTIDAD" ] || [ -z "$$ACCION" ]; then \
-		echo "${RED}Error: faltan la entidad y la acción — make generar/caso-de-uso ENTIDAD=Producto ACCION=publicar_producto${NC}"; \
-		exit 1; \
-	fi
-	@echo "${GREEN}Añadiendo el caso de uso '$$ACCION' a '$$ENTIDAD'...${NC}"
-	puerto generar caso-de-uso $$ENTIDAD $$ACCION
+  web:dev:
+    desc: Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun run dev
 
-generar/bootstrap: ## Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
-	@echo "${GREEN}Regenerando bootstrap.rs...${NC}"
-	puerto generar bootstrap
+  web:test:
+    desc: Ejecuta los tests del frontend
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun test
 
-web/install: ## Instala las dependencias del frontend (necesita Bun)
-	@echo "${CYAN}Instalando las dependencias del frontend...${NC}"
-	cd web && $(BUN) install
+  web:lint:
+    desc: Comprueba tipos, lint y la regla de dependencias del frontend
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun run typecheck && bun run lint && bun run lint:arch
 
-# Fuera de `make help`: el requisito de cada target que usa las herramientas del frontend.
-web/require-install:
-	@if [ ! -d web/node_modules ]; then \
-		echo "${RED}Falta web/node_modules — ejecuta: make web/install${NC}"; \
-		exit 1; \
-	fi
+  web:sync:
+    desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmds:
+      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - cd web && bun run openapi:types
+      # Biome, sin arreglos de lint
+      - cd web && bun run format
 
-web/dev: web/require-install ## Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
-	@echo "${GREEN}Arrancando el servidor de desarrollo del frontend...${NC}"
-	cd web && $(BUN) run dev
+  docker-compose:up:
+    desc: Arranca todos los contenedores (y espera a que estén sanos)
+    cmd: docker compose up -d --wait
 
-web/test: web/require-install ## Ejecuta los tests del frontend
-	@echo "${YELLOW}Ejecutando los tests del frontend...${NC}"
-	cd web && $(BUN) test
+  docker-compose:down:
+    desc: Para todos los contenedores
+    cmd: docker compose down
 
-web/lint: web/require-install ## Comprueba tipos, lint y la regla de dependencias del frontend
-	@echo "${CYAN}Pasando el lint del frontend...${NC}"
-	cd web && $(BUN) run typecheck && $(BUN) run lint && $(BUN) run lint:arch
+  db:arrancar:
+    desc: Arranca los contenedores de la base de datos
+    deps: [docker-compose:up]
 
-web/sync: web/require-install ## Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend
-	@echo "${CYAN}Exportando docs/api/openapi.json...${NC}"
-	UPDATE_OPENAPI=1 $(CARGO) test -p api openapi
-	@echo "${CYAN}Generando web/src/api/esquema.d.ts...${NC}"
-	cd web && $(BUN) run openapi:types
-	@echo "${CYAN}Formateando web/ (Biome, sin arreglos de lint)...${NC}"
-	cd web && $(BUN) run format
+  db:parar:
+    desc: Para los contenedores de la base de datos
+    deps: [docker-compose:down]
 
-.PHONY: db/arrancar db/parar docker-compose/up docker-compose/down db/reiniciar \
-        sqlx/online sqlx/offline sqlx/migrate sqlx/prepare sqlx/check \
-        generar/migracion
+  db:reiniciar:
+    desc: "Vacía la base de datos y vuelve a aplicar las migraciones (DESTRUCTIVO; sin preguntar: task --yes db:reiniciar)"
+    prompt: Esto destruye TODOS los datos de la base de datos. ¿Seguro?
+    cmds:
+      - docker compose down -v
+      - docker compose up -d --wait
+      - sqlx migrate run --source migraciones
 
-DOCKER         := docker
-DOCKER_COMPOSE := docker compose
+  sqlx:online:
+    desc: Pasa SQLx a modo ONLINE (comprueba contra la base de datos en marcha)
+    cmd: printf '[env]\nSQLX_OFFLINE = "false"\n' > .cargo/config.toml
 
-db/arrancar: docker-compose/up ## Arranca los contenedores de la base de datos
+  sqlx:offline:
+    desc: Pasa SQLx a modo OFFLINE (usa la caché guardada)
+    cmd: printf '[env]\nSQLX_OFFLINE = "true"\n' > .cargo/config.toml
 
-db/parar: docker-compose/down ## Para los contenedores de la base de datos
+  sqlx:migrate:
+    desc: Aplica las migraciones pendientes
+    deps: [docker-compose:up]
+    cmd: sqlx migrate run --source migraciones
 
-docker-compose/up: ## Arranca todos los contenedores
-	@echo "${CYAN}Arrancando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) up -d --wait
+  sqlx:prepare:
+    desc: Regenera la caché offline de SQLx (necesita la base de datos en marcha)
+    deps: [docker-compose:up]
+    cmd: SQLX_OFFLINE=false cargo sqlx prepare --workspace
 
-docker-compose/down: ## Para todos los contenedores
-	@echo "${CYAN}Parando los contenedores...${NC}"
-	$(DOCKER_COMPOSE) down
+  sqlx:check:
+    desc: Comprueba que la caché de SQLx coincide con las consultas actuales
+    deps: [docker-compose:up]
+    cmd: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check
 
-db/reiniciar: ## Vacía la base de datos y vuelve a aplicar las migraciones (DESTRUCTIVO; sin preguntar: CONFIRM=DESTRUIR)
-	@if [ "$${CONFIRM:-}" != "DESTRUIR" ]; then \
-		printf "${RED}Esto destruye TODOS los datos de la base de datos. Escribe DESTRUIR para confirmar: ${NC}"; \
-		read CONFIRM; \
-	fi; \
-	if [ "$$CONFIRM" != "DESTRUIR" ]; then \
-		echo "${GREEN}Cancelado${NC}"; \
-		exit 1; \
-	fi; \
-	echo "${CYAN}Parando los contenedores y borrando los volúmenes...${NC}"; \
-	$(DOCKER_COMPOSE) down -v; \
-	echo "${CYAN}Volviendo a arrancar los contenedores...${NC}"; \
-	$(DOCKER_COMPOSE) up -d --wait; \
-	echo "${GREEN}Aplicando las migraciones...${NC}"; \
-	sqlx migrate run --source migraciones
+  generar:migracion:
+    desc: Crea una migración SQLx nueva — task generar:migracion NOMBRE=anadir_usuarios
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar migracion {{.NOMBRE}}
 
-# El `run` y el `test/infraestructura` de la plantilla conservan su receta; aquí ganan la base
-# de datos.
-run test/infraestructura: docker-compose/up
+  worker:
+    desc: "Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)"
+    deps: [docker-compose:up]
+    cmd: cargo run -p worker
 
-sqlx/online: ## Pasa SQLx a modo ONLINE (comprueba contra la base de datos en marcha)
-	@printf '[env]\nSQLX_OFFLINE = "false"\n' > .cargo/config.toml
-	@echo "${GREEN}SQLx en modo ONLINE${NC}"
-
-sqlx/offline: ## Pasa SQLx a modo OFFLINE (usa la caché guardada)
-	@printf '[env]\nSQLX_OFFLINE = "true"\n' > .cargo/config.toml
-	@echo "${GREEN}SQLx en modo OFFLINE${NC}"
-
-sqlx/migrate: docker-compose/up ## Aplica las migraciones pendientes
-	@echo "${GREEN}Aplicando las migraciones...${NC}"
-	sqlx migrate run --source migraciones
-
-sqlx/prepare: docker-compose/up ## Regenera la caché offline de SQLx (necesita la base de datos en marcha)
-	@echo "${GREEN}Preparando la caché de SQLx...${NC}"
-	SQLX_OFFLINE=false $(CARGO) sqlx prepare --workspace
-
-sqlx/check: docker-compose/up ## Comprueba que la caché de SQLx coincide con las consultas actuales
-	@echo "${GREEN}Comprobando la caché de SQLx...${NC}"
-	SQLX_OFFLINE=false $(CARGO) sqlx prepare --workspace --check
-
-generar/migracion: ## Crea una migración SQLx nueva — make generar/migracion NOMBRE=anadir_usuarios
-	@if [ -z "$$NOMBRE" ]; then \
-		echo "${RED}Error: falta el nombre — make generar/migracion NOMBRE=anadir_tabla_usuarios${NC}"; \
-		exit 1; \
-	fi
-	@echo "${GREEN}Creando la migración '$$NOMBRE'...${NC}"
-	puerto generar migracion $$NOMBRE
-
-.PHONY: worker eventos/descartados
-
-worker: docker-compose/up ## Arranca el worker: hace de relay del outbox y ejecuta los consumidores (health en el WORKER_PORT de .env)
-	@echo "${GREEN}Arrancando el worker...${NC}"
-	$(CARGO) run -p worker
-
-eventos/descartados: docker-compose/up ## Lista los 20 eventos descartados más recientes
-	$(DOCKER_COMPOSE) exec -T postgres psql -U devuser -d snapshot -c \
-		"SELECT registrado_en, consumidor, tipo_evento, intentos, motivo, detalle FROM descartados ORDER BY registrado_en DESC LIMIT 20"
+  eventos:descartados:
+    desc: Lista los 20 eventos descartados más recientes
+    deps: [docker-compose:up]
+    cmd: >-
+      docker compose exec -T postgres psql -U devuser -d snapshot -c
+      "SELECT registrado_en, consumidor, tipo_evento, intentos, motivo, detalle FROM descartados ORDER BY registrado_en DESC LIMIT 20"
 
 === contextos/producto/aplicacion/Cargo.toml ===
 [package]
@@ -4139,6 +4121,31 @@ mod tests {
     }
 }
 
+=== devenv.nix ===
+# Las herramientas del proyecto: `devenv shell` las pone en el PATH (o direnv, al entrar en el
+# directorio, tras un `direnv allow`). Las tareas que las usan están en Taskfile.yml: `task` las
+# lista. Las bases de datos y los demás servicios siguen en docker-compose.yml.
+{ pkgs, lib, ... }:
+
+{
+  # La toolchain de rust-toolchain.toml, con sus componentes: la versión se fija en un solo sitio.
+  languages.rust = {
+    enable = true;
+    toolchainFile = ./rust-toolchain.toml;
+  };
+
+  packages = with pkgs; [
+    go-task
+    cargo-nextest
+    cargo-audit
+    bun
+    # --db: las migraciones y la caché de consultas (task sqlx:*)
+    sqlx-cli
+  ] ++ lib.optionals stdenv.isDarwin [
+    libiconv # el enlazado de Rust en macOS
+  ];
+}
+
 === docker-compose.yml ===
 services:
   postgres:
@@ -4164,7 +4171,7 @@ volumes:
 
 === migraciones/<version>_crear_tabla_producto.sql ===
 -- Migración de Puerto: crear_tabla_producto
--- Ejecuta `make sqlx/prepare` después de editar este fichero.
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
 
 CREATE TABLE productos (
     id UUID PRIMARY KEY,
@@ -4189,7 +4196,7 @@ CREATE UNIQUE INDEX productos_sku_key ON productos (sku) WHERE borrado = false;
 
 === migraciones/<version>_outbox.sql ===
 -- Migración de Puerto: outbox
--- Ejecuta `make sqlx/prepare` después de editar este fichero.
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
 
 -- Eventos de dominio (ADR-0018): lo escribe puerto. Las unidades de trabajo insertan en `outbox`
 -- en la misma transacción que la entidad; el worker lo releva y registra lo que no pudo entregar.
@@ -4396,7 +4403,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     })?;
     let pool = puerto_sqlx::crear_pool_postgres(&database_url)
         .await
-        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `make docker-compose/up`"))?;
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;
@@ -4448,11 +4455,11 @@ mod tests {
     use aplicacion_producto::publish_producto::dobles::MockPublishProducto;
     use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
 
-    /// El contrato de la API del que se generan los tipos del frontend (`make web/sync`).
+    /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
-    /// se escribe; si es distinto, falla: ejecuta `make web/sync` (pone `UPDATE_OPENAPI=1`) y haz
+    /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
@@ -4481,7 +4488,7 @@ mod tests {
         let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
         assert!(
             en_disco == spec,
-            "docs/api/openapi.json no es la API que sirve este código: ejecuta `make web/sync`"
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
         );
     }
 }
@@ -4715,7 +4722,7 @@ presentacion/worker/src/
   vuelve a entregar con una espera creciente de 1 s → 300 s, `MAX_DELIVERIES` veces);
   `ResultadoManejo::descartar(motivo, detalle)` para uno que no pasará nunca. Un payload que no se
   decodifica es `MOTIVO_PAYLOAD_INVALIDO`. Nada se tira sin una fila en `descartados`
-  (`make eventos/descartados`).
+  (`task eventos:descartados`).
 - **Lo que necesita un consumidor se construye en su `construir(pool)`**, que `generado/registro.rs`
   llama al arrancar: guárdalo en un campo del struct. `puerto generar consumidor … --usa
   <caso_de_uso>[,…]` lo escribe: un campo `Arc<dyn …>` por caso de uso, sacado de
@@ -4960,7 +4967,7 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     })?;
     let pool = puerto_sqlx::crear_pool_postgres(&database_url)
         .await
-        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `make docker-compose/up`"))?;
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;
@@ -5093,7 +5100,7 @@ eventos = [
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
 import type { components, paths } from "./esquema";
 
-/** El cliente tipado de la API. `paths` sale de la especificación del backend (`make web/sync`). */
+/** El cliente tipado de la API. `paths` sale de la especificación del backend (`task web:sync`). */
 export type ClienteApi = Client<paths>;
 
 /** Los DTO de la API por nombre: `Esquemas["DtoProducto"]`, `Esquemas["PeticionCrearProducto"]`. */

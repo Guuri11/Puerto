@@ -43,7 +43,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         .map_err(|_| "DATABASE_URL no está definida — defínela en .env (.env.example trae una)".to_string())?;
     let pool = puerto_sqlx::crear_pool_postgres(&database_url)
         .await
-        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `make docker-compose/up`"))?;
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;
@@ -83,7 +83,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     let emisor = config_auth.emisor.clone();
     let proveedor = puerto_auth::AutenticadorOidc::descubrir(config_auth)
         .await
-        .map_err(|e| format!("{e} — ¿está arrancado el proveedor de auth? `make docker-compose/up`"))?;
+        .map_err(|e| format!("{e} — ¿está arrancado el proveedor de auth? `task docker-compose:up`"))?;
     let usuarios: Arc<dyn RepositorioUsuario> = Arc::new({% if user_db %}RepositorioUsuarioPostgres::new(pool.clone()){% else %}RepositorioUsuarioEnMemoria::new(){% endif %});
     let autenticador: Arc<dyn Autenticador> = Arc::new(AutenticadorAprovisionador::new(
         Arc::new(proveedor),
@@ -149,11 +149,11 @@ mod tests {
     use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
 {%- endif %}
 
-    /// El contrato de la API del que se generan los tipos del frontend (`make web/sync`).
+    /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
-    /// se escribe; si es distinto, falla: ejecuta `make web/sync` (pone `UPDATE_OPENAPI=1`) y haz
+    /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
@@ -186,7 +186,7 @@ mod tests {
         let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
         assert!(
             en_disco == spec,
-            "docs/api/openapi.json no es la API que sirve este código: ejecuta `make web/sync`"
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
         );
     }
 }

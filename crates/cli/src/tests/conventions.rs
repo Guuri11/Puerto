@@ -244,7 +244,7 @@ fn readiness_pings_the_database_in_a_db_project() {
 
 #[test]
 fn generated_project_pins_its_toolchain_and_uses_edition_2024() {
-    // The clippy lints the generated `make lint` enforces change between Rust versions: without a
+    // The clippy lints the generated `task lint` enforces change between Rust versions: without a
     // pin, whether a fresh project passes its own lint depends on the machine.
     let dir = temp_dir("toolchain_pin");
     cleanup(&dir);
@@ -320,7 +320,7 @@ fn generated_project_has_a_root_entry_point_for_agents() {
         "puerto generar",
         "generado/bootstrap.rs",
         "Nivel 1",
-        "make lint",
+        "task lint",
         "un commit",
         "contextos/AGENTS.md",
         "presentacion/AGENTS.md",
@@ -544,16 +544,16 @@ fn presentation_tests_get_business_test_utils_and_the_poem_test_client() {
 #[test]
 fn generated_make_lint_lints_the_tests_too() {
     // 17.1: `clippy --workspace` alone skips `#[cfg(test)]` code — the compile matrix lints it
-    // with `--all-targets`, the project's own `make lint` did not.
+    // with `--all-targets`, the project's own `task lint` did not.
     let dir = temp_dir("make_lint_all_targets");
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
     let output = generate_project("make-lint-all-targets", &dir).unwrap();
 
-    let makefile = fs::read_to_string(output.join("Makefile")).unwrap();
-    let lint = makefile
+    let taskfile = fs::read_to_string(output.join("Taskfile.yml")).unwrap();
+    let lint = taskfile
         .lines()
-        .skip_while(|l| !l.starts_with("lint:"))
+        .skip_while(|l| *l != "  lint:")
         .find(|l| l.contains("clippy"))
         .unwrap();
     assert!(lint.contains("--all-targets"), "{lint}");
@@ -604,9 +604,9 @@ fn root_agent_rules_say_how_to_work_with_puerto() {
         "puerto generar migracion",
         // the checklist, per project kind
         "puerto validar",
-        "make docker-compose/up",
-        "make sqlx/prepare",
-        "make web/sync",
+        "task docker-compose:up",
+        "task sqlx:prepare",
+        "task web:sync",
     ] {
         assert!(agents.contains(must), "root AGENTS.md misses '{must}'");
     }
