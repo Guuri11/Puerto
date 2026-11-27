@@ -1,0 +1,52 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//! Los repositorios, unidades de trabajo y casos de uso de cada contexto, construidos para los
+//! binarios (ADR-0023 § 7 de Puerto). Aquí no hay HTTP: `api` monta sus rutas sobre estos casos de
+//! uso. Cómo se construye cada caso de uso es tuyo: `src/<contexto>/casos.rs` (ADR-0029 de Puerto).
+
+pub mod pedido {
+    use std::sync::Arc;
+
+    use aplicacion_pedido::actualizar_pedido::ActualizarPedido;
+    use aplicacion_pedido::borrar_pedido::BorrarPedido;
+    use aplicacion_pedido::crear_pedido::CrearPedido;
+    use aplicacion_pedido::listar_pedidos::ListarPedidos;
+    use aplicacion_pedido::obtener_pedido::ObtenerPedido;
+    use dominio_pedido::repositorio::RepositorioPedido;
+    use dominio_pedido::unit_of_work::UnitOfWorkFactoryPedido;
+    use infra_pedido::repositorio::RepositorioPedidoPostgres;
+    use infra_pedido::unit_of_work::UnitOfWorkFactoryPedidoPostgres;
+
+    /// Cómo se construye cada caso de uso de `pedido`: tuyo, en `src/pedido/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `pedido`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioPedido>,
+        pub uow_factory: Arc<dyn UnitOfWorkFactoryPedido>,
+        pub pool: sqlx::PgPool,
+    }
+
+    /// Los casos de uso de `pedido`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_pedido: Arc<dyn CrearPedido>,
+        pub obtener_pedido: Arc<dyn ObtenerPedido>,
+        pub listar_pedidos: Arc<dyn ListarPedidos>,
+        pub actualizar_pedido: Arc<dyn ActualizarPedido>,
+        pub borrar_pedido: Arc<dyn BorrarPedido>,
+    }
+
+    pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioPedidoPostgres::new(pool.clone())),
+            uow_factory: Arc::new(UnitOfWorkFactoryPedidoPostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
+        CasosDeUso {
+            crear_pedido: casos::crear_pedido(&dependencias),
+            obtener_pedido: casos::obtener_pedido(&dependencias),
+            listar_pedidos: casos::listar_pedidos(&dependencias),
+            actualizar_pedido: casos::actualizar_pedido(&dependencias),
+            borrar_pedido: casos::borrar_pedido(&dependencias),
+        }
+    }
+}

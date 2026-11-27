@@ -1,0 +1,48 @@
+use dominio_usuario::modelo::Usuario;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+/// Un usuario como lo lee quien elige a otro (`GET /usuarios`): sin su emisor, su sujeto ni sus
+/// roles.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoUsuario {
+    pub id: Uuid,
+    pub email: Option<String>,
+    pub nombre: Option<String>,
+}
+
+impl DtoUsuario {
+    pub fn from_dominio(usuario: &Usuario) -> Self {
+        Self {
+            id: usuario.id.valor(),
+            email: usuario.email.clone(),
+            nombre: usuario.nombre.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaUsuario {
+    pub elementos: Vec<DtoUsuario>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaUsuario {
+    pub fn from_dominio(pagina: &Pagina<Usuario>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoUsuario::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}

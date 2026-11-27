@@ -1,0 +1,46 @@
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{IdUsuario, Usuario};
+
+#[async_trait]
+pub trait RepositorioUsuario: Send + Sync {
+    /// El usuario al que el proveedor `emisor` llama `sujeto`.
+    async fn buscar_por_sujeto(
+        &self,
+        emisor: &str,
+        sujeto: &str,
+    ) -> Result<Option<Usuario>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdUsuario) -> Result<Option<Usuario>, ErrorRepositorio>;
+    /// Una página de usuarios por email (los que no tienen, al final) y después por id: lo que
+    /// ofrece el `<select>` de una referencia a un usuario (`GET /usuarios`).
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Usuario>, ErrorRepositorio>;
+    /// Inserta o actualiza por id; otro usuario con el mismo `(emisor, sujeto)` es `Duplicado`.
+    async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioUsuario {}
+
+        #[async_trait]
+        impl RepositorioUsuario for RepositorioUsuario {
+            async fn buscar_por_sujeto(
+                &self,
+                emisor: &str,
+                sujeto: &str,
+            ) -> Result<Option<Usuario>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdUsuario) -> Result<Option<Usuario>, ErrorRepositorio>;
+            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Usuario>, ErrorRepositorio>;
+            async fn guardar(&self, usuario: &Usuario) -> Result<(), ErrorRepositorio>;
+        }
+    }
+}

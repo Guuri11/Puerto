@@ -1,0 +1,48 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//! Los repositorios, unidades de trabajo y casos de uso de cada contexto, construidos para los
+//! binarios (ADR-0023 § 7 de Puerto). Aquí no hay HTTP: `api` monta sus rutas sobre estos casos de
+//! uso. Cómo se construye cada caso de uso es tuyo: `src/<contexto>/casos.rs` (ADR-0029 de Puerto).
+
+pub mod producto {
+    use std::sync::Arc;
+
+    use aplicacion_producto::actualizar_producto::ActualizarProducto;
+    use aplicacion_producto::borrar_producto::BorrarProducto;
+    use aplicacion_producto::crear_producto::CrearProducto;
+    use aplicacion_producto::listar_productos::ListarProductos;
+    use aplicacion_producto::obtener_producto::ObtenerProducto;
+    use dominio_producto::repositorio::RepositorioProducto;
+    use infra_producto::repositorio::RepositorioProductoPostgres;
+
+    /// Cómo se construye cada caso de uso de `producto`: tuyo, en `src/producto/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `producto`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioProducto>,
+        pub pool: sqlx::PgPool,
+    }
+
+    /// Los casos de uso de `producto`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_producto: Arc<dyn CrearProducto>,
+        pub obtener_producto: Arc<dyn ObtenerProducto>,
+        pub listar_productos: Arc<dyn ListarProductos>,
+        pub actualizar_producto: Arc<dyn ActualizarProducto>,
+        pub borrar_producto: Arc<dyn BorrarProducto>,
+    }
+
+    pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioProductoPostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
+        CasosDeUso {
+            crear_producto: casos::crear_producto(&dependencias),
+            obtener_producto: casos::obtener_producto(&dependencias),
+            listar_productos: casos::listar_productos(&dependencias),
+            actualizar_producto: casos::actualizar_producto(&dependencias),
+            borrar_producto: casos::borrar_producto(&dependencias),
+        }
+    }
+}

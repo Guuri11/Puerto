@@ -1,0 +1,53 @@
+//! Cómo se construye cada caso de uso de `pedido`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::pedido::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_pedido` y, aquí, la línea que lo construye.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_pedido as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_pedido(dependencias: &Dependencias) -> Arc<dyn aplicacion::crear_pedido::CrearPedido> {
+    Arc::new(aplicacion::crear_pedido::CrearPedidoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_pedido(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_pedido::ObtenerPedido> {
+    Arc::new(aplicacion::obtener_pedido::ObtenerPedidoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_pedidos(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_pedidos::ListarPedidos> {
+    Arc::new(aplicacion::listar_pedidos::ListarPedidosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_pedido(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_pedido::ActualizarPedido> {
+    Arc::new(aplicacion::actualizar_pedido::ActualizarPedidoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_pedido(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_pedido::BorrarPedido> {
+    Arc::new(aplicacion::borrar_pedido::BorrarPedidoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}

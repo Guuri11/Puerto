@@ -1,0 +1,11 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// Lo que se lee de cada variante de cada enum (`textos` de su campo, o `scaffold --textos
+// 'campo.Variante=texto'`): lo comparten la lista, el detalle, el formulario y el escaparate.
+
+/** Lo que se lee de cada variante de `estado` de Pedido. */
+export const TEXTOS_PEDIDO_ESTADO: Record<string, string> = {
+  Pendiente: "Pendiente",
+  Confirmado: "Confirmado",
+  Cancelado: "Cancelado",
+};
