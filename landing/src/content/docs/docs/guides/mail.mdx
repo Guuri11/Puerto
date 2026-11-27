@@ -18,7 +18,7 @@ puerto generar correo bienvenida -- nombre:String plan:opt:String
   contextos/correo/dominio/src/bienvenida.rs  CorreoBienvenida y el puerto EnviadorCorreoBienvenida
   contextos/correo/infraestructura/src/bienvenida.rs  EnviadorCorreoBienvenidaPlantilla, con sus tests
   contextos/correo/infraestructura/plantillas/bienvenida/  asunto.txt, cuerpo.html, cuerpo.txt
-  Mailpit añadido a docker-compose.yml; SMTP_URL y MAIL_FROM, a .env. Mira los correos con `make correo/ui`.
+  Mailpit añadido a docker-compose.yml; SMTP_URL y MAIL_FROM, a .env. Mira los correos con `task correo:ui`.
 ```
 
 Los campos tras `--` son los valores que muestra el texto. Son primitivos u `opt:<tipo>`, y el
@@ -66,7 +66,7 @@ Nombre: {{ nombre }}
 ```
 
 Los tests de `EnviadorCorreoBienvenidaPlantilla` renderizan cada plantilla, así que una errata
-hace fallar `make test`, no la bandeja de entrada de un cliente.
+hace fallar `task test`, no la bandeja de entrada de un cliente.
 
 ## Enviarlo cuando pasa algo
 
@@ -122,7 +122,7 @@ las próximas fases, para el restablecimiento de contraseñas.
 enviados en desarrollo. Nada llega a una bandeja real.
 
 ```bash
-make correo/ui      # arranca los contenedores e imprime la dirección de Mailpit: http://localhost:8025
+task correo:ui      # arranca los contenedores e imprime la dirección de Mailpit: http://localhost:8025
 ```
 
 | Variable | Desarrollo | Producción |

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# direnv: tras un `direnv allow`, el entorno de devenv (devenv.nix) se carga al entrar aquí.
+eval "$(devenv direnvrc)"
+use devenv

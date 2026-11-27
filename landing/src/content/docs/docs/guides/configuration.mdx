@@ -26,7 +26,7 @@ envía tráfico.
 Los puertos de lo que corre en `docker-compose.yml` también están en `.env`: `DB_HOST_PORT`
 (Postgres), `SMTP_HOST_PORT` y `MAILPIT_UI_PORT` (Mailpit). Si `puerto nuevo` o el primer
 `generar correo` encuentran ocupado uno, lo avisan; cámbialo ahí, y también en `DATABASE_URL` o
-`SMTP_URL`. El proxy de `make web/dev` sigue a `SERVICE_PORT`.
+`SMTP_URL`. El proxy de `task web:dev` sigue a `SERVICE_PORT`.
 
 `.env.example` documenta cada variable que usa el proyecto, y `.env` es su copia de desarrollo.
 
@@ -89,7 +89,7 @@ el cuerpo de una petición: son datos del usuario.
 ## La toolchain
 
 `rust-toolchain.toml` fija Rust `1.95.0` con `rustfmt` y `clippy`, y todos los crates usan la
-edition 2024. Clippy gana lints entre versiones, así que fijarla es lo que hace que `make lint`
+edition 2024. Clippy gana lints entre versiones, así que fijarla es lo que hace que `task lint`
 responda lo mismo en todas las máquinas y en CI. Súbela a propósito, y arregla después lo que diga
 el clippy nuevo ([ADR-0009](/docs/decisions/adr/0009-generated-projects-pin-their-toolchain/)).
 

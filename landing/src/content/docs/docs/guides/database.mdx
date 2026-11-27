@@ -24,34 +24,34 @@ pierde al reiniciar.
 
    ```txt title="salida (el final)"
    ✓ Migración 'crear_tabla_producto' creada en migraciones/
-     Esquema ya escrito; ejecuta: make sqlx/migrate && make sqlx/prepare
+     Esquema ya escrito; ejecuta: task sqlx:migrate && task sqlx:prepare
    ```
 
-2. **Instala las herramientas, una vez.**
+2. **Entra en el entorno del proyecto.**
 
    ```bash
-   make setup    # cargo-nextest, sqlx-cli, cargo-audit
+   devenv shell    # sqlx-cli, cargo-nextest y task, de devenv.nix (o `direnv allow`, una vez)
    ```
 
 3. **Migra y prepara.** Los dos arrancan antes Postgres en Docker (`docker-compose.yml`,
    `postgres:16`).
 
    ```bash
-   make sqlx/migrate     # aplica las migraciones
-   make sqlx/prepare     # escribe .sqlx/, la caché offline de las consultas
+   task sqlx:migrate     # aplica las migraciones
+   task sqlx:prepare     # escribe .sqlx/, la caché offline de las consultas
    ```
 
 4. **Arráncalo.**
 
    ```bash
-   make run
+   task run
    ```
 
    Al arrancar, la API se conecta, ejecuta las migraciones pendientes y sirve. Si la base de
    datos está caída lo dice y sale, en lugar de hacer panic:
 
    ```txt
-   … — ¿está arrancada la base de datos? `make docker-compose/up`
+   … — ¿está arrancada la base de datos? `task docker-compose:up`
    ```
 
 </Steps>
@@ -70,7 +70,7 @@ El scaffold escribe la tabla entera, así que no hay nada que rellenar:
 
 ```sql title="migraciones/…_crear_tabla_producto.sql"
 -- Migración de Puerto: crear_tabla_producto
--- Ejecuta `make sqlx/prepare` después de editar este fichero.
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
 
 CREATE TABLE productos (
     id UUID PRIMARY KEY,
@@ -132,7 +132,7 @@ puerto generar migracion anadir_stock_a_productos
 
 ```txt title="salida"
 ✓ Migración 'anadir_stock_a_productos' creada en migraciones/
-  Edita el fichero y ejecuta: make sqlx/migrate && make sqlx/prepare
+  Edita el fichero y ejecuta: task sqlx:migrate && task sqlx:prepare
 ```
 
 Puerto escribe el fichero él mismo (este paso no necesita la CLI de `sqlx`), con una versión que es
@@ -152,11 +152,11 @@ compile sin un Postgres en marcha (en CI, en un clon nuevo), `.cargo/config.toml
 Tras cambiar una consulta o una migración:
 
 ```bash
-make sqlx/prepare     # regenera .sqlx/ contra la base de datos en marcha
-make sqlx/check       # comprueba que .sqlx/ coincide con las consultas (para CI)
+task sqlx:prepare     # regenera .sqlx/ contra la base de datos en marcha
+task sqlx:check       # comprueba que .sqlx/ coincide con las consultas (para CI)
 ```
 
-`make sqlx/online` y `make sqlx/offline` cambian el modo para trabajar en local.
+`task sqlx:online` y `task sqlx:offline` cambian el modo para trabajar en local.
 
 ## Los errores del driver
 
@@ -199,13 +199,13 @@ async fn deberia_guardar_y_recuperar_por_id(pool: PgPool) {
 
 `sembrar` sale de `infra_producto::pruebas::siembra`, público tras la feature `pruebas`, así que los
 tests de un contexto que referencia `Producto` también pueden sembrar uno. Los tests necesitan
-`DATABASE_URL` y un Postgres en marcha: `make test/infraestructura`, o `make test` tras
-`make docker-compose/up`.
+`DATABASE_URL` y un Postgres en marcha: `task test:infraestructura`, o `task test` tras
+`task docker-compose:up`.
 
 ## Mantenimiento
 
 | Comando | Qué hace |
 |---|---|
-| `make db/arrancar` / `make db/parar` | Arranca o para los contenedores |
-| `make db/reiniciar` | Lo borra todo y vuelve a ejecutar las migraciones. Te pide que escribas `DESTRUIR`; `CONFIRM=DESTRUIR make db/reiniciar` no pregunta (scripts, agentes) |
-| `make generar/migracion NOMBRE=…` | Lo mismo que `puerto generar migracion` |
+| `task db:arrancar` / `task db:parar` | Arranca o para los contenedores |
+| `task db:reiniciar` | Lo borra todo y vuelve a ejecutar las migraciones. Pregunta antes; `task --yes db:reiniciar` no pregunta (scripts, agentes) |
+| `task generar:migracion NOMBRE=…` | Lo mismo que `puerto generar migracion` |

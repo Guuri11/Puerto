@@ -76,7 +76,7 @@ self.uow_factory.guardar(&entidad, evento).await?;
 ```
 
 `guardar` abre la unidad de trabajo, guarda, registra el evento y confirma. `EventoProducto` es
-`#[must_use]`: un evento emitido que nadie guarda es un aviso, y `make lint` lo rechaza.
+`#[must_use]`: un evento emitido que nadie guarda es un aviso, y `task lint` lo rechaza.
 
 Para escribir más de una vez en una transacción, los pasos a mano: `begin()`, `guardar`,
 `registrar`, `commit()`. Soltar la unidad de trabajo sin `commit` lo deshace todo, así que un `?`
@@ -232,7 +232,7 @@ ErrorRepositorio::Duplicado)` falla en el paso que nombres; una escritura rechaz
    ```txt title="salida"
    ✓ Consumidor 'avisar_producto_nuevo' añadido, tras: producto_creado, producto_publicado
      presentacion/worker/src/consumidores/avisar_producto_nuevo.rs es tuyo: hazlo idempotente, puede recibir un evento dos veces.
-     presentacion/worker/src/generado/registro.rs regenerado. Arráncalo con `make worker`.
+     presentacion/worker/src/generado/registro.rs regenerado. Arráncalo con `task worker`.
    ```
 
 2. **Escribe lo que hace.** El esqueleto es un `ManejadorEvento` que decodifica el snapshot y
@@ -324,7 +324,7 @@ ErrorRepositorio::Duplicado)` falla en el paso que nombres; una escritura rechaz
 5. **Arranca el worker.**
 
    ```bash
-   make worker      # saca los eventos del outbox y ejecuta los consumidores; salud en :8081
+   task worker      # saca los eventos del outbox y ejecuta los consumidores; salud en :8081
    ```
 
 </Steps>
@@ -348,7 +348,7 @@ fila en descartados, y si escribirla falla, el evento se vuelve a entregar. Un m
 panic cuenta como un `Reintentar`.
 
 ```bash
-make eventos/descartados     # los 20 más recientes: consumidor, tipo de evento, intentos, motivo
+task eventos:descartados     # los 20 más recientes: consumidor, tipo de evento, intentos, motivo
 ```
 
 ## Transportes

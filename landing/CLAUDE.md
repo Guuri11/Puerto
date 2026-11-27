@@ -21,7 +21,7 @@ Todo lo que se puede leer del repo o del CLI se lee. Si un dato aparece escrito 
 |---|---|---|
 | Versión, Rust mínimo, ADRs | `../Cargo.toml`, `../docs/adr/` | `src/lib/repo.ts`, en build |
 | Páginas de ADRs, changelog | `../docs/adr/*.md`, `../CHANGELOG.md` | `scripts/sync-repo-docs.mjs` (antes de `dev`/`build`) |
-| Referencia del CLI y de `make` | `--help` real, Makefiles generados | `sync-repo-docs.mjs` desde la cosecha |
+| Referencia del CLI y de las tareas | `--help` real, `Taskfile.yml` generados | `sync-repo-docs.mjs` desde la cosecha |
 | La terminal de la home | 66 proyectos generados de verdad | `pnpm harvest` → `public/cargo/`, `src/data/harvest/` |
 | El error de compilador (agentes) | `cargo check` real | `pnpm capture:compiler` |
 

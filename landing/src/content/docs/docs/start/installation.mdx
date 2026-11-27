@@ -13,7 +13,7 @@ puerto --version
 ```
 
 `--locked` compila con las versiones de dependencias con las que se probó Puerto. Compilar Puerto
-pide Rust 1.85 o posterior. Los proyectos que genera fijan su propia toolchain (mira más abajo),
+pide Rust 1.88 o posterior. Los proyectos que genera fijan su propia toolchain (mira más abajo),
 así que [rustup](https://rustup.rs) es la forma recomendada de tener Rust.
 
 El autocompletado de la shell es un comando:
@@ -24,25 +24,29 @@ puerto completions zsh > ~/.zfunc/_puerto     # bash, elvish, fish, powershell, 
 
 ## Lo que usa un proyecto generado
 
-Puerto solo escribe ficheros. Arrancar el proyecto pide las herramientas de siempre, y su
-`Makefile` instala las de Rust:
+Puerto solo escribe ficheros. Las herramientas de un proyecto las da [devenv](https://devenv.sh):
+su `devenv.nix` instala la toolchain que fija `rust-toolchain.toml` y lo que usan sus tareas, y
+`Taskfile.yml` las ejecuta con [Task](https://taskfile.dev)
+([ADR-0031](/docs/decisions/adr/0031-devenv-y-taskfile/)). Las [Tareas](/docs/reference/tareas/)
+las lista todas.
 
 ```bash
-make setup    # cargo-nextest, cargo-audit, y sqlx-cli en los proyectos --db
+devenv shell    # o `direnv allow` una vez: el .envrc del proyecto carga el entorno al entrar
+task            # lista las tareas del proyecto
 ```
 
 | Herramienta | Cuándo | Para qué |
 |---|---|---|
-| [rustup](https://rustup.rs) | siempre | El `rust-toolchain.toml` del proyecto fija Rust 1.95.0 con `rustfmt` y `clippy`, así que `make lint` responde lo mismo en todas las máquinas ([ADR-0009](/docs/decisions/adr/0009-generated-projects-pin-their-toolchain/)) |
-| [cargo-nextest](https://nexte.st) | siempre | `make test` ejecuta el workspace con él |
+| [devenv](https://devenv.sh) | siempre | Instala lo de abajo salvo Docker: Rust 1.95.0 con `rustfmt` y `clippy` (el de `rust-toolchain.toml`, así que `task lint` responde lo mismo en todas las máquinas, [ADR-0009](/docs/decisions/adr/0009-generated-projects-pin-their-toolchain/)), Task, [cargo-nextest](https://nexte.st) y cargo-audit |
 | Docker | `--db`, `--eventos`, `--auth oidc`, `generar correo` | `docker-compose.yml` arranca Postgres, Mailpit, Keycloak o Redpanda para desarrollo |
-| [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) | `--db` | `make sqlx/migrate` y `make sqlx/prepare` |
+| [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) | `--db` | `task sqlx:migrate` y `task sqlx:prepare` |
 | [Bun](https://bun.sh) | el frontend web (por defecto) | `web/` es React sobre Bun. `--sin-web` lo quita |
 | `cmake`, cabeceras de libcurl | `--eventos kafka` | `rdkafka` compila librdkafka desde el código fuente |
 
 <Aside type="note">
-Para un proyecto Kafka, las cabeceras de libcurl son `libcurl4-openssl-dev` en Debian y Ubuntu y
-`curl` en Arch, y vienen con Xcode en macOS.
+Sin nix, instala tú lo de la tabla. Task se llama `go-task` en Arch y Fedora (allí `task` es
+Taskwarrior). Las cabeceras de libcurl son `libcurl4-openssl-dev` en Debian y Ubuntu y `curl` en
+Arch, y vienen con Xcode en macOS.
 </Aside>
 
 ## Actualizar

@@ -110,7 +110,7 @@ Tu propio cableado, middleware de más o rutas fuera del servicio OpenAPI va en
 ([ADR-0025](/docs/decisions/adr/0025-el-frontend-es-presentacion/)): las reglas viven en el
 backend. Un contenedor llama al cliente tipado de la API y le pasa a su vista los DTO de la
 especificación OpenAPI; una vista solo recibe props. dependency-cruiser comprueba esa frontera en
-`make web/lint`: una vista que llama a la API no pasa. La especificación OpenAPI es el contrato
+`task web:lint`: una vista que llama a la API no pasa. La especificación OpenAPI es el contrato
 entre las dos mitades. Mira [El frontend web](/docs/guides/web/).
 
 <Aside type="note" title="No todo es una capa">
@@ -129,4 +129,4 @@ aparezca se escribe a mano donde haga falta.
 | escribe por el repositorio en un proyecto con eventos | no compila | el repositorio no tiene `guardar`; las escrituras van por la unidad de trabajo ([ADR-0018](/docs/decisions/adr/0018-domain-events-outbox-pluggable-transport/)) |
 | añade una variante de error sin estado | no compila | `a_respuesta_error` es exhaustivo ([ADR-0007](/docs/decisions/adr/0007-error-contract-code-in-name-422/)) |
 | quita un evento que escucha un consumidor | el worker no compila | los consumidores comparan con constantes generadas |
-| cambia un DTO sin `make web/sync` | `make test` falla | un test compara la especificación exportada |
+| cambia un DTO sin `task web:sync` | `task test` falla | un test compara la especificación exportada |

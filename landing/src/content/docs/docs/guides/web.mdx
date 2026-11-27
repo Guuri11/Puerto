@@ -10,8 +10,8 @@ Tailwind, que corre con Bun. `scaffold` escribe las pantallas de cada entidad (l
 formulario para crear y editar), así que lo primero que generas ya funciona en un navegador.
 
 ```bash
-make web/install     # una vez
-make web/dev         # http://localhost:5173, con /api redirigido a :8080
+task web:install     # una vez
+task web:dev         # http://localhost:5173, con /api redirigido a :8080
 ```
 
 El frontend es la capa de presentación y poco más
@@ -77,11 +77,11 @@ generan desde ella con `openapi-typescript`. Las pantallas los usan directamente
 `Esquemas["DtoProducto"]`, `Esquemas["PeticionCrearProducto"]`.
 
 ```bash
-make web/sync    # tras un scaffold, y tras tocar una ruta o un DTO
+task web:sync    # tras un scaffold, y tras tocar una ruta o un DTO
 ```
 
 Vuelve a exportar la especificación, regenera `web/src/api/esquema.d.ts` y formatea `web/`. Haz
-commit de los dos. Hasta que lo ejecutes, `make test` falla, justo en la pantalla que ya no encaja
+commit de los dos. Hasta que lo ejecutes, `task test` falla, justo en la pantalla que ya no encaja
 con la API. Ese fallo es la comprobación de deriva: el frontend no puede llevarle la contraria a la
 API en silencio.
 
@@ -92,7 +92,7 @@ API en silencio.
   - api/
     - cliente.ts crearClienteApi, ClienteApi, Esquemas (los DTO por nombre)
     - http.ts desenvolver, ErrorApi, TAMANO_PAGINA
-    - esquema.d.ts **generado** por make web/sync
+    - esquema.d.ts **generado** por task web:sync
   - contextos/producto/
     - contenedores/ lista, detalle, formulario: llamadas y estado, con tests
     - vistas/ lista, detalle, formulario: solo props
@@ -118,7 +118,7 @@ const producto = useCarga(
 );
 ```
 
-`dependency-cruiser` mantiene la separación en `make web/lint`, junto al chequeo de tipos y
+`dependency-cruiser` mantiene la separación en `task web:lint`, junto al chequeo de tipos y
 Biome: una vista no puede importar el cliente, `useDependencias` ni `useCarga`, y solo
 `generado/dependencias.ts` y los tests construyen el cliente. Cuando llegue lógica de cliente de
 verdad, una regla o una orquestación, escríbela a mano donde corresponda.
@@ -175,7 +175,7 @@ va en la URL (`?pagina=2`), así que recargar y volver atrás la conservan. Aña
 falso en memoria de la API generada para todas las entidades: responde páginas, `404` con
 `<entidad>.no_encontrado`, `201`, `200` y `204`, y el código de error que le pida un test
 (`{ "POST /productos": "producto.duplicado" }`). Los tests hablan HTTP, así que ejercitan las
-rutas y los parámetros reales. `make test` y `make lint` incluyen `web/` siempre que exista el
+rutas y los parámetros reales. `task test` y `task lint` incluyen `web/` siempre que exista el
 directorio.
 
 <Aside type="note" title="La pila, fijada">

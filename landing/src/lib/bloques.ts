@@ -92,6 +92,6 @@ export function paraTuAgente(b: Bloque): string {
     `Sustituye a la variante que tenga el hueco \`${b.hueco}\`. ${contrato}`,
     '`--forzar` pisa lo cambiado a mano en esos ficheros; sin él, el comando se niega.',
     '',
-    'Después: `make web/lint` y `make web/test`.',
+    'Después: `task web:lint` y `task web:test`.',
   ].join('\n');
 }

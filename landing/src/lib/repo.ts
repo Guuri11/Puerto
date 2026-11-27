@@ -19,7 +19,12 @@ export const version =
 /** `0.19` — what a project generated today asks for (`puerto-web = "0.19"`). */
 export const minor = version.split('.').slice(0, 2).join('.');
 
-export const rustVersion = cargoToml.match(/rust-version\s*=\s*"([^"]+)"/)?.[1] ?? '';
+const cliToml = readFileSync(join(ROOT, 'crates/cli/Cargo.toml'), 'utf8');
+
+/** What installing the CLI asks for: its own `rust-version` (ratatui's), else the workspace's. */
+export const rustVersion =
+  (cliToml.match(/^rust-version\s*=\s*"([^"]+)"/m) ?? cargoToml.match(/rust-version\s*=\s*"([^"]+)"/))?.[1] ??
+  '';
 
 export const runtimeCrates = [...cargoToml.matchAll(/"crates\/(\w+)"/g)]
   .map((m) => m[1])

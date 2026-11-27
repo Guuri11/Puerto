@@ -1,0 +1,23 @@
+# Las herramientas del proyecto: `devenv shell` las pone en el PATH (o direnv, al entrar en el
+# directorio, tras un `direnv allow`). Las tareas que las usan están en Taskfile.yml: `task` las
+# lista. Las bases de datos y los demás servicios siguen en docker-compose.yml.
+{ pkgs, lib, ... }:
+
+{
+  # La toolchain de rust-toolchain.toml, con sus componentes: la versión se fija en un solo sitio.
+  languages.rust = {
+    enable = true;
+    toolchainFile = ./rust-toolchain.toml;
+  };
+
+  packages = with pkgs; [
+    go-task
+    cargo-nextest
+    cargo-audit
+    bun
+    # --db: las migraciones y la caché de consultas (task sqlx:*)
+    sqlx-cli
+  ] ++ lib.optionals stdenv.isDarwin [
+    libiconv # el enlazado de Rust en macOS
+  ];
+}

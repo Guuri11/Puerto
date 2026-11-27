@@ -12,6 +12,8 @@ const nightTheme = JSON.parse(readFileSync(new URL('./src/themes/puerto-night.js
 // src/config/site.ts.
 export default defineConfig({
   site: 'https://puerto-rs.vercel.app',
+  // La 0.31 cambió el Makefile de los proyectos por un Taskfile.yml (ADR-0031): la página vieja, aquí.
+  redirects: { '/docs/reference/make/': '/docs/reference/tareas/' },
   trailingSlash: 'always',
   integrations: [
     // Declarado aquí, Starlight no añade el suyo. Fuera del sitemap: los fragmentos resaltados
@@ -99,7 +101,7 @@ export default defineConfig({
             { label: 'Tipos de campo', slug: 'docs/reference/field-types' },
             { label: 'El contrato de errores', slug: 'docs/reference/errors' },
             { label: 'Crates del runtime', slug: 'docs/reference/runtime-crates' },
-            { label: 'Targets de make', slug: 'docs/reference/make' },
+            { label: 'Tareas', slug: 'docs/reference/tareas' },
           ],
         },
         {

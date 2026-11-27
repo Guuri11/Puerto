@@ -12,7 +12,8 @@ es `tienda`, con una entidad, tras `puerto generar scaffold Producto`:
 <FileTree>
 - puerto.toml el manifiesto: entidades, campos, casos de uso
 - AGENTS.md reglas para agentes (CLAUDE.md lo importa)
-- Makefile arrancar, probar, lint, formatear, migrar…
+- Taskfile.yml las tareas: arrancar, probar, lint, formatear, migrar… (`task` las lista)
+- devenv.nix las herramientas: Rust, task, nextest, bun, sqlx-cli (con devenv)
 - rust-toolchain.toml Rust 1.95.0, fijado
 - Cargo.toml el workspace: miembros por glob, cada crate en workspace.dependencies
 - nucleo/ **objetos valor compartidos**: sin E/S
@@ -80,7 +81,7 @@ generador.
 | `contextos/<c>/dominio/src/eventos.rs` | `scaffold`, `evento`, `bootstrap` (proyectos con eventos) |
 | `presentacion/worker/src/generado/registro.rs` | `consumidor`, `correo --tras`, `bootstrap` (proyectos con eventos) |
 | `web/src/generado/*` | `scaffold`, `web`, `bootstrap` (proyectos con web) |
-| `docs/api/openapi.json`, `web/src/api/esquema.d.ts` | `make web/sync` |
+| `docs/api/openapi.json`, `web/src/api/esquema.d.ts` | `task web:sync` |
 
 **Se escriben una vez y son tuyos.** Un generador los escribe al crear la pieza y no vuelve a
 tocarlos. Modelos, casos de uso, repositorios, rutas, consumidores, plantillas de correo,

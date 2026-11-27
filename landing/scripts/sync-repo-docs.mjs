@@ -208,17 +208,28 @@ writeFileSync(
   ].join('\n'),
 );
 
-// ── Referencia de `make`, desde los Makefiles de los 66 proyectos de la cosecha ────────────
-// Cada target dice en qué proyectos existe: se deduce de en qué combinaciones de flags aparece.
+// ── Referencia de las tareas, desde los Taskfile.yml de los proyectos de la cosecha ────────
+// Cada tarea dice en qué proyectos existe: se deduce de en qué combinaciones de flags aparece.
 const meta = JSON.parse(readFileSync(join(LANDING, 'src/data/harvest/meta.json'), 'utf8'));
-const targetsIn = new Map(); // target → { help, combos: Set }
+const tasksIn = new Map(); // tarea → { help, combos: Set }
 for (const m of meta.matrix) {
   const combo = JSON.parse(readFileSync(join(LANDING, 'public/cargo', `${m.id}.json`), 'utf8'));
-  const makefile = combo.files.find((f) => f.path === 'Makefile');
-  const text = readFileSync(join(LANDING, 'public/cargo/blobs', `${makefile.hash}.txt`), 'utf8');
-  for (const [, target, help] of text.matchAll(/^([a-z][\w/.-]*):[^\n]*?##\s*(.+)$/gm)) {
-    if (!targetsIn.has(target)) targetsIn.set(target, { help, combos: new Set() });
-    targetsIn.get(target).combos.add(m.id);
+  const taskfile = combo.files.find((f) => f.path === 'Taskfile.yml');
+  const text = readFileSync(join(LANDING, 'public/cargo/blobs', `${taskfile.hash}.txt`), 'utf8');
+  // Una tarea es una clave con dos espacios bajo `tasks:`; su `desc`, la primera línea que la dice.
+  let task = null;
+  for (const line of text.split('\n')) {
+    const header = line.match(/^ {2}([a-z][\w:.-]*):$/);
+    if (header) {
+      task = header[1];
+      continue;
+    }
+    const desc = task && line.match(/^ {4}desc: (.+)$/);
+    if (!desc) continue;
+    const help = desc[1].replace(/^"(.*)"$/, '$1');
+    if (!tasksIn.has(task)) tasksIn.set(task, { help, combos: new Set() });
+    tasksIn.get(task).combos.add(m.id);
+    task = null;
   }
 }
 const CONDITIONS = [
@@ -229,6 +240,7 @@ const CONDITIONS = [
   ['`--auth`', (f) => !!f.auth],
   ['`--auth oidc`', (f) => f.auth === 'oidc'],
   ['`--auth local`', (f) => f.auth === 'local'],
+  ['`--db` o `--auth`', (f) => f.db || !!f.auth],
   ['`--db` o `--auth oidc`', (f) => f.db || f.auth === 'oidc'],
 ];
 const when = ({ combos }) => {
@@ -238,30 +250,33 @@ const when = ({ combos }) => {
   }
   return 'algunos proyectos';
 };
-const makeRows = [...targetsIn]
-  .filter(([t]) => t !== 'help')
-  .map(([t, info]) => `| \`make ${t}\` | ${cell(info.help.trim())} | ${when(info)} |`);
+const taskRows = [...tasksIn]
+  .filter(([t]) => t !== 'default')
+  .map(([t, info]) => `| \`task ${t}\` | ${cell(info.help.trim())} | ${when(info)} |`);
 writeFileSync(
-  join(OUT, 'reference/make.md'),
+  join(OUT, 'reference/tareas.md'),
   [
     '---',
-    'title: Targets de make',
-    `description: ${yaml('Todos los targets de make de un proyecto Puerto generado, qué hacen y qué proyectos los tienen, leídos de los Makefiles que escribe la CLI.')}`,
+    'title: Tareas',
+    `description: ${yaml('Todas las tareas del Taskfile de un proyecto Puerto generado, qué hacen y qué proyectos las tienen, leídas de los Taskfile.yml que escribe la CLI.')}`,
     '---',
     '',
-    'El `Makefile` de un proyecto generado es su línea de comandos. `make help` lista los targets de',
-    'ese proyecto; esta página los lista todos, leídos de los Makefiles de cada combinación de flags',
-    `de \`puerto nuevo\` que genera \`puerto ${meta.version}\`.`,
+    'El `Taskfile.yml` de un proyecto generado es su línea de comandos: lo ejecuta',
+    '[Task](https://taskfile.dev), que instala devenv con las demás herramientas. `task` lista las',
+    'tareas de ese proyecto; esta página las lista todas, leídas de los `Taskfile.yml` de cada',
+    `combinación de flags de \`puerto nuevo\` que genera \`puerto ${meta.version}\`.`,
     '',
-    '| Target | Qué hace | En |',
+    '| Tarea | Qué hace | En |',
     '|---|---|---|',
-    ...makeRows,
-    '| `make correo/ui` | Dónde llegan los correos enviados en desarrollo (Mailpit) | tras `puerto generar correo` |',
+    ...taskRows,
+    '| `task correo:ui` | Dónde llegan los correos enviados en desarrollo (Mailpit) | tras `puerto generar correo` |',
     '',
-    'Los targets que necesitan un servicio (`sqlx/migrate`, `worker`, `test/infraestructura`…)',
-    'arrancan antes `docker compose`. `make test` y `make lint` incluyen `web/` siempre que exista el directorio.',
+    'Las tareas que necesitan un servicio (`sqlx:migrate`, `worker`, `test:infraestructura`…)',
+    'arrancan antes `docker compose`. `task test` y `task lint` incluyen `web/` en los proyectos con',
+    'web. Las que piden un valor lo dicen si falta (`task generar:entidad NOMBRE=Producto`), y',
+    '`task --yes db:reiniciar` no pregunta antes de vaciar la base de datos.',
     '',
   ].join('\n'),
 );
 
-console.log(`sync-repo-docs: ${files.length} ADR, el changelog, las referencias de la CLI y de make.`);
+console.log(`sync-repo-docs: ${files.length} ADR, el changelog, las referencias de la CLI y de las tareas.`);

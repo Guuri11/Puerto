@@ -5,7 +5,7 @@ description: Los tests que genera Puerto en cada capa, cómo escribir los tuyos 
 
 import { Aside } from '@astrojs/starlight/components';
 
-Un scaffold recién hecho pasa `make test`, `make lint` y `make format`, y no es porque tenga pocos
+Un scaffold recién hecho pasa `task test`, `task lint` y `task format`, y no es porque tenga pocos
 tests. Cada pieza generada trae los tests que fijan su comportamiento, en el crate donde vive ese
 comportamiento.
 
@@ -98,18 +98,18 @@ en memoria de la API generada con el que hablan HTTP todos los tests de pantalla
 ## Ejecutarlos
 
 ```bash
-make test                   # cargo nextest sobre el workspace, y después bun test en web/
-make test/dominio           # todos los crates dominio_*
-make test/aplicacion        # todos los crates aplicacion_*
-make test/infraestructura   # todos los crates infra_*; necesita la base de datos en los proyectos --db
-make lint                   # clippy -D warnings, y en web/ el chequeo de tipos, Biome y la regla de dependencias
-make format                 # cargo fmt --check
+task test                   # cargo nextest sobre el workspace, y después bun test en web/
+task test:dominio           # todos los crates dominio_*
+task test:aplicacion        # todos los crates aplicacion_*
+task test:infraestructura   # todos los crates infra_*; necesita la base de datos en los proyectos --db
+task lint                   # clippy -D warnings, y en web/ el chequeo de tipos, Biome y la regla de dependencias
+task format                 # cargo fmt --check
 ```
 
 Un solo crate es `cargo test -p dominio_producto`.
 
 En un proyecto `--db`, los tests de los repositorios corren contra una base de datos real, así
-que arráncala antes con `make docker-compose/up`. Cada uno es un
+que arráncala antes con `task docker-compose:up`. Cada uno es un
 `#[sqlx::test(migrator = "migrador::MIGRADOR")]`: una base de datos desechable por test, migrada
 con el único migrador del proyecto, así que ningún test lleva su propia copia de las migraciones.
 Las filas que necesita un test salen del `pruebas::siembra::sembrar` del crate.
@@ -117,7 +117,7 @@ Las filas que necesita un test salen del `pruebas::siembra::sembrar` del crate.
 ## Datos de ejemplo
 
 Para probar la app a mano, `puerto nuevo` escribe una vez `scripts/sembrar.sh`, que es tuyo, y
-`make sembrar` lo ejecuta contra la API en marcha con el `.env` cargado. Trae los helpers: `peticion`
+`task sembrar` lo ejecuta contra la API en marcha con el `.env` cargado. Trae los helpers: `peticion`
 (imprime el estado y el cuerpo), `crear` (devuelve el id, o sale si no es un `201`) y, según el
 auth, `sesion` y `conceder`:
 
@@ -129,11 +129,11 @@ peticion GET "/salas/$SALA"
 ```
 
 Necesita `curl` y `jq`. Sobre una base de datos con datos, una segunda pasada choca (`409`) con la
-primera: `CONFIRM=DESTRUIR make db/reiniciar` la vacía sin preguntar.
+primera: `task --yes db:reiniciar` la vacía sin preguntar.
 
 <Aside type="note" title="Cómo se prueba Puerto">
 La batería de Puerto genera proyectos en todas las combinaciones (en memoria, `--db`, eventos sobre
 `db` y sobre Kafka, auth, web) y ejecuta su clippy, sus tests y su `fmt --check`, además de tests
-de mutación sobre su lógica de decisión. Si un proyecto generado fallara su propio `make test`,
+de mutación sobre su lógica de decisión. Si un proyecto generado fallara su propio `task test`,
 el CI de Puerto fallaría antes.
 </Aside>

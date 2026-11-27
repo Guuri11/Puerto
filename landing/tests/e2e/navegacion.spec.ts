@@ -35,7 +35,7 @@ const PAGINAS = [
   { ruta: '/docs/reference/field-types/', h1: 'Tipos de campo' },
   { ruta: '/docs/reference/errors/', h1: 'El contrato de errores' },
   { ruta: '/docs/reference/runtime-crates/', h1: 'Crates del runtime' },
-  { ruta: '/docs/reference/make/', h1: 'Targets de make' },
+  { ruta: '/docs/reference/tareas/', h1: 'Tareas' },
   { ruta: '/docs/decisions/', h1: 'Por qué se escriben las decisiones' },
   { ruta: '/docs/decisions/adr/0018-domain-events-outbox-pluggable-transport/', h1: '0018' },
   { ruta: '/docs/changelog/', h1: 'Changelog' },

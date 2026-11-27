@@ -219,7 +219,7 @@ un importe positivo. Cada fragmento de abajo se compiló y se probó en un proye
 
 </Steps>
 
-Ejecuta `make test`, `make lint` y `make format`, y en un proyecto con web `make web/sync`, porque
+Ejecuta `task test`, `task lint` y `task format`, y en un proyecto con web `task web:sync`, porque
 la API cambió.
 
 <Aside type="tip">
@@ -333,7 +333,7 @@ self.uow_factory.guardar(&producto, evento).await?;
 ```
 
 Escribir ahí `self.repositorio.guardar(…)` es un error de compilación, y olvidar el evento, un
-aviso que `make lint` rechaza: `EventoProducto` es `#[must_use]`. Mira
+aviso que `task lint` rechaza: `EventoProducto` es `#[must_use]`. Mira
 [Eventos de dominio](/docs/guides/events/).
 
 ## En un proyecto con auth

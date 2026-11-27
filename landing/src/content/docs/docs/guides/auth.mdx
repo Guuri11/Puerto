@@ -42,8 +42,8 @@ En desarrollo, `docker-compose.yml` arranca Keycloak con un realm propio: un cli
 `web` con PKCE, `admin@tienda.localhost` con el rol `admin`, y `user@tienda.localhost` sin él.
 
 ```bash
-make auth/ui                                         # dónde está la consola de Keycloak, y cómo entrar
-make -s auth/token EMAIL=user@tienda.localhost       # un access token, para curl
+task auth:ui                                         # dónde está la consola de Keycloak, y cómo entrar
+task auth:token -- user@tienda.localhost         # un access token, para curl (sin cuenta: el admin)
 ```
 
 `--auth oidc` también funciona sin `--db`; entonces los usuarios se guardan en memoria.
@@ -70,7 +70,7 @@ AUTH_SESSION_TTL=30d      # 30d, 12h, 90m
 Los roles son la columna `usuarios.roles`, y valen desde la siguiente petición:
 
 ```bash
-make auth/conceder EMAIL=ada@example.com ROL=admin
+task auth:conceder EMAIL=ada@example.com ROL=admin
 ```
 
 El registro está abierto. `registrar_usuario`, `login` y `logout`

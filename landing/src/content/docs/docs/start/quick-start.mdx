@@ -6,9 +6,10 @@ description: Crea un proyecto Puerto, genera una entidad Producto en todas las c
 import { Steps, Aside } from '@astrojs/starlight/components';
 
 Esta página construye un catálogo pequeño: un `Producto` con un nombre, un precio y un SKU único,
-servido como API REST con sus propias pantallas React. Funciona en memoria, así que solo necesitas
-Rust y, para las pantallas, [Bun](https://bun.sh). Cada salida de esta página se capturó de una
-ejecución real.
+servido como API REST con sus propias pantallas React. Funciona en memoria, así que no necesitas
+base de datos: las herramientas (Rust, [Task](https://taskfile.dev), [Bun](https://bun.sh)…) las
+da el `devenv.nix` del proyecto ([Instalación](/docs/start/installation/)). Cada salida de esta
+página se capturó de una ejecución real.
 
 <Steps>
 
@@ -34,6 +35,7 @@ ejecución real.
 
    ```bash
    cd tienda
+   devenv shell     # las herramientas del proyecto (o `direnv allow`, una vez)
    puerto generar scaffold Producto -- nombre:String precio:i64 sku:String!
    ```
 
@@ -45,17 +47,18 @@ ejecución real.
    ✓ web/                                pantallas de lista, detalle y formulario
    ✓ Hecho. Sin cablear nada a mano.
 
-   La API cambió. Siguiente: make web/sync   (exporta la especificación y regenera los tipos de la web)
+   La API cambió. Siguiente: task web:sync   (exporta la especificación y regenera los tipos de la web)
    ```
 
    Los campos van tras `--` como `nombre:Tipo`. El `!` hace único a `sku`: un segundo producto
    con el mismo SKU se rechaza con `409 Conflict`. [Entidades y campos](/docs/guides/entities/)
-   lista todos los tipos.
+   lista todos los tipos. `puerto`, a secas, lo enseña en una TUI: los contextos, el mapa de sus
+   referencias y un formulario por generador que muestra el comando antes de ejecutarlo.
 
 3. **Arranca la API.**
 
    ```bash
-   make run
+   task run
    ```
 
    El servidor arranca en el puerto 8080: la Swagger UI en `/`, la API bajo `/api` y las sondas de
@@ -98,8 +101,8 @@ ejecución real.
 5. **Abre las pantallas.** En otra terminal:
 
    ```bash
-   make web/sync                      # exporta la especificación OpenAPI, regenera los tipos del frontend
-   make web/install && make web/dev   # http://localhost:5173
+   task web:sync                      # exporta la especificación OpenAPI, regenera los tipos del frontend
+   task web:install && task web:dev   # http://localhost:5173
    ```
 
    `/productos` los lista, `/productos/nuevo` crea uno, y un formulario rechazado muestra el
@@ -108,10 +111,9 @@ ejecución real.
 6. **Compruébalo.**
 
    ```bash
-   make setup     # una vez: cargo-nextest y cargo-audit
-   make test      # todos los tests generados: modelo, casos de uso, rutas, errores, pantallas
-   make lint      # clippy -D warnings
-   make format    # rustfmt --check
+   task test      # todos los tests generados: modelo, casos de uso, rutas, errores, pantallas
+   task lint      # clippy -D warnings
+   task format    # rustfmt --check
    ```
 
    Los tres pasan en un scaffold recién hecho. Esa es la base que mantienes mientras construyes.

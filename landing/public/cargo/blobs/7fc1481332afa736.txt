@@ -1,0 +1,186 @@
+# Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
+# devenv (devenv.nix): entra con `devenv shell`, o con `direnv allow` una vez.
+version: "3"
+
+tasks:
+  default:
+    desc: Lista las tareas
+    silent: true
+    cmd: "{{.TASK_EXE}} --list"
+
+  run:
+    deps: [docker-compose:up]
+    desc: "Arranca el servidor de la API en el SERVICE_PORT de .env"
+    cmd: cargo run -p api
+
+  sembrar:
+    desc: Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
+    dotenv: [".env"]
+    cmd: scripts/sembrar.sh
+
+  test:
+    desc: Ejecuta todos los tests
+    cmds:
+      - cargo nextest run --workspace
+      - task: web:test
+
+  test:dominio:
+    desc: Ejecuta los tests de cada crate de dominio (dominio_*)
+    cmd: cargo nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
+
+  test:aplicacion:
+    desc: Ejecuta los tests de cada crate de aplicación (aplicacion_*)
+    cmd: cargo nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
+
+  test:infraestructura:
+    deps: [docker-compose:up]
+    desc: Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
+    cmd: cargo nextest run --workspace -E 'package(infra_*)' --no-tests=warn
+
+  lint:
+    desc: Clippy con -D warnings
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - task: web:lint
+
+  format:
+    desc: Comprueba el formato del código
+    cmd: cargo fmt --all -- --check
+
+  format:fix:
+    desc: Corrige el formato del código
+    cmd: cargo fmt --all
+
+  check:
+    desc: Comprobación rápida de compilación (sin binario)
+    cmd: cargo check --workspace
+
+  clean:
+    desc: Borra lo compilado
+    cmd: cargo clean
+
+  clean:incremental:
+    desc: Borra las cachés incrementales (crecen deprisa con un crate por contexto)
+    cmd: rm -rf target/debug/incremental target/release/incremental
+
+  audit:
+    desc: Audita la seguridad de las dependencias
+    cmd: cargo audit
+
+  audit:fix:
+    desc: Muestra los arreglos de seguridad sin aplicarlos (dry-run)
+    cmd: cargo audit fix --dry-run
+
+  generar:entidad:
+    desc: Genera una entidad DDD nueva — task generar:entidad NOMBRE=Producto
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar scaffold {{.NOMBRE}}
+
+  generar:caso-de-uso:
+    desc: Añade un caso de uso a una entidad — task generar:caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
+    requires:
+      vars: [ENTIDAD, ACCION]
+    cmd: puerto generar caso-de-uso {{.ENTIDAD}} {{.ACCION}}
+
+  generar:bootstrap:
+    desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
+    cmd: puerto generar bootstrap
+
+  web:install:
+    desc: Instala las dependencias del frontend
+    cmd: cd web && bun install
+
+  web:dev:
+    desc: Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun run dev
+
+  web:test:
+    desc: Ejecuta los tests del frontend
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun test
+
+  web:lint:
+    desc: Comprueba tipos, lint y la regla de dependencias del frontend
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmd: cd web && bun run typecheck && bun run lint && bun run lint:arch
+
+  web:sync:
+    desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
+    preconditions:
+      - sh: test -d web/node_modules
+        msg: "Falta web/node_modules — ejecuta: task web:install"
+    cmds:
+      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - cd web && bun run openapi:types
+      # Biome, sin arreglos de lint
+      - cd web && bun run format
+
+  docker-compose:up:
+    desc: Arranca todos los contenedores (y espera a que estén sanos)
+    cmd: docker compose up -d --wait
+
+  docker-compose:down:
+    desc: Para todos los contenedores
+    cmd: docker compose down
+
+  db:arrancar:
+    desc: Arranca los contenedores de la base de datos
+    deps: [docker-compose:up]
+
+  db:parar:
+    desc: Para los contenedores de la base de datos
+    deps: [docker-compose:down]
+
+  db:reiniciar:
+    desc: "Vacía la base de datos y vuelve a aplicar las migraciones (DESTRUCTIVO; sin preguntar: task --yes db:reiniciar)"
+    prompt: Esto destruye TODOS los datos de la base de datos. ¿Seguro?
+    cmds:
+      - docker compose down -v
+      - docker compose up -d --wait
+      - sqlx migrate run --source migraciones
+
+  sqlx:online:
+    desc: Pasa SQLx a modo ONLINE (comprueba contra la base de datos en marcha)
+    cmd: printf '[env]\nSQLX_OFFLINE = "false"\n' > .cargo/config.toml
+
+  sqlx:offline:
+    desc: Pasa SQLx a modo OFFLINE (usa la caché guardada)
+    cmd: printf '[env]\nSQLX_OFFLINE = "true"\n' > .cargo/config.toml
+
+  sqlx:migrate:
+    desc: Aplica las migraciones pendientes
+    deps: [docker-compose:up]
+    cmd: sqlx migrate run --source migraciones
+
+  sqlx:prepare:
+    desc: Regenera la caché offline de SQLx (necesita la base de datos en marcha)
+    deps: [docker-compose:up]
+    cmd: SQLX_OFFLINE=false cargo sqlx prepare --workspace
+
+  sqlx:check:
+    desc: Comprueba que la caché de SQLx coincide con las consultas actuales
+    deps: [docker-compose:up]
+    cmd: SQLX_OFFLINE=false cargo sqlx prepare --workspace --check
+
+  generar:migracion:
+    desc: Crea una migración SQLx nueva — task generar:migracion NOMBRE=anadir_usuarios
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar migracion {{.NOMBRE}}
+
+  auth:conceder:
+    desc: "Concede un rol a una cuenta: task auth:conceder EMAIL=ada@example.com ROL=admin"
+    deps: [docker-compose:up]
+    requires:
+      vars: [EMAIL, ROL]
+    cmd: >-
+      docker compose exec -T postgres psql -U devuser -d tienda -v ON_ERROR_STOP=1 -c
+      "UPDATE usuarios SET roles = array_append(roles, '{{.ROL}}'), actualizado_en = now() WHERE emisor = 'local' AND sujeto = lower(trim('{{.EMAIL}}')) AND NOT '{{.ROL}}' = ANY(roles)"
