@@ -4766,3 +4766,111 @@ cada una debía decir qué hace; y una sección de manual.
 Escenarios: el formulario de `scaffold` tiene todas sus opciones, cada una con su descripción; un
 valor con espacios va entero; la entidad se elige y empieza en la elegida; un obligatorio vacío no
 ejecuta; el manual enseña el uso y las opciones de cada comando.
+
+## Fase 36 — Lo que encontró Taller (la 0.31)
+
+**Estado:** por hacer. Taller (`~/dev/taller`, 2026-11-27) es un taller de bicicletas hecho con la
+`puerto 0.31.0` de crates.io, para usar en un proyecto de verdad lo de las Fases 33–35: `puerto nuevo
+--db --eventos db --auth local --portada --sin-demo`; Cliente (`email:Email!`, `direccion:Direccion`
+compuesto), Categoria (autorreferencia), Pieza (`dinero`, lista pública), Bicicleta, Reparacion (enum
+con `empezar`/`terminar`/`entregar`, `piezas:vec:ref:Pieza`, `mecanico_id:ref:opt:Usuario`,
+`--generado codigo`, `--por-defecto estado=Recibida`) y Cita (`--propietario solicitante_id`,
+`confirmar` con rol y `anular` sin él). Lo escrito a mano: las reglas de las cinco transiciones,
+`crear_reparacion` con el `RepositorioBicicleta` (por `casos.rs`, ADR-0029), `generar campo
+Reparacion -- horas:i64 nota:opt:String` sobre todo eso, el caso de uso interno
+`descontar_stock_pieza` (generado desde la TUI), el consumidor `descontar_stock` y el correo
+`bienvenida --tras cliente_creado`. Pasa `task lint`, 533 tests de Rust, 216 de la web y `task
+sembrar` de punta a punta (API 8092, worker 8093, Postgres 5434, Mailpit 1025/8025).
+
+Funcionó sin tocar nada: la instalación desde crates.io, `devenv shell` (~10 s), la fusión a tres
+bandas de `generar campo` (conservó cada cambio a mano; el test escrito a mano no recibe los campos
+y lo dice el compilador, como debe), `casos.rs` intacto tras cada regeneración, el formulario de la
+TUI y su ejecución, el `ALTER TABLE` con el valor de las filas que ya existen, y el worker (el stock
+baja, el correo llega a Mailpit una vez).
+
+Una pieza y un commit cada una. 36.1 es un arreglo sin cambio de forma: puede salir sola como
+0.31.1. Las demás cambian lo generado.
+
+### 36.1 — `generar campo` en un proyecto con devenv
+
+Tras `devenv shell` (lo que recomienda la Fase 34), `generar campo` se cae con el error en inglés de
+`std::fs::copy`: «the source path is neither a regular file nor a symlink to a regular file».
+`add_field::copy_project` sigue los enlaces simbólicos (`.devenv/profile`, `.devenv/gc/*` apuntan a
+directorios del store de nix) y `NOT_COPIED` no tiene `.devenv` ni `.direnv`.
+
+- `copy_project` no copia los enlaces simbólicos (nunca son ficheros de una entidad) y salta
+  `.devenv` y `.direnv`, como `target` y `node_modules`.
+- Un error de E/S al copiar dice qué ruta y en castellano.
+
+Escenarios: `generar campo` en un proyecto con un `.devenv/` con un enlace a un directorio (y otro a
+un fichero) funciona; la copia no lleva `.devenv`.
+
+### 36.2 — El propietario y la lista entera (por decidir)
+
+Con `--propietario`, `obtener_cita` responde 403 a quien no es el dueño, pero `listar_citas` sin
+`--rol` da **todas** las filas a cualquiera con sesión (comprobado: Luis lee el motivo de la cita de
+Ana, con su dirección). Lo propio está en `GET /mis_citas`; `GET /citas` es para quien gestiona.
+`scaffold` no avisa.
+
+Opciones, para decidir con Sergio:
+
+- a) `scaffold --propietario` exige `--rol listar_<plural>=<rol>` (o `--publico`), y `validar` lo
+  comprueba en lo que ya existe.
+- b) Sin rol, `listar_<plural>` solo devuelve lo propio (el filtro por propietario, como
+  `listar_mis_`), y con rol, todo.
+- c) Solo un aviso de `scaffold` y de `validar`.
+
+Lo mismo vale para `obtener`/`actualizar`/`borrar` sin rol: hoy solo el dueño, ni siquiera el
+personal (Taller tendría que haber puesto `--rol obtener_cita=taller`); revisar si el aviso los
+cubre.
+
+### 36.3 — Los tests de una transición, desde un estado que la regla admite
+
+`generar transicion` escribe dos tests del camino feliz que parten de `Madre<E>::aleatorio()` (la
+primera variante del enum): el del dominio (`<verbo>.rs`) y el del caso de uso
+(`<verbo>_<entidad>.rs`). Al escribir la regla, el aviso («quita el `#[ignore]`») solo nombra el
+primero, y el segundo falla con `left: None`, porque compara `resultado.map(|e| e.id).ok()` y se
+pierde el código del error.
+
+- La entidad de partida en un solo sitio que los dos usan (p. ej. una función tras `pruebas` en
+  `dominio/src/<verbo>.rs`), y el aviso la nombra.
+- Las aserciones de los tests generados enseñan el error (`map_err(|e| e.to_string())` contra
+  `Ok(id)`, o un `match` con `panic!("{e}")`), aquí y en los demás casos de uso que usen `.ok()`.
+
+Escenarios: tras escribir una regla que rechaza el estado por defecto y cambiar solo esa función,
+pasan los dos tests; un fallo del caso de uso enseña su código.
+
+### 36.4 — Los tests de un caso de uso construyen su `Impl` en un sitio
+
+Darle una dependencia a un caso de uso (ADR-0029) obliga a cambiar `<Caso>Impl { … }` en cada uno de
+sus tests (siete en `crear_reparacion`). Los tests generados lo construyen con un helper
+(`fn caso_de_uso(…) -> <Caso>Impl`), como ya hacen con `repositorio(…)`; así una dependencia nueva es
+una línea. `generar campo` tiene que seguir fusionándolos.
+
+Escenarios: el `Impl` aparece una vez por fichero de test; añadir un campo al `Impl` y al helper
+compila.
+
+### 36.5 — Un consumidor que escribe, una vez por evento (por decidir)
+
+El correo tiene `puerto_correo::enviar_una_vez` y `correos_enviados`; un consumidor que escribe
+(`descontar_stock`) no tiene nada, y una reentrega descuenta dos veces (en Taller queda un
+`shortcut:`). Por decidir: un registro de procesados en `puerto-sqlx` (`procesados (consumidor,
+id_evento)` y un `una_vez(pool, consumidor, evento, |tx| …)` en la misma transacción que la
+escritura, o la unidad de trabajo que lo registra); sus palabras van al glosario antes.
+
+### 36.6 — Menores
+
+- La TUI enseña un campo con objeto valor compuesto como `Direccion Direccion` (el objeto valor y el
+  tipo, que coinciden).
+- `task test` y `task lint` se paran en la precondición de `web:test`/`web:lint` («Falta
+  web/node_modules») en vez de llevar `web:install` como dependencia.
+- «Esquema ya escrito; ejecuta: task sqlx:migrate && task sqlx:prepare» sale una vez por migración:
+  tres veces en `puerto nuevo` (donde aún no hay base de datos) y seis en el modelo de Taller. Una
+  vez por comando, y en `nuevo` va en los siguientes pasos.
+- `scaffold` imprime «✓ Hecho. Sin cablear nada a mano.» antes de la línea de su migración.
+- Un caso de uso con parámetros además del id (`descontar(cantidad)`) no cabe en `transicion`: se
+  hace con `caso-de-uso` y el método del dominio a mano. Anotado, sin pieza: ver si se repite.
+
+### Fuera de alcance (Fase 36)
+
+La web en el navegador (solo sus tests con bun), Kafka y OIDC: Taller no los usa.
