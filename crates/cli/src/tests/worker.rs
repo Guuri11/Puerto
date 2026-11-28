@@ -700,6 +700,42 @@ fn a_consumer_of_an_auth_project_acts_as_the_system() {
 }
 
 #[test]
+fn a_consumer_refuses_the_list_of_an_owned_entity_the_system_owns_no_row_of() {
+    // 36.2: `listar_<plural>` of an owned entity gives each caller their rows; the system has none.
+    let (dir, output) = events_project("consumer_owned_list", "db");
+    crate::generators::auth::apply_auth_to_new_project(&output, "oidc").unwrap();
+    let fields: Vec<puerto_toml::Field> = ["titular:String", "comprador_id:Uuid"]
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    let shape = scaffold::EntityShape::default().with_owner(Some("comprador_id".into()));
+    scaffold::run_scaffold_with_options(
+        "Entrada",
+        &output,
+        &fields,
+        OverwritePolicy::Force,
+        &scaffold::ScaffoldAccess::default(),
+        &shape,
+    )
+    .unwrap();
+    let manifest = read(&output, "puerto.toml");
+
+    let err = error_of(scaffold::run_generate_consumer_with(
+        "contar_entradas",
+        &on(&["entrada_creado"]),
+        &on(&["listar_entradas"]),
+        &output,
+    ));
+
+    assert!(
+        err.contains("listar_entradas") && err.contains("--interno"),
+        "{err}"
+    );
+    assert_eq!(read(&output, "puerto.toml"), manifest);
+    cleanup(&dir);
+}
+
+#[test]
 fn the_worker_has_a_module_for_what_consumers_share_and_it_is_no_consumer() {
     let (dir, output) = producto_project("consumer_comun");
     let comun = read(&output, "presentacion/worker/src/consumidores/comun.rs");

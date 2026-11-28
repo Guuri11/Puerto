@@ -208,8 +208,8 @@ fn an_owned_entity_lists_its_callers_rows() {
         "contextos/entrada/aplicacion/src/listar_entradas.rs",
     );
     assert!(
-        list.contains("comprador_id: None,"),
-        "the whole list: {list}"
+        list.contains("comprador_id: Some(params.actor.id_usuario),"),
+        "36.2: without a role, the list is the caller's too: {list}"
     );
     let memory = read(
         &output,
@@ -231,6 +231,124 @@ fn an_owned_entity_lists_its_callers_rows() {
         "{:?}",
         validate::run_validate(&output).err()
     );
+    cleanup(&dir);
+}
+
+// ── 36.2: the whole list, only for who holds its role ─────────────────────
+
+fn scaffold_entrada_role_only(output: &Path, roles: &[&str], role_only: &[&str]) {
+    let fields: Vec<puerto_toml::Field> = ["titular:String", "comprador_id:Uuid"]
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
+    let strings = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    let access = scaffold::ScaffoldAccess::from_args(&[], &strings(roles))
+        .unwrap()
+        .with_role_only(&strings(role_only));
+    let shape = scaffold::EntityShape::default().with_owner(Some("comprador_id".into()));
+    scaffold::run_scaffold_with_options(
+        "Entrada",
+        output,
+        &fields,
+        OverwritePolicy::Force,
+        &access,
+        &shape,
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_list_of_an_owned_entity_is_the_callers_unless_they_hold_its_role() {
+    let (dir, output) = auth_project("owner_list");
+    let list = |output: &Path| {
+        read(
+            output,
+            "contextos/entrada/aplicacion/src/listar_entradas.rs",
+        )
+    };
+
+    // Without a role: only the caller's rows.
+    scaffold_entrada(&output, "comprador_id", &[], &[]).unwrap();
+    let src = list(&output);
+    assert!(
+        src.contains("comprador_id: Some(params.actor.id_usuario),"),
+        "{src}"
+    );
+    assert!(
+        src.contains("fn deberia_pedir_al_repositorio_solo_las_filas_de_quien_llama()"),
+        "{src}"
+    );
+
+    // With one: who holds it gets every row, the rest theirs; the route leaves the role to it.
+    scaffold_entrada(&output, "comprador_id", &["listar_entradas=taquilla"], &[]).unwrap();
+    let src = list(&output);
+    assert!(
+        src.contains("let propias = !params.actor.tiene_rol(\"taquilla\");"),
+        "{src}"
+    );
+    assert!(
+        src.contains("comprador_id: propias.then_some(params.actor.id_usuario),"),
+        "{src}"
+    );
+    assert!(
+        src.contains(
+            "fn deberia_pedir_al_repositorio_todas_las_filas_cuando_quien_llama_tiene_el_rol()"
+        ),
+        "{src}"
+    );
+    let routes = read(&output, "contextos/entrada/rest/src/rutas.rs");
+    assert!(
+        !routes.contains("#[requiere_rol(\"taquilla\")]"),
+        "{routes}"
+    );
+    assert!(
+        validate::run_validate(&output).is_ok(),
+        "{:?}",
+        validate::run_validate(&output).err()
+    );
+
+    // `solo_rol`: only the role, every row.
+    scaffold_entrada_role_only(&output, &["listar_entradas=taquilla"], &["listar_entradas"]);
+    let src = list(&output);
+    assert!(src.contains("comprador_id: None,"), "{src}");
+    assert!(!src.contains("propias"), "{src}");
+    let routes = read(&output, "contextos/entrada/rest/src/rutas.rs");
+    assert!(routes.contains("#[requiere_rol(\"taquilla\")]"), "{routes}");
+    assert!(
+        validate::run_validate(&output).is_ok(),
+        "{:?}",
+        validate::run_validate(&output).err()
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn the_menu_offers_the_list_of_an_owned_entity_to_everyone_unless_it_is_role_only() {
+    let dir = temp_dir("owner_list_web");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project(
+        Some("owner-list-web".into()),
+        NewOptions {
+            no_db: true,
+            auth: Some("oidc".into()),
+            no_portada: true,
+            ..Default::default()
+        },
+        Some(dir.clone()),
+    )
+    .unwrap();
+
+    scaffold_entrada(&output, "comprador_id", &["listar_entradas=taquilla"], &[]).unwrap();
+    let routes = read(&output, "web/src/generado/rutas.tsx");
+    assert!(
+        !routes.contains("\"/entradas\": [\"taquilla\"]"),
+        "{routes}"
+    );
+
+    scaffold_entrada_role_only(&output, &["listar_entradas=taquilla"], &["listar_entradas"]);
+    let routes = read(&output, "web/src/generado/rutas.tsx");
+    assert!(routes.contains("\"/entradas\": [\"taquilla\"]"), "{routes}");
     cleanup(&dir);
 }
 

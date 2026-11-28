@@ -1298,8 +1298,8 @@ pub fn validate_entity_access(entity: &crate::puerto_toml::Entity) -> Vec<String
         }
         if !owner_checked.contains(uc) {
             errors.push(format!(
-                "solo_rol: '{uc}' no es obtener, actualizar, borrar ni una transición con ruta: \
-                 solo en ellos pasa el propietario"
+                "solo_rol: '{uc}' no es obtener, listar, actualizar, borrar ni una transición con \
+                 ruta: solo en ellos pasa el propietario"
             ));
         }
         if entity.roles.get(uc).is_none_or(|roles| roles.is_empty()) {

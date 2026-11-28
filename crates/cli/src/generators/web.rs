@@ -276,10 +276,11 @@ fn web_access_ctx(access: &Access, snake: &str) -> WebAccessCtx {
         update_owner: access.checks_owner(&uc("update")),
         delete_owner: access.checks_owner(&uc("delete")),
         get_roles: get_roles.clone(),
-        list_roles: access.roles(&uc("list")),
+        // 36.2: an owned list is everyone's (their rows), so only a `solo_rol` one asks for its role.
+        list_roles: access.route_roles(&uc("list")),
         list_reachable: !get_roles
             .iter()
-            .all(|role| access.roles(&uc("list")).contains(role)),
+            .all(|role| access.route_roles(&uc("list")).contains(role)),
         create_roles: access.roles(&uc("create")),
         update_roles: access.roles(&uc("update")),
         delete_roles: access.roles(&uc("delete")),
@@ -1835,10 +1836,12 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
                 // The form loads the entity, then saves it.
                 edit_guarded: guarded("get") || guarded("update"),
                 detail_guarded: guarded("get"),
-                list_roles: access.roles(&crud_use_case("list", &entity.snake)),
+                list_roles: access.route_roles(&crud_use_case("list", &entity.snake)),
                 saved_notice: !access.checks_owner(&crud_use_case("get", &entity.snake))
                     && !access.roles(&crud_use_case("get", &entity.snake)).is_empty()
-                    && !access.roles(&crud_use_case("list", &entity.snake)).is_empty(),
+                    && !access
+                        .route_roles(&crud_use_case("list", &entity.snake))
+                        .is_empty(),
                 entity,
             }
         })

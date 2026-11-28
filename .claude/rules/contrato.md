@@ -184,7 +184,9 @@ paths:
   fuera de las peticiones y los Params de crear y actualizar (`crear` pone `actor.id_usuario`,
   `actualizar` lo conserva); `obtener`/`actualizar`/`borrar` dejan pasar al propietario o a quien
   tiene todos los roles de la ruta (los comprueba el caso de uso, `Access::route_roles` los quita de
-  la ruta); `listar_mis_<plural>` y `GET /mis_<plural>`; `Filtro<Entidad>` gana el propietario. Web:
+  la ruta) y `listar_<plural>` (36.2) da a cada uno sus filas y todas a quien tiene esos roles (con
+  `solo_rol`, solo al rol: así se lo puede dar el worker, que no es dueño de ninguna);
+  `listar_mis_<plural>` y `GET /mis_<plural>`; `Filtro<Entidad>` gana el propietario. Web:
   «Mis <plural>» (`ContenedorLista<Entidad> propias`), Editar/Borrar con `propio || puede(…)`. Sus
   transiciones con ruta comprueban al propietario igual (28.2); `--solo-rol <caso>` (`[[entidad]]
   solo_rol`, también `generar transicion … --rol <rol> --solo-rol`) deja un caso de uso solo a su

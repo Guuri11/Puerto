@@ -142,7 +142,7 @@ enum GenerateAction {
         generated: Vec<String>,
         /// Proyectos con auth: el campo Uuid de quien es cada fila (p. ej. comprador_id). Lo pone
         /// crear; obtener, actualizar y borrar solo dejan pasar a su propietario o a quien tiene el
-        /// rol de la ruta
+        /// rol de la ruta, y listar le da a cada uno sus filas (todas, a quien tiene su rol)
         #[arg(value_name = "CAMPO", long = "propietario")]
         owner: Option<String>,
         /// Proyectos con auth, con --propietario: los casos de uso que solo alcanza su rol (--rol),
@@ -310,7 +310,7 @@ enum GenerateAction {
         generated: Vec<String>,
         /// Proyectos con auth: el campo Uuid de quien es cada fila (p. ej. comprador_id). Lo pone
         /// crear; obtener, actualizar y borrar solo dejan pasar a su propietario o a quien tiene el
-        /// rol de la ruta
+        /// rol de la ruta, y listar le da a cada uno sus filas (todas, a quien tiene su rol)
         #[arg(value_name = "CAMPO", long = "propietario")]
         owner: Option<String>,
         /// Los campos, tras --. La misma sintaxis que `generar scaffold`. Se escriben en

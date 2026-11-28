@@ -1030,6 +1030,9 @@ pub(super) const AUTH_OIDC_DB: Scenario = Scenario {
     db: true,
     no_demo: true,
     no_web: true,
+    // 36.2: the whole list of Pedidos, only to `admin` — in [`AUTH_OIDC`], each buyer lists theirs.
+    // [`AUTH_LOCAL`] inherits it: the menu hides the list from who lacks the role.
+    role_only: &[("Pedido", &["borrar_pedido", "listar_pedidos"])],
     ..AUTH_OIDC
 };
 

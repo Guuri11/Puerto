@@ -45,9 +45,9 @@ pub struct Access {
     roles: std::collections::BTreeMap<String, Vec<String>>,
     /// 27.18: the entity has an owner (`propietario`).
     owned: bool,
-    /// The use cases whose roles the use case checks, not the route — `obtener`, `actualizar`,
-    /// `borrar` and the transitions with a route (28.2) of an owned entity, which its owner reaches
-    /// without them; but not those in `solo_rol`.
+    /// The use cases whose roles the use case checks, not the route — `obtener`, `listar` (36.2),
+    /// `actualizar`, `borrar` and the transitions with a route (28.2) of an owned entity, which its
+    /// owner reaches without them; but not those in `solo_rol`.
     owner_checked: Vec<String>,
 }
 
@@ -126,10 +126,10 @@ impl Access {
 
 /// The use cases of an owned entity that let its owner through (27.18, 28.2): `obtener`,
 /// `actualizar`, `borrar` and its transitions with a route, but not its public ones nor those
-/// in `solo_rol`.
+/// in `solo_rol`. And `listar` (36.2): the owner's rows, or every row to who holds its roles.
 pub fn owner_checked_use_cases(entity: &crate::puerto_toml::Entity) -> Vec<String> {
     let snake = crate::generators::naming::pascal_to_snake(&entity.name);
-    ["get", "update", "delete"]
+    ["get", "list", "update", "delete"]
         .iter()
         .map(|action| crate::generators::naming::crud_use_case(action, &snake))
         .chain(entity.routed_transition_use_cases())

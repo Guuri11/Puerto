@@ -64,12 +64,24 @@ fn used_use_cases(config: &PuertoConfig, names: &[String]) -> Result<Vec<UsedUse
         if used.iter().any(|u: &UsedUseCase| &u.uc == name) {
             continue;
         }
+        let list = *name == crate::generators::naming::crud_use_case("list", &snake);
+        // 36.2: an owned list gives each caller their rows, and the system owns none.
+        if list
+            && crate::generators::auth::Access::in_config(config, &entity.name).checks_owner(name)
+        {
+            return Err(format!(
+                "--usa: '{name}' le da a cada uno sus filas y el worker no es dueño de ninguna. \
+                 Dale un caso de uso interno (`puerto generar caso-de-uso {} <accion> --interno`), \
+                 o haz la lista solo de su rol (`--solo-rol {name}`)",
+                entity.name
+            ));
+        }
         used.push(UsedUseCase {
             uc: name.clone(),
             uc_pascal: to_pascal_case(name),
             db: entity.db,
             actor: config.project.has_auth() && !entity.internal.contains(name),
-            list: *name == crate::generators::naming::crud_use_case("list", &snake),
+            list,
             entity_snake: snake,
         });
     }

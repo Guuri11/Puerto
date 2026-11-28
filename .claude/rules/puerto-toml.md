@@ -35,10 +35,12 @@ transiciones = ["cancelar"]      # opcional (27.12, `generar transicion`): verbo
 propietario = "comprador_id"     # opcional (27.18, `--propietario`, proyectos con auth): el Uuid de quien
                                  # es cada fila; crear lo pone (actor.id_usuario), obtener/actualizar/borrar
                                  # dejan pasar al propietario o a quien tiene los roles de la ruta (que
-                                 # comprueba el caso de uso, no la ruta)
+                                 # comprueba el caso de uso, no la ruta); listar (36.2) da las suyas, o
+                                 # todas a quien tiene esos roles
 solo_rol = ["actualizar_entrada"] # opcional (28.2, `--solo-rol`, con propietario): casos de uso que solo
                                  # alcanza su rol (en `roles`); el propietario no pasa y la ruta conserva
-                                 # su #[requiere_rol]. obtener/actualizar/borrar o una transición con ruta
+                                 # su #[requiere_rol]. obtener/listar/actualizar/borrar o una transición
+                                 # con ruta
 internos = ["agotar_producto"]   # opcional (27.13, `--interno`): casos de uso sin ruta — sus Params sin
                                  # actor, sin campo en Api<Entidad>, una transición sin Api<Caso> ni
                                  # botón; cableado los construye. Ni CRUD, ni publicos, ni roles

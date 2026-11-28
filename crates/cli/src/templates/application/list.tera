@@ -17,11 +17,17 @@ pub struct Listar{{ plural_pascal }}Impl {
 impl Listar{{ plural_pascal }} for Listar{{ plural_pascal }}Impl {
     #[tracing::instrument(name = "listar_{{ plural }}", skip_all, err(level = "warn"))]
     async fn ejecutar(&self, params: ParamsListar{{ plural_pascal }}) -> Result<Pagina<{{ pascal }}>, Error{{ pascal }}> {
+{%- if owner and owner_roles %}
+        // Las suyas (`propietario` en puerto.toml), salvo a quien tiene {% for r in owner_roles %}el rol `{{ r }}`{% if not loop.last %} y {% endif %}{% endfor %}: todas.
+        let propias = {% if owner_roles | length > 1 %}!({% for r in owner_roles %}params.actor.tiene_rol("{{ r }}"){% if not loop.last %} && {% endif %}{% endfor %}){% else %}!params.actor.tiene_rol("{{ owner_roles.0 }}"){% endif %};
+{%- elif owner %}
+        // Solo las suyas (`propietario` en puerto.toml).
+{%- endif %}
         self.repositorio
 {% if filters %}            .buscar_todos(
                 params.pagina,
                 Filtro{{ pascal }} {
-{% for r in filters %}                    {{ r.name }}: {% if r.is_ref %}params.{{ r.name }}{% else %}None{% endif %},
+{% for r in filters %}                    {{ r.name }}: {% if r.is_ref %}params.{{ r.name }}{% elif r.name == owner and owner_roles %}propias.then_some(params.actor.id_usuario){% elif r.name == owner %}Some(params.actor.id_usuario){% else %}None{% endif %},
 {% endfor %}                },
             )
 {% else %}            .buscar_todos(params.pagina)
@@ -99,11 +105,58 @@ mod tests {
 
         assert_eq!(resultado.unwrap().desplazamiento, 10);
     }
-{% if refs %}
+{% if owner %}
+    #[tokio::test]
+    async fn deberia_pedir_al_repositorio_solo_las_filas_de_quien_llama() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let suyas = Some(actor.id_usuario);
+        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, filtro| filtro.{{ owner }} == suyas)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListar{{ plural_pascal }} { actor, pagina: PeticionPagina::default(){% for r in refs %}, {{ r.name }}: None{% endfor %} })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok(), "{:?}", resultado.map(|_| ()));
+    }
+{% endif %}{% if owner and owner_roles %}
+    #[tokio::test]
+    async fn deberia_pedir_al_repositorio_todas_las_filas_cuando_quien_llama_tiene_el_rol() {
+        // Preparar
+        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|_, filtro| filtro.{{ owner }}.is_none())
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListar{{ plural_pascal }} {
+                actor: MadrePrincipal::new()
+                    .con_roles([{% for r in owner_roles %}"{{ r }}"{% if not loop.last %}, {% endif %}{% endfor %}])
+                    .construir(),
+                pagina: PeticionPagina::default(),
+{% for r in refs %}                {{ r.name }}: None,
+{% endfor %}            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok(), "{:?}", resultado.map(|_| ()));
+    }
+{% endif %}{% if refs %}
     #[tokio::test]
     async fn deberia_pasar_el_filtro_al_repositorio() {
-        let filtro = Filtro{{ pascal }} {
-{% for r in filters %}            {{ r.name }}: {% if r.is_ref %}Some(Id{{ r.ref_target }}::generar()){% else %}None{% endif %},
+{% if actor %}        let actor = MadrePrincipal::aleatorio();
+{% endif %}        let filtro = Filtro{{ pascal }} {
+{% for r in filters %}            {{ r.name }}: {% if r.is_ref %}Some(Id{{ r.ref_target }}::generar()){% elif r.name == owner %}Some(actor.id_usuario){% else %}None{% endif %},
 {% endfor %}        };
         let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble
@@ -114,7 +167,7 @@ mod tests {
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListar{{ plural_pascal }} {
-{% if actor %}                actor: MadrePrincipal::aleatorio(),
+{% if actor %}                actor,
 {% endif %}                pagina: PeticionPagina::default(),
 {% for r in refs %}                {{ r.name }}: filtro.{{ r.name }},
 {% endfor %}            })

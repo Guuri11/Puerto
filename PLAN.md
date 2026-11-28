@@ -4805,7 +4805,7 @@ directorios del store de nix) y `NOT_COPIED` no tiene `.devenv` ni `.direnv`.
 Escenarios: `generar campo` en un proyecto con un `.devenv/` con un enlace a un directorio (y otro a
 un fichero) funciona; la copia no lleva `.devenv`.
 
-### 36.2 — El propietario y la lista entera
+### 36.2 — El propietario y la lista entera ✅
 
 Con `--propietario`, `obtener_cita` responde 403 a quien no es el dueño, pero `listar_citas` sin
 `--rol` da **todas** las filas a cualquiera con sesión (comprobado: Luis lee el motivo de la cita de
@@ -4817,15 +4817,17 @@ Decidido (2026-11-28): **`listar_<plural>` comprueba al propietario como `obtene
 
 - Sin rol, cada uno recibe solo lo suyo: el caso de uso pone `Filtro<Entidad>.<propietario> =
   Some(actor.id_usuario)`, como `listar_mis_<plural>`.
-- Con `--rol listar_<plural>=<rol>`, quien tiene todos sus roles recibe todo (y puede filtrar por el
-  propietario con `?<propietario>=` si la lista ya lo deja); el resto, lo suyo. Como en `obtener`,
-  el rol sale de la ruta (`Access::route_roles`) y lo comprueba el caso de uso.
+- Con `--rol listar_<plural>=<rol>`, quien tiene todos sus roles recibe todo; el resto, lo suyo.
+  Como en `obtener`, el rol sale de la ruta (`Access::route_roles`) y lo comprueba el caso de uso.
 - Con `--solo-rol listar_<plural>`, solo el rol: la ruta conserva su `#[requiere_rol]` y el caso de
   uso devuelve todo.
 - La web: la lista de una entidad con propietario ya no se esconde del menú ni del panel a quien
   no tiene el rol (`ROLES_LISTA`), salvo con `solo_rol`.
 - `obtener`/`actualizar`/`borrar` sin rol siguen dejando pasar solo al dueño: es seguro, y el
   personal pide su `--rol`.
+- El worker actúa como `Principal::sistema`, sin filas ni roles: `generar consumidor --usa
+  listar_<plural>` de una entidad con propietario se niega y propone un caso de uso interno o
+  `--solo-rol` (si no, la lista le llegaría vacía sin avisar).
 
 Escenarios: sin rol, `listar_<plural>` pide al repositorio solo las filas de quien llama; con rol,
 quien lo tiene recibe todas y quien no, las suyas; con `solo_rol`, la ruta conserva el
