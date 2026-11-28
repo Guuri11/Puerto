@@ -84,6 +84,15 @@ Para funcionalidades más grandes, los [generadores capa a capa](/docs/guides/la
 mantienen el contexto del agente en un crate cada vez: primero el dominio, con tests, y después el
 siguiente.
 
+Antes de ejecutar un generador, `puerto generar --simular …` dice qué ficheros crearía, cambiaría
+o borraría, sin escribir nada. Después, `puerto deshacer` revierte el último sin pisar lo que se
+cambió a mano: cada `generar` deja en `.puerto/historial/` el antes y el después de lo que tocó, y
+deshacer es una fusión a tres bandas, sin commits
+([ADR-0032](/docs/decisions/adr/0032-deshacer-sin-commits/)). `puerto validar --json` da el informe
+en JSON (`valido`, `errores`, `avisos`) para que el agente no tenga que leer texto. Y un argumento
+mal escrito se explica como en rustc: dónde está el fallo (`^^^`), una `ayuda:` con el arreglo
+(`¿querías decir i64?`) y una `nota:` con lo que vale.
+
 ## Dónde sigue leyendo el diff una persona
 
 El `AGENTS.md` generado ordena los cambios según lo que perdona el sistema cuando están mal (llama
@@ -103,5 +112,6 @@ que el historial muestra lo que hizo en pasos que una persona puede revisar.
 ## Las actualizaciones también son prompts
 
 Cuando una release cambia el código generado, su guía de migración en el
-[changelog](/docs/changelog/) incluye un párrafo escrito para dárselo tal cual a un agente. Mira
-[Actualizar](/docs/guides/upgrading/).
+[changelog](/docs/changelog/) se escribe para que la aplique un agente. `puerto actualizar` le da
+las de cada versión que cruza el proyecto, y la skill `actualizar-puerto` del proyecto le dice el
+resto. Mira [Actualizar](/docs/guides/upgrading/).

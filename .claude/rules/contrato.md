@@ -40,7 +40,12 @@ paths:
   (ADR-0007, ADR-0023 § 8)
 - `/health`, `/health/ready`, apagado ordenado con SIGTERM (ADR-0008)
 - Toolchain fijada + edition 2024 (ADR-0009); `AGENTS.md` + `CLAUDE.md` en la raíz, y
-  `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010)
+  `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010); la skill
+  `.claude/skills/actualizar-puerto/SKILL.md` (ADR-0033: la subida la hace el agente, con
+  `puerto actualizar`), que el `AGENTS.md` raíz nombra
+- `.puerto/` (ADR-0032): cada `puerto generar …` que cambia algo deja ahí su ficha (`historial/<nnnn>/`
+  con `operacion.toml`, `antes/` y `despues/`) para `puerto deshacer`; local, con su propio
+  `.gitignore` (`*`). Puerto nunca hace commits
 - `scripts/sembrar.sh` (27.21), escrito una vez y ejecutable: `peticion`, `crear` y, según el auth,
   `sesion` / `conceder`; `task sembrar` lo ejecuta con el `.env` cargado
 - Tareas en `Taskfile.yml` (Fase 34, ADR-0031; sin `Makefile`; `task` las lista): `test:dominio`,

@@ -36,6 +36,9 @@ crates/
     src/patchers/       routes_rs.rs: el campo de cada caso de uso nuevo en Api<Entidad>
     src/tui/            `puerto` a secas (Fase 35): solo lee puerto.toml y lanza la CLI como proceso hijo
     src/runtime.rs      de qué crates del runtime depende un proyecto y en qué versión
+    src/diagnostics.rs  los errores de lo que se escribe, como los de rustc (Fase 37)
+    src/history.rs      .puerto/historial y `puerto deshacer`; src/tree.rs, la copia y la foto
+                        de un proyecto (también de --simular y de `generar campo`)
     src/puerto_toml.rs  los structs serde de puerto.toml y el parser de campos
     src/validation.rs   los predicados de nombres del parser y de `puerto validar`
     src/tests/          un módulo por área, el compile matrix #[ignore] (`make test/full`), los snapshots
@@ -105,7 +108,8 @@ Cargo no admite ciclos, así que el mapa de contextos lo vigila el compilador.
   `cargo-generate.toml` (`puerto.toml`, `presentacion/api/Cargo.toml`, `web/index.html`,
   `web/src/marca/marca.ts`). Los ficheros que no están en la lista se copian tal cual.
 - **Los `Cargo.toml` de la plantilla se llaman `Cargo.toml.liquid`**: cargo-generate les quita la
-  extensión. El raíz lleva `PUERTO_RUNTIME_VERSION`, que `commands/new.rs` sustituye por la versión
+  extensión (también a `.claude/skills/actualizar-puerto/SKILL.md.liquid`: con su nombre, Claude
+  Code la tomaría por una skill de este repositorio). El raíz lleva `PUERTO_RUNTIME_VERSION`, que `commands/new.rs` sustituye por la versión
   de la CLI (`runtime::render_manifest`).
 - **`no_workspace: true`** tiene que ir en `GenerateArgs` — evita que cargo-generate intente añadir
   el proyecto generado como miembro del workspace de Puerto.
@@ -130,7 +134,9 @@ puerto                                    # en un proyecto: la TUI (contextos, m
 puerto nuevo [--nombre <n>] [--db|--sin-db] [--eventos db|kafka] [--auth oidc|local] [--sin-web]
              [--sin-demo] [--portada [--ruta-app /panel]|--sin-portada] [--destino <dir>]
 puerto listar
-puerto validar                            # tipos, nombres, reservados, ciclos, deriva manifiesto/disco
+puerto validar [--json]                   # tipos, nombres, reservados, ciclos, deriva manifiesto/disco
+puerto deshacer [--forzar]                # revierte el último `generar` (.puerto/historial, ADR-0032)
+puerto actualizar                         # las guías de migración hasta la versión de la CLI (ADR-0033)
 
 puerto generar scaffold <Entidad> [--forzar] [opciones] [-- <campos>]  # todas las capas
 puerto generar dominio|aplicacion|repositorio|presentacion <Entidad>   # una capa; sobre una que existe,
@@ -147,6 +153,7 @@ puerto generar web-bloque [<hueco>/<variante> [<Entidad>]] [--forzar]          #
 puerto generar migracion <nombre>                                               # con --db
 puerto generar bootstrap [--permitir-faltantes]   # regenera cableado y bootstrap.rs; se niega si hay deriva
 puerto generar snippets [--ide zed|vscode]
+puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia del proyecto
 ```
 
 - **Campos**, tras `--`: `precio:i64`, `!` al final para único (`sku:String!`), `nota:opt:String`,

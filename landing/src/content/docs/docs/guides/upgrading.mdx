@@ -40,18 +40,26 @@ una **Migration Guide** cuando hay proyectos que migrar.
 2. **Pregúntale al proyecto.**
 
    ```bash
-   puerto validar
+   puerto actualizar
    ```
 
-   Avisa de cada crate del runtime que está en otra minor que la CLI.
+   No toca código: dice de qué minor es el proyecto y cuál es la de la CLI, los pasos y, de la más
+   antigua a la más nueva, el **Breaking** y la **Migration Guide** de cada versión que cruzas, del
+   changelog que lleva dentro la CLI. `puerto validar` también avisa de cada crate del runtime que
+   está en otra minor.
 
-3. **Lee la guía de migración** de cada minor que cruces, y aplícala. Sube los crates en el
-   `Cargo.toml` raíz, y después:
+3. **Que lo haga tu agente.** Desde la 0.33 cada proyecto trae la skill
+   `.claude/skills/actualizar-puerto/SKILL.md`, y su `AGENTS.md` la nombra: pídele que actualice
+   Puerto. Aplica cada guía, sube los crates del `Cargo.toml` raíz y termina con:
 
    ```bash
    puerto generar bootstrap     # regenera lo que es de Puerto
+   puerto validar
    task test && task lint && task format
    ```
+
+   No hace commits: revisas el resultado con `git diff`
+   ([ADR-0033](/docs/decisions/adr/0033-actualizar-lo-hace-el-agente/)).
 
 </Steps>
 

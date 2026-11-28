@@ -4910,9 +4910,9 @@ vez y el consumidor compila y pasa sus tests (compile matrix).
 
 La web en el navegador (solo sus tests con bun), Kafka y OIDC: Taller no los usa.
 
-## Fase 37 — La CLI acompaña: ayuda en orden, errores como los de rustc, simular, deshacer y actualizar
+## Fase 37 — La CLI acompaña: ayuda en orden, errores como los de rustc, simular, deshacer y actualizar ✅
 
-**Estado:** en curso (2026-11-28). Sale de una revisión de la CLI (2026-11-28): los errores de un
+**Estado:** ✅ hecha (2026-11-28). Sale de una revisión de la CLI (2026-11-28): los errores de un
 campo hablan Rust (`Option<i46>`, `DateTime<Utc>`) en vez de la sintaxis que se escribe, un nombre
 mal escrito no sugiere el bueno, `generar --help` lista los subcomandos sin orden, no se puede ver lo
 que haría un comando antes de ejecutarlo, todo es aditivo (no hay vuelta atrás) y subir de versión
@@ -4922,14 +4922,14 @@ prepara la CLI.
 
 Una pieza y un commit cada una.
 
-### 37.1 — `puerto nuevo` deja un repositorio git
+### 37.1 — `puerto nuevo` deja un repositorio git ✅
 
 Ya lo hace cargo-generate (`git init`, sin commit; dentro de otro repositorio, no). Un test lo fija
 para que no se pierda en una subida de cargo-generate.
 
 Escenario: tras `puerto nuevo`, el proyecto tiene `.git/` y ningún commit.
 
-### 37.2 — `generar --help` en orden, con ejemplos
+### 37.2 — `generar --help` en orden, con ejemplos ✅
 
 - Los subcomandos de `generar`, por lo que se hace con ellos: `scaffold`, `campo`, `caso-de-uso`,
   `transicion`, `objeto-valor`, `evento`, `consumidor`, `correo`; las capas sueltas (`dominio`,
@@ -4943,7 +4943,7 @@ Escenario: tras `puerto nuevo`, el proyecto tiene `.git/` y ningún commit.
 Escenarios: `generar --help` lista `scaffold` antes que `campo`, `campo` antes que `caso-de-uso` y
 `snippets` el último; `generar scaffold --help` lleva `Ejemplos:` y `opt:`.
 
-### 37.3 — Los errores, como los de rustc
+### 37.3 — Los errores, como los de rustc ✅
 
 Un error de lo que se escribió en la línea de comandos se dice como lo dice rustc: qué falla, dónde
 (el argumento, con `^^^` bajo la parte mala), una `ayuda:` con el arreglo cuando lo hay y una
@@ -4977,7 +4977,7 @@ Escenarios: los cinco de arriba, cada uno con su `ayuda:`; sin parecido, sin `ay
 `nota:`; `validar` sobre un tipo `Option<i46>` sugiere `Option<i64>`; sin terminal, sin códigos de
 color.
 
-### 37.4 — `puerto validar --json`
+### 37.4 — `puerto validar --json` ✅
 
 Para un agente: `{"valido": bool, "entidades": n, "errores": […], "avisos": […]}` en stdout, nada
 más; sale con error si hay errores.
@@ -4985,7 +4985,7 @@ más; sale con error si hay errores.
 Escenarios: un proyecto válido da `valido: true` y listas vacías; uno con un tipo desconocido,
 `valido: false` y el error en `errores`; un aviso de versión va en `avisos`.
 
-### 37.5 — `puerto generar --simular`
+### 37.5 — `puerto generar --simular` ✅
 
 `puerto generar --simular <subcomando> …` (o detrás del subcomando, antes de `--`) copia el
 proyecto a un directorio temporal (con las exclusiones de `generar campo`), ejecuta allí el mismo
@@ -4997,7 +4997,7 @@ Escenarios: simular un `scaffold` deja el proyecto igual y lista `modelo.rs` com
 `puerto.toml` como cambiado; un comando que falla da su error y no escribe nada; el listado de dos
 árboles (nuevo, cambiado con sus líneas, borrado, igual).
 
-### 37.6 — `.puerto/` y `puerto deshacer` (ADR-0032)
+### 37.6 — `.puerto/` y `puerto deshacer` (ADR-0032) ✅
 
 Sin commits. Cada `puerto generar …` que cambia algo (también si falla a medias) deja una ficha en
 `.puerto/historial/<nnnn>/`: `operacion.toml` (`comando`, `version`) y el antes y el después de cada
@@ -5023,7 +5023,7 @@ hace que se niegue sin escribir nada, y con `--forzar` deshace el resto y lo dej
 dos `deshacer` vuelven al principio en orden inverso; un comando que no cambia nada no deja ficha;
 `.puerto/.gitignore` es `*`; deshacer una migración avisa.
 
-### 37.7 — `puerto actualizar`, a través del agente (ADR-0033)
+### 37.7 — `puerto actualizar`, a través del agente (ADR-0033) ✅
 
 `puerto actualizar` no toca código: lee la versión del runtime del `Cargo.toml` raíz, la compara con
 la de la CLI e imprime los pasos y, en orden, las secciones `Breaking` y `Migration Guide` del
@@ -5040,7 +5040,7 @@ Escenarios: un proyecto de la 0.30 con la CLI 0.32 imprime la 0.31 y la 0.32 (en
 0.30; al día, ninguna; más nuevo, el aviso; una versión sin `Breaking` ni guía sale como «sin
 cambios incompatibles»; `puerto nuevo` escribe la skill.
 
-### 37.8 — La TUI ejecuta las tareas del Taskfile
+### 37.8 — La TUI ejecuta las tareas del Taskfile ✅
 
 Una pestaña `Tareas` (entre `Generar` y `Manual`; `1`–`5`): las tareas de `task --list --json`
 (nombre y descripción), que se leen al abrirla y tras cada ejecución.

@@ -325,7 +325,8 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | `generar evento` | El nombre en el `eventos` de la entidad |
 | `generar consumidor` | Un `[[consumidor]]` (`nombre`, `eventos`; `--usa` no se guarda) |
 | `generar correo` | Un `[[correo]]` (`nombre`, `tras`) |
-| `bootstrap`, `web`, `web-bloque`, `migracion`, `snippets`, `listar`, `validar` | Nada: lo leen o no lo usan |
+| `deshacer` | Lo que cambió el último `puerto generar …` (su ficha de `.puerto/historial/`), de vuelta |
+| `bootstrap`, `web`, `web-bloque`, `migracion`, `snippets`, `listar`, `validar`, `actualizar`, `generar --simular` | Nada: lo leen o no lo usan |
 
 `db` es un ajuste **del proyecto** (`[proyecto] db`), elegido una vez con `puerto nuevo --db`:
 `generar scaffold` no tiene `--db`.
