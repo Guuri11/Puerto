@@ -317,9 +317,13 @@ ErrorRepositorio::Duplicado)` falla en el paso que nombres; una escritura rechaz
    consumidor (ninguno puede llamarse `comun`).
 
 4. **Hazlo idempotente.** La entrega es **al menos una vez**: tras una caída o un despliegue, el
-   mismo evento puede llegar dos veces, con el mismo `evento.id`. Comprueba si el trabajo ya se
-   hizo, con `evento.id` como clave, antes de volver a hacerlo. Por eso los tests generados
-   entregan el mismo sobre dos veces.
+   mismo evento puede llegar dos veces, con el mismo `evento.id`. Con `--usa`, el consumidor ya
+   mete cada evento en `puerto_eventos::procesar_una_vez(&*self.procesados, "<consumidor>",
+   evento.id, async { … })`: lo salta si ya se hizo y lo marca en `eventos_procesados` tras un
+   `Ack`, así que lo que escribas dentro ocurre una vez (solo se repetiría si el worker cae entre la
+   escritura y su marca). Sin `--usa`, comprueba tú si el trabajo ya se hizo, con `evento.id` como
+   clave. Por eso los tests generados entregan el mismo sobre dos veces. Un consumidor no puede
+   usar la lista de una entidad con propietario: el worker no es dueño de ninguna fila.
 
 5. **Arranca el worker.**
 

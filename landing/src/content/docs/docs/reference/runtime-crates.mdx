@@ -12,10 +12,10 @@ castellano, como el código que la llama.
 
 | Crate | Se encarga de | Lo usan | Está cuando |
 |---|---|---|---|
-| [`puerto-nucleo`](https://docs.rs/puerto-nucleo) | `ErrorRepositorio`, `PeticionPagina` / `Pagina<T>`; el sobre de los eventos (`SobreEvento`), `ManejadorEvento`, la política de entrega y los puertos del transporte; los puertos del correo (`Correo`, `EnviadorCorreo`, `CorreosEnviados`); el puerto de auth (`Autenticador`) y `Principal` | todos los crates, también el dominio: sin driver, sin runtime, sin E/S | siempre |
+| [`puerto-nucleo`](https://docs.rs/puerto-nucleo) | `ErrorRepositorio`, `PeticionPagina` / `Pagina<T>`; el sobre de los eventos (`SobreEvento`), `ManejadorEvento`, la política de entrega y los puertos del transporte; los puertos del correo (`Correo`, `EnviadorCorreo`, `CorreosEnviados`); el registro de eventos procesados (`EventosProcesados`); el puerto de auth (`Autenticador`) y `Principal` | todos los crates, también el dominio: sin driver, sin runtime, sin E/S | siempre |
 | [`puerto-web`](https://docs.rs/puerto-web) | el servidor (`App`), `Config`, CORS, las sondas de salud, el apagado ordenado, `RespuestaError`, `BearerAuth`, `BearerAuthOpcional`, `#[requiere_rol]` | los crates `rest_<c>` y `api` | siempre |
-| [`puerto-sqlx`](https://docs.rs/puerto-sqlx) | el pool, las migraciones al arrancar, la sonda de disponibilidad, `mapear_error_sqlx`; la unidad de trabajo, el outbox y el transporte `db`; el registro de correos enviados; las sesiones y credenciales locales | los crates `infra_<c>` y los binarios | `--db` |
-| [`puerto-eventos`](https://docs.rs/puerto-eventos) | el worker: el relay del outbox, los bucles de consumo, sus sondas de salud y su apagado | `worker` | `--eventos` |
+| [`puerto-sqlx`](https://docs.rs/puerto-sqlx) | el pool, las migraciones al arrancar, la sonda de disponibilidad, `mapear_error_sqlx`; la unidad de trabajo, el outbox y el transporte `db`; los registros de correos enviados y de eventos procesados; las sesiones y credenciales locales | los crates `infra_<c>` y los binarios | `--db` |
+| [`puerto-eventos`](https://docs.rs/puerto-eventos) | el worker: el relay del outbox, los bucles de consumo, sus sondas de salud y su apagado; `procesar_una_vez` | `worker` | `--eventos` |
 | [`puerto-kafka`](https://docs.rs/puerto-kafka) | el publicador y la suscripción de Kafka | `worker` | `--eventos kafka` |
 | [`puerto-correo`](https://docs.rs/puerto-correo) | el adaptador SMTP, el renderizador de plantillas, `enviar_una_vez` | `infra_correo`, `worker` | un correo |
 | [`puerto-auth`](https://docs.rs/puerto-auth) | feature `oidc`: `AutenticadorOidc`; feature `local`: el hash argon2id | `api` | `--auth` |

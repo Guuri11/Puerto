@@ -158,6 +158,9 @@ puerto generar scaffold Entrada --propietario comprador_id --rol listar_entradas
 - `obtener`, `actualizar` y `borrar` dejan pasar a su propietario o a quien tiene **todos** los
   roles de esa ruta; a cualquier otro, `403 entrada.prohibido`. Esos roles los comprueba el caso de
   uso, no `#[requiere_rol]`, que dejaría fuera al propietario. Sin rol, solo el propietario.
+- `listar_entradas` le da a cada uno sus filas, y todas solo a quien tiene sus roles (aquí,
+  `admin`); con `--solo-rol listar_entradas`, la lista es solo de su rol. Ninguna ruta enseña las
+  filas de otro a cualquiera con sesión.
 - `GET /mis_entradas` lista las filas de quien llama (el caso de uso `listar_mis_entradas`), y la
   web gana «Mis entradas» en el menú. Editar y Borrar se ven para el propietario o con el rol.
 

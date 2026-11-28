@@ -101,9 +101,7 @@ un importe positivo. Cada fragmento de abajo se compiló y se probó en un proye
            .expect_buscar_por_id()
            .returning(move |_| Ok(Some(producto.clone())));
        repositorio_doble.expect_guardar().never();
-       let caso_de_uso = CambiarPrecioProductoImpl {
-           repositorio: Arc::new(repositorio_doble),
-       };
+       let caso_de_uso = caso_de_uso(repositorio_doble);
 
        // Actuar
        let resultado = caso_de_uso
@@ -120,7 +118,8 @@ un importe positivo. Cada fragmento de abajo se compiló y se probó en un proye
 
    `MadreProducto` vive en el crate de dominio, tras su feature `pruebas`
    (`use dominio_producto::pruebas::madres::MadreProducto;`); el módulo de tests generado ya
-   importa `MockRepositorioProducto`.
+   importa `MockRepositorioProducto` y construye el `Impl` en `fn caso_de_uso(…)`, el único sitio
+   que cambia si el caso de uso gana una dependencia.
 
 6. **Exponlo.** Puerto no genera el endpoint: el nombre de una acción no dice nada del método, la
    ruta o el cuerpo. Añade un DTO de petición y un enum de respuesta junto a los generados, y
@@ -249,7 +248,10 @@ puerto generar transicion Concierto cancelar --evento concierto_cancelado --rol 
   rol, y el mensaje del rechazo en `mensajes.ts`.
 
 La regla va en `puede_cancelar`, que `cancelar` llama primero, y devuelve el código
-`concierto.validacion.no_se_puede_cancelar`, que la API responde con un `422`:
+`concierto.validacion.no_se_puede_cancelar`, que la API responde con un `422`. Los tests que
+cancelan (el del dominio, el del caso de uso y los del propietario) parten de
+`MadreConcierto::para_cancelar()`, en el mismo fichero: si la regla rechaza lo de `aleatorio()`,
+cambia solo esa función:
 
 ```rust title="contextos/concierto/dominio/src/cancelar.rs"
 impl Concierto {
@@ -292,6 +294,9 @@ pub fn crear_pedido(dependencias: &Dependencias) -> Arc<dyn aplicacion::crear_pe
     })
 }
 ```
+
+En los tests del caso de uso, la misma dependencia es una línea en su `fn caso_de_uso(…)`, que
+construye el `Impl` para todos ellos.
 
 Puerto lo escribe una vez; después solo le añade al final la función de un caso de uso nuevo, y
 nunca lo reescribe, tampoco `scaffold --forzar`. Si borras un caso de uso, borra también su
