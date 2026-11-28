@@ -623,7 +623,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 println!("  task run");
                 if web {
-                    println!("  task web:install && task web:dev   # en otra terminal");
+                    println!("  task web:dev       # en otra terminal; instala el frontend si hace falta");
                 }
                 println!();
                 println!("Docs de la API en:     http://localhost:8080");
