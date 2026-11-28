@@ -1,0 +1,117 @@
+# Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
+# devenv (devenv.nix): entra con `devenv shell`, o con `direnv allow` una vez.
+version: "3"
+
+tasks:
+  default:
+    desc: Lista las tareas
+    silent: true
+    cmd: "{{.TASK_EXE}} --list"
+
+  run:
+    desc: "Arranca el servidor de la API en el SERVICE_PORT de .env (en memoria: los datos se pierden al reiniciar)"
+    cmd: cargo run -p api
+
+  sembrar:
+    desc: Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
+    dotenv: [".env"]
+    cmd: scripts/sembrar.sh
+
+  test:
+    desc: Ejecuta todos los tests
+    cmds:
+      - cargo nextest run --workspace
+      - task: web:test
+
+  test:dominio:
+    desc: Ejecuta los tests de cada crate de dominio (dominio_*)
+    cmd: cargo nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
+
+  test:aplicacion:
+    desc: Ejecuta los tests de cada crate de aplicación (aplicacion_*)
+    cmd: cargo nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
+
+  test:infraestructura:
+    desc: Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
+    cmd: cargo nextest run --workspace -E 'package(infra_*)' --no-tests=warn
+
+  lint:
+    desc: Clippy con -D warnings
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - task: web:lint
+
+  format:
+    desc: Comprueba el formato del código
+    cmd: cargo fmt --all -- --check
+
+  format:fix:
+    desc: Corrige el formato del código
+    cmd: cargo fmt --all
+
+  check:
+    desc: Comprobación rápida de compilación (sin binario)
+    cmd: cargo check --workspace
+
+  clean:
+    desc: Borra lo compilado
+    cmd: cargo clean
+
+  clean:incremental:
+    desc: Borra las cachés incrementales (crecen deprisa con un crate por contexto)
+    cmd: rm -rf target/debug/incremental target/release/incremental
+
+  audit:
+    desc: Audita la seguridad de las dependencias
+    cmd: cargo audit
+
+  audit:fix:
+    desc: Muestra los arreglos de seguridad sin aplicarlos (dry-run)
+    cmd: cargo audit fix --dry-run
+
+  generar:entidad:
+    desc: Genera una entidad DDD nueva — task generar:entidad NOMBRE=Producto
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar scaffold {{.NOMBRE}}
+
+  generar:caso-de-uso:
+    desc: Añade un caso de uso a una entidad — task generar:caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
+    requires:
+      vars: [ENTIDAD, ACCION]
+    cmd: puerto generar caso-de-uso {{.ENTIDAD}} {{.ACCION}}
+
+  generar:bootstrap:
+    desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
+    cmd: puerto generar bootstrap
+
+  web:install:
+    desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
+    sources: [web/package.json, web/bun.lock]
+    status:
+      - test -d web/node_modules
+    cmd: cd web && bun install
+
+  web:dev:
+    desc: Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
+    deps: [web:install]
+    cmd: cd web && bun run dev
+
+  web:test:
+    desc: Ejecuta los tests del frontend
+    deps: [web:install]
+    cmd: cd web && bun test
+
+  web:lint:
+    desc: Comprueba tipos, lint y la regla de dependencias del frontend
+    deps: [web:install]
+    cmd: cd web && bun run typecheck && bun run lint && bun run lint:arch
+
+  web:sync:
+    desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
+    deps: [web:install]
+    cmds:
+      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - cd web && bun run openapi:types
+      # Biome, sin arreglos de lint
+      - cd web && bun run format

@@ -1,5 +1,0 @@
-/target
-.devenv*
-.direnv/
-devenv.local.nix
-.env

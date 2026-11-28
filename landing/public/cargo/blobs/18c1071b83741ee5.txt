@@ -1,0 +1,56 @@
+//! Cómo se construye cada caso de uso de `cliente`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::cliente::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_cliente`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_cliente as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_cliente::CrearCliente> {
+    Arc::new(aplicacion::crear_cliente::CrearClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_cliente::ObtenerCliente> {
+    Arc::new(aplicacion::obtener_cliente::ObtenerClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_clientes(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_clientes::ListarClientes> {
+    Arc::new(aplicacion::listar_clientes::ListarClientesImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_cliente::ActualizarCliente> {
+    Arc::new(aplicacion::actualizar_cliente::ActualizarClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_cliente(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_cliente::BorrarCliente> {
+    Arc::new(aplicacion::borrar_cliente::BorrarClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}

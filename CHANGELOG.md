@@ -1,3 +1,85 @@
+## [0.32.0] - 2026-11-28
+
+Lo que encontró Taller, un taller de bicicletas hecho con la 0.31 de crates.io (PLAN Fase 36): con
+propietario, la lista ya no enseña las filas de todos; un consumidor que escribe lo hace una vez
+por evento; y los tests generados aguantan que escribas la regla de una transición o le des una
+dependencia más a un caso de uso.
+
+### Added
+
+- **`puerto_eventos::procesar_una_vez`** (Fase 36.5): hace el trabajo de un evento una sola vez
+  por consumidor. Lo salta si ya se hizo, reintenta si no puede leer el registro y lo marca tras un
+  `Ack`; el mismo compromiso que `puerto_correo::enviar_una_vez` (solo se repetiría si el worker
+  cae entre la escritura y su marca). Su puerto es `puerto_nucleo::eventos::EventosProcesados`, con
+  el doble `EventosProcesadosEnMemoria` tras `pruebas`, y su adaptador
+  `puerto_sqlx::eventos::EventosProcesadosPostgres`, sobre la tabla `eventos_procesados`
+  (`MIGRACION_EVENTOS_PROCESADOS`).
+- `generar consumidor --usa …` lo deja cableado: el campo `procesados`, cada evento dentro de
+  `procesar_una_vez`, un test de que un evento ya procesado no llama a sus casos de uso y, la
+  primera vez, la migración de `eventos_procesados`.
+
+### Changed
+
+- **Con `--propietario`, `listar_<plural>` comprueba al propietario como `obtener`** (Fase 36.2):
+  da a cada uno sus filas, y todas solo a quien tiene los roles de `--rol listar_<plural>=…`, que
+  comprueba el caso de uso y no la ruta; con `--solo-rol listar_<plural>`, la lista es solo de su
+  rol. La web ofrece esa lista a todos en el menú y en el panel (cada uno ve las suyas), salvo con
+  `--solo-rol`. `generar consumidor --usa listar_<plural>` de una entidad con propietario se niega:
+  el worker no es dueño de ninguna fila y la lista le llegaría vacía.
+- **Los tests de una transición parten de `Madre<Entidad>::para_<verbo>()`** (Fase 36.3), en el
+  propio `dominio/src/<verbo>.rs`: si la regla rechaza lo de `aleatorio()`, se cambia solo esa
+  función y pasan los del dominio, el caso de uso y el propietario. El test del caso de uso enseña
+  el código del error (`Ok(id)` contra `map_err(|e| e.to_string())`), no `left: None`. El aviso de
+  `generar transicion` nombra los dos ficheros.
+- **Los tests de cada caso de uso construyen su `Impl` en `fn caso_de_uso(…)`** (Fase 36.4): una
+  dependencia más es una línea ahí, otra en el `Impl` y otra en `casos.rs`, y `generar campo` lo
+  sigue fusionando.
+- Las tareas `web:test`, `web:lint`, `web:dev` y `web:sync` (y con ellas `task test` y
+  `task lint`) dependen de `web:install`, que solo instala si falta `web/node_modules` o cambió
+  `package.json`/`bun.lock` (`--force`, siempre). `.task/` va al `.gitignore`.
+- «Esquema ya escrito; ejecuta: task sqlx:migrate && task sqlx:prepare» sale una vez por comando,
+  y en `puerto nuevo`, en los siguientes pasos; `scaffold` dice «✓ Hecho» después de su migración.
+
+### Fixed
+
+- `generar campo` en un proyecto tras `devenv shell` fallaba con «the source path is neither a
+  regular file nor a symlink to a regular file»: la copia del proyecto ya no sigue los enlaces ni
+  lleva `.devenv`/`.direnv`, y un error al copiar dice la ruta, en castellano (Fase 36.1).
+- La TUI enseña un objeto valor compuesto con sus partes (`Direccion (calle, cp)`), no
+  `Direccion Direccion`.
+
+### Breaking
+
+- En una entidad con propietario, `listar_<plural>` cambia de comportamiento: quien no tiene su rol
+  recibe solo sus filas. Con `--rol listar_<plural>=…`, la ruta deja de llevar `#[requiere_rol]`
+  (lo comprueba el caso de uso), así que `puerto validar` avisa en un proyecto de la 0.31 que lo
+  tenga.
+- Los tests generados de los casos de uso y de las transiciones cambian de forma (`caso_de_uso`,
+  `para_<verbo>`); los de un proyecto de la 0.31 siguen compilando tal cual.
+
+### Migration Guide
+
+Un proyecto de la 0.31:
+
+1. Sube los crates del runtime a la 0.32 en el `[workspace.dependencies]` del `Cargo.toml` raíz.
+2. **Entidades con propietario.** Si `listar_<plural>.rs` sigue siendo lo que escribió Puerto,
+   `puerto generar scaffold <Entidad> --forzar` lo reescribe. Si es tuyo, a mano: en `ejecutar`, el
+   campo del propietario del `Filtro<Entidad>` pasa de `None` a `Some(params.actor.id_usuario)` o,
+   con rol, a `propias.then_some(params.actor.id_usuario)` con
+   `let propias = !params.actor.tiene_rol("<rol>");`; y quita el `#[requiere_rol]` de la ruta
+   `listar` en `rutas.rs`. `puerto validar` dice qué falta.
+3. **Un consumidor que escribe.** `puerto generar migracion eventos_procesados` con el SQL de
+   `puerto_sqlx::MIGRACION_EVENTOS_PROCESADOS`; después, en el consumidor, el campo
+   `procesados: Arc<dyn EventosProcesados>` (`Arc::new(EventosProcesadosPostgres::new(pool.clone()))`
+   en `construir`) y su trabajo dentro de `procesar_una_vez(&*self.procesados, "<consumidor>",
+   evento.id, async { … })`. En sus tests, `EventosProcesadosEnMemoria::new()` y
+   `puerto-nucleo = { workspace = true, features = ["pruebas"] }` en las `[dev-dependencies]` del
+   worker.
+4. **El `Taskfile.yml`.** En `web:dev`, `web:test`, `web:lint` y `web:sync`, cambia las
+   `preconditions` de `web/node_modules` por `deps: [web:install]`, y dale a `web:install`
+   `sources: [web/package.json, web/bun.lock]` y `status: [test -d web/node_modules]`. Añade
+   `.task/` al `.gitignore`.
+
 ## [0.31.0] - 2026-11-27
 
 Las herramientas y las tareas de un proyecto generado, como ya se hace en otros proyectos
