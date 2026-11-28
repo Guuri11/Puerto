@@ -164,27 +164,7 @@ los declara en `[dev-dependencies]` con `features = ["pruebas"]`.
 
 ## Ejecutar los tests
 
-En Puerto:
-
-```bash
-make test        # Rápido — tests estructurales (estructura de lo generado, salida de cargo-generate, snapshots)
-make test/full   # Lento — genera proyectos reales, ejecuta su clippy (-D warnings) y sus tests, y los
-                 #         checks del frontend generado (necesita `bun` en el PATH)
-make test/db     # Lento — un proyecto --db generado contra un Postgres + Mailpit desechables (Docker)
-make test/auth   # Lento — el adaptador OIDC + un proyecto OIDC generado contra Keycloak + Postgres
-make test/mutation  # Lento — cargo-mutants sobre la lógica pura de Puerto (validation, migrations, types, patchers)
-```
-
-En un proyecto generado, por capa (un glob de paquetes cada uno):
-
-```bash
-task test:dominio          # dominio_*
-task test:aplicacion       # aplicacion_*
-task test:infraestructura  # infra_* (con --db, arranca la base de datos)
-```
-
-Un solo test con su salida:
-
-```bash
-cargo test deberia_crear_saludo_cuando_el_nombre_es_valido -- --nocapture
-```
+En Puerto, los `make test*` de AGENTS.md § Comandos de make. En un proyecto generado, por capa (un
+glob de paquetes cada uno): `task test:dominio`, `task test:aplicacion`, `task test:infraestructura`
+(con `--db`, arranca la base de datos). Un solo test con su salida:
+`cargo test <nombre_del_test> -- --nocapture`.

@@ -82,13 +82,7 @@ Mejora la estructura sin cambiar el comportamiento. Ejecuta `make test` tras cad
 
 #### 5. Comprobación final
 
-```bash
-make test        # Pasan todos los tests estructurales
-make test/full   # Los proyectos generados lintean limpios (clippy -D warnings) y pasan sus tests (necesita bun)
-make test/db     # Si tocas la generación --db: lo mismo, contra un Postgres desechable
-make lint        # Cero warnings de clippy
-make format      # Código formateado
-```
+La lista de AGENTS.md § Lista de comprobación al terminar.
 
 #### 6. Commit — una pieza, un commit
 
@@ -242,18 +236,7 @@ task format
 
 ## Lista de revisión de código
 
-### Cambios en la CLI de Puerto
-
-- [ ] Hay especificación en PLAN.md antes de implementar
-- [ ] Tests escritos antes que la implementación
-- [ ] Pasan todos los tests: `make test` + `make test/full`
-- [ ] Lint limpio: `make lint`
-- [ ] Formateado: `make format`
-- [ ] Cambio de Tier 1 (plantillas, esquema, bootstrap, migraciones, patchers): diff leído entero
-- [ ] Palabras nuevas de lo generado, en `docs/glosario.md` antes de usarlas
-- [ ] Un commit para esta pieza — no acumulado con la siguiente
-- [ ] Decisión de diseño sin rastro en el código → ADR en `docs/adr/`
-- [ ] Docs actualizadas solo donde cambió el comportamiento
+Los cambios en la CLI de Puerto, con la lista de AGENTS.md § Lista de comprobación al terminar.
 
 ### Cambios en un proyecto generado
 
