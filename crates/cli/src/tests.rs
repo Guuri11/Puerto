@@ -130,6 +130,7 @@ mod transitions;
 mod tui;
 mod typed_fields;
 mod typed_ids;
+mod update;
 mod use_cases;
 mod user_references;
 mod value_objects;

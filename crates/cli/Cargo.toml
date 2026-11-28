@@ -17,6 +17,8 @@ include = [
     "template",
     "Cargo.toml",
     "README.md",
+    # `puerto actualizar` (Fase 37.7) prints its migration guides; a link to the root one.
+    "CHANGELOG.md",
 ]
 
 [[bin]]

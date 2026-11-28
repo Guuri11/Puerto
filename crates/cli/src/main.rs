@@ -163,6 +163,10 @@ La sintaxis de los campos: puerto generar scaffold --help"
     /// Lista las entidades y los casos de uso de puerto.toml
     #[command(name = "listar")]
     List,
+    /// Lo que hay que hacer para subir el proyecto a la versión de esta CLI: los pasos y la guía de
+    /// migración de cada versión, para el agente (la skill actualizar-puerto). No toca código
+    #[command(name = "actualizar")]
+    Update,
     /// Imprime el script de autocompletado de la shell
     Completions {
         /// La shell (bash, zsh, fish, powershell)
@@ -787,6 +791,10 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
             commands::list::require_puerto_project(&cwd)?;
             print!("{}", history::undo(&cwd, force)?);
             Ok(())
+        }
+        Commands::Update => {
+            let cwd = std::env::current_dir()?;
+            commands::update::run_update(&cwd)
         }
         Commands::List => {
             let cwd = std::env::current_dir()?;

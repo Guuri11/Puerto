@@ -104,7 +104,10 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 | `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
 | `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
-| `puerto validar` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo |
+| `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
+| `puerto generar --simular <comando> …` | lo que cambiaría un generador (`+` nuevo, `~` cambiado, `-` borrado), sin escribir nada |
+| `puerto deshacer [--forzar]` | revierte el último `puerto generar …` (su ficha en `.puerto/historial/`, que es local) sin pisar lo que cambiaste después; otra vez, el anterior. Si algo no se puede fusionar, no toca nada y dice qué |
+| `puerto actualizar` | lo que hay que hacer para subir el proyecto a la versión de la CLI (ver «Actualizar Puerto») |
 
 Un único sobre varios campos (una línea por jugador y partido) es `--unico jugador_id,partido_id`
 en `scaffold` o `dominio` (se puede repetir): un índice único parcial en Postgres, comprobado
@@ -324,6 +327,12 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
 `scripts/sembrar.sh` es tuyo: escribe ahí, con sus helpers (`peticion`, `crear` y, con auth,
 `sesion`), las filas con las que quieres probar la app, y siémbralas con `task sembrar` con la API
 en marcha.
+
+## Actualizar Puerto
+
+Cuando el usuario pide subir de versión, o `puerto validar` avisa de que el runtime es de otra:
+sigue `.claude/skills/actualizar-puerto/SKILL.md`. Empieza por `puerto actualizar`, que no toca
+código: dice los pasos y las guías de migración de cada versión.
 
 ## Entorno
 

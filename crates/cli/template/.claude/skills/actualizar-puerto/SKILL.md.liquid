@@ -1,0 +1,29 @@
+---
+name: actualizar-puerto
+description: Sube este proyecto a la versión de Puerto de la CLI instalada, aplicando las guías de migración del CHANGELOG. Úsala cuando el usuario pida actualizar Puerto o cuando `puerto validar` avise de que el runtime es de otra versión («puerto-nucleo 0.30, pero puerto 0.32»).
+---
+
+# Actualizar Puerto
+
+Puerto no actualiza el código solo: lo haces tú, con lo que te prepara `puerto actualizar`. No
+hagas commits; el usuario revisa el resultado con `git diff`.
+
+1. **La CLI, primero.** `puerto --version` es la versión a la que vas a subir. Si el usuario quiere
+   la última: `cargo install puerto --locked`.
+2. **Lo que cambia.** Ejecuta `puerto actualizar` en la raíz del proyecto. Dice de qué versión es el
+   proyecto, cuál es la de la CLI, los pasos y, versión a versión, sus cambios incompatibles
+   (`Breaking`) y su guía de migración (`Migration Guide`). Si dice que no hay nada que actualizar,
+   termina aquí.
+3. **Las guías, en orden.** Aplica la de cada versión, de la más antigua a la más nueva, antes de
+   pasar a la siguiente. Lo que la guía dice que reescribe Puerto (`puerto generar … --forzar`), solo
+   sobre ficheros que siguen como los dejó el generador; si es tuyo, a mano. `puerto generar
+   --simular …` enseña lo que cambiaría un comando antes de ejecutarlo, y `puerto deshacer` revierte
+   el último.
+4. **Las versiones.** Sube los crates `puerto-*` del `[workspace.dependencies]` del `Cargo.toml` raíz
+   a la versión que dice `puerto actualizar`.
+5. **El cableado.** `puerto generar bootstrap`.
+6. **Comprueba.** `puerto validar` (ya sin el aviso de versión), `task test` y `task lint`. Con
+   `db`, antes `task docker-compose:up`, y `task sqlx:prepare` si cambió una consulta o una
+   migración. Con `web/`, `task web:sync`.
+7. **Cuéntalo.** Qué guías aplicaste, qué hiciste a mano y qué no pudiste hacer. El usuario lo
+   revisa con `git diff` y hace el commit.
