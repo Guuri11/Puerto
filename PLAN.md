@@ -4767,9 +4767,9 @@ Escenarios: el formulario de `scaffold` tiene todas sus opciones, cada una con s
 valor con espacios va entero; la entidad se elige y empieza en la elegida; un obligatorio vacío no
 ejecuta; el manual enseña el uso y las opciones de cada comando.
 
-## Fase 36 — Lo que encontró Taller (la 0.31)
+## Fase 36 — Lo que encontró Taller (la 0.31) ✅
 
-**Estado:** por hacer. Taller (`~/dev/taller`, 2026-11-27) es un taller de bicicletas hecho con la
+**Estado:** ✅ hecha (2026-11-28). Taller (`~/dev/taller`, 2026-11-27) es un taller de bicicletas hecho con la
 `puerto 0.31.0` de crates.io, para usar en un proyecto de verdad lo de las Fases 33–35: `puerto nuevo
 --db --eventos db --auth local --portada --sin-demo`; Cliente (`email:Email!`, `direccion:Direccion`
 compuesto), Categoria (autorreferencia), Pieza (`dinero`, lista pública), Bicicleta, Reparacion (enum
@@ -4893,7 +4893,7 @@ tras un `Reintentar` ni un `Descartar`, reintenta si no puede leer; Postgres gua
 y marcar dos veces no falla (`make test/db`); `generar consumidor --usa` escribe la migración una
 vez y el consumidor compila y pasa sus tests (compile matrix).
 
-### 36.6 — Menores
+### 36.6 — Menores ✅
 
 - La TUI enseña un campo con objeto valor compuesto como `Direccion Direccion` (el objeto valor y el
   tipo, que coinciden).

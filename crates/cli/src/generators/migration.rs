@@ -1,5 +1,15 @@
 use crate::generators::layout;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, path::Path};
+
+/// 36.6: what to run after a migration with its schema written, said once per command — a
+/// scaffold or `puerto nuevo` writes several. `puerto nuevo` says it in its next steps instead.
+static SCHEMA_HINT_SAID: AtomicBool = AtomicBool::new(false);
+
+/// The command says what to run after its migrations itself (`puerto nuevo`, in its next steps).
+pub fn skip_schema_hint() {
+    SCHEMA_HINT_SAID.store(true, Ordering::Relaxed);
+}
 
 /// Add a new SQLx migration file: `migraciones/{version}_{name}.sql`.
 ///
@@ -35,7 +45,9 @@ pub fn run_migration(
     // The project builds with SQLX_OFFLINE=true: until the query cache knows the new schema, the
     // queries that use it do not compile.
     if content.is_some() {
-        println!("  Esquema ya escrito; ejecuta: task sqlx:migrate && task sqlx:prepare");
+        if !SCHEMA_HINT_SAID.swap(true, Ordering::Relaxed) {
+            println!("  Esquema ya escrito; ejecuta: task sqlx:migrate && task sqlx:prepare");
+        }
     } else {
         println!("  Edita el fichero y ejecuta: task sqlx:migrate && task sqlx:prepare");
     }

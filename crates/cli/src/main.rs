@@ -601,6 +601,8 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 no_portada,
                 app_path,
             };
+            // 36.6: what to run after its migrations goes in the next steps, once.
+            generators::migration::skip_schema_hint();
             commands::new::new_project(name, options, destination).map(|path| {
                 format_after_generation(&path);
                 let project_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -616,6 +618,9 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 println!("Siguientes pasos:");
                 println!("  cd {project_name}");
                 println!("  devenv shell       # las herramientas (o `direnv allow`, una vez)");
+                if crate::puerto_toml::read(&path).is_ok_and(|c| c.project.db) {
+                    println!("  task sqlx:migrate && task sqlx:prepare   # el esquema, en la base de datos");
+                }
                 println!("  task run");
                 if web {
                     println!("  task web:install && task web:dev   # en otra terminal");

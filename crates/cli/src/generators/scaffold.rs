@@ -44,15 +44,18 @@ pub fn run(
             "web/"
         );
     }
+    Ok(())
+}
+
+/// The end of a scaffold's output, after its migration line (36.6).
+fn say_done(base: &Path) {
     println!("✓ Hecho. Sin cablear nada a mano.");
-    if web {
+    if crate::puerto_toml::read(base).is_ok_and(|c| c.project.web) {
         println!(
             "\nLa API cambió. Siguiente: task web:sync   (exporta la especificación y regenera los \
              tipos de la web)"
         );
     }
-
-    Ok(())
 }
 
 /// What [`run`] writes, without a word to the user: `generar campo` renders an entity in throwaway
@@ -608,6 +611,7 @@ pub fn run_scaffold_with_options(
             crate::generators::infrastructure::create_table_sql_with(&snake, &fields, &groups);
         run_create_table_migration(&snake, base, &migration_sql)?;
     }
+    say_done(base);
     Ok(())
 }
 
