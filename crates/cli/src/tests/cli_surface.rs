@@ -105,11 +105,26 @@ fn generate_lists_its_commands_in_the_order_they_are_used() {
     assert_eq!(
         names(&cli)
             .into_iter()
-            .filter(
-                |n| ["nuevo", "generar", "validar", "listar", "completions"].contains(&n.as_str())
-            )
+            .filter(|n| {
+                [
+                    "nuevo",
+                    "generar",
+                    "deshacer",
+                    "validar",
+                    "listar",
+                    "completions",
+                ]
+                .contains(&n.as_str())
+            })
             .collect::<Vec<_>>(),
-        ["nuevo", "generar", "validar", "listar", "completions"]
+        [
+            "nuevo",
+            "generar",
+            "deshacer",
+            "validar",
+            "listar",
+            "completions"
+        ]
     );
 }
 

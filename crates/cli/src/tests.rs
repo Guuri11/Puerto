@@ -106,6 +106,7 @@ mod domain_events;
 mod extension;
 mod field_args;
 mod generated_output;
+mod history;
 mod ide_snippets;
 mod inmemory_repository;
 mod layered_generators;

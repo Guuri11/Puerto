@@ -1,6 +1,7 @@
 mod commands;
 mod diagnostics;
 mod generators;
+mod history;
 mod patchers;
 mod puerto_toml;
 mod runtime;
@@ -136,6 +137,20 @@ La sintaxis de los campos: puerto generar scaffold --help"
         simulate: bool,
         #[command(subcommand)]
         action: GenerateAction,
+    },
+    /// Deshace el último `puerto generar …` (su ficha de .puerto/historial), sin pisar lo que
+    /// cambiaste después: fusión a tres bandas, como `generar campo`. Otra vez, el anterior
+    #[command(
+        name = "deshacer",
+        after_help = "Ejemplos:
+  puerto generar scaffold Producto -- nombre:String
+  puerto deshacer            # el proyecto, como antes del scaffold"
+    )]
+    Undo {
+        /// Si algo no se puede fusionar, deshace el resto: deja marcas de conflicto en los que
+        /// chocan y no borra los ficheros que creó y cambiaste
+        #[arg(long = "forzar")]
+        force: bool,
     },
     /// Valida puerto.toml (tipos de los campos, nombres, coherencia con el código)
     #[command(name = "validar")]
@@ -748,7 +763,15 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
         Commands::Generate { simulate, action } => {
             let cwd = std::env::current_dir()?;
             if !simulate {
-                return run_generate(action, &cwd);
+                // Its record for `puerto deshacer` (37.6), only inside a project: the photo reads
+                // the whole directory.
+                if !cwd.join("puerto.toml").is_file() {
+                    return run_generate(action, &cwd);
+                }
+                let args: Vec<String> = std::env::args().skip(1).collect();
+                return history::record(&cwd, &tui::forms::command_line(&args), || {
+                    run_generate(action, &cwd)
+                });
             }
             commands::list::require_puerto_project(&cwd)?;
             let args = commands::simulate::without_simulate(std::env::args().skip(1).collect());
@@ -757,6 +780,12 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
             })?;
             println!("Simulación: no se ha escrito nada. El comando cambiaría:\n");
             print!("{}", commands::simulate::report(&changes));
+            Ok(())
+        }
+        Commands::Undo { force } => {
+            let cwd = std::env::current_dir()?;
+            commands::list::require_puerto_project(&cwd)?;
+            print!("{}", history::undo(&cwd, force)?);
             Ok(())
         }
         Commands::List => {

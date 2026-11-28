@@ -451,6 +451,17 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | sqlx | `EventosProcesadosPostgres`, `MIGRACION_EVENTOS_PROCESADOS`, la tabla `eventos_procesados` (`consumidor`, `id_evento`, `procesado_en`) |
 | el consumidor generado con `--usa` | el campo `procesados` |
 
+## Fase 37 — la CLI acompaña (decidido el 2026-11-28)
+
+| Dónde | Nombre |
+|---|---|
+| lo que cambiaría un comando, sin escribirlo | `puerto generar --simular <subcomando> …` |
+| el historial de lo que hizo cada `puerto generar …` en el proyecto | `.puerto/` (con su `.gitignore`: `*`), `.puerto/historial/<nnnn>/` con `operacion.toml` (`comando`, `version`), `antes/` y `despues/` |
+| revertir el último | `puerto deshacer [--forzar]` |
+| el informe para un agente | `puerto validar --json` (`valido`, `entidades`, `errores`, `avisos`) |
+| subir de versión, a través del agente | `puerto actualizar`; la skill `.claude/skills/actualizar-puerto/SKILL.md` |
+| un error de lo que se escribió | `error:`, `-->`, `= ayuda:`, `= nota:`, `aviso:` (como rustc) |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

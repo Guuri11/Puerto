@@ -40,3 +40,4 @@ ADR; supersede it with a new one and link both ways.
 | [0029](0029-como-se-construye-un-caso-de-uso-es-del-usuario.md) | Cómo se construye cada caso de uso es del usuario (`cableado/src/<c>/casos.rs`) | Aceptada |
 | [0030](0030-anadir-un-campo-es-una-fusion-a-tres-bandas.md) | Añadir un campo es una fusión a tres bandas (`puerto generar campo`) | Aceptada |
 | [0031](0031-devenv-y-taskfile.md) | Las herramientas con devenv, las tareas con Taskfile (sin `Makefile`) | Aceptada |
+| [0032](0032-deshacer-sin-commits.md) | Deshacer sin commits: el antes y el después en `.puerto/` | Aceptada |
