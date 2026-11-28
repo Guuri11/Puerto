@@ -18,11 +18,53 @@ pub(crate) static TEMPLATE_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/template
 
 // ── CLI definition ────────────────────────────────────────────────────────────
 
+// Macros, not consts: `concat!` only joins literals, and scaffold's long help is the table and its
+// examples.
+macro_rules! fields_help {
+    () => {
+        "Los campos, tras --:
+  titulo:String                        String, i64, bool, f64, Uuid, DateTime o map
+  sku:String!                          con `!` al final, único
+  nota:opt:String                      opcional
+  etiquetas:vec:String                 una lista
+  nombre:Nombre:String                 un objeto valor sobre un primitivo
+  apodo:Apodo:opt:String               un objeto valor opcional (o :vec:, una lista)
+  estado:Estado:enum:Activo/Inactivo   un objeto valor enum
+  email:Email:email                    un email: usuario@dominio.tld
+  precio:Precio:dinero                 céntimos, nunca negativos
+  email:Email                          un objeto valor compartido (puerto generar objeto-valor)
+  cliente_id:ref:Cliente               una referencia a otra entidad (ref:opt:Cliente, opcional)
+  etiquetas:vec:ref:Etiqueta           muchos a muchos"
+    };
+}
+
+macro_rules! scaffold_examples {
+    () => {
+        "Ejemplos:
+  puerto generar scaffold Producto -- nombre:String precio:Precio:dinero sku:String!
+  puerto generar scaffold Pedido -- cliente_id:ref:Cliente estado:Estado:enum:Pendiente/Enviado
+  puerto generar scaffold Jugador --orden=-puntos,nombre -- nombre:String puntos:i64"
+    };
+}
+
+macro_rules! field_examples {
+    () => {
+        "Ejemplos:
+  puerto generar campo Producto -- stock:i64 nota:opt:String
+  puerto generar campo Pedido -- revisor_id:ref:opt:Cliente"
+    };
+}
+
 #[derive(Parser)]
 #[command(
     name = "puerto",
     version,
-    about = "Puerto: framework full-stack DDD en Rust"
+    about = "Puerto: framework full-stack DDD en Rust",
+    after_help = "Ejemplos:
+  puerto nuevo --nombre tienda --db --auth local
+  puerto generar scaffold Producto -- nombre:String precio:Precio:dinero
+  puerto validar
+  puerto                     # dentro de un proyecto: la TUI"
 )]
 struct Cli {
     /// Without one, in a terminal inside a project: the TUI (Fase 35).
@@ -74,17 +116,26 @@ enum Commands {
         destination: Option<PathBuf>,
     },
     /// Generadores de código para un proyecto Puerto que ya existe
-    #[command(name = "generar")]
+    #[command(
+        name = "generar",
+        after_help = "Ejemplos:
+  puerto generar scaffold Producto -- nombre:String precio:Precio:dinero
+  puerto generar campo Producto -- stock:i64
+  puerto generar caso-de-uso Producto publicar_producto
+  puerto generar transicion Pedido cancelar --rol admin
+
+La sintaxis de los campos: puerto generar scaffold --help"
+    )]
     Generate {
         #[command(subcommand)]
         action: GenerateAction,
     },
-    /// Lista las entidades y los casos de uso de puerto.toml
-    #[command(name = "listar")]
-    List,
     /// Valida puerto.toml (tipos de los campos, nombres, coherencia con el código)
     #[command(name = "validar")]
     Validate,
+    /// Lista las entidades y los casos de uso de puerto.toml
+    #[command(name = "listar")]
+    List,
     /// Imprime el script de autocompletado de la shell
     Completions {
         /// La shell (bash, zsh, fish, powershell)
@@ -95,6 +146,10 @@ enum Commands {
 #[derive(Subcommand)]
 enum GenerateAction {
     /// Todas las capas DDD de una entidad nueva (la base de datos sale de puerto.toml)
+    #[command(
+        after_help = scaffold_examples!(),
+        after_long_help = concat!(fields_help!(), "\n\n", scaffold_examples!())
+    )]
     Scaffold {
         /// Nombre de la entidad en PascalCase (p. ej. Producto, LineaPedido)
         #[arg(value_name = "NOMBRE")]
@@ -157,9 +212,24 @@ enum GenerateAction {
         /// 'estado.AlaVenta=A la venta'). Se puede repetir
         #[arg(value_name = "CAMPO.VARIANTE=TEXTO", long = "textos")]
         texts: Vec<String>,
-        /// Los campos, tras --. Primitivos: titulo:String precio:i64! nota:opt:String etiquetas:vec:String
-        /// Objetos valor: nombre:Nombre:String edad:Edad:i64 estado:Estado:enum:Activo/Inactivo apodo:Apodo:opt:String
-        /// Objeto valor compartido (el tipo sale de puerto.toml): email:Email
+        /// Los campos, tras -- (p. ej. -- titulo:String precio:i64! nota:opt:String). La sintaxis
+        /// entera, al final de --help
+        #[arg(value_name = "CAMPOS", raw = true)]
+        fields: Vec<String>,
+    },
+    /// Añade campos a una entidad que ya tiene código, sin pisar lo que escribiste en sus ficheros
+    /// (con --db, también su migración)
+    #[command(
+        name = "campo",
+        after_help = field_examples!(),
+        after_long_help = concat!(fields_help!(), "\n\n", field_examples!())
+    )]
+    Field {
+        /// Nombre de la entidad en PascalCase (p. ej. Producto)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+        /// Los campos, tras --, con la sintaxis de `generar scaffold` (p. ej. -- stock:i64
+        /// nota:opt:String)
         #[arg(value_name = "CAMPOS", raw = true)]
         fields: Vec<String>,
     },
@@ -177,20 +247,15 @@ enum GenerateAction {
         #[arg(long = "interno")]
         internal: bool,
     },
-    /// Declara un evento de dominio propio de una entidad CRUD y regenera su eventos.rs
-    /// (proyectos creados con --eventos)
-    #[command(name = "evento")]
-    Event {
-        /// Nombre de la entidad en PascalCase (p. ej. Producto)
-        #[arg(value_name = "ENTIDAD")]
-        entity: String,
-        /// El tipo de evento en snake_case y en participio (p. ej. producto_publicado)
-        #[arg(value_name = "NOMBRE")]
-        name: String,
-    },
     /// Añade una transición de estado a una entidad CRUD: su método en el dominio, su caso de uso,
     /// su ruta POST /<plural>/{id}/<verbo> y, con pantallas, su botón en el detalle
-    #[command(name = "transicion")]
+    #[command(
+        name = "transicion",
+        after_help = "Ejemplos:
+  puerto generar transicion Pedido cancelar
+  puerto generar transicion Pedido enviar --evento pedido_enviado --rol almacen
+  puerto generar transicion Pedido caducar --interno      # la llama el worker"
+    )]
     Transition {
         /// Nombre de la entidad en PascalCase (p. ej. Concierto)
         #[arg(value_name = "ENTIDAD")]
@@ -213,6 +278,43 @@ enum GenerateAction {
         /// propietario no pasa
         #[arg(long = "solo-rol", requires = "roles")]
         role_only: bool,
+    },
+    /// Declara un objeto valor compartido en puerto.toml (lo pueden usar varias entidades)
+    #[command(
+        name = "objeto-valor",
+        after_help = "Ejemplos:
+  puerto generar objeto-valor Email email
+  puerto generar objeto-valor Precio dinero
+  puerto generar objeto-valor Codigo String --ejemplo ABC-123
+  puerto generar objeto-valor Direccion -- calle:String ciudad:String cp:opt:String"
+    )]
+    ValueObject {
+        /// Nombre del objeto valor en PascalCase (p. ej. Email, Dinero)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+        /// El tipo primitivo interno: String, i64, bool, f64, Uuid, DateTime. Sin él, sus campos
+        /// tras --
+        #[arg(value_name = "TIPO", required_unless_present = "fields")]
+        inner_type: Option<String>,
+        /// Un valor válido (String, i64, f64 o bool) que usan los tests de sus campos en vez de
+        /// "example": p. ej. ana@ejemplo.es para un Email con regla de formato
+        #[arg(value_name = "VALOR", long = "ejemplo")]
+        example: Option<String>,
+        /// Un objeto valor compuesto, en vez de un tipo: sus campos tras --, una columna cada uno
+        /// (p. ej. -- calle:String ciudad:String cp:String). Primitivos y opt:<tipo>
+        #[arg(value_name = "CAMPOS", raw = true, conflicts_with = "inner_type")]
+        fields: Vec<String>,
+    },
+    /// Declara un evento de dominio propio de una entidad CRUD y regenera su eventos.rs
+    /// (proyectos creados con --eventos)
+    #[command(name = "evento")]
+    Event {
+        /// Nombre de la entidad en PascalCase (p. ej. Producto)
+        #[arg(value_name = "ENTIDAD")]
+        entity: String,
+        /// El tipo de evento en snake_case y en participio (p. ej. producto_publicado)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
     },
     /// Añade un consumidor al worker: un manejador de eventos, sus tests y su entrada en el
     /// registro (proyectos creados con --eventos)
@@ -253,28 +355,8 @@ enum GenerateAction {
         #[arg(value_name = "CAMPOS", raw = true)]
         fields: Vec<String>,
     },
-    /// Regenera el cableado (presentacion/cableado, presentacion/api/src/generado/bootstrap.rs)
-    /// desde puerto.toml
-    Bootstrap {
-        /// Lo escribe aunque puerto.toml declare entidades cuyo código no está en disco
-        #[arg(long = "permitir-faltantes")]
-        allow_missing: bool,
-    },
-    /// Crea una migración SQLx nueva
-    #[command(name = "migracion")]
-    Migration {
-        /// Nombre de la migración en snake_case (p. ej. anadir_stock_a_productos)
-        #[arg(value_name = "NOMBRE")]
-        name: String,
-    },
-    /// Escribe los snippets del IDE (.zed/snippets/rust.json, .vscode/puerto.code-snippets)
-    Snippets {
-        /// El IDE: zed o vscode (por defecto, los dos)
-        #[arg(value_name = "IDE", long)]
-        ide: Option<String>,
-    },
     /// Solo la capa de dominio de una entidad nueva (empezar por el dominio)
-    #[command(name = "dominio")]
+    #[command(name = "dominio", after_long_help = fields_help!())]
     Domain {
         /// Nombre de la entidad en PascalCase (p. ej. Producto, LineaPedido)
         #[arg(value_name = "NOMBRE")]
@@ -315,18 +397,6 @@ enum GenerateAction {
         owner: Option<String>,
         /// Los campos, tras --. La misma sintaxis que `generar scaffold`. Se escriben en
         /// puerto.toml, así que `generar aplicacion/repositorio/presentacion` los ven.
-        #[arg(value_name = "CAMPOS", raw = true)]
-        fields: Vec<String>,
-    },
-    /// Añade campos a una entidad que ya tiene código, sin pisar lo que escribiste en sus ficheros
-    /// (con --db, también su migración)
-    #[command(name = "campo")]
-    Field {
-        /// Nombre de la entidad en PascalCase (p. ej. Producto)
-        #[arg(value_name = "NOMBRE")]
-        name: String,
-        /// Los campos, tras --, con la sintaxis de `generar scaffold` (p. ej. -- stock:i64
-        /// nota:opt:String)
         #[arg(value_name = "CAMPOS", raw = true)]
         fields: Vec<String>,
     },
@@ -385,24 +455,25 @@ enum GenerateAction {
         #[arg(long = "forzar")]
         force: bool,
     },
-    /// Declara un objeto valor compartido en puerto.toml (lo pueden usar varias entidades)
-    #[command(name = "objeto-valor")]
-    ValueObject {
-        /// Nombre del objeto valor en PascalCase (p. ej. Email, Dinero)
+    /// Crea una migración SQLx nueva
+    #[command(name = "migracion")]
+    Migration {
+        /// Nombre de la migración en snake_case (p. ej. anadir_stock_a_productos)
         #[arg(value_name = "NOMBRE")]
         name: String,
-        /// El tipo primitivo interno: String, i64, bool, f64, Uuid, DateTime. Sin él, sus campos
-        /// tras --
-        #[arg(value_name = "TIPO", required_unless_present = "fields")]
-        inner_type: Option<String>,
-        /// Un valor válido (String, i64, f64 o bool) que usan los tests de sus campos en vez de
-        /// "example": p. ej. ana@ejemplo.es para un Email con regla de formato
-        #[arg(value_name = "VALOR", long = "ejemplo")]
-        example: Option<String>,
-        /// Un objeto valor compuesto, en vez de un tipo: sus campos tras --, una columna cada uno
-        /// (p. ej. -- calle:String ciudad:String cp:String). Primitivos y opt:<tipo>
-        #[arg(value_name = "CAMPOS", raw = true, conflicts_with = "inner_type")]
-        fields: Vec<String>,
+    },
+    /// Regenera el cableado (presentacion/cableado, presentacion/api/src/generado/bootstrap.rs)
+    /// desde puerto.toml
+    Bootstrap {
+        /// Lo escribe aunque puerto.toml declare entidades cuyo código no está en disco
+        #[arg(long = "permitir-faltantes")]
+        allow_missing: bool,
+    },
+    /// Escribe los snippets del IDE (.zed/snippets/rust.json, .vscode/puerto.code-snippets)
+    Snippets {
+        /// El IDE: zed o vscode (por defecto, los dos)
+        #[arg(value_name = "IDE", long)]
+        ide: Option<String>,
     },
 }
 

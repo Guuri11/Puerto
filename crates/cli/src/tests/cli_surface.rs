@@ -68,6 +68,85 @@ fn clap_help_and_errors_are_in_spanish() {
     );
 }
 
+/// 37.2: what makes an entity and grows it, then the single layers, then the upkeep — the TUI reads
+/// the same order.
+#[test]
+fn generate_lists_its_commands_in_the_order_they_are_used() {
+    use clap::CommandFactory;
+    let cli = crate::Cli::command();
+    let names = |cmd: &clap::Command| -> Vec<String> {
+        cmd.get_subcommands()
+            .map(|c| c.get_name().to_string())
+            .collect()
+    };
+
+    assert_eq!(
+        names(cli.find_subcommand("generar").unwrap()),
+        [
+            "scaffold",
+            "campo",
+            "caso-de-uso",
+            "transicion",
+            "objeto-valor",
+            "evento",
+            "consumidor",
+            "correo",
+            "dominio",
+            "aplicacion",
+            "repositorio",
+            "presentacion",
+            "web",
+            "web-bloque",
+            "migracion",
+            "bootstrap",
+            "snippets",
+        ]
+    );
+    assert_eq!(
+        names(&cli)
+            .into_iter()
+            .filter(
+                |n| ["nuevo", "generar", "validar", "listar", "completions"].contains(&n.as_str())
+            )
+            .collect::<Vec<_>>(),
+        ["nuevo", "generar", "validar", "listar", "completions"]
+    );
+}
+
+#[test]
+fn the_help_of_the_main_commands_ends_with_examples() {
+    use clap::CommandFactory;
+    let help = |args: &[&str]| {
+        let err = crate::Cli::command()
+            .try_get_matches_from(args)
+            .expect_err("--help stops parsing");
+        crate::clap_en_castellano(&err.render().to_string())
+    };
+
+    for args in [
+        &["puerto", "--help"][..],
+        &["puerto", "generar", "--help"],
+        &["puerto", "generar", "scaffold", "--help"],
+        &["puerto", "generar", "campo", "--help"],
+        &["puerto", "generar", "transicion", "--help"],
+        &["puerto", "generar", "objeto-valor", "--help"],
+    ] {
+        let text = help(args);
+        assert!(text.contains("Ejemplos:"), "{args:?}\n{text}");
+    }
+    for command in ["scaffold", "dominio", "campo"] {
+        let text = help(&["puerto", "generar", command, "--help"]);
+        for syntax in [
+            "nota:opt:String",
+            "estado:Estado:enum:",
+            "cliente_id:ref:Cliente",
+            "precio:Precio:dinero",
+        ] {
+            assert!(text.contains(syntax), "{command}: {syntax}\n{text}");
+        }
+    }
+}
+
 #[test]
 fn cli_definition_is_well_formed() {
     // Catches conflicting flags, duplicate short options and broken `raw = true` args at test
