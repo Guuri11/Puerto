@@ -795,3 +795,51 @@ tipo = "String"
     assert_eq!(reread.entity[0].fields.len(), 1, "{written}");
     cleanup(&dir);
 }
+
+/// 37.4: what an agent reads from `puerto validar --json` — the report, nothing else.
+#[test]
+fn validar_json_gives_the_validity_the_errors_and_the_warnings() {
+    let dir = temp_dir("validar_json");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = generate_project("validar-json", &dir).unwrap();
+    let json = |output: &Path| -> serde_json::Value {
+        let report = validate::report(output).unwrap();
+        serde_json::from_str(&validate::report_json(&report)).unwrap()
+    };
+
+    let valid = json(&output);
+    assert_eq!(valid["valido"], true, "{valid}");
+    assert_eq!(valid["entidades"], 1, "{valid}");
+    assert_eq!(valid["errores"], serde_json::json!([]), "{valid}");
+    assert_eq!(valid["avisos"], serde_json::json!([]), "{valid}");
+
+    let manifest = fs::read_to_string(output.join("Cargo.toml")).unwrap();
+    let pinned = crate::runtime::requirement(env!("CARGO_PKG_VERSION"));
+    fs::write(
+        output.join("Cargo.toml"),
+        manifest.replace(&format!("\"{pinned}\""), "\"0.1\""),
+    )
+    .unwrap();
+    let toml = fs::read_to_string(output.join("puerto.toml")).unwrap().replace(
+        "casos_de_uso = [\"obtener_saludo\"]",
+        "casos_de_uso = [\"obtener_saludo\"]\n\n[[entidad.campos]]\nnombre = \"precio\"\ntipo = \"i46\"",
+    );
+    fs::write(output.join("puerto.toml"), toml).unwrap();
+
+    let invalid = json(&output);
+    assert_eq!(invalid["valido"], false, "{invalid}");
+    let errors = invalid["errores"].as_array().unwrap();
+    assert!(
+        errors.iter().any(|e| e.as_str().unwrap().contains("'i46'")),
+        "{invalid}"
+    );
+    let warnings = invalid["avisos"].as_array().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("puerto-nucleo 0.1")),
+        "{invalid}"
+    );
+    cleanup(&dir);
+}

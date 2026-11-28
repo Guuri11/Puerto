@@ -133,7 +133,12 @@ La sintaxis de los campos: puerto generar scaffold --help"
     },
     /// Valida puerto.toml (tipos de los campos, nombres, coherencia con el código)
     #[command(name = "validar")]
-    Validate,
+    Validate {
+        /// El informe en JSON en stdout ({"valido", "entidades", "errores", "avisos"}), para un
+        /// agente; sale con error si no es válido
+        #[arg(long)]
+        json: bool,
+    },
     /// Lista las entidades y los casos de uso de puerto.toml
     #[command(name = "listar")]
     List,
@@ -1028,9 +1033,13 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
             let cwd = std::env::current_dir()?;
             commands::list::run_list(&cwd)
         }
-        Commands::Validate => {
+        Commands::Validate { json } => {
             let cwd = std::env::current_dir()?;
-            commands::validate::run_validate(&cwd)
+            if json {
+                commands::validate::run_validate_json(&cwd)
+            } else {
+                commands::validate::run_validate(&cwd)
+            }
         }
         Commands::Completions { shell } => {
             clap_complete::generate(shell, &mut Cli::command(), "puerto", &mut std::io::stdout());

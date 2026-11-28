@@ -39,7 +39,71 @@ fn vo_inner_type_is_valid(field_type: &str) -> bool {
     !field_type.starts_with("HashMap<")
 }
 
+/// What `puerto validar` finds; `--json` (37.4) gives it as it is.
+#[derive(serde::Serialize)]
+pub struct Report {
+    #[serde(rename = "valido")]
+    pub valid: bool,
+    #[serde(rename = "entidades")]
+    pub entities: usize,
+    #[serde(rename = "errores")]
+    pub errors: Vec<String>,
+    #[serde(rename = "avisos")]
+    pub warnings: Vec<String>,
+}
+
+pub fn report_json(report: &Report) -> String {
+    serde_json::to_string_pretty(report).unwrap_or_default()
+}
+
+/// `puerto validar --json`: the report on stdout, and an error (to stderr) if it is not valid.
+pub fn run_validate_json(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let report = report(cwd)?;
+    println!("{}", report_json(&report));
+    if report.valid {
+        return Ok(());
+    }
+    Err(failed(report.errors.len()).into())
+}
+
+fn failed(n: usize) -> String {
+    format!(
+        "la validación falló: {n} error{}",
+        if n == 1 { "" } else { "es" }
+    )
+}
+
 pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let Report {
+        entities,
+        errors,
+        warnings,
+        ..
+    } = report(cwd)?;
+    let color = crate::diagnostics::use_color();
+    for w in &warnings {
+        eprintln!("{}\n", crate::diagnostics::paint("aviso", w, color));
+    }
+    if !errors.is_empty() {
+        // One block per error, as rustc says them; `main` prints the first `error: `.
+        return Err(format!(
+            "{}\n\nerror: {}",
+            errors.join("\n\nerror: "),
+            failed(errors.len())
+        )
+        .into());
+    }
+
+    println!(
+        "✓ puerto.toml es válido: {} entidad{} validada{}",
+        entities,
+        if entities == 1 { "" } else { "es" },
+        if entities == 1 { "" } else { "s" }
+    );
+    Ok(())
+}
+
+pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
     crate::commands::list::require_puerto_project(cwd)?;
     let config = puerto_toml::read(cwd)?;
 
@@ -488,26 +552,10 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
 
-    let color = crate::diagnostics::use_color();
-    for w in &warnings {
-        eprintln!("{}\n", crate::diagnostics::paint("aviso", w, color));
-    }
-    if !errors.is_empty() {
-        // One block per error, as rustc says them; `main` prints the first `error: `.
-        let n = errors.len();
-        return Err(format!(
-            "{}\n\nerror: la validación falló: {n} error{}",
-            errors.join("\n\nerror: "),
-            if n == 1 { "" } else { "es" }
-        )
-        .into());
-    }
-
-    println!(
-        "✓ puerto.toml es válido: {} entidad{} validada{}",
-        config.entity.len(),
-        if config.entity.len() == 1 { "" } else { "es" },
-        if config.entity.len() == 1 { "" } else { "s" }
-    );
-    Ok(())
+    Ok(Report {
+        valid: errors.is_empty(),
+        entities: config.entity.len(),
+        errors,
+        warnings,
+    })
 }
