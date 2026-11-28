@@ -4909,3 +4909,156 @@ vez y el consumidor compila y pasa sus tests (compile matrix).
 ### Fuera de alcance (Fase 36)
 
 La web en el navegador (solo sus tests con bun), Kafka y OIDC: Taller no los usa.
+
+## Fase 37 — La CLI acompaña: ayuda en orden, errores como los de rustc, simular, deshacer y actualizar
+
+**Estado:** en curso (2026-11-28). Sale de una revisión de la CLI (2026-11-28): los errores de un
+campo hablan Rust (`Option<i46>`, `DateTime<Utc>`) en vez de la sintaxis que se escribe, un nombre
+mal escrito no sugiere el bueno, `generar --help` lista los subcomandos sin orden, no se puede ver lo
+que haría un comando antes de ejecutarlo, todo es aditivo (no hay vuelta atrás) y subir de versión
+es leer el CHANGELOG a mano. Decisiones de Sergio: **Puerto no hace commits** (se revisa lo local
+con `git diff`, y un commit ejecutaría los hooks); actualizar lo hace el agente, con lo que le
+prepara la CLI.
+
+Una pieza y un commit cada una.
+
+### 37.1 — `puerto nuevo` deja un repositorio git
+
+Ya lo hace cargo-generate (`git init`, sin commit; dentro de otro repositorio, no). Un test lo fija
+para que no se pierda en una subida de cargo-generate.
+
+Escenario: tras `puerto nuevo`, el proyecto tiene `.git/` y ningún commit.
+
+### 37.2 — `generar --help` en orden, con ejemplos
+
+- Los subcomandos de `generar`, por lo que se hace con ellos: `scaffold`, `campo`, `caso-de-uso`,
+  `transicion`, `objeto-valor`, `evento`, `consumidor`, `correo`; las capas sueltas (`dominio`,
+  `aplicacion`, `repositorio`, `presentacion`, `web`, `web-bloque`); y el mantenimiento
+  (`migracion`, `bootstrap`, `snippets`). Los de `puerto`: `nuevo`, `generar`, `deshacer`,
+  `validar`, `listar`, `actualizar`, `completions`. La TUI los lee de clap: sale en el mismo orden.
+- Un `Ejemplos:` al final de la ayuda de `puerto`, de `generar` y de `scaffold`, `campo`,
+  `transicion` y `objeto-valor`; en `scaffold`, `dominio` y `campo`, la tabla de la sintaxis de los
+  campos (la de `value_objects.md`).
+
+Escenarios: `generar --help` lista `scaffold` antes que `campo`, `campo` antes que `caso-de-uso` y
+`snippets` el último; `generar scaffold --help` lleva `Ejemplos:` y `opt:`.
+
+### 37.3 — Los errores, como los de rustc
+
+Un error de lo que se escribió en la línea de comandos se dice como lo dice rustc: qué falla, dónde
+(el argumento, con `^^^` bajo la parte mala), una `ayuda:` con el arreglo cuando lo hay y una
+`nota:` con lo que vale. Con colores solo en una terminal y sin `NO_COLOR`.
+
+```
+error: tipo desconocido `i46` en el campo `precio`
+  --> precio:opt:i46
+                 ^^^
+  = ayuda: ¿querías decir `i64`?
+  = nota: los tipos: String, i64, bool, f64, Uuid, DateTime, map; delante, opt: o vec:
+          (nota:opt:String); un objeto valor, Nombre:String, Estado:enum:A/B, Precio:dinero;
+          una referencia, ref:Cliente
+```
+
+- Los campos tras `--` (`scaffold`, `dominio`, `campo`): sin tipo, un modificador desconocido
+  (`otp` → `opt`), un tipo desconocido (en la sintaxis de la CLI, nunca `Option<…>`), un nombre que
+  no es snake_case (`Precio` → `precio`).
+- Una entidad que no está en `puerto.toml` (todo comando que nombra una que existe): la parecida
+  (`Salud` → `Saludo`), o la lista de las que hay, y cómo se crea.
+- Un nombre de entidad que no es PascalCase (`producto` → `Producto`) y una acción que no es
+  snake_case (`PublicarProducto` → `publicar_producto`).
+- `puerto validar`: un tipo desconocido de `puerto.toml` sugiere el parecido del registro
+  (`Option<i46>` → `Option<i64>`); y la lista de errores sale una vez (hoy sale dos: la imprime y la
+  devuelve).
+- El parecido, con la medida que usa clap para sus sugerencias (Jaro > 0,7, `strsim`, que clap ya
+  compila).
+
+Escenarios: los cinco de arriba, cada uno con su `ayuda:`; sin parecido, sin `ayuda:` y con la
+`nota:`; `validar` sobre un tipo `Option<i46>` sugiere `Option<i64>`; sin terminal, sin códigos de
+color.
+
+### 37.4 — `puerto validar --json`
+
+Para un agente: `{"valido": bool, "entidades": n, "errores": […], "avisos": […]}` en stdout, nada
+más; sale con error si hay errores.
+
+Escenarios: un proyecto válido da `valido: true` y listas vacías; uno con un tipo desconocido,
+`valido: false` y el error en `errores`; un aviso de versión va en `avisos`.
+
+### 37.5 — `puerto generar --simular`
+
+`puerto generar --simular <subcomando> …` (o detrás del subcomando, antes de `--`) copia el
+proyecto a un directorio temporal (con las exclusiones de `generar campo`), ejecuta allí el mismo
+comando y lista lo que cambiaría: `+ ruta` (nuevo), `~ ruta (+3 −1)` y `- ruta` (borrado). No
+escribe nada en el proyecto (tampoco `.puerto/`). La salida del comando solo se ve si falla; sus
+preguntas, sí.
+
+Escenarios: simular un `scaffold` deja el proyecto igual y lista `modelo.rs` como nuevo y
+`puerto.toml` como cambiado; un comando que falla da su error y no escribe nada; el listado de dos
+árboles (nuevo, cambiado con sus líneas, borrado, igual).
+
+### 37.6 — `.puerto/` y `puerto deshacer` (ADR-0032)
+
+Sin commits. Cada `puerto generar …` que cambia algo (también si falla a medias) deja una ficha en
+`.puerto/historial/<nnnn>/`: `operacion.toml` (`comando`, `version`) y el antes y el después de cada
+fichero que tocó (`antes/<ruta>`, `despues/<ruta>`; un fichero nuevo no tiene `antes`, uno borrado
+no tiene `despues`). `.puerto/` lleva su propio `.gitignore` (`*`): es local, como `target/`, y vale
+también en un proyecto de antes de esta fase.
+
+`puerto deshacer` revierte la última ficha y la borra; otra vez, la anterior. Por fichero:
+
+- sigue como lo dejó el comando → vuelve a su `antes` (o se borra si lo creó);
+- lo cambiaste después → fusión a tres bandas (diffy, como `generar campo`; base: el `despues`):
+  tus cambios se quedan y se quita lo del comando;
+- no se puede fusionar (un fichero que creó y cambiaste, uno binario, una fusión con conflicto) →
+  **no se toca nada** y se dice qué ficheros y por qué. `--forzar` deshace el resto, deja las marcas
+  de conflicto en los fusionados y no borra los que creó y cambiaste (lo dice).
+
+Los directorios que quedan vacíos se borran. Si deshace una migración, avisa: la base de datos no se
+toca. Sin ficha, «no hay nada que deshacer».
+
+Escenarios: `scaffold` + `deshacer` deja el proyecto como estaba (sin `.puerto/historial/0001`); un
+cambio tuyo posterior en un fichero que el comando modificó se conserva; uno en un fichero que creó
+hace que se niegue sin escribir nada, y con `--forzar` deshace el resto y lo deja; dos comandos y
+dos `deshacer` vuelven al principio en orden inverso; un comando que no cambia nada no deja ficha;
+`.puerto/.gitignore` es `*`; deshacer una migración avisa.
+
+### 37.7 — `puerto actualizar`, a través del agente (ADR-0033)
+
+`puerto actualizar` no toca código: lee la versión del runtime del `Cargo.toml` raíz, la compara con
+la de la CLI e imprime los pasos y, en orden, las secciones `Breaking` y `Migration Guide` del
+CHANGELOG (embebido en la CLI) de cada versión posterior a la del proyecto. Al día, lo dice; un
+proyecto más nuevo que la CLI, que se actualice la CLI.
+
+El proyecto generado trae la skill `.claude/skills/actualizar-puerto/SKILL.md`: cuándo se usa (la
+pide el usuario o `puerto validar` avisa de la versión) y los pasos (actualizar la CLI, `puerto
+actualizar`, aplicar cada guía, subir los `puerto-*`, `puerto generar bootstrap`, `puerto validar`,
+`task test`, `task lint`, y que el usuario revise con `git diff`). Su `AGENTS.md` la nombra, para
+cualquier agente.
+
+Escenarios: un proyecto de la 0.30 con la CLI 0.32 imprime la 0.31 y la 0.32 (en ese orden) y no la
+0.30; al día, ninguna; más nuevo, el aviso; una versión sin `Breaking` ni guía sale como «sin
+cambios incompatibles»; `puerto nuevo` escribe la skill.
+
+### 37.8 — La TUI ejecuta las tareas del Taskfile
+
+Una pestaña `Tareas` (entre `Generar` y `Manual`; `1`–`5`): las tareas de `task --list --json`
+(nombre y descripción), que se leen al abrirla y tras cada ejecución.
+
+- `↑`/`↓` (`j`/`k`) eligen e `Intro` ejecuta `task <nombre>`.
+- `/` abre una línea de comando: filtra por nombre, `Tab` la completa con la elegida, `Intro`
+  ejecuta lo escrito si empieza por una tarea (con sus argumentos: `test:dominio -- --nocapture`) y
+  si no, la elegida; `Esc` la cierra. Mientras se escribe, las teclas no cambian de pestaña.
+- Se ejecuta como un generador: la terminal para la tarea, `Intro` para volver. **`Ctrl+C` para la
+  tarea, no la TUI** (`task run` es un servidor): la TUI atiende `SIGINT` mientras vive, y el hijo
+  lo recibe con su comportamiento de siempre. Vale también para los generadores.
+- Sin `task` en el `PATH`: lo dice (`devenv shell`).
+
+Escenarios: el JSON de `task --list --json` da nombre y descripción; el filtro; `Intro` da la
+ejecución de la elegida y la de la línea escrita con sus argumentos; con la línea abierta, `1` se
+escribe y no cambia de pestaña; sin `task`, el mensaje.
+
+### Fuera de alcance (Fase 37)
+
+Deshacer una ficha que no es la última; rehacer; un `--json` en `listar` (un agente lee
+`puerto.toml`); la posición en `puerto.toml` (`--> puerto.toml:12:5`) de los errores de `validar`;
+que `actualizar` ejecute al agente; cuántas fichas se guardan (todas).
