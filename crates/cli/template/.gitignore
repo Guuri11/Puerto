@@ -1,4 +1,6 @@
 /target
+# Lo que Task recuerda de sus `sources` (task web:install).
+.task/
 .devenv*
 .direnv/
 devenv.local.nix

@@ -510,35 +510,30 @@ tasks:
     cmd: puerto generar bootstrap
 
   web:install:
-    desc: Instala las dependencias del frontend
+    desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
+    sources: [web/package.json, web/bun.lock]
+    status:
+      - test -d web/node_modules
     cmd: cd web && bun install
 
   web:dev:
     desc: Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
-    preconditions:
-      - sh: test -d web/node_modules
-        msg: "Falta web/node_modules — ejecuta: task web:install"
+    deps: [web:install]
     cmd: cd web && bun run dev
 
   web:test:
     desc: Ejecuta los tests del frontend
-    preconditions:
-      - sh: test -d web/node_modules
-        msg: "Falta web/node_modules — ejecuta: task web:install"
+    deps: [web:install]
     cmd: cd web && bun test
 
   web:lint:
     desc: Comprueba tipos, lint y la regla de dependencias del frontend
-    preconditions:
-      - sh: test -d web/node_modules
-        msg: "Falta web/node_modules — ejecuta: task web:install"
+    deps: [web:install]
     cmd: cd web && bun run typecheck && bun run lint && bun run lint:arch
 
   web:sync:
     desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
-    preconditions:
-      - sh: test -d web/node_modules
-        msg: "Falta web/node_modules — ejecuta: task web:install"
+    deps: [web:install]
     cmds:
       - UPDATE_OPENAPI=1 cargo test -p api openapi
       - cd web && bun run openapi:types

@@ -218,22 +218,50 @@ fn a_project_without_web_has_no_web_tasks() {
 }
 
 #[test]
-fn the_web_tasks_say_how_to_install_the_frontend_when_it_is_missing() {
-    // Without `web/node_modules`, bun's "exited with code 127" said nothing about what to run.
+fn the_web_tasks_install_the_frontend_first_and_only_when_it_is_missing_or_changed() {
+    // 36.6: `task test` stopped at «Falta web/node_modules» instead of installing it.
     let (dir, output) = project(
-        "tf_web_missing",
+        "tf_web_install",
         base(NewOptions {
             no_db: true,
             ..Default::default()
         }),
     );
+    // A bun that logs each call, and whose `install` makes `node_modules`.
+    let log = dir.join("bun.log");
+    let bun = format!(
+        r#"echo "$1" >> '{}'; [ "$1" = install ] && mkdir -p node_modules; exit 0"#,
+        log.display()
+    );
+    let path = path_with(&dir, &[("bun", &bun), ("cargo", "exit 0")]);
+    let run = |name: &str| {
+        let mut command = task_command(&output);
+        command.arg(name).env("PATH", &path);
+        output_of(command)
+    };
+    let installs = || {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| *l == "install")
+            .count()
+    };
 
-    for name in ["web:lint", "web:test", "web:dev", "web:sync"] {
-        let (ok, text) = task(&output, &[name]);
-
-        assert!(!ok, "`task {name}` should fail without node_modules");
-        assert!(text.contains("task web:install"), "`task {name}`:\n{text}");
+    for name in ["web:test", "web:lint", "test", "lint"] {
+        let (ok, text) = run(name);
+        assert!(ok, "`task {name}`:\n{text}");
     }
+    assert_eq!(installs(), 1, "installed once, then up to date");
+
+    let package = output.join("web/package.json");
+    fs::write(&package, fs::read_to_string(&package).unwrap() + "\n").unwrap();
+    assert!(run("web:test").0);
+    assert_eq!(installs(), 2, "package.json changed");
+
+    fs::remove_dir_all(output.join("web/node_modules")).unwrap();
+    assert!(run("web:test").0);
+    assert_eq!(installs(), 3, "node_modules is gone");
+    assert!(read(&output, ".gitignore").contains(".task/"));
     cleanup(&dir);
 }
 
