@@ -1575,7 +1575,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_pagar_pedido_cuando_existe() {
         // Preparar
-        let entidad = MadrePedido::aleatorio();
+        let entidad = MadrePedido::para_pagar();
         let id = entidad.id;
         let caso_de_uso = PagarPedidoImpl {
             repositorio: Arc::new(repositorio(Some(entidad), 1)),
@@ -1585,7 +1585,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
     }
 
     #[tokio::test]
@@ -1628,7 +1628,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
         // Preparar: la fila es de otro
-        let entidad = MadrePedido::aleatorio();
+        let entidad = MadrePedido::para_pagar();
         let id_entidad = entidad.id;
         let mut repositorio_doble = MockRepositorioPedido::new();
         repositorio_doble
@@ -1751,7 +1751,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_reembolsar_pedido_cuando_existe() {
         // Preparar
-        let entidad = MadrePedido::aleatorio();
+        let entidad = MadrePedido::para_reembolsar();
         let id = entidad.id;
         let caso_de_uso = ReembolsarPedidoImpl {
             repositorio: Arc::new(repositorio(Some(entidad), 1)),
@@ -1761,7 +1761,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
     }
 
     #[tokio::test]
@@ -2038,6 +2038,16 @@ impl Pedido {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadrePedido {
+    /// De dónde parten los tests que hacen `pagar`, aquí y en `pagar_pedido`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_pagar() -> Pedido {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::MadrePedido;
@@ -2045,7 +2055,7 @@ mod tests {
     #[test]
     fn deberia_pagar_pedido_cuando_se_puede() {
         // Preparar
-        let mut entidad = MadrePedido::aleatorio();
+        let mut entidad = MadrePedido::para_pagar();
         assert!(entidad.puede_pagar().is_ok());
 
         // Actuar
@@ -2156,6 +2166,16 @@ impl Pedido {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadrePedido {
+    /// De dónde parten los tests que hacen `reembolsar`, aquí y en `reembolsar_pedido`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_reembolsar() -> Pedido {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::MadrePedido;
@@ -2163,7 +2183,7 @@ mod tests {
     #[test]
     fn deberia_reembolsar_pedido_cuando_se_puede() {
         // Preparar
-        let mut entidad = MadrePedido::aleatorio();
+        let mut entidad = MadrePedido::para_reembolsar();
         assert!(entidad.puede_reembolsar().is_ok());
 
         // Actuar
@@ -4800,7 +4820,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_retirar_producto_cuando_existe() {
         // Preparar
-        let entidad = MadreProducto::aleatorio();
+        let entidad = MadreProducto::para_retirar();
         let id = entidad.id;
         let caso_de_uso = RetirarProductoImpl {
             repositorio: Arc::new(repositorio(Some(entidad), 1)),
@@ -4810,7 +4830,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
     }
 
     #[tokio::test]
@@ -5276,6 +5296,16 @@ impl Producto {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadreProducto {
+    /// De dónde parten los tests que hacen `retirar`, aquí y en `retirar_producto`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_retirar() -> Producto {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::MadreProducto;
@@ -5283,7 +5313,7 @@ mod tests {
     #[test]
     fn deberia_retirar_producto_cuando_se_puede() {
         // Preparar
-        let mut entidad = MadreProducto::aleatorio();
+        let mut entidad = MadreProducto::para_retirar();
         assert!(entidad.puede_retirar().is_ok());
 
         // Actuar

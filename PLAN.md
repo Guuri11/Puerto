@@ -4832,7 +4832,7 @@ quien lo tiene recibe todas y quien no, las suyas; con `solo_rol`, la ruta conse
 `#[requiere_rol]` y el caso de uso no filtra; un test de rutas de la lista sin rol responde 200 a
 quien no tiene ninguno; `ROLES_LISTA` no lista una lista con propietario salvo con `solo_rol`.
 
-### 36.3 — Los tests de una transición, desde un estado que la regla admite
+### 36.3 — Los tests de una transición, desde un estado que la regla admite ✅
 
 `generar transicion` escribe dos tests del camino feliz que parten de `Madre<E>::aleatorio()` (la
 primera variante del enum): el del dominio (`<verbo>.rs`) y el del caso de uso

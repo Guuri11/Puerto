@@ -168,7 +168,9 @@ paths:
   monta como `(api_<c>, api_<caso>)`; `rutas.rs` no cambia) y, con pantallas,
   `contenedores/<verbo>-<entidad>.tsx` (`Boton<Caso>`, `DialogoConfirmar` con `textoCancelar` y el
   rechazo dentro), una línea en el `card-actions` del detalle y otra en `mensajes.ts`. La regla es
-  `<Entidad>::puede_<verbo>()` (28.5), que `<verbo>` llama primero; `Dto<Entidad>.puede_<verbo>`
+  `<Entidad>::puede_<verbo>()` (28.5), que `<verbo>` llama primero; sus tests del camino feliz
+  (dominio, caso de uso, propietario) parten de `Madre<Entidad>::para_<verbo>()` (36.3), en el
+  mismo `<verbo>.rs`; `Dto<Entidad>.puede_<verbo>`
   (`puede<Verbo>`) la expone en cada transición con ruta y el botón no se pinta si es `false`.
   `generar transicion` añade el campo al `dto.rs` que hay, `puede<Verbo>: true` a la madre de la web
   y lo pone en lo que conserva su `coleccion<Entidad>`

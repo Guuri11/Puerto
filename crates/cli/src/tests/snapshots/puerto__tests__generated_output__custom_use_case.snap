@@ -721,7 +721,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_archivar_producto_cuando_existe() {
         // Preparar
-        let entidad = MadreProducto::aleatorio();
+        let entidad = MadreProducto::para_archivar();
         let id = entidad.id;
         let caso_de_uso = ArchivarProductoImpl {
             repositorio: Arc::new(repositorio(Some(entidad), 1)),
@@ -731,7 +731,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
     }
 
     #[tokio::test]
@@ -1378,6 +1378,16 @@ impl Producto {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadreProducto {
+    /// De dónde parten los tests que hacen `archivar`, aquí y en `archivar_producto`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_archivar() -> Producto {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::MadreProducto;
@@ -1385,7 +1395,7 @@ mod tests {
     #[test]
     fn deberia_archivar_producto_cuando_se_puede() {
         // Preparar
-        let mut entidad = MadreProducto::aleatorio();
+        let mut entidad = MadreProducto::para_archivar();
         assert!(entidad.puede_archivar().is_ok());
 
         // Actuar

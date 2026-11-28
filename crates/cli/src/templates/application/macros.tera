@@ -24,7 +24,7 @@
 
 {# Who else reaches an owned entity's row: someone else (`Prohibido`, nothing saved), and who holds
    the roles of the route. #}
-{% macro owner_tests(pascal, snake, impl, params, uow, saves, roles, asked, update=false) %}
+{% macro owner_tests(pascal, snake, impl, params, uow, saves, roles, asked, update=false, start="aleatorio()") %}
 {%- for case in ["otro", "rol"] %}{% if case == "otro" or roles %}
 
     #[tokio::test]
@@ -33,7 +33,7 @@
 {%- if update %}
         let props = Madre{{ pascal }}::new().construir_props();
 {%- endif %}
-        let entidad = Madre{{ pascal }}::aleatorio();
+        let entidad = Madre{{ pascal }}::{{ start }};
         let id_entidad = entidad.id;
         let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble

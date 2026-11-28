@@ -23,6 +23,16 @@ impl {{ pascal }} {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::Madre{{ pascal }} {
+    /// De dónde parten los tests que hacen `{{ verb }}`, aquí y en `{{ uc }}`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_{{ verb }}() -> {{ pascal }} {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::Madre{{ pascal }};
@@ -31,7 +41,7 @@ mod tests {
     #[test]
     fn deberia_{{ verb }}_{{ snake }}_cuando_se_puede() {
         // Preparar
-        let mut entidad = Madre{{ pascal }}::aleatorio();
+        let mut entidad = Madre{{ pascal }}::para_{{ verb }}();
         assert!(entidad.puede_{{ verb }}().is_ok());
 
         // Actuar

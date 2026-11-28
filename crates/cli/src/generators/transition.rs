@@ -201,9 +201,12 @@ pub fn run_generate_transition(
     for line in &missing {
         eprintln!("⚠ {line}");
     }
+    let rule = layout::domain_file(&snake, verb);
     println!(
-        "  Escribe la regla en {} (quita el `#[ignore]` de sus tests).",
-        layout::domain_file(&snake, verb)
+        "  Escribe la regla en `puede_{verb}` ({rule}); si rechaza lo de `Madre{pascal}::aleatorio()`, \
+         cambia también `Madre{pascal}::para_{verb}()`, en el mismo fichero: es de donde parten los \
+         tests. Después, quita el `#[ignore]` de sus tests ahí y en {}.",
+        layout::use_case(&snake, &uc)
     );
     Ok(())
 }

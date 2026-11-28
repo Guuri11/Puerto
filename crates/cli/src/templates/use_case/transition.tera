@@ -101,7 +101,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_{{ verb }}_{{ snake }}_cuando_existe() {
         // Preparar
-        let entidad = Madre{{ pascal }}::aleatorio();
+        let entidad = Madre{{ pascal }}::para_{{ verb }}();
         let id = entidad.id;
 {% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
 {% endif %}        let caso_de_uso = {{ uc_pascal }}Impl {
@@ -113,7 +113,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
 {% if uow %}        let grabado = uow_factory.grabado();
         assert!(grabado.confirmado);
         assert_eq!(grabado.eventos.len(), 1);
@@ -163,5 +163,5 @@ mod tests {
         );
 {% if uow %}        assert!(uow_factory.grabado().guardados.is_empty());
 {% endif %}    }
-{%- if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, impl=uc_pascal ~ "Impl", params="Params" ~ uc_pascal, uow=uow, saves=true, roles=owner_roles, asked=[], update=false) }}{% endif %}
+{%- if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, impl=uc_pascal ~ "Impl", params="Params" ~ uc_pascal, uow=uow, saves=true, roles=owner_roles, asked=[], update=false, start="para_" ~ verb ~ "()") }}{% endif %}
 }

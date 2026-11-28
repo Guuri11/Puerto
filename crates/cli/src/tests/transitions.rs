@@ -90,6 +90,13 @@ fn transition_with_events_writes_the_method_the_use_case_and_its_own_route() {
     assert!(domain.contains("Validacion(\"no_se_puede_cancelar\".into())"));
     assert!(domain.contains("#[ignore = \"escribe la regla\"]"));
     assert!(domain.contains("\"producto.validacion.no_se_puede_cancelar\""));
+    // 36.3: both happy paths start from one entity, next to the rule.
+    assert!(
+        domain.contains("impl crate::pruebas::madres::MadreProducto {")
+            && domain.contains("pub fn para_cancelar() -> Producto {"),
+        "{domain}"
+    );
+    assert!(domain.contains("let mut entidad = MadreProducto::para_cancelar();"));
     assert!(read(&output, "contextos/producto/dominio/src/lib.rs").contains("pub mod cancelar;"));
     assert!(read(&output, "contextos/producto/dominio/src/eventos.rs").contains("Cancelado("));
 
@@ -113,6 +120,11 @@ fn transition_with_events_writes_the_method_the_use_case_and_its_own_route() {
         "the test checks the event"
     );
     assert!(use_case.contains("#[ignore = \"escribe la regla\"]"));
+    assert!(use_case.contains("let entidad = MadreProducto::para_cancelar();"));
+    assert!(
+        use_case.contains("resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id)"),
+        "a failure shows its code: {use_case}"
+    );
     assert!(
         read(&output, "contextos/producto/aplicacion/src/lib.rs")
             .contains("pub mod cancelar_producto;")

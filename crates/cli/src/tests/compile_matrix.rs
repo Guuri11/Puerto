@@ -1900,3 +1900,69 @@ fn postgres_generar_campo_project_compiles_lints_and_passes_integration_tests() 
         },
     );
 }
+
+// ── Fase 36.3: the rule of a transition, written by hand ──────────────────
+
+/// `Producto` with a state and the transition `archivar`, in memory and without web.
+pub(super) const TRANSITION_RULE: Scenario = Scenario {
+    name: "transition_rule",
+    no_web: true,
+    use_cases: &[],
+    transitions: &[("Producto", "archivar", None, &[], false, false)],
+    entities: &[(
+        "Producto",
+        &["title:String", "estado:Estado:enum:Borrador/Publicado"],
+    )],
+    ..ADDED_FIELDS
+};
+
+#[test]
+#[ignore = "slow: compiles a generated project"]
+fn passes_its_tests_after_writing_a_rule_that_rejects_the_default_state() {
+    let dir = scenario_workspace(TRANSITION_RULE.name);
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = generate_project("compile-transition-rule", &dir).unwrap();
+    apply_scenario(&TRANSITION_RULE, &output);
+
+    // What the hint says: the rule, the entity the tests start from, and no `#[ignore]`.
+    let domain = output.join("contextos/producto/dominio/src/archivar.rs");
+    let src = fs::read_to_string(&domain).unwrap();
+    let rule = "        if self.estado != crate::valores::Estado::Publicado {\n            return \
+                Err(ErrorProducto::Validacion(\"no_se_puede_archivar\".into()));\n        }\n";
+    let src = src
+        .replace(
+            "        Ok(())\n    }\n\n    pub fn archivar",
+            &format!("{rule}        Ok(())\n    }}\n\n    pub fn archivar"),
+        )
+        .replace(
+            "    pub fn para_archivar() -> Producto {\n        Self::aleatorio()",
+            "    pub fn para_archivar() -> Producto {\n        Self::new()\n            \
+             .con_estado(crate::valores::Estado::Publicado)\n            .construir()",
+        );
+    assert!(
+        src.contains(rule) && src.contains("Estado::Publicado)\n"),
+        "{src}"
+    );
+    let use_case = output.join("contextos/producto/aplicacion/src/archivar_producto.rs");
+    for path in [&domain, &use_case] {
+        let text = if path == &domain {
+            src.clone()
+        } else {
+            fs::read_to_string(path).unwrap()
+        };
+        assert!(
+            text.contains("#[ignore = \"escribe la regla\"]\n"),
+            "{}",
+            path.display()
+        );
+        fs::write(
+            path,
+            text.replace("    #[ignore = \"escribe la regla\"]\n", ""),
+        )
+        .unwrap();
+    }
+
+    assert_generated_project_is_clean(&output, &dir, TRANSITION_RULE.name, &[]);
+    cleanup(&dir);
+}

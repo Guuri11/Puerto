@@ -1051,7 +1051,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_agotar_producto_cuando_existe() {
         // Preparar
-        let entidad = MadreProducto::aleatorio();
+        let entidad = MadreProducto::para_agotar();
         let id = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
         let caso_de_uso = AgotarProductoImpl {
@@ -1063,7 +1063,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
         let grabado = uow_factory.grabado();
         assert!(grabado.confirmado);
         assert_eq!(grabado.eventos.len(), 1);
@@ -1340,7 +1340,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_cancelar_producto_cuando_existe() {
         // Preparar
-        let entidad = MadreProducto::aleatorio();
+        let entidad = MadreProducto::para_cancelar();
         let id = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
         let caso_de_uso = CancelarProductoImpl {
@@ -1352,7 +1352,7 @@ mod tests {
         let resultado = caso_de_uso.ejecutar(params(id)).await;
 
         // Comprobar
-        assert_eq!(resultado.map(|e| e.id).ok(), Some(id));
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
         let grabado = uow_factory.grabado();
         assert!(grabado.confirmado);
         assert_eq!(grabado.eventos.len(), 1);
@@ -2111,6 +2111,16 @@ impl Producto {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadreProducto {
+    /// De dónde parten los tests que hacen `agotar`, aquí y en `agotar_producto`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_agotar() -> Producto {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::MadreProducto;
@@ -2119,7 +2129,7 @@ mod tests {
     #[test]
     fn deberia_agotar_producto_cuando_se_puede() {
         // Preparar
-        let mut entidad = MadreProducto::aleatorio();
+        let mut entidad = MadreProducto::para_agotar();
         assert!(entidad.puede_agotar().is_ok());
 
         // Actuar
@@ -2181,6 +2191,16 @@ impl Producto {
     }
 }
 
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadreProducto {
+    /// De dónde parten los tests que hacen `cancelar`, aquí y en `cancelar_producto`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_cancelar() -> Producto {
+        Self::aleatorio()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::pruebas::madres::MadreProducto;
@@ -2189,7 +2209,7 @@ mod tests {
     #[test]
     fn deberia_cancelar_producto_cuando_se_puede() {
         // Preparar
-        let mut entidad = MadreProducto::aleatorio();
+        let mut entidad = MadreProducto::para_cancelar();
         assert!(entidad.puede_cancelar().is_ok());
 
         // Actuar
