@@ -1,14 +1,17 @@
 //! The Postgres side of domain events (ADR-0018 § 4): the outbox the relay reads, the `db`
 //! transport (`entregas_eventos`) and the dead-letter sink every transport writes to. The tables
-//! are `migrations/outbox.sql`, which `puerto new --eventos` writes into the project.
+//! are `migrations/outbox.sql`, which `puerto new --eventos` writes into the project. And the log
+//! of what each consumer already processed (Fase 36.5), over `migrations/processed_events.sql`.
 
 mod dead_letters;
 mod deliveries;
 mod outbox;
+mod procesados;
 
 pub use dead_letters::DescartadosPostgres;
 pub use deliveries::{EntregasPostgres, RESERVA_POR_DEFECTO, SuscripcionPostgres};
 pub use outbox::{CLAVE_BLOQUEO_RELAY, OutboxPostgres};
+pub use procesados::EventosProcesadosPostgres;
 
 use std::collections::BTreeMap;
 

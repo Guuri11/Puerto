@@ -14,7 +14,9 @@
 //!
 //! A project with domain events (ADR-0018) also uses [`uow::TransaccionPostgres`] in its generated units
 //! of work, and its worker the outbox, the `db` transport and the dead-letter sink in [`eventos`].
-//! Their tables are [`MIGRACION_OUTBOX`], which `puerto new --eventos` writes into the project.
+//! Their tables are [`MIGRACION_OUTBOX`], which `puerto new --eventos` writes into the project; a
+//! consumer that writes keeps what it processed in [`eventos::EventosProcesadosPostgres`], over
+//! [`MIGRACION_EVENTOS_PROCESADOS`].
 //!
 //! A worker that sends mail (ADR-0020) keeps what it sent in [`correo::CorreosEnviadosPostgres`], over
 //! [`MIGRACION_CORREOS_ENVIADOS`].
@@ -41,6 +43,11 @@ pub const MIGRACION_OUTBOX: &str = include_str!("../migrations/outbox.sql");
 /// The sent-mail log (`migrations/sent_mails.sql`). Puerto's CLI ships a byte-for-byte copy of it
 /// as a project migration.
 pub const MIGRACION_CORREOS_ENVIADOS: &str = include_str!("../migrations/sent_mails.sql");
+
+/// What each worker consumer already processed (`migrations/processed_events.sql`, Fase 36.5), read
+/// by [`eventos::EventosProcesadosPostgres`]. Puerto's CLI ships a byte-for-byte copy of it as a
+/// project migration.
+pub const MIGRACION_EVENTOS_PROCESADOS: &str = include_str!("../migrations/processed_events.sql");
 
 /// The users every auth project has (`migrations/users.sql`): [`auth::SesionesPostgres`] reads it, so its
 /// schema is part of this crate's contract. Puerto's CLI ships a byte-for-byte copy of it as a

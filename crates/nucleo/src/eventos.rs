@@ -4,6 +4,7 @@
 
 pub mod entrega;
 pub mod manejador;
+pub mod procesados;
 pub mod transporte;
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ pub use manejador::{
     MOTIVO_ENTREGAS_MAXIMAS_SUPERADAS, MOTIVO_ERROR_PERMANENTE, MOTIVO_PAYLOAD_INVALIDO,
     ManejadorEvento, ResultadoManejo,
 };
+pub use procesados::EventosProcesados;
 
 /// An event an aggregate records. Each entity's `{Entity}Event` implements it, generated from
 /// puerto.toml: the payload is the entity's snapshot, never the domain model itself.

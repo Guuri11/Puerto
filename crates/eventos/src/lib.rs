@@ -21,6 +21,7 @@
 pub mod conductor;
 pub mod config;
 pub mod consumidor;
+pub mod procesar_una_vez;
 pub mod relay;
 pub mod worker;
 
@@ -30,6 +31,7 @@ mod pruebas;
 pub use conductor::Progreso;
 pub use config::ConfigWorker;
 pub use consumidor::Consumidor;
+pub use procesar_una_vez::procesar_una_vez;
 pub use puerto_web::{Error, ErrorConfig};
 pub use relay::Relay;
 pub use worker::{Bucles, Worker};

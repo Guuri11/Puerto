@@ -573,6 +573,18 @@ fn sent_mails_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_with()
     assert!(runtime_lib.contains(r#"include_str!("../migrations/sent_mails.sql")"#));
 }
 
+// Fase 36.5: the processed-events log the first `generar consumidor --usa` writes is the table
+// `puerto-sqlx`'s own tests run against (`MIGRACION_EVENTOS_PROCESADOS` embeds that file).
+#[test]
+fn processed_events_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_with() {
+    let template = include_str!("../templates/infrastructure/processed_events.sql");
+    let runtime = include_str!("../../../sqlx/migrations/processed_events.sql");
+    let runtime_lib = include_str!("../../../sqlx/src/lib.rs");
+
+    assert_eq!(template, runtime);
+    assert!(runtime_lib.contains(r#"include_str!("../migrations/processed_events.sql")"#));
+}
+
 // Phase 16.6 (ADR-0021): `puerto-sqlx`'s `SesionesPostgres` joins the `users` table `puerto nuevo --auth`
 // writes, so the two must be one schema (`MIGRACION_USUARIOS` embeds that file).
 #[test]
