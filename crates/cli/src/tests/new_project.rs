@@ -227,6 +227,28 @@ fn generated_project_compiles_and_tests_pass() {
     cleanup(&dir);
 }
 
+/// 37.1: `puerto nuevo` is cargo-generate's `git init` and nothing more — Puerto never commits, so
+/// `git status` shows the user everything it wrote.
+#[test]
+fn new_project_is_a_git_repository_without_commits() {
+    let dir = temp_dir("new_git");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let output =
+        crate::commands::new::generate_new_project(Some("con-git".into()), Some(dir.clone()))
+            .unwrap();
+
+    assert!(output.join(".git").is_dir());
+    let log = std::process::Command::new("git")
+        .arg("log")
+        .current_dir(&output)
+        .output()
+        .unwrap();
+    assert!(!log.status.success(), "puerto nuevo must not commit");
+    cleanup(&dir);
+}
+
 // ── puerto nuevo --db ───────────────────────────────────────────────────────
 
 pub(super) fn new_project_non_interactive(
