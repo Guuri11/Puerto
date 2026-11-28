@@ -117,7 +117,8 @@ de uso que necesita el cliente se lo pide a su repositorio.
   consumidores lo decodifican
 - Un consumidor compara `tipo_evento` con las constantes `<ENTIDAD>_<VERBO>`, decodifica el
   snapshot (si falla, `descartar(MOTIVO_PAYLOAD_INVALIDO, …)`) y actúa. Es **idempotente**: la
-  entrega es al menos una vez, con `event.id` como clave. `Ack` / `Reintentar` / `Descartar`:
+  entrega es al menos una vez, con `event.id` como clave (lo que escribe, dentro de
+  `procesar_una_vez`, que lleva la cuenta en `eventos_procesados`; un correo, `enviar_una_vez`). `Ack` / `Reintentar` / `Descartar`:
   nada se retira sin una fila en `descartados`
 - Kafka: un registro cada vez por partición; un `Reintentar` se reintenta en proceso y retiene su
   partición, nunca se reordena. Un registro que no es un sobre se descarta

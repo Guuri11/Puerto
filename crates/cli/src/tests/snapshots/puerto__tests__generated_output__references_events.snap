@@ -11340,8 +11340,10 @@ presentacion/worker/src/
   declara `[[consumidor]]` en `puerto.toml`, escribe el handler y sus tests, y regenera
   `generado/registro.rs`. No cablees nunca uno a mano.
 - **Los handlers deben ser idempotentes.** La entrega es al menos una vez: el mismo `evento.id`
-  puede llegar dos veces. Comprueba si el trabajo ya se hizo (por `evento.id`) antes de volver a
-  hacerlo.
+  puede llegar dos veces. Lo que escribe va dentro de `puerto_eventos::procesar_una_vez(procesados,
+  "<consumidor>", evento.id, async { … })`, que lo salta si ya se hizo y lo marca tras un `Ack`
+  (`eventos_procesados`; `generar consumidor --usa` lo deja escrito); solo se repetiría si el
+  worker cae entre la escritura y su marca. Un correo usa `puerto_correo::enviar_una_vez`.
 - **Responde con honestidad**: `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (se
   vuelve a entregar con una espera creciente de 1 s → 300 s, `MAX_DELIVERIES` veces);
   `ResultadoManejo::descartar(motivo, detalle)` para uno que no pasará nunca. Un payload que no se

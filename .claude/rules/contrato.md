@@ -178,7 +178,9 @@ paths:
   `actor` del worker), `puerto_nucleo::todas_las_paginas(|pagina| …)` (una lista entera),
   `generar consumidor … --usa <caso_de_uso>,…` (un campo `Arc<dyn …>` por caso de uso, sacado de
   `cableado::<c>::construir`, `cableado` y `aplicacion_<c>` en el `Cargo.toml` del worker, un doble
-  en sus tests) y `consumidores/comun.rs` (lo que comparten, escrito una vez; ningún consumidor se
+  en sus tests; 36.5: el campo `procesados` (`EventosProcesadosPostgres`), cada evento dentro de
+  `puerto_eventos::procesar_una_vez` y, la primera vez, la migración de `eventos_procesados`; se
+  niega a `listar_<plural>` de una entidad con propietario: el sistema no es dueño de ninguna fila) y `consumidores/comun.rs` (lo que comparten, escrito una vez; ningún consumidor se
   llama `comun`)
 - `--propietario <campo>` (27.18, proyectos con auth, `[[entidad]] propietario`): el campo `Uuid`
   fuera de las peticiones y los Params de crear y actualizar (`crear` pone `actor.id_usuario`,

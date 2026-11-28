@@ -456,6 +456,22 @@ fn add_worker_dependencies(
     Ok(())
 }
 
+/// 36.5: the `eventos_procesados` table `procesar_una_vez` reads and marks, once per project.
+fn write_processed_events_migration(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let written = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_eventos_procesados.sql")
+        })
+    });
+    if !written {
+        let sql = render("infrastructure/processed_events.sql", &tera::Context::new())?;
+        crate::generators::migration::run_migration("eventos_procesados", base, Some(&sql))?;
+    }
+    Ok(())
+}
+
 /// `consumidores/comun.rs` and its `pub mod`, unless they are there: `puerto nuevo --eventos`, and
 /// `generar consumidor` in a worker written before them.
 fn write_shared_module(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
@@ -488,6 +504,14 @@ fn add_used_dependencies(
         "dependencies",
         "cableado",
         "{ workspace = true }",
+    )?;
+    // 36.5: `EventosProcesadosEnMemoria`, in the consumer's tests.
+    add_crate_dependency(
+        base,
+        manifest,
+        "dev-dependencies",
+        "puerto-nucleo",
+        "{ workspace = true, features = [\"pruebas\"] }",
     )?;
     for u in uses {
         let name = layout::crate_name(&u.entity_snake, Layer::Application);
@@ -768,6 +792,9 @@ pub fn run_generate_consumer_with(
     fs::write(&modules, with_module(&fs::read_to_string(&modules)?, name))?;
     write_shared_module(base)?;
     add_used_dependencies(base, &uses)?;
+    if !uses.is_empty() {
+        write_processed_events_migration(base)?;
+    }
     regenerate_registry(base, &crate::puerto_toml::read(base)?)?;
 
     println!(

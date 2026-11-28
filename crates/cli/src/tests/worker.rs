@@ -657,6 +657,82 @@ fn generate_consumer_with_use_cases_holds_builds_and_doubles_them() {
     cleanup(&dir);
 }
 
+/// The migrations of `output` whose name ends with `suffix`.
+fn migrations_named(output: &Path, suffix: &str) -> Vec<String> {
+    fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(suffix))
+        .collect()
+}
+
+#[test]
+fn a_consumer_with_use_cases_does_its_work_once_per_event() {
+    // 36.5: what it calls writes, so a redelivered event must not run it again.
+    let (dir, output) = producto_project("consumer_once");
+    scaffold::run_use_case_with("Producto", "agotar_producto", true, &output).unwrap();
+
+    scaffold::run_generate_consumer_with(
+        "control_stock",
+        &on(&["producto_creado", "producto_published"]),
+        &on(&["agotar_producto"]),
+        &output,
+    )
+    .unwrap();
+
+    let consumer = read(&output, CONTROL_STOCK);
+    assert!(
+        consumer.contains("pub procesados: Arc<dyn EventosProcesados>,"),
+        "{consumer}"
+    );
+    assert!(
+        consumer.contains("procesados: Arc::new(EventosProcesadosPostgres::new(pool.clone())),"),
+        "{consumer}"
+    );
+    assert_eq!(
+        consumer
+            .matches("procesar_una_vez(&*self.procesados, \"control_stock\", evento.id, async {")
+            .count(),
+        2,
+        "one per event: {consumer}"
+    );
+    assert!(consumer.contains("procesados: Arc::new(EventosProcesadosEnMemoria::new()),"));
+    assert!(
+        consumer
+            .contains("fn no_deberia_llamar_a_sus_casos_de_uso_cuando_el_evento_ya_se_proceso()"),
+        "{consumer}"
+    );
+    let manifest = read(&output, "presentacion/worker/Cargo.toml");
+    assert!(
+        manifest.contains("puerto-nucleo = { workspace = true, features = [\"pruebas\"] }"),
+        "{manifest}"
+    );
+    let migrations = migrations_named(&output, "_eventos_procesados.sql");
+    assert_eq!(migrations.len(), 1, "{migrations:?}");
+    let sql = fs::read_to_string(output.join("migraciones").join(&migrations[0])).unwrap();
+    assert!(sql.ends_with(include_str!(
+        "../templates/infrastructure/processed_events.sql"
+    )));
+
+    // A second one shares the table; one without use cases does not need it.
+    scaffold::run_generate_consumer_with(
+        "reponer",
+        &on(&["producto_creado"]),
+        &on(&["agotar_producto"]),
+        &output,
+    )
+    .unwrap();
+    scaffold::run_generate_consumer("audit", &on(&["producto_creado"]), &output).unwrap();
+    assert_eq!(
+        migrations_named(&output, "_eventos_procesados.sql").len(),
+        1
+    );
+    let audit = read(&output, "presentacion/worker/src/consumidores/audit.rs");
+    assert!(!audit.contains("procesados"), "{audit}");
+    cleanup(&dir);
+}
+
 #[test]
 fn generate_consumer_refuses_a_use_case_no_entity_declares_and_writes_nothing() {
     let (dir, output) = producto_project("consumer_uses_unknown");

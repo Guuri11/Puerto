@@ -4244,6 +4244,21 @@ CREATE TABLE productos (
 
 CREATE UNIQUE INDEX productos_sku_key ON productos (sku) WHERE borrado = false;
 
+=== migraciones/<version>_eventos_procesados.sql ===
+-- Migración de Puerto: eventos_procesados
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
+
+-- Eventos (Fase 36.5): lo escribe puerto. Una fila por evento que un consumidor del worker ya
+-- procesó (`puerto_eventos::procesar_una_vez`), para que un evento reentregado no escriba otra vez.
+-- Crece una fila por evento y consumidor: borrar las antiguas es cosa tuya.
+
+CREATE TABLE eventos_procesados (
+    consumidor   TEXT        NOT NULL,
+    id_evento    UUID        NOT NULL,
+    procesado_en TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (consumidor, id_evento)
+);
+
 === migraciones/<version>_outbox.sql ===
 -- Migración de Puerto: outbox
 -- Ejecuta `task sqlx:prepare` después de editar este fichero.
@@ -4757,8 +4772,10 @@ presentacion/worker/src/
   declara `[[consumidor]]` en `puerto.toml`, escribe el handler y sus tests, y regenera
   `generado/registro.rs`. No cablees nunca uno a mano.
 - **Los handlers deben ser idempotentes.** La entrega es al menos una vez: el mismo `evento.id`
-  puede llegar dos veces. Comprueba si el trabajo ya se hizo (por `evento.id`) antes de volver a
-  hacerlo.
+  puede llegar dos veces. Lo que escribe va dentro de `puerto_eventos::procesar_una_vez(procesados,
+  "<consumidor>", evento.id, async { … })`, que lo salta si ya se hizo y lo marca tras un `Ack`
+  (`eventos_procesados`; `generar consumidor --usa` lo deja escrito); solo se repetiría si el
+  worker cae entre la escritura y su marca. Un correo usa `puerto_correo::enviar_una_vez`.
 - **Responde con honestidad**: `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (se
   vuelve a entregar con una espera creciente de 1 s → 300 s, `MAX_DELIVERIES` veces);
   `ResultadoManejo::descartar(motivo, detalle)` para uno que no pasará nunca. Un payload que no se
@@ -4836,6 +4853,7 @@ dominio_producto = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
 aplicacion_producto = { workspace = true, features = ["pruebas"] }
 dominio_producto = { workspace = true, features = ["pruebas"] }
 
@@ -4854,8 +4872,9 @@ pub mod notify_new_producto;
 //! `puerto generar consumidor`; desde entonces es tuyo.
 //!
 //! La entrega es al menos una vez: el mismo evento (el mismo `evento.id`) puede llegar dos veces,
-//! tras una caída, un timeout o un redespliegue. Lo que haga esto debe ser **idempotente**:
-//! comprueba si ya ocurrió (por `evento.id`) antes de volver a hacerlo.
+//! tras una caída, un timeout o un redespliegue. Lo que escribe va dentro de
+//! `procesar_una_vez`, que lo hace una sola vez por evento (`eventos_procesados`): solo se repetiría
+//! si el worker cae justo entre la escritura y su marca.
 //!
 //! `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (el worker vuelve a entregarlo
 //! con una espera creciente y después lo descarta); `ResultadoManejo::descartar(…)` para uno que no
@@ -4867,9 +4886,11 @@ use aplicacion_producto::listar_productos::ListarProductos;
 use aplicacion_producto::obtener_producto::ObtenerProducto;
 use async_trait::async_trait;
 use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED, SnapshotProducto};
+use puerto_eventos::procesar_una_vez;
 use puerto_nucleo::eventos::{
-    MOTIVO_PAYLOAD_INVALIDO, ManejadorEvento, ResultadoManejo, SobreEvento,
+    EventosProcesados, MOTIVO_PAYLOAD_INVALIDO, ManejadorEvento, ResultadoManejo, SobreEvento,
 };
+use puerto_sqlx::eventos::EventosProcesadosPostgres;
 use sqlx::PgPool;
 
 /// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
@@ -4878,6 +4899,8 @@ use sqlx::PgPool;
 pub struct NotifyNewProducto {
     pub obtener_producto: Arc<dyn ObtenerProducto>,
     pub listar_productos: Arc<dyn ListarProductos>,
+    /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
+    pub procesados: Arc<dyn EventosProcesados>,
 }
 
 impl NotifyNewProducto {
@@ -4890,6 +4913,7 @@ impl NotifyNewProducto {
         Self {
             obtener_producto: producto.obtener_producto,
             listar_productos: producto.listar_productos,
+            procesados: Arc::new(EventosProcesadosPostgres::new(pool.clone())),
         }
     }
 }
@@ -4900,23 +4924,31 @@ impl ManejadorEvento for NotifyNewProducto {
         match evento.tipo_evento.as_str() {
             PRODUCTO_CREADO => match evento.decodificar::<SnapshotProducto>() {
                 Ok(producto) => {
-                    tracing::info!(
-                        id_evento = %evento.id,
-                        id_producto = %producto.id,
-                        "notify_new_producto: producto_creado"
-                    );
-                    ResultadoManejo::Ack
+                    procesar_una_vez(&*self.procesados, "notify_new_producto", evento.id, async {
+                        // Lo que escribe, aquí: con `Ack`, el evento queda procesado.
+                        tracing::info!(
+                            id_evento = %evento.id,
+                            id_producto = %producto.id,
+                            "notify_new_producto: producto_creado"
+                        );
+                        ResultadoManejo::Ack
+                    })
+                    .await
                 }
                 Err(err) => ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle),
             },
             PRODUCTO_PUBLISHED => match evento.decodificar::<SnapshotProducto>() {
                 Ok(producto) => {
-                    tracing::info!(
-                        id_evento = %evento.id,
-                        id_producto = %producto.id,
-                        "notify_new_producto: producto_published"
-                    );
-                    ResultadoManejo::Ack
+                    procesar_una_vez(&*self.procesados, "notify_new_producto", evento.id, async {
+                        // Lo que escribe, aquí: con `Ack`, el evento queda procesado.
+                        tracing::info!(
+                            id_evento = %evento.id,
+                            id_producto = %producto.id,
+                            "notify_new_producto: producto_published"
+                        );
+                        ResultadoManejo::Ack
+                    })
+                    .await
                 }
                 Err(err) => ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle),
             },
@@ -4933,6 +4965,7 @@ mod tests {
     use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
     use dominio_producto::eventos::EventoProducto;
     use dominio_producto::pruebas::madres::MadreProducto;
+    use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
 
     /// El consumidor sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
     /// prepare hace fallar el test.
@@ -4940,6 +4973,7 @@ mod tests {
         NotifyNewProducto {
             obtener_producto: Arc::new(MockObtenerProducto::new()),
             listar_productos: Arc::new(MockListarProductos::new()),
+            procesados: Arc::new(EventosProcesadosEnMemoria::new()),
         }
     }
 
@@ -4974,6 +5008,24 @@ mod tests {
             (primero, segundo),
             (ResultadoManejo::Ack, ResultadoManejo::Ack)
         );
+    }
+
+    #[tokio::test]
+    async fn no_deberia_llamar_a_sus_casos_de_uso_cuando_el_evento_ya_se_proceso() {
+        // Preparar: sus dobles no esperan nada, así que una llamada haría fallar el test
+        let evento = producto_creado();
+        let consumidor = consumidor();
+        consumidor
+            .procesados
+            .marcar_procesado("notify_new_producto", evento.id)
+            .await
+            .unwrap();
+
+        // Actuar
+        let resultado = consumidor.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
     }
 
     #[tokio::test]

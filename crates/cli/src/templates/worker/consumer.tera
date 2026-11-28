@@ -2,8 +2,10 @@
 //! `puerto generar consumidor`; desde entonces es tuyo.
 //!
 //! La entrega es al menos una vez: el mismo evento (el mismo `evento.id`) puede llegar dos veces,
-//! tras una caída, un timeout o un redespliegue. Lo que haga esto debe ser **idempotente**:
-//! comprueba si ya ocurrió (por `evento.id`) antes de volver a hacerlo.
+//! tras una caída, un timeout o un redespliegue. {% if uses %}Lo que escribe va dentro de
+//! `procesar_una_vez`, que lo hace una sola vez por evento (`eventos_procesados`): solo se repetiría
+//! si el worker cae justo entre la escritura y su marca.{% else %}Lo que haga esto debe ser
+//! **idempotente**: comprueba si ya ocurrió (por `evento.id`) antes de volver a hacerlo.{% endif %}
 //!
 //! `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (el worker vuelve a entregarlo
 //! con una espera creciente y después lo descarta); `ResultadoManejo::descartar(…)` para uno que no
@@ -18,8 +20,10 @@ use aplicacion_{{ u.entity_snake }}::{{ u.uc }}::{{ u.uc_pascal }};
 {% for import in imports -%}
 use {{ import }};
 {% endfor -%}
-use puerto_nucleo::eventos::{SobreEvento, ManejadorEvento, ResultadoManejo, MOTIVO_PAYLOAD_INVALIDO};
-use sqlx::PgPool;
+{% if uses %}use puerto_eventos::procesar_una_vez;
+{% endif %}use puerto_nucleo::eventos::{{ "{" }}{% if uses %}EventosProcesados, {% endif %}SobreEvento, ManejadorEvento, ResultadoManejo, MOTIVO_PAYLOAD_INVALIDO};
+{% if uses %}use puerto_sqlx::eventos::EventosProcesadosPostgres;
+{% endif %}use sqlx::PgPool;
 {% if uses %}
 /// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
 // Quita el `allow` cuando `manejar` los llame: hasta entonces nadie los lee.
@@ -28,6 +32,8 @@ pub struct {{ pascal }} {
 {%- for u in uses %}
     pub {{ u.uc }}: Arc<dyn {{ u.uc_pascal }}>,
 {%- endfor %}
+    /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
+    pub procesados: Arc<dyn EventosProcesados>,
 }
 
 impl {{ pascal }} {
@@ -49,6 +55,7 @@ impl {{ pascal }} {
 {%- for u in uses %}
             {{ u.uc }}: {{ u.entity_snake }}.{{ u.uc }},
 {%- endfor %}
+            procesados: Arc::new(EventosProcesadosPostgres::new(pool.clone())),
         }
     }
 }
@@ -72,6 +79,20 @@ impl ManejadorEvento for {{ pascal }} {
         match evento.tipo_evento.as_str() {
 {%- for e in events %}
             {{ e.constant }} => match evento.decodificar::<Snapshot{{ e.entity_pascal }}>() {
+{%- if uses %}
+                Ok({{ e.entity_snake }}) => {
+                    procesar_una_vez(&*self.procesados, "{{ name }}", evento.id, async {
+                        // Lo que escribe, aquí: con `Ack`, el evento queda procesado.
+                        tracing::info!(
+                            id_evento = %evento.id,
+                            id_{{ e.entity_snake }} = %{{ e.entity_snake }}.id,
+                            "{{ name }}: {{ e.event_type }}"
+                        );
+                        ResultadoManejo::Ack
+                    })
+                    .await
+                }
+{%- else %}
                 Ok({{ e.entity_snake }}) => {
                     tracing::info!(
                         id_evento = %evento.id,
@@ -80,6 +101,7 @@ impl ManejadorEvento for {{ pascal }} {
                     );
                     ResultadoManejo::Ack
                 }
+{%- endif %}
                 Err(err) => ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle),
             },
 {%- endfor %}
@@ -98,6 +120,9 @@ mod tests {
     use aplicacion_{{ u.entity_snake }}::{{ u.uc }}::dobles::Mock{{ u.uc_pascal }};
 {%- endfor %}
 {%- if uses %}
+    use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
+{%- endif %}
+{%- if uses %}
 
     /// El consumidor sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
     /// prepare hace fallar el test.
@@ -106,6 +131,7 @@ mod tests {
 {%- for u in uses %}
             {{ u.uc }}: Arc::new(Mock{{ u.uc_pascal }}::new()),
 {%- endfor %}
+            procesados: Arc::new(EventosProcesadosEnMemoria::new()),
         }
     }
 {%- endif %}
@@ -140,7 +166,25 @@ mod tests {
         assert_eq!((primero, segundo), (ResultadoManejo::Ack, ResultadoManejo::Ack));
     }
 
-    #[tokio::test]
+{% if uses %}    #[tokio::test]
+    async fn no_deberia_llamar_a_sus_casos_de_uso_cuando_el_evento_ya_se_proceso() {
+        // Preparar: sus dobles no esperan nada, así que una llamada haría fallar el test
+        let evento = {{ first.const_lower }}();
+        let consumidor = consumidor();
+        consumidor
+            .procesados
+            .marcar_procesado("{{ name }}", evento.id)
+            .await
+            .unwrap();
+
+        // Actuar
+        let resultado = consumidor.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
+    }
+
+{% endif %}    #[tokio::test]
     async fn deberia_descartar_cuando_el_payload_esta_mal_formado() {
         // Preparar
         let mut evento = {{ first.const_lower }}();

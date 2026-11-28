@@ -22,7 +22,7 @@ crates/
              RespuestaError, BearerAuth / BearerAuthOpcional
   sqlx/      puerto-sqlx (--db): el pool, las migraciones, mapear_error_sqlx; el outbox, los correos
              enviados y las sesiones en Postgres
-  eventos/   puerto-eventos (--eventos): Relay, Consumidor, Worker
+  eventos/   puerto-eventos (--eventos): Relay, Consumidor, Worker, procesar_una_vez
   kafka/     puerto-kafka (--eventos kafka); compilarlo pide cmake y las cabeceras de libcurl
   correo/    puerto-correo: el envío SMTP (lettre), Plantillas (minijinja), enviar_una_vez
   auth/      puerto-auth: features `oidc` (AutenticadorOidc) y `local` (HasherArgon2)
@@ -48,7 +48,7 @@ docs/glosario.md     los nombres de lo generado; una palabra nueva se pregunta y
 - Los crates del runtime comparten la versión de `cli/` y los proyectos generados piden su minor;
   el compile matrix compila contra este checkout (`[patch.crates-io]`)
 - Copias que un test compara byte a byte con su original (se cambian las dos): las migraciones de
-  `crates/sqlx/migrations/` (`outbox`, `sent_mails`, `users`, `auth`) con las de
+  `crates/sqlx/migrations/` (`outbox`, `sent_mails`, `processed_events`, `users`, `auth`) con las de
   `templates/infrastructure/` y `templates/auth/`, y `bootstrap.rs` y `cableado/` de la plantilla
   (`saludo/casos.rs` incluido) con lo que escribe el generador
 - Nunca `bun install` en `template/web/`: la plantilla va embebida (hay test)

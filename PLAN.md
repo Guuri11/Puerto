@@ -4863,7 +4863,7 @@ una línea. `generar campo` tiene que seguir fusionándolos.
 Escenarios: el `Impl` aparece una vez por fichero de test; añadir un campo al `Impl` y al helper
 compila.
 
-### 36.5 — Un consumidor que escribe, una vez por evento
+### 36.5 — Un consumidor que escribe, una vez por evento ✅
 
 El correo tiene `puerto_correo::enviar_una_vez` y `correos_enviados`; un consumidor que escribe
 (`descontar_stock`) no tiene nada, y una reentrega descuenta dos veces (en Taller queda un
