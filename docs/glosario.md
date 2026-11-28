@@ -440,6 +440,17 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | si una transición se puede hacer ahora | `<Entidad>::puede_<verbo>()` (`puede_cancelar`), `Dto<Entidad>.puede_<verbo>` (`puedeCancelar`) |
 | el enlace a crear un hijo desde su objetivo | `contenedores/enlace-crear-<entidad>.tsx`, `EnlaceCrear<Entidad>` (`EnlaceCrearEntrada`), «Crear <entidad>» |
 
+## Fase 36 — lo que encontró Taller (decidido el 2026-11-28)
+
+| Dónde | Nombre |
+|---|---|
+| la entidad desde la que se puede hacer una transición, en sus tests | `Madre<Entidad>::para_<verbo>()` (`MadreReparacion::para_terminar()`), en `dominio/src/<verbo>.rs` |
+| lo que construye el `Impl` en los tests de un caso de uso | `fn caso_de_uso(…) -> <Caso>Impl` |
+| nucleo: el registro de los eventos que ya procesó un consumidor | `EventosProcesados` (`fue_procesado`, `marcar_procesado`), su doble `EventosProcesadosEnMemoria` |
+| eventos: hacer el trabajo de un evento una sola vez | `procesar_una_vez(procesados, consumidor, id_evento, trabajo)` |
+| sqlx | `EventosProcesadosPostgres`, `MIGRACION_EVENTOS_PROCESADOS`, la tabla `eventos_procesados` (`consumidor`, `id_evento`, `procesado_en`) |
+| el consumidor generado con `--usa` | el campo `procesados` |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

@@ -4805,24 +4805,32 @@ directorios del store de nix) y `NOT_COPIED` no tiene `.devenv` ni `.direnv`.
 Escenarios: `generar campo` en un proyecto con un `.devenv/` con un enlace a un directorio (y otro a
 un fichero) funciona; la copia no lleva `.devenv`.
 
-### 36.2 — El propietario y la lista entera (por decidir)
+### 36.2 — El propietario y la lista entera
 
 Con `--propietario`, `obtener_cita` responde 403 a quien no es el dueño, pero `listar_citas` sin
 `--rol` da **todas** las filas a cualquiera con sesión (comprobado: Luis lee el motivo de la cita de
 Ana, con su dirección). Lo propio está en `GET /mis_citas`; `GET /citas` es para quien gestiona.
 `scaffold` no avisa.
 
-Opciones, para decidir con Sergio:
+Decidido (2026-11-28): **`listar_<plural>` comprueba al propietario como `obtener`**. Pasa a
+`auth::owner_checked_use_cases` (salvo si es público o está en `solo_rol`):
 
-- a) `scaffold --propietario` exige `--rol listar_<plural>=<rol>` (o `--publico`), y `validar` lo
-  comprueba en lo que ya existe.
-- b) Sin rol, `listar_<plural>` solo devuelve lo propio (el filtro por propietario, como
-  `listar_mis_`), y con rol, todo.
-- c) Solo un aviso de `scaffold` y de `validar`.
+- Sin rol, cada uno recibe solo lo suyo: el caso de uso pone `Filtro<Entidad>.<propietario> =
+  Some(actor.id_usuario)`, como `listar_mis_<plural>`.
+- Con `--rol listar_<plural>=<rol>`, quien tiene todos sus roles recibe todo (y puede filtrar por el
+  propietario con `?<propietario>=` si la lista ya lo deja); el resto, lo suyo. Como en `obtener`,
+  el rol sale de la ruta (`Access::route_roles`) y lo comprueba el caso de uso.
+- Con `--solo-rol listar_<plural>`, solo el rol: la ruta conserva su `#[requiere_rol]` y el caso de
+  uso devuelve todo.
+- La web: la lista de una entidad con propietario ya no se esconde del menú ni del panel a quien
+  no tiene el rol (`ROLES_LISTA`), salvo con `solo_rol`.
+- `obtener`/`actualizar`/`borrar` sin rol siguen dejando pasar solo al dueño: es seguro, y el
+  personal pide su `--rol`.
 
-Lo mismo vale para `obtener`/`actualizar`/`borrar` sin rol: hoy solo el dueño, ni siquiera el
-personal (Taller tendría que haber puesto `--rol obtener_cita=taller`); revisar si el aviso los
-cubre.
+Escenarios: sin rol, `listar_<plural>` pide al repositorio solo las filas de quien llama; con rol,
+quien lo tiene recibe todas y quien no, las suyas; con `solo_rol`, la ruta conserva el
+`#[requiere_rol]` y el caso de uso no filtra; un test de rutas de la lista sin rol responde 200 a
+quien no tiene ninguno; `ROLES_LISTA` no lista una lista con propietario salvo con `solo_rol`.
 
 ### 36.3 — Los tests de una transición, desde un estado que la regla admite
 
@@ -4832,13 +4840,16 @@ primera variante del enum): el del dominio (`<verbo>.rs`) y el del caso de uso
 primero, y el segundo falla con `left: None`, porque compara `resultado.map(|e| e.id).ok()` y se
 pierde el código del error.
 
-- La entidad de partida en un solo sitio que los dos usan (p. ej. una función tras `pruebas` en
-  `dominio/src/<verbo>.rs`), y el aviso la nombra.
+- Decidido (2026-11-28): la entidad de partida es `Madre<Entidad>::para_<verbo>()`
+  (`MadreReparacion::para_terminar()`), un `impl Madre<Entidad>` tras `pruebas` en el propio
+  `dominio/src/<verbo>.rs` (el mismo crate: `madres.rs` no se parchea). Devuelve
+  `Self::aleatorio()` hasta que la regla pida otra cosa; los dos tests del camino feliz la usan y
+  el aviso de `generar transicion` la nombra.
 - Las aserciones de los tests generados enseñan el error (`map_err(|e| e.to_string())` contra
   `Ok(id)`, o un `match` con `panic!("{e}")`), aquí y en los demás casos de uso que usen `.ok()`.
 
-Escenarios: tras escribir una regla que rechaza el estado por defecto y cambiar solo esa función,
-pasan los dos tests; un fallo del caso de uso enseña su código.
+Escenarios: tras escribir una regla que rechaza el estado por defecto y cambiar solo
+`para_<verbo>`, pasan los dos tests; un fallo del caso de uso enseña su código.
 
 ### 36.4 — Los tests de un caso de uso construyen su `Impl` en un sitio
 
@@ -4850,13 +4861,35 @@ una línea. `generar campo` tiene que seguir fusionándolos.
 Escenarios: el `Impl` aparece una vez por fichero de test; añadir un campo al `Impl` y al helper
 compila.
 
-### 36.5 — Un consumidor que escribe, una vez por evento (por decidir)
+### 36.5 — Un consumidor que escribe, una vez por evento
 
 El correo tiene `puerto_correo::enviar_una_vez` y `correos_enviados`; un consumidor que escribe
 (`descontar_stock`) no tiene nada, y una reentrega descuenta dos veces (en Taller queda un
-`shortcut:`). Por decidir: un registro de procesados en `puerto-sqlx` (`procesados (consumidor,
-id_evento)` y un `una_vez(pool, consumidor, evento, |tx| …)` en la misma transacción que la
-escritura, o la unidad de trabajo que lo registra); sus palabras van al glosario antes.
+`shortcut:`).
+
+Decidido (2026-11-28): **el mismo compromiso que el correo**. Comprobar, hacer y marcar, sin
+transacción común con la escritura: si el worker cae entre la escritura y la marca, una reentrega
+repite (lo dice su doc, como `enviar_una_vez`). Cerrar esa ventana pediría que el caso de uso
+reciba el id del evento: queda fuera.
+
+- `puerto-nucleo`: el puerto `eventos::EventosProcesados` (`fue_procesado(consumidor, id_evento)`,
+  `marcar_procesado(consumidor, id_evento)`; marcar dos veces no es un error) y su doble
+  `EventosProcesadosEnMemoria` tras `pruebas`.
+- `puerto-eventos`: `procesar_una_vez(procesados, consumidor, id_evento, trabajo) ->
+  ResultadoManejo`: ya procesado → `Ack` sin ejecutarlo; el registro no se lee → `Reintentar`;
+  el trabajo devuelve su `ResultadoManejo` y, si es `Ack`, se marca (si la marca falla, `Ack` y un
+  `error!`: reintentar repetiría la escritura).
+- `puerto-sqlx`: `EventosProcesadosPostgres` y `MIGRACION_EVENTOS_PROCESADOS`
+  (`eventos_procesados (consumidor, id_evento, procesado_en)`, clave `(consumidor, id_evento)`).
+- `generar consumidor --usa …` (los que llaman a casos de uso, los que escriben): la migración la
+  primera vez, el campo `procesados: Arc<dyn EventosProcesados>` (de `construir(pool)`), el cuerpo
+  dentro de `procesar_una_vez(…, NOMBRE, evento.id, async { … })` y un test de que un evento ya
+  procesado no llama a sus casos de uso. Sin `--usa`, como hoy.
+
+Escenarios: `procesar_una_vez` no ejecuta un trabajo ya marcado, marca tras un `Ack`, no marca
+tras un `Reintentar` ni un `Descartar`, reintenta si no puede leer; Postgres guarda y lee la marca
+y marcar dos veces no falla (`make test/db`); `generar consumidor --usa` escribe la migración una
+vez y el consumidor compila y pasa sus tests (compile matrix).
 
 ### 36.6 — Menores
 
