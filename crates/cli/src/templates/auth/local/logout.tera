@@ -29,6 +29,13 @@ mod tests {
 
     use super::*;
 
+    /// `LogoutImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(sesiones: MockAlmacenSesiones) -> LogoutImpl {
+        LogoutImpl {
+            sesiones: Arc::new(sesiones),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_revocar_la_sesion_de_quien_llama() {
         // Preparar
@@ -38,9 +45,7 @@ mod tests {
             .withf(|token| token == "opaque")
             .times(1)
             .returning(|_| Ok(()));
-        let caso_de_uso = LogoutImpl {
-            sesiones: Arc::new(sesiones),
-        };
+        let caso_de_uso = caso_de_uso(sesiones);
 
         // Actuar
         let resultado = caso_de_uso
@@ -60,9 +65,7 @@ mod tests {
         sesiones
             .expect_revocar()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = LogoutImpl {
-            sesiones: Arc::new(sesiones),
-        };
+        let caso_de_uso = caso_de_uso(sesiones);
 
         // Actuar
         let resultado = caso_de_uso

@@ -89,6 +89,14 @@ mod tests {
 {% endif %}        repositorio_doble
     }
 
+    /// `{{ uc_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}{% if uow %}, uow_factory: &UnitOfWorkFactoryGrabadora{% endif %}) -> {{ uc_pascal }}Impl {
+        {{ uc_pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+{% if uow %}            uow_factory: Arc::new(uow_factory.clone()),
+{% endif %}        }
+    }
+
 {% if owner %}{{ macros::owner_caller() }}
 {% endif %}    fn params(id: Id{{ pascal }}) -> Params{{ uc_pascal }} {
         Params{{ uc_pascal }} {
@@ -104,10 +112,7 @@ mod tests {
         let entidad = Madre{{ pascal }}::para_{{ verb }}();
         let id = entidad.id;
 {% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
-{% endif %}        let caso_de_uso = {{ uc_pascal }}Impl {
-            repositorio: Arc::new(repositorio(Some(entidad){% if not uow %}, 1{% endif %})),
-{% if uow %}            uow_factory: Arc::new(uow_factory.clone()),
-{% endif %}        };
+{% endif %}        let caso_de_uso = caso_de_uso(repositorio(Some(entidad){% if not uow %}, 1{% endif %}){% if uow %}, &uow_factory{% endif %});
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -125,10 +130,7 @@ mod tests {
     async fn deberia_devolver_no_encontrado_cuando_{{ snake }}_no_existe() {
         // Preparar
 {% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
-{% endif %}        let caso_de_uso = {{ uc_pascal }}Impl {
-            repositorio: Arc::new(repositorio(None{% if not uow %}, 0{% endif %})),
-{% if uow %}            uow_factory: Arc::new(uow_factory.clone()),
-{% endif %}        };
+{% endif %}        let caso_de_uso = caso_de_uso(repositorio(None{% if not uow %}, 0{% endif %}){% if uow %}, &uow_factory{% endif %});
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(Id{{ pascal }}::generar())).await;
@@ -148,10 +150,7 @@ mod tests {
         let entidad = Madre{{ pascal }}::aleatorio();
         let id = entidad.id;
 {% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
-{% endif %}        let caso_de_uso = {{ uc_pascal }}Impl {
-            repositorio: Arc::new(repositorio(Some(entidad){% if not uow %}, 0{% endif %})),
-{% if uow %}            uow_factory: Arc::new(uow_factory.clone()),
-{% endif %}        };
+{% endif %}        let caso_de_uso = caso_de_uso(repositorio(Some(entidad){% if not uow %}, 0{% endif %}){% if uow %}, &uow_factory{% endif %});
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -163,5 +162,5 @@ mod tests {
         );
 {% if uow %}        assert!(uow_factory.grabado().guardados.is_empty());
 {% endif %}    }
-{%- if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, impl=uc_pascal ~ "Impl", params="Params" ~ uc_pascal, uow=uow, saves=true, roles=owner_roles, asked=[], update=false, start="para_" ~ verb ~ "()") }}{% endif %}
+{%- if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, params="Params" ~ uc_pascal, uow=uow, saves=true, roles=owner_roles, asked=[], update=false, start="para_" ~ verb ~ "()") }}{% endif %}
 }

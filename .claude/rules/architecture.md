@@ -134,6 +134,8 @@ de uso que necesita el cliente se lo pide a su repositorio.
   `<Caso>` (`ejecutar(params)`), su doble (`dobles::Mock<Caso>`), `<Caso>Impl` y sus tests
 - Siempre el trait: las rutas guardan `Arc<dyn <Caso>>` y se prueban con dobles. Las dependencias
   se inyectan como `Arc<dyn Trait>`, nunca tipos concretos
+- Sus tests construyen el `Impl` en un solo sitio, `fn caso_de_uso(<dobles>) -> <Caso>Impl` (36.4):
+  una dependencia más es una línea ahí
 - CRUD: `crear_<e>`, `obtener_<e>`, `listar_<plural>`, `actualizar_<e>`, `borrar_<e>`
 - Los Params son primitivos: todos los campos propios, sin los de sistema (`actualizar`, también
   `id: Id<Entidad>`); la implementación construye los objetos valor antes de `new()`

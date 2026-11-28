@@ -216,7 +216,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
 comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
-caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -1342,6 +1343,17 @@ mod tests {
         repositorio_doble
     }
 
+    /// `ActualizarProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioProducto,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> ActualizarProductoImpl {
+        ActualizarProductoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_producto_actualizado_cuando_los_parametros_son_validos() {
         // Preparar
@@ -1349,10 +1361,7 @@ mod tests {
         let entidad = MadreProducto::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1390,10 +1399,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1428,10 +1434,7 @@ mod tests {
         let entidad = MadreProducto::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1464,10 +1467,7 @@ mod tests {
         let entidad = MadreProducto::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1558,6 +1558,17 @@ mod tests {
     };
     use puerto_nucleo::EventoDominio;
 
+    /// `BorrarProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioProducto,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> BorrarProductoImpl {
+        BorrarProductoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_producto_borrado_cuando_el_id_existe() {
         // Preparar
@@ -1568,10 +1579,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1596,10 +1604,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1705,14 +1710,19 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::EventoDominio;
 
+    /// `CrearProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(uow_factory: &UnitOfWorkFactoryGrabadora) -> CrearProductoImpl {
+        CrearProductoImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_producto_creado_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProductoImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1751,9 +1761,7 @@ mod tests {
         let props = MadreProducto::new().construir_props();
         let uow_factory =
             UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
-        let caso_de_uso = CrearProductoImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1788,9 +1796,7 @@ mod tests {
             FallarEn::Commit,
             ErrorRepositorio::NoDisponible,
         );
-        let caso_de_uso = CrearProductoImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1820,9 +1826,7 @@ mod tests {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProductoImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1852,9 +1856,7 @@ mod tests {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProductoImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1884,9 +1886,7 @@ mod tests {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProductoImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1986,6 +1986,13 @@ mod tests {
     };
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarProductosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> ListarProductosImpl {
+        ListarProductosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_productos() {
         let entidades = MadreProducto::aleatorios(2);
@@ -1993,9 +2000,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarProductosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProductos {
@@ -2014,9 +2019,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProductosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProductos {
@@ -2036,9 +2039,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProductosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProductos {
@@ -2107,6 +2108,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> ObtenerProductoImpl {
+        ObtenerProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_producto_cuando_el_id_existe() {
         let entidad = MadreProducto::aleatorio();
@@ -2115,9 +2123,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProducto { id: id_entidad })
@@ -2132,9 +2138,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProducto {
@@ -2152,9 +2156,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProducto {
@@ -2224,15 +2226,24 @@ mod tests {
     use dominio_producto::repositorio::dobles::MockRepositorioProducto;
     use dominio_producto::unit_of_work::dobles::UnitOfWorkFactoryGrabadora;
 
+    /// `PublishProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioProducto,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> PublishProductoImpl {
+        PublishProductoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     #[ignore = "escribe este test"]
     async fn deberia_publish_producto_cuando_los_parametros_son_validos() {
         // Preparar
         let repositorio_doble = MockRepositorioProducto::new();
-        let caso_de_uso = PublishProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(UnitOfWorkFactoryGrabadora::new()),
-        };
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let _ = &caso_de_uso;
@@ -4585,6 +4596,13 @@ mod tests {
     use super::*;
     use dominio_saludo::repositorio::dobles::MockRepositorioSaludo;
 
+    /// `ObtenerSaludoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioSaludo) -> ObtenerSaludoImpl {
+        ObtenerSaludoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_el_saludo_cuando_el_nombre_es_valido() {
         // Preparar
@@ -4593,9 +4611,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(|_| Ok(None));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4615,9 +4631,7 @@ mod tests {
     async fn deberia_devolver_error_cuando_el_nombre_esta_vacio() {
         // Preparar
         let repositorio_doble = MockRepositorioSaludo::new();
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4644,9 +4658,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(move |_| Ok(Some(en_cache.clone())));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -5260,7 +5272,8 @@ pub mod producto {
 //!
 //! `cableado::producto::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_producto` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_producto`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 
@@ -5328,7 +5341,8 @@ pub fn publish_producto(
 //!
 //! `cableado::saludo::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_saludo` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_saludo`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 
 use std::sync::Arc;
 

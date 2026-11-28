@@ -36,14 +36,19 @@ mod tests {
     use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
 
 
+    /// `Crear{{ pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(uow_factory: &UnitOfWorkFactoryGrabadora) -> Crear{{ pascal }}Impl {
+        Crear{{ pascal }}Impl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_{{ snake }}_creado_cuando_{% if fields | length == 1 and required | length == 1 and fields.0.name == "nombre" %}el_nombre_es_valido{% else %}los_campos_son_validos{% endif %}() {
         // Preparar
         let props = Madre{{ pascal }}::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -71,9 +76,7 @@ mod tests {
         // Preparar
         let props = Madre{{ pascal }}::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -98,9 +101,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("{{ r.name }}"),
         );
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -123,9 +124,7 @@ mod tests {
         // Preparar
         let props = Madre{{ pascal }}::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Commit, ErrorRepositorio::NoDisponible);
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -145,9 +144,7 @@ mod tests {
         // Preparar
 {% if asked | length > 1 %}        let props = Madre{{ pascal }}::new().construir_props();
 {% endif %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso

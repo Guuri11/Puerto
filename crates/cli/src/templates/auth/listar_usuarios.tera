@@ -27,6 +27,13 @@ mod tests {
 
     use super::*;
 
+    /// `ListarUsuariosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(usuarios: MockRepositorioUsuario) -> ListarUsuariosImpl {
+        ListarUsuariosImpl {
+            usuarios: Arc::new(usuarios),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_usuarios_que_da_el_repositorio() {
         // Preparar
@@ -36,9 +43,7 @@ mod tests {
         usuarios
             .expect_buscar_todos()
             .returning(move |pagina| Ok(Pagina::new(vec![guardado.clone()], 1, pagina)));
-        let caso_de_uso = ListarUsuariosImpl {
-            usuarios: Arc::new(usuarios),
-        };
+        let caso_de_uso = caso_de_uso(usuarios);
 
         // Actuar
         let pagina = caso_de_uso
@@ -61,9 +66,7 @@ mod tests {
         usuarios
             .expect_buscar_todos()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ListarUsuariosImpl {
-            usuarios: Arc::new(usuarios),
-        };
+        let caso_de_uso = caso_de_uso(usuarios);
 
         // Actuar
         let resultado = caso_de_uso

@@ -182,7 +182,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
 comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
-caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -576,6 +577,13 @@ mod tests {
         modelo::IdCase, pruebas::madres::MadreCase, repositorio::dobles::MockRepositorioCase,
     };
 
+    /// `ActualizarCaseImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCase) -> ActualizarCaseImpl {
+        ActualizarCaseImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_actualizar_case_cuando_los_parametros_son_validos() {
         // Preparar
@@ -589,9 +597,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = ActualizarCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -632,9 +638,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ActualizarCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -675,9 +679,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ActualizarCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -771,6 +773,13 @@ mod tests {
         modelo::IdCase, pruebas::madres::MadreCase, repositorio::dobles::MockRepositorioCase,
     };
 
+    /// `BorrarCaseImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCase) -> BorrarCaseImpl {
+        BorrarCaseImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_case_cuando_el_id_existe() {
         let entidad = MadreCase::aleatorio();
@@ -780,9 +789,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = BorrarCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarCase { id: id_entidad })
@@ -797,9 +804,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = BorrarCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarCase {
@@ -902,15 +907,20 @@ mod tests {
     use dominio_case::repositorio::dobles::MockRepositorioCase;
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `CrearCaseImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCase) -> CrearCaseImpl {
+        CrearCaseImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_crear_case_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreCase::new().construir_props();
         let mut repositorio_doble = MockRepositorioCase::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = CrearCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -951,9 +961,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
-        let caso_de_uso = CrearCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -988,9 +996,7 @@ mod tests {
         // Preparar
         let props = MadreCase::new().construir_props();
         let repositorio_doble = MockRepositorioCase::new();
-        let caso_de_uso = CrearCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1028,9 +1034,7 @@ mod tests {
         // Preparar
         let props = MadreCase::new().construir_props();
         let repositorio_doble = MockRepositorioCase::new();
-        let caso_de_uso = CrearCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1123,6 +1127,13 @@ mod tests {
     use dominio_case::{pruebas::madres::MadreCase, repositorio::dobles::MockRepositorioCase};
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarCasesImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCase) -> ListarCasesImpl {
+        ListarCasesImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_cases() {
         let entidades = MadreCase::aleatorios(2);
@@ -1130,9 +1141,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarCasesImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCases {
@@ -1151,9 +1160,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarCasesImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCases {
@@ -1173,9 +1180,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarCasesImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCases {
@@ -1243,6 +1248,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerCaseImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCase) -> ObtenerCaseImpl {
+        ObtenerCaseImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_case_cuando_el_id_existe() {
         let entidad = MadreCase::aleatorio();
@@ -1251,9 +1263,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerCase { id: id_entidad })
@@ -1268,9 +1278,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerCase {
@@ -1288,9 +1296,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerCaseImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerCase {
@@ -2956,6 +2962,13 @@ mod tests {
     use super::*;
     use dominio_saludo::repositorio::dobles::MockRepositorioSaludo;
 
+    /// `ObtenerSaludoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioSaludo) -> ObtenerSaludoImpl {
+        ObtenerSaludoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_el_saludo_cuando_el_nombre_es_valido() {
         // Preparar
@@ -2964,9 +2977,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(|_| Ok(None));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -2986,9 +2997,7 @@ mod tests {
     async fn deberia_devolver_error_cuando_el_nombre_esta_vacio() {
         // Preparar
         let repositorio_doble = MockRepositorioSaludo::new();
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3015,9 +3024,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(move |_| Ok(Some(en_cache.clone())));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3286,7 +3293,8 @@ infra_case = { workspace = true }
 //!
 //! `cableado::case::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_case` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_case`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 
 use std::sync::Arc;
 
@@ -3411,7 +3419,8 @@ pub mod case {
 //!
 //! `cableado::saludo::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_saludo` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_saludo`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 
 use std::sync::Arc;
 

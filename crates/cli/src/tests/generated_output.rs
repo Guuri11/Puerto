@@ -166,6 +166,52 @@ fn every_use_case_logs_through_its_span_and_writes_no_start_or_done_line() {
     }
 }
 
+/// 36.4: the tests of a use case build its `Impl` in one place, so a dependency more is one line.
+#[test]
+fn every_use_case_test_module_builds_its_impl_once_in_caso_de_uso() {
+    for scenario in [
+        &PRIMITIVES,
+        &EVENTS_DB,
+        &CUSTOM_USE_CASE,
+        &AUTH_LOCAL,
+        &AUTH_OIDC_EVENTS,
+    ] {
+        let dir = temp_dir(&format!("use_case_impl_{}", scenario.name));
+        cleanup(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let output = generate_project("snapshot", &dir).unwrap();
+        apply_scenario(scenario, &output);
+        let tree = project_tree(&output);
+        cleanup(&dir);
+
+        let use_cases = tree.iter().filter(|(p, _)| {
+            p.contains("/aplicacion/src/") && p.ends_with(".rs") && !p.ends_with("/lib.rs")
+        });
+        for (path, content) in use_cases {
+            let Some(at) = content.find("#[cfg(test)]\nmod tests {") else {
+                continue;
+            };
+            let tests = &content[at..];
+            let built = tests
+                .lines()
+                .filter(|l| l.trim_end().ends_with("Impl {") && !l.contains("-> "))
+                .count();
+            assert!(
+                built <= 1,
+                "{}: {path} builds its Impl {built} times",
+                scenario.name
+            );
+            if built == 1 {
+                assert!(
+                    tests.contains("    fn caso_de_uso("),
+                    "{}: {path}",
+                    scenario.name
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn should_hide_only_the_migration_version_from_snapshots() {
     assert_eq!(

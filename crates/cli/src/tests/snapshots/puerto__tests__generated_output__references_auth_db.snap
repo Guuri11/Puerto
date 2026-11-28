@@ -207,7 +207,8 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
 comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
-caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -636,6 +637,13 @@ mod tests {
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ActualizarEquipoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEquipo) -> ActualizarEquipoImpl {
+        ActualizarEquipoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_actualizar_equipo_cuando_los_parametros_son_validos() {
         // Preparar
@@ -649,9 +657,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = ActualizarEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -679,9 +685,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ActualizarEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -709,9 +713,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ActualizarEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -797,6 +799,13 @@ mod tests {
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `BorrarEquipoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEquipo) -> BorrarEquipoImpl {
+        BorrarEquipoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_equipo_cuando_el_id_existe() {
         let entidad = MadreEquipo::aleatorio();
@@ -806,9 +815,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = BorrarEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarEquipo {
@@ -826,9 +833,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = BorrarEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarEquipo {
@@ -908,15 +913,20 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `CrearEquipoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEquipo) -> CrearEquipoImpl {
+        CrearEquipoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_crear_equipo_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreEquipo::new().construir_props();
         let mut repositorio_doble = MockRepositorioEquipo::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = CrearEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -944,9 +954,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
-        let caso_de_uso = CrearEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -971,9 +979,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("responsable_id")));
-        let caso_de_uso = CrearEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1001,9 +1007,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("miembros")));
-        let caso_de_uso = CrearEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1028,9 +1032,7 @@ mod tests {
         // Preparar
         let props = MadreEquipo::new().construir_props();
         let repositorio_doble = MockRepositorioEquipo::new();
-        let caso_de_uso = CrearEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1132,6 +1134,13 @@ mod tests {
     use puerto_nucleo::PeticionPagina;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ListarEquiposImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEquipo) -> ListarEquiposImpl {
+        ListarEquiposImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_equipos() {
         let entidades = MadreEquipo::aleatorios(2);
@@ -1139,9 +1148,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarEquiposImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEquipos {
@@ -1163,9 +1170,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarEquiposImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEquipos {
@@ -1188,9 +1193,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarEquiposImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEquipos {
@@ -1215,9 +1218,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarEquiposImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEquipos {
@@ -1293,6 +1294,13 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ObtenerEquipoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEquipo) -> ObtenerEquipoImpl {
+        ObtenerEquipoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_equipo_cuando_el_id_existe() {
         let entidad = MadreEquipo::aleatorio();
@@ -1301,9 +1309,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerEquipo {
@@ -1321,9 +1327,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerEquipo {
@@ -1342,9 +1346,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerEquipoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerEquipo {
@@ -3435,6 +3437,13 @@ mod tests {
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ActualizarJugadorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioJugador) -> ActualizarJugadorImpl {
+        ActualizarJugadorImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_actualizar_jugador_cuando_los_parametros_son_validos() {
         // Preparar
@@ -3448,9 +3457,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = ActualizarJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3479,9 +3486,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ActualizarJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3510,9 +3515,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ActualizarJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3600,6 +3603,13 @@ mod tests {
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `BorrarJugadorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioJugador) -> BorrarJugadorImpl {
+        BorrarJugadorImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_jugador_cuando_el_id_existe() {
         let entidad = MadreJugador::aleatorio();
@@ -3609,9 +3619,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = BorrarJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarJugador {
@@ -3629,9 +3637,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = BorrarJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarJugador {
@@ -3714,15 +3720,20 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `CrearJugadorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioJugador) -> CrearJugadorImpl {
+        CrearJugadorImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_crear_jugador_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreJugador::new().construir_props();
         let mut repositorio_doble = MockRepositorioJugador::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = CrearJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3751,9 +3762,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
-        let caso_de_uso = CrearJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3779,9 +3788,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("equipo_id")));
-        let caso_de_uso = CrearJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3810,9 +3817,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("ojeador_id")));
-        let caso_de_uso = CrearJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3838,9 +3843,7 @@ mod tests {
         // Preparar
         let props = MadreJugador::new().construir_props();
         let repositorio_doble = MockRepositorioJugador::new();
-        let caso_de_uso = CrearJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -3946,6 +3949,13 @@ mod tests {
     use dominio_usuario::modelo::IdUsuario;
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarJugadoresImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioJugador) -> ListarJugadoresImpl {
+        ListarJugadoresImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_jugadores() {
         let entidades = MadreJugador::aleatorios(2);
@@ -3953,9 +3963,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarJugadoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarJugadores {
@@ -3976,9 +3984,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarJugadoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarJugadores {
@@ -4000,9 +4006,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarJugadoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarJugadores {
@@ -4026,9 +4030,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarJugadoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarJugadores {
@@ -4099,6 +4101,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerJugadorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioJugador) -> ObtenerJugadorImpl {
+        ObtenerJugadorImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_jugador_cuando_el_id_existe() {
         let entidad = MadreJugador::aleatorio();
@@ -4107,9 +4116,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerJugador { id: id_entidad })
@@ -4124,9 +4131,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerJugador {
@@ -4144,9 +4149,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerJugadorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerJugador {
@@ -6297,6 +6300,13 @@ mod tests {
 
     use super::*;
 
+    /// `ListarUsuariosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(usuarios: MockRepositorioUsuario) -> ListarUsuariosImpl {
+        ListarUsuariosImpl {
+            usuarios: Arc::new(usuarios),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_usuarios_que_da_el_repositorio() {
         // Preparar
@@ -6306,9 +6316,7 @@ mod tests {
         usuarios
             .expect_buscar_todos()
             .returning(move |pagina| Ok(Pagina::new(vec![guardado.clone()], 1, pagina)));
-        let caso_de_uso = ListarUsuariosImpl {
-            usuarios: Arc::new(usuarios),
-        };
+        let caso_de_uso = caso_de_uso(usuarios);
 
         // Actuar
         let pagina = caso_de_uso
@@ -6331,9 +6339,7 @@ mod tests {
         usuarios
             .expect_buscar_todos()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ListarUsuariosImpl {
-            usuarios: Arc::new(usuarios),
-        };
+        let caso_de_uso = caso_de_uso(usuarios);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7914,7 +7920,8 @@ sqlx = { workspace = true }
 //!
 //! `cableado::equipo::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_equipo` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_equipo`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 
@@ -7969,7 +7976,8 @@ pub fn borrar_equipo(
 //!
 //! `cableado::jugador::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_jugador` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_jugador`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 

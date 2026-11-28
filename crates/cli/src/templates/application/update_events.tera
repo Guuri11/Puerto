@@ -53,6 +53,14 @@ mod tests {
     }
 {% if owner %}
 {{ macros::owner_caller() }}{% endif %}
+    /// `Actualizar{{ pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}, uow_factory: &UnitOfWorkFactoryGrabadora) -> Actualizar{{ pascal }}Impl {
+        Actualizar{{ pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_{{ snake }}_actualizado_cuando_los_parametros_son_validos() {
         // Preparar
@@ -62,10 +70,7 @@ mod tests {
         entidad.{{ required.0.name }} = "original".to_string();{% endif %}
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = Actualizar{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -91,10 +96,7 @@ mod tests {
         let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble.expect_buscar_por_id().returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = Actualizar{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -119,10 +121,7 @@ mod tests {
 {% endif %}        let entidad = Madre{{ pascal }}::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = Actualizar{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -140,5 +139,5 @@ mod tests {
         );
         assert!(uow_factory.grabado().guardados.is_empty());
     }
-{% endfor %}{% if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, impl="Actualizar" ~ pascal ~ "Impl", params="ParamsActualizar" ~ pascal, uow=true, saves=true, roles=owner_roles, asked=asked, update=true) }}
+{% endfor %}{% if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, params="ParamsActualizar" ~ pascal, uow=true, saves=true, roles=owner_roles, asked=asked, update=true) }}
 {% endif %}}

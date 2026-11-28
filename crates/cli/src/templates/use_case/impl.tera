@@ -33,15 +33,21 @@ mod tests {
 {% if uow %}    use dominio_{{ snake }}::unit_of_work::dobles::UnitOfWorkFactoryGrabadora;
 {% endif %}
 
+    /// `{{ uc_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}{% if uow %}, uow_factory: &UnitOfWorkFactoryGrabadora{% endif %}) -> {{ uc_pascal }}Impl {
+        {{ uc_pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+{% if uow %}            uow_factory: Arc::new(uow_factory.clone()),
+{% endif %}        }
+    }
+
     #[tokio::test]
     #[ignore = "escribe este test"]
     async fn deberia_{{ uc }}_cuando_los_parametros_son_validos() {
         // Preparar
         let repositorio_doble = MockRepositorio{{ pascal }}::new();
-        let caso_de_uso = {{ uc_pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-{% if uow %}            uow_factory: Arc::new(UnitOfWorkFactoryGrabadora::new()),
-{% endif %}        };
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(repositorio_doble{% if uow %}, &uow_factory{% endif %});
 
         // Actuar
         let _ = &caso_de_uso;

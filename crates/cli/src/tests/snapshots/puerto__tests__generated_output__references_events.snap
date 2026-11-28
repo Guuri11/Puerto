@@ -204,7 +204,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
 comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
-caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -693,6 +694,17 @@ mod tests {
         repositorio_doble
     }
 
+    /// `ActualizarCompraImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioCompra,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> ActualizarCompraImpl {
+        ActualizarCompraImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_compra_actualizado_cuando_los_parametros_son_validos() {
         // Preparar
@@ -700,10 +712,7 @@ mod tests {
         let entidad = MadreCompra::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarCompraImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -736,10 +745,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarCompraImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -826,6 +832,17 @@ mod tests {
     };
     use puerto_nucleo::EventoDominio;
 
+    /// `BorrarCompraImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioCompra,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> BorrarCompraImpl {
+        BorrarCompraImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_compra_borrado_cuando_el_id_existe() {
         // Preparar
@@ -836,10 +853,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarCompraImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -864,10 +878,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarCompraImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -951,14 +962,19 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::EventoDominio;
 
+    /// `CrearCompraImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(uow_factory: &UnitOfWorkFactoryGrabadora) -> CrearCompraImpl {
+        CrearCompraImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_compra_creado_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreCompra::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -991,9 +1007,7 @@ mod tests {
         let props = MadreCompra::new().construir_props();
         let uow_factory =
             UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1023,9 +1037,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("proveedor_id"),
         );
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1056,9 +1068,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("approver_id"),
         );
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1089,9 +1099,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("origen_id"),
         );
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1122,9 +1130,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("proveedores"),
         );
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1155,9 +1161,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("relacionadas"),
         );
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1188,9 +1192,7 @@ mod tests {
             FallarEn::Commit,
             ErrorRepositorio::NoDisponible,
         );
-        let caso_de_uso = CrearCompraImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1297,6 +1299,13 @@ mod tests {
     use dominio_proveedor::modelo::IdProveedor;
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarComprasImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCompra) -> ListarComprasImpl {
+        ListarComprasImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_compras() {
         let entidades = MadreCompra::aleatorios(2);
@@ -1304,9 +1313,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarComprasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCompras {
@@ -1330,9 +1337,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarComprasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCompras {
@@ -1357,9 +1362,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarComprasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCompras {
@@ -1389,9 +1392,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarComprasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarCompras {
@@ -1464,6 +1465,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerCompraImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCompra) -> ObtenerCompraImpl {
+        ObtenerCompraImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_compra_cuando_el_id_existe() {
         let entidad = MadreCompra::aleatorio();
@@ -1472,9 +1480,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerCompraImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerCompra { id: id_entidad })
@@ -1489,9 +1495,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerCompraImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerCompra {
@@ -1509,9 +1513,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerCompraImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerCompra {
@@ -4354,6 +4356,17 @@ mod tests {
         repositorio_doble
     }
 
+    /// `ActualizarEntregaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioEntrega,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> ActualizarEntregaImpl {
+        ActualizarEntregaImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_entrega_actualizado_cuando_los_parametros_son_validos() {
         // Preparar
@@ -4363,10 +4376,7 @@ mod tests {
         entidad.carrier = "original".to_string();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarEntregaImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4399,10 +4409,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarEntregaImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4429,10 +4436,7 @@ mod tests {
         let entidad = MadreEntrega::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarEntregaImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4518,6 +4522,17 @@ mod tests {
     };
     use puerto_nucleo::EventoDominio;
 
+    /// `BorrarEntregaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioEntrega,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> BorrarEntregaImpl {
+        BorrarEntregaImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_entrega_borrado_cuando_el_id_existe() {
         // Preparar
@@ -4528,10 +4543,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarEntregaImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4556,10 +4568,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarEntregaImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4638,14 +4647,19 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::EventoDominio;
 
+    /// `CrearEntregaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(uow_factory: &UnitOfWorkFactoryGrabadora) -> CrearEntregaImpl {
+        CrearEntregaImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_entrega_creado_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreEntrega::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearEntregaImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4679,9 +4693,7 @@ mod tests {
         let props = MadreEntrega::new().construir_props();
         let uow_factory =
             UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
-        let caso_de_uso = CrearEntregaImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4708,9 +4720,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("compra_id"),
         );
-        let caso_de_uso = CrearEntregaImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4738,9 +4748,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("destinatario_id"),
         );
-        let caso_de_uso = CrearEntregaImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4768,9 +4776,7 @@ mod tests {
             FallarEn::Commit,
             ErrorRepositorio::NoDisponible,
         );
-        let caso_de_uso = CrearEntregaImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4792,9 +4798,7 @@ mod tests {
         // Preparar
         let props = MadreEntrega::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearEntregaImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4897,6 +4901,13 @@ mod tests {
     use dominio_proveedor::modelo::IdProveedor;
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarEntregasImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEntrega) -> ListarEntregasImpl {
+        ListarEntregasImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_entregas() {
         let entidades = MadreEntrega::aleatorios(2);
@@ -4904,9 +4915,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarEntregasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEntregas {
@@ -4927,9 +4936,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarEntregasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEntregas {
@@ -4951,9 +4958,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarEntregasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEntregas {
@@ -4977,9 +4982,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarEntregasImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarEntregas {
@@ -5050,6 +5053,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerEntregaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEntrega) -> ObtenerEntregaImpl {
+        ObtenerEntregaImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_entrega_cuando_el_id_existe() {
         let entidad = MadreEntrega::aleatorio();
@@ -5058,9 +5068,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerEntregaImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerEntrega { id: id_entidad })
@@ -5075,9 +5083,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerEntregaImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerEntrega {
@@ -5095,9 +5101,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerEntregaImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerEntrega {
@@ -7403,6 +7407,17 @@ mod tests {
         repositorio_doble
     }
 
+    /// `ActualizarProveedorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioProveedor,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> ActualizarProveedorImpl {
+        ActualizarProveedorImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_proveedor_actualizado_cuando_los_parametros_son_validos() {
         // Preparar
@@ -7412,10 +7427,7 @@ mod tests {
         entidad.email = "original".to_string();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProveedorImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7448,10 +7460,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProveedorImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7481,10 +7490,7 @@ mod tests {
         let entidad = MadreProveedor::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProveedorImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7512,10 +7518,7 @@ mod tests {
         let entidad = MadreProveedor::aleatorio();
         let id_entidad = entidad.id;
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = ActualizarProveedorImpl {
-            repositorio: Arc::new(repositorio_con(entidad)),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7601,6 +7604,17 @@ mod tests {
     };
     use puerto_nucleo::EventoDominio;
 
+    /// `BorrarProveedorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioProveedor,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> BorrarProveedorImpl {
+        BorrarProveedorImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_proveedor_borrado_cuando_el_id_existe() {
         // Preparar
@@ -7611,10 +7625,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarProveedorImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7639,10 +7650,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = BorrarProveedorImpl {
-            repositorio: Arc::new(repositorio_doble),
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7724,14 +7732,19 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::EventoDominio;
 
+    /// `CrearProveedorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(uow_factory: &UnitOfWorkFactoryGrabadora) -> CrearProveedorImpl {
+        CrearProveedorImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_registrar_el_evento_proveedor_creado_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreProveedor::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProveedorImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7762,9 +7775,7 @@ mod tests {
         let props = MadreProveedor::new().construir_props();
         let uow_factory =
             UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
-        let caso_de_uso = CrearProveedorImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7791,9 +7802,7 @@ mod tests {
             FallarEn::Guardar,
             ErrorRepositorio::ReferenciaInexistente("matriz_id"),
         );
-        let caso_de_uso = CrearProveedorImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7821,9 +7830,7 @@ mod tests {
             FallarEn::Commit,
             ErrorRepositorio::NoDisponible,
         );
-        let caso_de_uso = CrearProveedorImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7845,9 +7852,7 @@ mod tests {
         // Preparar
         let props = MadreProveedor::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProveedorImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7872,9 +7877,7 @@ mod tests {
         // Preparar
         let props = MadreProveedor::new().construir_props();
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = CrearProveedorImpl {
-            uow_factory: Arc::new(uow_factory.clone()),
-        };
+        let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7973,6 +7976,13 @@ mod tests {
     };
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarProveedoresImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProveedor) -> ListarProveedoresImpl {
+        ListarProveedoresImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_proveedores() {
         let entidades = MadreProveedor::aleatorios(2);
@@ -7980,9 +7990,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarProveedoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
@@ -8002,9 +8010,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProveedoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
@@ -8025,9 +8031,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProveedoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
@@ -8049,9 +8053,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProveedoresImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProveedores {
@@ -8121,6 +8123,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerProveedorImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProveedor) -> ObtenerProveedorImpl {
+        ObtenerProveedorImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_proveedor_cuando_el_id_existe() {
         let entidad = MadreProveedor::aleatorio();
@@ -8129,9 +8138,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerProveedorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProveedor { id: id_entidad })
@@ -8146,9 +8153,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerProveedorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProveedor {
@@ -8169,9 +8174,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerProveedorImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProveedor {
@@ -10363,6 +10366,13 @@ mod tests {
     use super::*;
     use dominio_saludo::repositorio::dobles::MockRepositorioSaludo;
 
+    /// `ObtenerSaludoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioSaludo) -> ObtenerSaludoImpl {
+        ObtenerSaludoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_el_saludo_cuando_el_nombre_es_valido() {
         // Preparar
@@ -10371,9 +10381,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(|_| Ok(None));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -10393,9 +10401,7 @@ mod tests {
     async fn deberia_devolver_error_cuando_el_nombre_esta_vacio() {
         // Preparar
         let repositorio_doble = MockRepositorioSaludo::new();
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -10422,9 +10428,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(move |_| Ok(Some(en_cache.clone())));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -10932,7 +10936,8 @@ sqlx = { workspace = true }
 //!
 //! `cableado::compra::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_compra` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_compra`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 
@@ -10989,7 +10994,8 @@ pub fn borrar_compra(
 //!
 //! `cableado::entrega::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_entrega` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_entrega`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 
@@ -11228,7 +11234,8 @@ pub mod entrega {
 //!
 //! `cableado::proveedor::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_proveedor` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_proveedor`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 
@@ -11287,7 +11294,8 @@ pub fn borrar_proveedor(
 //!
 //! `cableado::saludo::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_saludo` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_saludo`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 
 use std::sync::Arc;
 

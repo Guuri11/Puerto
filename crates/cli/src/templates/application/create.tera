@@ -35,15 +35,20 @@ mod tests {
     use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
 
 
+    /// `Crear{{ pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}) -> Crear{{ pascal }}Impl {
+        Crear{{ pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_crear_{{ snake }}_cuando_{% if fields | length == 1 and required | length == 1 and fields.0.name == "nombre" %}el_nombre_es_valido{% else %}los_campos_son_validos{% endif %}() {
         // Preparar
         let props = Madre{{ pascal }}::new().construir_props();
         let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -65,9 +70,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -89,9 +92,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("{{ r.name }}")));
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -113,9 +114,7 @@ mod tests {
         // Preparar
 {% if asked | length > 1 %}        let props = Madre{{ pascal }}::new().construir_props();
 {% endif %}        let repositorio_doble = MockRepositorio{{ pascal }}::new();
-        let caso_de_uso = Crear{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso

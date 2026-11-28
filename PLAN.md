@@ -4851,7 +4851,7 @@ pierde el código del error.
 Escenarios: tras escribir una regla que rechaza el estado por defecto y cambiar solo
 `para_<verbo>`, pasan los dos tests; un fallo del caso de uso enseña su código.
 
-### 36.4 — Los tests de un caso de uso construyen su `Impl` en un sitio
+### 36.4 — Los tests de un caso de uso construyen su `Impl` en un sitio ✅
 
 Darle una dependencia a un caso de uso (ADR-0029) obliga a cambiar `<Caso>Impl { … }` en cada uno de
 sus tests (siete en `crear_reparacion`). Los tests generados lo construyen con un helper

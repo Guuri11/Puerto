@@ -175,7 +175,8 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
 comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
-caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -408,6 +409,13 @@ mod tests {
     use super::*;
     use dominio_saludo::repositorio::dobles::MockRepositorioSaludo;
 
+    /// `ObtenerSaludoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioSaludo) -> ObtenerSaludoImpl {
+        ObtenerSaludoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_el_saludo_cuando_el_nombre_es_valido() {
         // Preparar
@@ -416,9 +424,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(|_| Ok(None));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -438,9 +444,7 @@ mod tests {
     async fn deberia_devolver_error_cuando_el_nombre_esta_vacio() {
         // Preparar
         let repositorio_doble = MockRepositorioSaludo::new();
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -467,9 +471,7 @@ mod tests {
             .expect_buscar_por_nombre()
             .returning(move |_| Ok(Some(en_cache.clone())));
 
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -635,7 +637,8 @@ fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
 //!
 //! `cableado::saludo::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_saludo` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_saludo`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 
 use std::sync::Arc;
 

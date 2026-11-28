@@ -34,6 +34,13 @@ mod tests {
 
 {% if owner %}
 {{ macros::owner_caller() }}{% endif %}
+    /// `Borrar{{ pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}) -> Borrar{{ pascal }}Impl {
+        Borrar{{ pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_{{ snake }}_cuando_el_id_existe() {
         let entidad = Madre{{ pascal }}::aleatorio();
@@ -43,9 +50,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = Borrar{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrar{{ pascal }} { {% if actor %}actor: {{ caller }}, {% endif %}id: id_entidad })
@@ -58,9 +63,7 @@ mod tests {
     async fn deberia_devolver_no_encontrado_cuando_{{ snake }}_no_existe() {
         let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble.expect_buscar_por_id().returning(|_| Ok(None));
-        let caso_de_uso = Borrar{{ pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrar{{ pascal }} { {% if actor %}actor: {{ caller }}, {% endif %}id: Id{{ pascal }}::generar() })
@@ -69,5 +72,5 @@ mod tests {
         assert!(resultado.is_err());
         assert_eq!(resultado.unwrap_err().to_string(), "{{ snake }}.no_encontrado");
     }
-{% if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, impl="Borrar" ~ pascal ~ "Impl", params="ParamsBorrar" ~ pascal, uow=false, saves=true, roles=owner_roles, asked=[], update=false) }}
+{% if owner %}{{ macros::owner_tests(pascal=pascal, snake=snake, params="ParamsBorrar" ~ pascal, uow=false, saves=true, roles=owner_roles, asked=[], update=false) }}
 {% endif %}}

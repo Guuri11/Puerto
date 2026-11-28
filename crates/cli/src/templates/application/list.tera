@@ -42,6 +42,13 @@ mod tests {
 {% for import in reference_imports %}    use {{ import }};
 {% endfor %}
 
+    /// `Listar{{ plural_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}) -> Listar{{ plural_pascal }}Impl {
+        Listar{{ plural_pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_{{ plural }}() {
         let entidades = Madre{{ pascal }}::aleatorios(2);
@@ -49,9 +56,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina{% if filters %}, _{% endif %}| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = Listar{{ plural_pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListar{{ plural_pascal }} { {% if actor %}actor: MadrePrincipal::aleatorio(), {% endif %}pagina: PeticionPagina::default(){% for r in refs %}, {{ r.name }}: None{% endfor %} })
@@ -68,9 +73,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina{% if filters %}, _{% endif %}| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = Listar{{ plural_pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListar{{ plural_pascal }} { {% if actor %}actor: MadrePrincipal::aleatorio(), {% endif %}pagina: PeticionPagina::default(){% for r in refs %}, {{ r.name }}: None{% endfor %} })
@@ -88,9 +91,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina{% if filters %}, _{% endif %}| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina{% if filters %}, _{% endif %}| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = Listar{{ plural_pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListar{{ plural_pascal }} { {% if actor %}actor: MadrePrincipal::aleatorio(), {% endif %}pagina: PeticionPagina::new(Some(5), Some(10)){% for r in refs %}, {{ r.name }}: None{% endfor %} })
@@ -109,9 +110,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = Listar{{ plural_pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListar{{ plural_pascal }} {

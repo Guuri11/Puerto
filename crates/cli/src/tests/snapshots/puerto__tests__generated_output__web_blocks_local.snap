@@ -204,7 +204,8 @@ como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle
 Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
 cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
 comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
-caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye).
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
 
 1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
    campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
@@ -710,6 +711,13 @@ mod tests {
         Principal::new(Default::default(), "propietario")
     }
 
+    /// `ActualizarPedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> ActualizarPedidoImpl {
+        ActualizarPedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_actualizar_pedido_cuando_los_parametros_son_validos() {
         // Preparar
@@ -721,9 +729,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = ActualizarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -746,9 +752,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ActualizarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -778,9 +782,7 @@ mod tests {
             .expect_guardar()
             .times(0)
             .returning(|_| Ok(()));
-        let caso_de_uso = ActualizarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -872,6 +874,13 @@ mod tests {
         Principal::new(Default::default(), "propietario")
     }
 
+    /// `BorrarPedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> BorrarPedidoImpl {
+        BorrarPedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_pedido_cuando_el_id_existe() {
         let entidad = MadrePedido::aleatorio();
@@ -881,9 +890,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = BorrarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarPedido {
@@ -901,9 +908,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = BorrarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarPedido {
@@ -929,9 +934,7 @@ mod tests {
             .expect_guardar()
             .times(0)
             .returning(|_| Ok(()));
-        let caso_de_uso = BorrarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -961,9 +964,7 @@ mod tests {
             .expect_guardar()
             .times(1)
             .returning(|_| Ok(()));
-        let caso_de_uso = BorrarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1030,14 +1031,19 @@ mod tests {
     use super::*;
     use dominio_pedido::repositorio::dobles::MockRepositorioPedido;
 
+    /// `ClosePedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> ClosePedidoImpl {
+        ClosePedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     #[ignore = "escribe este test"]
     async fn deberia_close_pedido_cuando_los_parametros_son_validos() {
         // Preparar
         let repositorio_doble = MockRepositorioPedido::new();
-        let caso_de_uso = ClosePedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let _ = &caso_de_uso;
@@ -1109,15 +1115,20 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `CrearPedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> CrearPedidoImpl {
+        CrearPedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_crear_pedido_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadrePedido::new().construir_props();
         let mut repositorio_doble = MockRepositorioPedido::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = CrearPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1139,9 +1150,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
-        let caso_de_uso = CrearPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1238,6 +1247,13 @@ mod tests {
     use dominio_pedido::repositorio::dobles::MockRepositorioPedido;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ListarMisPedidosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> ListarMisPedidosImpl {
+        ListarMisPedidosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_pedir_al_repositorio_solo_las_filas_de_quien_llama() {
         // Preparar
@@ -1248,9 +1264,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, filtro| filtro.comprador_id == suyo)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarMisPedidosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1327,6 +1341,13 @@ mod tests {
     use puerto_nucleo::PeticionPagina;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ListarPedidosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> ListarPedidosImpl {
+        ListarPedidosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_pedidos() {
         let entidades = MadrePedido::aleatorios(2);
@@ -1334,9 +1355,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarPedidosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarPedidos {
@@ -1356,9 +1375,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarPedidosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarPedidos {
@@ -1379,9 +1396,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarPedidosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarPedidos {
@@ -1466,6 +1481,13 @@ mod tests {
         Principal::new(Default::default(), "propietario")
     }
 
+    /// `ObtenerPedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> ObtenerPedidoImpl {
+        ObtenerPedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_pedido_cuando_el_id_existe() {
         let entidad = MadrePedido::aleatorio();
@@ -1474,9 +1496,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerPedido {
@@ -1494,9 +1514,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerPedido {
@@ -1515,9 +1533,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerPedido {
@@ -1539,9 +1555,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1567,9 +1581,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1671,6 +1683,13 @@ mod tests {
         repositorio_doble
     }
 
+    /// `PagarPedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> PagarPedidoImpl {
+        PagarPedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     /// Quien llama en estos tests: el propietario de las filas de la madre (`Uuid::nil()`).
     fn propietario() -> Principal {
         Principal::new(Default::default(), "propietario")
@@ -1688,9 +1707,7 @@ mod tests {
         // Preparar
         let entidad = MadrePedido::para_pagar();
         let id = entidad.id;
-        let caso_de_uso = PagarPedidoImpl {
-            repositorio: Arc::new(repositorio(Some(entidad), 1)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad), 1));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -1702,9 +1719,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_no_encontrado_cuando_pedido_no_existe() {
         // Preparar
-        let caso_de_uso = PagarPedidoImpl {
-            repositorio: Arc::new(repositorio(None, 0)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(None, 0));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(IdPedido::generar())).await;
@@ -1722,9 +1737,7 @@ mod tests {
         // Preparar: pedido que la regla rechaza (`MadrePedido::new().con_…(…).construir()`)
         let entidad = MadrePedido::aleatorio();
         let id = entidad.id;
-        let caso_de_uso = PagarPedidoImpl {
-            repositorio: Arc::new(repositorio(Some(entidad), 0)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad), 0));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -1749,9 +1762,7 @@ mod tests {
             .expect_guardar()
             .times(0)
             .returning(|_| Ok(()));
-        let caso_de_uso = PagarPedidoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -1852,6 +1863,13 @@ mod tests {
         repositorio_doble
     }
 
+    /// `ReembolsarPedidoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioPedido) -> ReembolsarPedidoImpl {
+        ReembolsarPedidoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     fn params(id: IdPedido) -> ParamsReembolsarPedido {
         ParamsReembolsarPedido {
             actor: MadrePrincipal::aleatorio(),
@@ -1864,9 +1882,7 @@ mod tests {
         // Preparar
         let entidad = MadrePedido::para_reembolsar();
         let id = entidad.id;
-        let caso_de_uso = ReembolsarPedidoImpl {
-            repositorio: Arc::new(repositorio(Some(entidad), 1)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad), 1));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -1878,9 +1894,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_no_encontrado_cuando_pedido_no_existe() {
         // Preparar
-        let caso_de_uso = ReembolsarPedidoImpl {
-            repositorio: Arc::new(repositorio(None, 0)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(None, 0));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(IdPedido::generar())).await;
@@ -1898,9 +1912,7 @@ mod tests {
         // Preparar: pedido que la regla rechaza (`MadrePedido::new().con_…(…).construir()`)
         let entidad = MadrePedido::aleatorio();
         let id = entidad.id;
-        let caso_de_uso = ReembolsarPedidoImpl {
-            repositorio: Arc::new(repositorio(Some(entidad), 0)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad), 0));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -4198,6 +4210,13 @@ mod tests {
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ActualizarProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> ActualizarProductoImpl {
+        ActualizarProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_actualizar_producto_cuando_los_parametros_son_validos() {
         // Preparar
@@ -4211,9 +4230,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4242,9 +4259,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4273,9 +4288,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4307,9 +4320,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ActualizarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4394,6 +4405,13 @@ mod tests {
     };
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `BorrarProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> BorrarProductoImpl {
+        BorrarProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_hacer_borrado_logico_de_producto_cuando_el_id_existe() {
         let entidad = MadreProducto::aleatorio();
@@ -4403,9 +4421,7 @@ mod tests {
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = BorrarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarProducto {
@@ -4423,9 +4439,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = BorrarProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsBorrarProducto {
@@ -4509,15 +4523,20 @@ mod tests {
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `CrearProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> CrearProductoImpl {
+        CrearProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_crear_producto_cuando_los_campos_son_validos() {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let mut repositorio_doble = MockRepositorioProducto::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
-        let caso_de_uso = CrearProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4546,9 +4565,7 @@ mod tests {
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
-        let caso_de_uso = CrearProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4571,9 +4588,7 @@ mod tests {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let repositorio_doble = MockRepositorioProducto::new();
-        let caso_de_uso = CrearProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4599,9 +4614,7 @@ mod tests {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let repositorio_doble = MockRepositorioProducto::new();
-        let caso_de_uso = CrearProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4624,9 +4637,7 @@ mod tests {
         // Preparar
         let props = MadreProducto::new().construir_props();
         let repositorio_doble = MockRepositorioProducto::new();
-        let caso_de_uso = CrearProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
@@ -4720,6 +4731,13 @@ mod tests {
     };
     use puerto_nucleo::PeticionPagina;
 
+    /// `ListarProductosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> ListarProductosImpl {
+        ListarProductosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_productos() {
         let entidades = MadreProducto::aleatorios(2);
@@ -4727,9 +4745,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
-        let caso_de_uso = ListarProductosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProductos {
@@ -4748,9 +4764,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProductosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProductos {
@@ -4770,9 +4784,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
             .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarProductosImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsListarProductos {
@@ -4841,6 +4853,13 @@ mod tests {
     };
     use puerto_nucleo::ErrorRepositorio;
 
+    /// `ObtenerProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> ObtenerProductoImpl {
+        ObtenerProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_producto_cuando_el_id_existe() {
         let entidad = MadreProducto::aleatorio();
@@ -4849,9 +4868,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = ObtenerProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProducto { id: id_entidad })
@@ -4866,9 +4883,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
-        let caso_de_uso = ObtenerProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProducto {
@@ -4886,9 +4901,7 @@ mod tests {
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ObtenerProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
             .ejecutar(ParamsObtenerProducto {
@@ -4957,14 +4970,19 @@ mod tests {
     use super::*;
     use dominio_producto::repositorio::dobles::MockRepositorioProducto;
 
+    /// `PublishProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> PublishProductoImpl {
+        PublishProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     #[ignore = "escribe este test"]
     async fn deberia_publish_producto_cuando_los_parametros_son_validos() {
         // Preparar
         let repositorio_doble = MockRepositorioProducto::new();
-        let caso_de_uso = PublishProductoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let _ = &caso_de_uso;
@@ -5057,6 +5075,13 @@ mod tests {
         repositorio_doble
     }
 
+    /// `RetirarProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> RetirarProductoImpl {
+        RetirarProductoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     fn params(id: IdProducto) -> ParamsRetirarProducto {
         ParamsRetirarProducto {
             actor: MadrePrincipal::aleatorio(),
@@ -5069,9 +5094,7 @@ mod tests {
         // Preparar
         let entidad = MadreProducto::para_retirar();
         let id = entidad.id;
-        let caso_de_uso = RetirarProductoImpl {
-            repositorio: Arc::new(repositorio(Some(entidad), 1)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad), 1));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -5083,9 +5106,7 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_no_encontrado_cuando_producto_no_existe() {
         // Preparar
-        let caso_de_uso = RetirarProductoImpl {
-            repositorio: Arc::new(repositorio(None, 0)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(None, 0));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(IdProducto::generar())).await;
@@ -5103,9 +5124,7 @@ mod tests {
         // Preparar: producto que la regla rechaza (`MadreProducto::new().con_…(…).construir()`)
         let entidad = MadreProducto::aleatorio();
         let id = entidad.id;
-        let caso_de_uso = RetirarProductoImpl {
-            repositorio: Arc::new(repositorio(Some(entidad), 0)),
-        };
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad), 0));
 
         // Actuar
         let resultado = caso_de_uso.ejecutar(params(id)).await;
@@ -7334,6 +7353,13 @@ mod tests {
 
     use super::*;
 
+    /// `ListarUsuariosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(usuarios: MockRepositorioUsuario) -> ListarUsuariosImpl {
+        ListarUsuariosImpl {
+            usuarios: Arc::new(usuarios),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_devolver_la_pagina_de_usuarios_que_da_el_repositorio() {
         // Preparar
@@ -7343,9 +7369,7 @@ mod tests {
         usuarios
             .expect_buscar_todos()
             .returning(move |pagina| Ok(Pagina::new(vec![guardado.clone()], 1, pagina)));
-        let caso_de_uso = ListarUsuariosImpl {
-            usuarios: Arc::new(usuarios),
-        };
+        let caso_de_uso = caso_de_uso(usuarios);
 
         // Actuar
         let pagina = caso_de_uso
@@ -7368,9 +7392,7 @@ mod tests {
         usuarios
             .expect_buscar_todos()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = ListarUsuariosImpl {
-            usuarios: Arc::new(usuarios),
-        };
+        let caso_de_uso = caso_de_uso(usuarios);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7639,6 +7661,13 @@ mod tests {
 
     use super::*;
 
+    /// `LogoutImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(sesiones: MockAlmacenSesiones) -> LogoutImpl {
+        LogoutImpl {
+            sesiones: Arc::new(sesiones),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_revocar_la_sesion_de_quien_llama() {
         // Preparar
@@ -7648,9 +7677,7 @@ mod tests {
             .withf(|token| token == "opaque")
             .times(1)
             .returning(|_| Ok(()));
-        let caso_de_uso = LogoutImpl {
-            sesiones: Arc::new(sesiones),
-        };
+        let caso_de_uso = caso_de_uso(sesiones);
 
         // Actuar
         let resultado = caso_de_uso
@@ -7670,9 +7697,7 @@ mod tests {
         sesiones
             .expect_revocar()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
-        let caso_de_uso = LogoutImpl {
-            sesiones: Arc::new(sesiones),
-        };
+        let caso_de_uso = caso_de_uso(sesiones);
 
         // Actuar
         let resultado = caso_de_uso
@@ -10052,7 +10077,8 @@ pub mod pedido {
 //!
 //! `cableado::pedido::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_pedido` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_pedido`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 
@@ -10135,7 +10161,8 @@ pub fn reembolsar_pedido(
 //!
 //! `cableado::producto::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_producto` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_producto`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.
 

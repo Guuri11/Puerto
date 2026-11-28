@@ -71,6 +71,13 @@ mod tests {
     use dominio_{{ snake }}::repositorio::dobles::MockRepositorio{{ pascal }};
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
+    /// `ListarMis{{ plural_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorio{{ pascal }}) -> ListarMis{{ plural_pascal }}Impl {
+        ListarMis{{ plural_pascal }}Impl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
     #[tokio::test]
     async fn deberia_pedir_al_repositorio_solo_las_filas_de_quien_llama() {
         // Preparar
@@ -81,9 +88,7 @@ mod tests {
             .expect_buscar_todos()
             .withf(move |_, filtro| filtro.{{ owner }} == suyo)
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
-        let caso_de_uso = ListarMis{{ plural_pascal }}Impl {
-            repositorio: Arc::new(repositorio_doble),
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso

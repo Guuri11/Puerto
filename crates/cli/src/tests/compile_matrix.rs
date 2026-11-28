@@ -1863,6 +1863,42 @@ fn add_fields_over_hand_edits(output: &Path, entity: &str, args: &[&str]) {
     );
 }
 
+/// 36.4 (ADR-0029): a dependency more for `crear_<entidad>` — the field in its `Impl`, one line in
+/// the `caso_de_uso` of its tests and one in `casos.rs` — and nothing else to change.
+fn give_crear_a_second_dependency(output: &Path, entity: &str) {
+    let snake = crate::generators::naming::pascal_to_snake(entity);
+    let edit = |rel: String, from: &str, to: &str| {
+        let path = output.join(&rel);
+        let src = fs::read_to_string(&path).unwrap();
+        assert_eq!(src.matches(from).count(), 1, "{rel}: {from}\n{src}");
+        fs::write(&path, src.replace(from, to)).unwrap();
+    };
+    let use_case = format!("contextos/{snake}/aplicacion/src/crear_{snake}.rs");
+    edit(
+        use_case.clone(),
+        &format!("    pub repositorio: Arc<dyn Repositorio{entity}>,\n}}"),
+        &format!(
+            "    pub repositorio: Arc<dyn Repositorio{entity}>,\n    pub catalogo: Arc<dyn Repositorio{entity}>,\n}}"
+        ),
+    );
+    edit(
+        use_case,
+        "            repositorio: Arc::new(repositorio),\n",
+        &format!(
+            "            repositorio: Arc::new(repositorio),\n            catalogo: Arc::new(MockRepositorio{entity}::new()),\n"
+        ),
+    );
+    edit(
+        format!("presentacion/cableado/src/{snake}/casos.rs"),
+        &format!(
+            "Crear{entity}Impl {{\n        repositorio: Arc::clone(&dependencias.repositorio),\n"
+        ),
+        &format!(
+            "Crear{entity}Impl {{\n        repositorio: Arc::clone(&dependencias.repositorio),\n        catalogo: Arc::clone(&dependencias.repositorio),\n"
+        ),
+    );
+}
+
 #[test]
 #[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn compiles_after_generar_campo_over_hand_written_code() {
@@ -1872,7 +1908,16 @@ fn compiles_after_generar_campo_over_hand_written_code() {
     let output = generate_project("compile-added-fields", &dir).unwrap();
     apply_scenario(&ADDED_FIELDS, &output);
 
+    give_crear_a_second_dependency(&output, "Articulo");
     add_fields_over_hand_edits(&output, "Articulo", &["stock:i64", "nota:opt:String"]);
+    let crear =
+        fs::read_to_string(output.join("contextos/articulo/aplicacion/src/crear_articulo.rs"))
+            .unwrap();
+    assert!(
+        crear.contains("pub catalogo:")
+            && crear.contains("catalogo: Arc::new(MockRepositorioArticulo::new())"),
+        "{crear}"
+    );
 
     assert_generated_project_is_clean(&output, &dir, ADDED_FIELDS.name, &[]);
     cleanup(&dir);

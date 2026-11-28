@@ -5,7 +5,8 @@
 //!
 //! `cableado::{{ entity.snake }}::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_{{ entity.snake }}` y, aquí, la línea que lo construye.
+//! en su `Impl`, su adaptador en `infra_{{ entity.snake }}`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
 {%- if entity.db %}
 //! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
 //! otro contexto.

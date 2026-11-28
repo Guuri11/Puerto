@@ -24,7 +24,7 @@
 
 {# Who else reaches an owned entity's row: someone else (`Prohibido`, nothing saved), and who holds
    the roles of the route. #}
-{% macro owner_tests(pascal, snake, impl, params, uow, saves, roles, asked, update=false, start="aleatorio()") %}
+{% macro owner_tests(pascal, snake, params, uow, saves, roles, asked, update=false, start="aleatorio()") %}
 {%- for case in ["otro", "rol"] %}{% if case == "otro" or roles %}
 
     #[tokio::test]
@@ -48,12 +48,7 @@
 {%- if uow %}
         let uow_factory = UnitOfWorkFactoryGrabadora::new();
 {%- endif %}
-        let caso_de_uso = {{ impl }} {
-            repositorio: Arc::new(repositorio_doble),
-{%- if uow %}
-            uow_factory: Arc::new(uow_factory.clone()),
-{%- endif %}
-        };
+        let caso_de_uso = caso_de_uso(repositorio_doble{% if uow %}, &uow_factory{% endif %});
 
         // Actuar
         let resultado = caso_de_uso
