@@ -541,7 +541,7 @@ fn a_form_starts_on_the_entity_selected_in_the_contexts_unless_it_creates_one() 
 #[test]
 fn the_manual_tab_shows_the_long_help_of_every_command() {
     let mut app = App::new(shop());
-    app.handle(key(KeyCode::Char('4')));
+    app.handle(key(KeyCode::Char('5')));
     let scaffold = app
         .manual
         .iter()
@@ -559,4 +559,137 @@ fn the_manual_tab_shows_the_long_help_of_every_command() {
     assert!(screen.contains("Uso:"), "{screen}");
     assert!(screen.contains("--publico"), "{screen}");
     assert!(!screen.contains("Usage:"), "{screen}");
+}
+
+// ── 37.8: the tasks of the Taskfile ─────────────────────────────────────────
+
+use crate::tui::tasks;
+
+const TASKS_JSON: &str = r#"{
+  "tasks": [
+    {"name": "run", "task": "run", "desc": "Arranca el servidor", "summary": "", "aliases": [],
+     "up_to_date": false, "location": {"line": 12, "column": 3, "taskfile": "/x/Taskfile.yml"}},
+    {"name": "test", "task": "test", "desc": "Ejecuta todos los tests"},
+    {"name": "test:dominio", "task": "test:dominio", "desc": "Los tests de cada crate de dominio"}
+  ],
+  "location": "/x/Taskfile.yml"
+}"#;
+
+fn on_the_tasks_tab() -> App {
+    let mut app = App::new(shop());
+    app.tasks = Ok(tasks::Taskfile {
+        bin: "task".into(),
+        tasks: tasks::parse(TASKS_JSON).unwrap(),
+    });
+    app.handle(key(KeyCode::Char('4')));
+    app
+}
+
+#[test]
+fn task_list_json_gives_each_task_and_what_it_does() {
+    let parsed = tasks::parse(TASKS_JSON).unwrap();
+
+    assert_eq!(parsed.len(), 3);
+    assert_eq!(
+        parsed[0],
+        tasks::Task {
+            name: "run".into(),
+            desc: "Arranca el servidor".into()
+        }
+    );
+    assert!(tasks::parse("no es json").is_err());
+}
+
+#[test]
+fn the_tasks_tab_lists_them_and_enter_runs_the_selected_one() {
+    let mut app = on_the_tasks_tab();
+
+    assert_eq!(app.tab, Tab::Tasks);
+    let screen = rendered(&app);
+    assert!(
+        screen.contains("4 Tareas") && screen.contains("5 Manual"),
+        "{screen}"
+    );
+    assert!(screen.contains("test:dominio"), "{screen}");
+    assert!(screen.contains("Arranca el servidor"), "{screen}");
+
+    app.handle(key(KeyCode::Down));
+    assert_eq!(
+        app.handle(key(KeyCode::Enter)),
+        Action::Task(vec!["test".into()])
+    );
+}
+
+#[test]
+fn the_command_line_filters_completes_and_runs_what_was_typed() {
+    let mut app = on_the_tasks_tab();
+
+    app.handle(key(KeyCode::Char('/')));
+    type_text(&mut app, "dom");
+    assert_eq!(
+        app.handle(key(KeyCode::Enter)),
+        Action::Task(vec!["test:dominio".into()]),
+        "not a task: the selected one of the filtered"
+    );
+    assert_eq!(app.task_line, None);
+
+    app.handle(key(KeyCode::Char('/')));
+    type_text(&mut app, "test:do");
+    app.handle(key(KeyCode::Tab));
+    type_text(&mut app, " -- --nocapture");
+    let screen = rendered(&app);
+    assert!(
+        screen.contains("task test:dominio -- --nocapture"),
+        "{screen}"
+    );
+    assert_eq!(
+        app.handle(key(KeyCode::Enter)),
+        Action::Task(vec![
+            "test:dominio".into(),
+            "--".into(),
+            "--nocapture".into()
+        ])
+    );
+}
+
+#[test]
+fn while_typing_a_command_the_keys_neither_switch_tabs_nor_quit() {
+    let mut app = on_the_tasks_tab();
+
+    app.handle(key(KeyCode::Char('/')));
+    type_text(&mut app, "1q");
+    assert_eq!(app.tab, Tab::Tasks);
+    assert_eq!(app.task_line.as_deref(), Some("1q"));
+
+    app.handle(key(KeyCode::Esc));
+    assert_eq!(app.task_line, None);
+    assert_eq!(app.handle(key(KeyCode::Char('q'))), Action::Quit);
+}
+
+#[test]
+fn without_task_on_the_path_the_tab_says_how_to_get_it() {
+    let mut app = App::new(shop());
+    app.tasks = Err(tasks::NOT_FOUND.into());
+    app.handle(key(KeyCode::Char('4')));
+
+    assert!(rendered(&app).contains("devenv shell"));
+    assert_eq!(app.handle(key(KeyCode::Enter)), Action::None);
+}
+
+/// `task run` is a server: Ctrl+C stops it and the TUI comes back.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_while_a_command_runs_stops_it_and_not_the_tui() {
+    use signal_hook::consts::SIGINT;
+    use std::os::unix::process::ExitStatusExt;
+    crate::tui::guard_interrupts();
+
+    // Without the guard, this ends the test process.
+    signal_hook::low_level::raise(SIGINT).unwrap();
+    let child = std::process::Command::new("sh")
+        .args(["-c", "kill -INT $$; sleep 5"])
+        .status()
+        .unwrap();
+
+    assert_eq!(child.signal(), Some(SIGINT), "the child stops as always");
 }

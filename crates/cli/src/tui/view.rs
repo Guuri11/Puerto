@@ -25,27 +25,39 @@ pub fn render(frame: &mut Frame, app: &App) {
         Tab::Contexts => 0,
         Tab::Relations => 1,
         Tab::Generate => 2,
-        Tab::Manual => 3,
+        Tab::Tasks => 3,
+        Tab::Manual => 4,
     };
     frame.render_widget(
-        Tabs::new(["1 Contextos", "2 Relaciones", "3 Generar", "4 Manual"])
-            .select(tab)
-            .highlight_style(SELECTED)
-            .divider("│"),
+        Tabs::new([
+            "1 Contextos",
+            "2 Relaciones",
+            "3 Generar",
+            "4 Tareas",
+            "5 Manual",
+        ])
+        .select(tab)
+        .highlight_style(SELECTED)
+        .divider("│"),
         top,
     );
     match app.tab {
         Tab::Contexts => contexts(frame, app, body),
         Tab::Relations => relations(frame, app, body),
         Tab::Generate => generate(frame, app, body),
+        Tab::Tasks => tasks(frame, app, body),
         Tab::Manual => manual(frame, app, body),
     }
     let keys = if app.form.is_some() {
         "↑↓ campo · ←→ entidad o valor · Espacio casilla · Intro ejecutar · Esc volver"
+    } else if app.tab == Tab::Tasks && app.task_line.is_some() {
+        "Tab completar · ↑↓ elegir · Intro ejecutar · Esc cerrar"
+    } else if app.tab == Tab::Tasks {
+        "1-5 / Tab pestaña · ↑↓ elegir · Intro ejecutar · / escribir · q salir"
     } else if app.tab == Tab::Manual {
-        "1-4 / Tab pestaña · ↑↓ comando · RePág AvPág desplazar · q salir"
+        "1-5 / Tab pestaña · ↑↓ comando · RePág AvPág desplazar · q salir"
     } else {
-        "1-4 / Tab pestaña · ↑↓ elegir · Intro abrir · q salir"
+        "1-5 / Tab pestaña · ↑↓ elegir · Intro abrir · q salir"
     };
     let status = if app.status.is_empty() {
         Line::from(keys.dark_gray())
@@ -423,6 +435,67 @@ fn generate(frame: &mut Frame, app: &App, area: Rect) {
 
 fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or_default().to_string()
+}
+
+/// 37.8: the command line on top, the tasks it leaves under it.
+fn tasks(frame: &mut Frame, app: &App, area: Rect) {
+    let taskfile = match &app.tasks {
+        Ok(taskfile) => taskfile,
+        Err(why) => {
+            frame.render_widget(
+                Paragraph::new(why.clone())
+                    .block(Block::bordered().title(" Tareas "))
+                    .wrap(Wrap { trim: false }),
+                area,
+            );
+            return;
+        }
+    };
+    let [line_area, list_area] =
+        Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(area);
+    let command = match &app.task_line {
+        Some(line) => Line::from(vec![
+            format!("$ {} ", taskfile.bin).dark_gray(),
+            line.clone().bold(),
+            "▏".into(),
+        ]),
+        None => Line::from(
+            format!(
+                "/ para escribir: {} <tarea> [argumentos] (p. ej. test:dominio -- --nocapture)",
+                taskfile.bin
+            )
+            .dark_gray(),
+        ),
+    };
+    frame.render_widget(
+        Paragraph::new(command).block(Block::bordered().title(" Comando ")),
+        line_area,
+    );
+    let shown = super::tasks::filtered(&taskfile.tasks, app.task_line.as_deref());
+    let width = shown
+        .iter()
+        .map(|t| t.name.len())
+        .max()
+        .unwrap_or(0)
+        .min(28);
+    let items: Vec<ListItem> = shown
+        .iter()
+        .map(|t| {
+            ListItem::new(Line::from(vec![
+                format!("{:<width$}  ", t.name).into(),
+                t.desc.clone().dark_gray(),
+            ]))
+        })
+        .collect();
+    let mut state = ListState::default().with_selected((!items.is_empty()).then_some(app.task));
+    frame.render_stateful_widget(
+        List::new(items)
+            .block(Block::bordered().title(" Tareas (Taskfile.yml) "))
+            .highlight_style(SELECTED)
+            .highlight_symbol("▸ "),
+        list_area,
+        &mut state,
+    );
 }
 
 fn manual(frame: &mut Frame, app: &App, area: Rect) {

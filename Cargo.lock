@@ -3481,6 +3481,7 @@ dependencies = [
  "rdkafka",
  "serde",
  "serde_json",
+ "signal-hook",
  "sqlx",
  "strsim",
  "tempfile",

@@ -4,10 +4,11 @@
 //! so nothing a generator does, or says about itself, is written twice.
 pub mod forms;
 pub mod map;
+pub mod tasks;
 pub mod view;
 
 use crate::puerto_toml::PuertoConfig;
-use forms::{Form, Generator};
+use forms::{Form, Generator, split_words};
 use map::ProjectMap;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::path::Path;
@@ -17,6 +18,7 @@ pub enum Tab {
     Contexts,
     Relations,
     Generate,
+    Tasks,
     Manual,
 }
 
@@ -27,6 +29,8 @@ pub enum Action {
     Quit,
     /// Run `puerto <args>` in the project, outside the TUI.
     Run(Vec<String>),
+    /// Run `task <args>` (37.8), the same way.
+    Task(Vec<String>),
 }
 
 pub struct App {
@@ -44,6 +48,12 @@ pub struct App {
     pub scroll: u16,
     /// The last command's result, or what a form is missing.
     pub status: String,
+    /// The Taskfile's tasks, or why there are none (37.8).
+    pub tasks: Result<tasks::Taskfile, String>,
+    /// The selected task, among those the command line leaves.
+    pub task: usize,
+    /// The command line of the tasks tab, while it is open (`/`).
+    pub task_line: Option<String>,
 }
 
 impl App {
@@ -60,6 +70,12 @@ impl App {
             page: 0,
             scroll: 0,
             status: String::new(),
+            tasks: Ok(tasks::Taskfile {
+                bin: "task".into(),
+                tasks: vec![],
+            }),
+            task: 0,
+            task_line: None,
         }
     }
 
@@ -74,20 +90,30 @@ impl App {
         if self.form.is_some() {
             return self.handle_form(key);
         }
+        if self.tab == Tab::Tasks && self.task_line.is_some() {
+            return self.handle_task_line(key);
+        }
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => return Action::Quit,
             KeyCode::Char('1') => self.tab = Tab::Contexts,
             KeyCode::Char('2') => self.tab = Tab::Relations,
             KeyCode::Char('3') => self.tab = Tab::Generate,
-            KeyCode::Char('4') => self.tab = Tab::Manual,
+            KeyCode::Char('4') => self.tab = Tab::Tasks,
+            KeyCode::Char('5') => self.tab = Tab::Manual,
             KeyCode::Tab => {
                 self.tab = match self.tab {
                     Tab::Contexts => Tab::Relations,
                     Tab::Relations => Tab::Generate,
-                    Tab::Generate => Tab::Manual,
+                    Tab::Generate => Tab::Tasks,
+                    Tab::Tasks => Tab::Manual,
                     Tab::Manual => Tab::Contexts,
                 }
             }
+            KeyCode::Char('/') if self.tab == Tab::Tasks && self.tasks.is_ok() => {
+                self.task_line = Some(String::new());
+                self.task = 0;
+            }
+            KeyCode::Enter if self.tab == Tab::Tasks => return self.run_task(),
             KeyCode::Up | KeyCode::Char('k') => self.step(false),
             KeyCode::Down | KeyCode::Char('j') => self.step(true),
             KeyCode::PageDown if self.tab == Tab::Manual => {
@@ -123,9 +149,85 @@ impl App {
         self.status.clear();
     }
 
+    /// The tasks the command line leaves.
+    fn shown_tasks(&self) -> Vec<&tasks::Task> {
+        match &self.tasks {
+            Ok(taskfile) => tasks::filtered(&taskfile.tasks, self.task_line.as_deref()),
+            Err(_) => vec![],
+        }
+    }
+
+    fn handle_task_line(&mut self, key: KeyEvent) -> Action {
+        let Some(line) = self.task_line.as_mut() else {
+            return Action::None;
+        };
+        match key.code {
+            KeyCode::Esc => self.task_line = None,
+            KeyCode::Enter => return self.run_task(),
+            KeyCode::Up => self.step(false),
+            KeyCode::Down => self.step(true),
+            KeyCode::Backspace => {
+                line.pop();
+                self.task = 0;
+            }
+            KeyCode::Char(c) => {
+                line.push(c);
+                self.task = 0;
+            }
+            KeyCode::Tab => {
+                if let Some(name) = self.shown_tasks().get(self.task).map(|t| t.name.clone()) {
+                    let line = self.task_line.get_or_insert_default();
+                    let rest = line
+                        .trim_start()
+                        .split_once(' ')
+                        .map(|(_, r)| r.to_string());
+                    *line = match rest {
+                        Some(rest) => format!("{name} {rest}"),
+                        None => name,
+                    };
+                }
+            }
+            _ => {}
+        }
+        Action::None
+    }
+
+    /// What was written, if it starts with a task (its arguments with it); else the selected one.
+    fn run_task(&mut self) -> Action {
+        let line = self.task_line.clone().unwrap_or_default();
+        let words = match split_words(&line) {
+            Ok(words) => words,
+            Err(e) => {
+                self.status = e;
+                return Action::None;
+            }
+        };
+        let named = match (&self.tasks, words.first()) {
+            (Ok(taskfile), Some(first)) => taskfile.tasks.iter().any(|t| &t.name == first),
+            _ => false,
+        };
+        let args = if named {
+            words
+        } else {
+            match self.shown_tasks().get(self.task) {
+                Some(task) => vec![task.name.clone()],
+                None => {
+                    if self.tasks.is_ok() {
+                        self.status = format!("ninguna tarea casa con «{line}»");
+                    }
+                    return Action::None;
+                }
+            }
+        };
+        self.task_line = None;
+        Action::Task(args)
+    }
+
     fn step(&mut self, down: bool) {
+        let shown = self.shown_tasks().len();
         let (selected, count) = match self.tab {
             Tab::Generate => (&mut self.generator, self.generators.len()),
+            Tab::Tasks => (&mut self.task, shown),
             Tab::Manual => {
                 self.scroll = 0;
                 (&mut self.page, self.manual.len())
@@ -180,13 +282,29 @@ impl App {
             self.generator = generator.min(self.generators.len().saturating_sub(1));
             self.page = page;
         }
+        // A generator may add tasks (the database's, the mail's).
+        self.tasks = tasks::load(base);
+        self.task = self.task.min(self.shown_tasks().len().saturating_sub(1));
         self.form = None;
         self.status = status;
     }
 }
 
+/// Ctrl+C while a command runs stops the command, not the TUI (37.8; `task run` is a server):
+/// SIGINT gets a handler that does nothing — not `SIG_IGN`, which a child would inherit — so the
+/// child stops as always and the TUI waits for it. In raw mode Ctrl+C is a key, as before.
+pub fn guard_interrupts() {
+    #[cfg(unix)]
+    let _ = signal_hook::flag::register(
+        signal_hook::consts::SIGINT,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    );
+}
+
 pub fn run(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    guard_interrupts();
     let mut app = App::new(crate::puerto_toml::read(base)?);
+    app.tasks = tasks::load(base);
     let mut terminal = ratatui::init();
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         loop {
@@ -197,12 +315,29 @@ pub fn run(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
             if key.kind != KeyEventKind::Press {
                 continue;
             }
-            match app.handle(key) {
+            let tab = app.tab;
+            let action = app.handle(key);
+            // Read on opening the tab: the Taskfile may have changed meanwhile.
+            if tab != Tab::Tasks && app.tab == Tab::Tasks {
+                app.tasks = tasks::load(base);
+            }
+            match action {
                 Action::None => {}
                 Action::Quit => return Ok(()),
                 Action::Run(args) => {
                     ratatui::restore();
                     let status = run_command(base, &args);
+                    terminal = ratatui::init();
+                    app.reload(base, status);
+                }
+                Action::Task(args) => {
+                    let bin = app.tasks.as_ref().map_or("task".into(), |t| t.bin.clone());
+                    ratatui::restore();
+                    let line = std::iter::once(bin.clone())
+                        .chain(args.iter().cloned())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let status = run_in_terminal(base, &bin, &args, &line);
                     terminal = ratatui::init();
                     app.reload(base, status);
                 }
@@ -216,14 +351,25 @@ pub fn run(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 /// `puerto <args>` in `base` with the terminal to itself (its output and its questions, as
 /// always), then back on Enter. The status line it leaves.
 fn run_command(base: &Path, args: &[String]) -> String {
-    let line = forms::command_line(args);
+    match std::env::current_exe() {
+        Ok(exe) => run_in_terminal(base, exe, args, &forms::command_line(args)),
+        Err(e) => format!("✗ no se pudo ejecutar puerto: {e}"),
+    }
+}
+
+/// `program <args>` in `base` with the terminal to itself, `line` being how it reads; then back on
+/// Enter. The status line it leaves.
+fn run_in_terminal(
+    base: &Path,
+    program: impl AsRef<std::ffi::OsStr>,
+    args: &[String],
+    line: &str,
+) -> String {
     println!("$ {line}\n");
-    let status = std::env::current_exe().and_then(|exe| {
-        std::process::Command::new(exe)
-            .args(args)
-            .current_dir(base)
-            .status()
-    });
+    let status = std::process::Command::new(program)
+        .args(args)
+        .current_dir(base)
+        .status();
     println!("\nIntro para volver a puerto");
     let _ = std::io::stdin().read_line(&mut String::new());
     match status {
@@ -232,6 +378,6 @@ fn run_command(base: &Path, args: &[String]) -> String {
             "✗ {line} (salió con {})",
             status.code().map_or("una señal".into(), |c| c.to_string())
         ),
-        Err(e) => format!("✗ no se pudo ejecutar puerto: {e}"),
+        Err(e) => format!("✗ no se pudo ejecutar {line}: {e}"),
     }
 }
