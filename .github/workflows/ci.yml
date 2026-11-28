@@ -49,7 +49,7 @@ jobs:
       - name: Format check
         run: cargo fmt --all -- --check
 
-  # The gate `.claude/rules/release.md` calls "the most important" one: generates real projects,
+  # The gate `.claude/skills/release/SKILL.md` calls "the most important" one: generates real projects,
   # scaffolds into them and compiles + tests the result. It used to run only on tag push, which is
   # how three bugs that produced non-compiling projects reached main. Separate job so the fast
   # feedback loop above is not slowed down by it.

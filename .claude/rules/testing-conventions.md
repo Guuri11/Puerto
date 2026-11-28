@@ -1,3 +1,9 @@
+---
+paths:
+  - "crates/cli/src/templates/**"
+  - "crates/cli/template/**"
+---
+
 # Convenciones y patrones de tests
 
 > Complementa `testing.md` con patrones concretos para los datos de prueba, las madres y los
@@ -191,60 +197,8 @@ En proyectos con eventos, `unit_of_work.rs` trae un doble escrito a mano:
 
 ---
 
-## Ejemplo completo
-
-```rust
-// contextos/saludo/aplicacion/src/obtener_saludo.rs
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use dominio_saludo::repositorio::dobles::MockRepositorioSaludo;
-
-    #[tokio::test]
-    async fn deberia_devolver_el_saludo_cuando_el_nombre_es_valido() {
-        // Preparar
-        let mut repositorio_doble = MockRepositorioSaludo::new();
-        repositorio_doble.expect_buscar_por_nombre().returning(|_| Ok(None));
-
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
-
-        // Actuar
-        let resultado = caso_de_uso
-            .ejecutar(ParamsObtenerSaludo { nombre: "Mundo".into() })
-            .await;
-
-        // Comprobar
-        assert!(resultado.is_ok());
-        let saludo = resultado.unwrap();
-        assert_eq!(saludo.nombre, "Mundo");
-        assert!(saludo.mensaje.contains("Mundo"));
-    }
-
-    #[tokio::test]
-    async fn deberia_devolver_error_cuando_el_nombre_esta_vacio() {
-        // Preparar
-        let repositorio_doble = MockRepositorioSaludo::new(); // sin expectativas
-        let caso_de_uso = ObtenerSaludoImpl {
-            repositorio: Arc::new(repositorio_doble),
-        };
-
-        // Actuar
-        let resultado = caso_de_uso
-            .ejecutar(ParamsObtenerSaludo { nombre: "".into() })
-            .await;
-
-        // Comprobar
-        assert!(resultado.is_err());
-        assert_eq!(
-            resultado.unwrap_err().to_string(),
-            "saludo.validacion.nombre_vacio"
-        );
-    }
-}
-```
+El ejemplo completo de un test de caso de uso, en `testing.md` § Patrón AAA y en
+`crates/cli/template/contextos/saludo/aplicacion/`.
 
 ---
 

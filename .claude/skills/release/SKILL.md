@@ -1,3 +1,8 @@
+---
+name: release
+description: Publicar una versión de Puerto (subir la versión, changelog, verificar, etiquetar, crates.io) y la política de versionado y de cambios incompatibles. Úsala al preparar o publicar una release, al decidir si un cambio es patch/minor/major o lleva `!`, o al escribir una guía de migración.
+---
+
 # Flujo de release
 
 ## Ramas

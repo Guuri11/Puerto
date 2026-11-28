@@ -1,0 +1,239 @@
+---
+paths:
+  - "crates/cli/src/templates/**"
+  - "crates/cli/src/generators/**"
+  - "crates/cli/src/patchers/**"
+  - "crates/cli/template/**"
+---
+
+# El contrato del proyecto generado (lo que recibe cada proyecto)
+
+- Un crate por contexto y capa (ADR-0023): `contextos/<c>/{dominio,aplicacion,infraestructura,rest}`
+  → `dominio_<c>`, `aplicacion_<c>`, `infra_<c>`, `rest_<c>`; `nucleo` (objetos valor compartidos,
+  sin E/S); `presentacion/{cableado,api}` (+ `worker` con eventos); con `--db`, `migraciones/` (el
+  SQL de toda la base de datos) y `migrador` (`MIGRADOR` + `build.rs` con `rerun-if-changed`).
+  El `lib.rs` de cada crate es plano y sin `mod.rs`. Los crates internos van en
+  `[workspace.dependencies]` y cada miembro los usa con `{ workspace = true }`
+- Crates del runtime en vez de copias (ADR-0017): `puerto-nucleo = "<minor de la cli>"` en el
+  `[workspace.dependencies]` raíz; el dominio importa
+  `puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina}`. Los `rest_*` y `api` dependen de
+  `puerto-web`: `main.rs` es `Config::from_env()` + `App::new(config).intentar_servir(construir_app)`,
+  y `bootstrap.rs` entrega su API y su sonda de disponibilidad a `puerto_web::rutas`, y luego al
+  `app::configurar` del usuario. En un proyecto `--db`, los `infra_*` y `api` dependen de
+  `puerto-sqlx`; `api` arranca con `crear_pool_postgres` + `ejecutar_migraciones(&pool,
+  &migrador::MIGRADOR)`
+- `cableado` (GENERADO, `Cargo.toml` incluido) construye, a partir del pool, las `Dependencias` de
+  cada contexto (repositorio, unidad de trabajo, pool) y con ellas sus casos de uso:
+  `cableado::<c>::construir(…)` devuelve sus `CasosDeUso`, y cada uno sale de una función de
+  `cableado/src/<c>/casos.rs`, del usuario (ADR-0029: ahí se le da a un caso de uso una dependencia
+  más; Puerto solo le añade la función de un caso de uso nuevo). No conoce poem. Lo que pide configuración propia (el proveedor OIDC, la
+  duración de las sesiones, el SMTP) se queda en el binario que lo usa
+- Formateado: todo comando que escribe Rust termina con `cargo fmt --all` en el proyecto, así que
+  su `make format` pasa; si el formateo falla, solo avisa (ADR-0019)
+- Un fallo de arranque es un mensaje, no un panic: `construir_app` / `construir_worker` devuelven
+  `Result<_, String>` (`?`, una pista por causa: `.env`, `task docker-compose:up`), y `main` los
+  pasa a `intentar_servir` / `intentar_ejecutar`, que registran el error y salen con 1.
+  `puerto_sqlx::ErrorBaseDatos` dice `host:puerto/base` y la causa del driver, nunca la contraseña
+- Logs con `tracing` directamente — sin puerto de logger (ADR-0006)
+- Errores: `RespuestaError { codigo, mensaje }` con el código en `codigo`; validación → 422; cada
+  `rest_<c>/errores.rs` exporta la función libre `a_respuesta_error(err)`, con un test por rama
+  (ADR-0007, ADR-0023 § 8)
+- `/health`, `/health/ready`, apagado ordenado con SIGTERM (ADR-0008)
+- Toolchain fijada + edition 2024 (ADR-0009); `AGENTS.md` + `CLAUDE.md` en la raíz, y
+  `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010)
+- `scripts/sembrar.sh` (27.21), escrito una vez y ejecutable: `peticion`, `crear` y, según el auth,
+  `sesion` / `conceder`; `task sembrar` lo ejecuta con el `.env` cargado
+- Tareas en `Taskfile.yml` (Fase 34, ADR-0031; sin `Makefile`; `task` las lista): `test:dominio`,
+  `test:aplicacion`, `test:infraestructura` (un glob de paquetes cada una), `generar:entidad`,
+  `generar:caso-de-uso`, `generar:bootstrap`, `clean:incremental`; con `--db`, `db:arrancar`,
+  `db:parar`, `db:reiniciar` (`prompt:`; `task --yes db:reiniciar` no pregunta), `sqlx:*`,
+  `generar:migracion`. Los generadores añaden las suyas al final de `tasks:`
+  (`project::add_tasks`); un requisito de otra tarea es su `deps: [docker-compose:up]`
+  (`project::add_compose_dependency`). Los bloques solo de web van entre `# <!-- web -->`
+- `web/` salvo con `--sin-web`: `[proyecto] web = true`, tareas `task web:*` (ADR-0013). Es
+  solo presentación (ADR-0025) y va en castellano (Fase 22, `docs/glosario.md`): `scaffold` escribe
+  las pantallas de una entidad CRUD en `web/src/contextos/<entidad>/` (contenedores que llaman al
+  cliente tipado de `api/` con `useDependencias()` + `desenvolver`, vistas que solo reciben los DTO
+  de `esquema.d.ts`, `mensajes.ts`, tests contra `pruebas/api-falsa.ts`) y regenera
+  `web/src/generado/{dependencias.ts,rutas.tsx,textos.ts}` (`textos.ts`, 28.4: `TEXTOS_<ENTIDAD>_<CAMPO>`
+  de cada enum, que importan las vistas, el formulario y el escaparate; `scaffold --textos
+  'campo.Variante=texto'`); sin modelo, puerto ni adaptador por entidad, y dependency-cruiser
+  impide que una vista llame a la API (`generado/textos.ts` sí lo importan). Los textos de la interfaz son frases
+  neutras (`Crear producto`, `¿Borrar producto?`): Puerto no sabe el género de una entidad.
+  `bootstrap.rs` exporta la especificación OpenAPI a `docs/api/openapi.json` desde los dobles de
+  los casos de uso, y `task web:sync` la convierte en los tipos del frontend
+- La marca y las pantallas base de `web/` (Fase 25, ADR-0027): `web/src/marca/marca.ts` (nombre del
+  proyecto, eslogan, logo; en el `include` de `cargo-generate.toml`), `web/src/marca/tema.css` (el
+  `@plugin "daisyui"` y los temas `light`/`dark` recoloreados; `index.css` solo lo importa) y
+  `web/public/logo.svg`, escritos una vez. `Marco` es un lateral (`drawer lg:drawer-open`) con la
+  marca, «Panel» y una entrada por sección; `paginas/panel.tsx` (`PaginaPanel`, en `/`) muestra el
+  `total` de cada lista, que da cada `EntradaMenu` (`contarTotal(api.GET("/<plural>",
+  PAGINA_DE_UNO))`, generado en `rutas.tsx`; en `<RequiereAuth>` si alguna lista lo está)
+- Los bloques de `web/` (Fase 26, ADR-0028): `puerto generar web-bloque [<hueco>/<variante>]
+  [--forzar]` (`generators/blocks.rs`, plantillas en `templates/web/bloques/`). Un bloque es una
+  variante de un hueco (un fichero con un export y unas props fijos) y cumple su contrato y los
+  textos de los tests de la plantilla, así que instalarlo no toca nada más; la primera variante de
+  cada hueco es el fichero de la plantilla, no una copia. Huecos: `acceso`, `marco`, `panel`,
+  `perfil`, `tema`, `portada` y sus secciones (`cabecera`, `caracteristicas`, `precios`,
+  `preguntas`, `llamada`, `pie`). Sin argumento, el catálogo; con uno, rechaza un bloque de auth sin
+  auth y uno de la portada sin portada, y protege un fichero con otro contenido salvo `--forzar`
+- El escaparate (27.20): `puerto generar web-bloque escaparate/tarjetas <Entidad>` (una entidad con
+  `listar` público, con la portada de producto) escribe `src/portada/escaparate.tsx`
+  (`SeccionEscaparate`: los 6 primeros en tarjetas, la etiqueta de cada referencia obligatoria, los
+  textos de los enums, `euros()`) y su test, y añade `<SeccionEscaparate />` tras la cabecera de
+  `paginas/portada.tsx` y `{ api: apiFalsa([]) }` a su test; `landing/scripts/bloques.mjs` lo instala
+  con `Producto`
+- La portada (Fase 26): `puerto nuevo --portada [--ruta-app <ruta>]` (o la pregunta, con web):
+  `[proyecto] portada`, `ruta_app` (`/panel`), `paginas/portada.tsx` (`portada/bienvenida`) y su
+  test; `generado/rutas.tsx` exporta `rutaApp` (`"/"` sin portada) y `main.tsx` (de
+  `templates/web/main.tsx.tera`, que también escribe el de auth) monta la portada en `/` y la app
+  con `<Route path={rutaApp} nest>`; el login vuelve a `rutaApp`
+- Los formularios web dicen qué falló junto al campo: `contextos/<entidad>/mensajes.ts` (generado de
+  los mismos códigos que `errores.rs`) asocia un código a un mensaje y un campo; `ErrorCampo` lo
+  muestra bajo ese input, los demás códigos van a la alerta, los desconocidos se muestran tal cual
+- `--eventos db|kafka` (necesita `--db`, ADR-0018): `[proyecto] eventos`, la migración del outbox
+  (el `templates/infrastructure/outbox.sql` de la CLI), por cada entidad CRUD `eventos.rs`
+  (GENERADO) y `unit_of_work.rs` en `dominio_<c>`, un puerto de repositorio de solo lectura,
+  escrituras por `UnitOfWorkFactory<Entidad>Postgres` (`infra_<c>/src/unit_of_work.rs`), y una
+  sección del `AGENTS.md` raíz que dice que `eventos.rs` nunca se edita a mano
+- `--eventos` también escribe `presentacion/worker` (ADR-0018 § 5): `main.rs` es
+  `ConfigWorker::from_env()` + `Worker::new(config).intentar_ejecutar(construir_worker)`
+  (`puerto-eventos`), `generado/registro.rs` (GENERADO desde `[[consumidor]]`: construye cada uno con
+  `<Consumidor>::construir(&pool)`), `consumidores/<nombre>.rs` (del usuario; su `construir(pool)`
+  saca de `cableado` los casos de uso que necesita, tras añadirlo al `Cargo.toml` del worker),
+  `task worker`, `task eventos:descartados`, `WORKER_PORT`. Con `db`, el registro pasa
+  `OutboxPostgres` → `EntregasPostgres`, con una `SuscripcionPostgres` por consumidor. Con `kafka`,
+  pasa a `PublicadorKafka` (los topics se crean al arrancar), con una `SuscripcionKafka` por
+  consumidor (`puerto-kafka`); la migración del outbox no tiene `entregas_eventos`,
+  `docker-compose.yml` gana Redpanda y `.env`, `KAFKA_BROKERS`
+- `--auth oidc` (ADR-0021): `[proyecto] auth`, escrito una vez: el contexto `usuario` con la
+  entidad `Usuario` (`contextos/usuario/`, en memoria o en Postgres con consultas comprobadas en
+  ejecución, la migración de `usuarios` con `UNIQUE (emisor, sujeto)`),
+  `contextos/usuario/infraestructura/src/aprovisionamiento.rs` (el autenticador del proyecto:
+  pregunta al proveedor y busca o crea el usuario, con una caché de 60 s), `GET /me`
+  (`contextos/usuario/rest/src/me/`) y `GET /usuarios` (Fase 30: `listar_usuarios`, `ApiUsuario`,
+  para cualquiera con sesión, por email; también con `--auth local`). `bootstrap.rs` descubre el proveedor
+  (`puerto_auth::AutenticadorOidc::descubrir`; si está caído, un error de arranque con pista) y da
+  a las rutas `.data(Arc<dyn Autenticador>)`. Keycloak 26.8 en `docker-compose.yml` con
+  `keycloak/realm.json` (cliente `web`, mapper de audiencia `api`, usuario
+  `admin@<proyecto>.localhost`; un cliente solo de desarrollo `dev-cli` con password grant y un
+  usuario `user@<proyecto>.localhost` sin roles), `AUTH_*` en `.env`, `task auth:ui`,
+  `task auth:token [-- <email>]` (un access token de `dev-cli`), una sección del `AGENTS.md` raíz.
+  El demo Saludo es público. `scaffold` en un proyecto con auth: cada handler CRUD recibe
+  `auth: BearerAuth` salvo los `--publico`, `--rol` añade `#[requiere_rol]` (los dos quedan en
+  `[[entidad]] publicos` / `roles`); los params protegidos llevan `actor: Principal` y sus
+  respuestas un 503 `NoDisponible`; `Error<Entidad>::Prohibido` (403, `<entidad>.prohibido`) con
+  su test; los tests de rutas inician sesión con un `MockAutenticador` (un llamante con todos los
+  roles y otro sin ninguno) y añaden un 401 por ruta protegida y un 403 por ruta con rol. Los tests
+  construyen el actor con `puerto_nucleo::auth::dobles::MadrePrincipal`
+- `--auth local` (necesita `--db`): el mismo `Usuario` (uno local tiene emisor `local` y como
+  sujeto su email en minúsculas) en Postgres, sin aprovisionamiento ni Keycloak; `registrar_usuario`
+  / `login` / `logout` (`contextos/usuario/aplicacion/`, sobre `HasherContrasena`,
+  `AlmacenCredenciales` y `AlmacenSesiones` de `puerto-nucleo`) y
+  `POST /auth/{registro,login,logout}` (`contextos/usuario/rest/src/auth/`, 422/401/409/500, tests
+  de rutas). `bootstrap.rs` construye `HasherArgon2`, `CredencialesPostgres` y `SesionesPostgres` —
+  el autenticador. Las migraciones de `usuarios` y de `auth`, `AUTH_SESSION_TTL=30d` en `.env`,
+  `task auth:conceder EMAIL= ROL=`, su propia sección Auth en el `AGENTS.md` raíz
+- `--auth local` con `web/`: los mismos ficheros compartidos que OIDC (`sesion.ts`, el middleware
+  bearer, `auth.tsx`, el menú de usuario, `renderizarPantalla`), más `auth/{cuentas,mensajes}.ts`
+  (el puerto `Cuentas`, los códigos de la API como mensajes de formulario),
+  `auth/pasarela-local.ts` (el token en `localStorage`; `login(volverA)` lo borra y va a
+  `/login?siguiente=`) y las páginas `/login` y `/registro`. `dependencias.ts` construye una sola
+  `pasarelaLocal()` como `auth` y `cuentas`; `main.tsx` monta `/login` y `/registro` en vez de
+  `/auth/callback`. Sin `oidc-client-ts`, sin `web/.env`
+- Con auth y `web/` (los dos modos): `main.tsx` monta las páginas de acceso (`/login` y
+  `/registro`, o `/auth/callback`) en `MarcoAcceso` (`compartido/ui/marco-acceso.tsx`, la marca a
+  un lado y el formulario en una tarjeta) y el resto en `MarcoApp` (`generado/rutas.tsx`: el
+  `Marco` con `useEntradasMenu()`, que quita del menú y del panel una lista cuyo rol no tiene quien
+  la usa — `ROLES_LISTA`, con su `generado/rutas.test.tsx` mientras alguna lista pida un rol). Tras
+  crear sin el rol de `obtener`, el formulario va a la lista o, sin poder verla, al panel con
+  `?guardado` (el aviso «Guardado»); `MenuUsuario` es un desplegable
+  con `Avatar` (`compartido/ui/avatar.tsx`, `iniciales(usuario)`) que lleva a `/perfil`
+  (`paginas/perfil.tsx`, de solo lectura sobre `GET /me`, en `<RequiereAuth>` en `rutas.tsx`)
+- `--auth oidc` con `web/`: escrito una vez, en `web/src/auth/` — `sesion.ts` (`PasarelaAuth`,
+  `UsuarioActual`), `{pasarela-oidc,middleware-bearer}.ts` (`oidc-client-ts`, fijado, en memoria;
+  dependency-cruiser lo mantiene en la pasarela), `auth.tsx` (`ProveedorAuth`, `useAuth`,
+  `RequiereAuth`), `/auth/callback` (en `main.tsx`), un menú de usuario en el marco,
+  `pruebas/auth.ts` y un `renderizarPantalla` que inicia sesión con un llamante con todos los
+  roles; `VITE_AUTH_*` en
+  `web/.env`. Regenerados: `dependencias.ts` construye la pasarela y firma el cliente, `rutas.tsx`
+  envuelve en `<RequiereAuth>` cada pantalla cuyo caso de uso está protegido, `roles.ts` lista los
+  roles. Las pantallas del scaffold ocultan Crear/Editar/Borrar tras `puede(rol)` cuando el caso de
+  uso tiene rol, con un test cada uno, y un test de 403 en un borrado
+  protegido
+- `puerto generar transicion <Entidad> <verbo>` (27.12, entidades CRUD): `[[entidad]] transiciones`;
+  `dominio/src/<verbo>.rs` (`impl <Entidad> { fn <verbo> }`, la regla por escribir, el código
+  `<entidad>.validacion.no_se_puede_<verbo>`), el caso de uso `<verbo>_<entidad>` entero,
+  `rest/src/<verbo>_<entidad>.rs` con su propio `Api<Caso>` + `Respuesta<Caso>` (`bootstrap.rs` lo
+  monta como `(api_<c>, api_<caso>)`; `rutas.rs` no cambia) y, con pantallas,
+  `contenedores/<verbo>-<entidad>.tsx` (`Boton<Caso>`, `DialogoConfirmar` con `textoCancelar` y el
+  rechazo dentro), una línea en el `card-actions` del detalle y otra en `mensajes.ts`. La regla es
+  `<Entidad>::puede_<verbo>()` (28.5), que `<verbo>` llama primero; `Dto<Entidad>.puede_<verbo>`
+  (`puede<Verbo>`) la expone en cada transición con ruta y el botón no se pinta si es `false`.
+  `generar transicion` añade el campo al `dto.rs` que hay, `puede<Verbo>: true` a la madre de la web
+  y lo pone en lo que conserva su `coleccion<Entidad>`
+- Lo que necesita un consumidor (27.14): `puerto_nucleo::auth::Principal::sistema(nombre)` (el
+  `actor` del worker), `puerto_nucleo::todas_las_paginas(|pagina| …)` (una lista entera),
+  `generar consumidor … --usa <caso_de_uso>,…` (un campo `Arc<dyn …>` por caso de uso, sacado de
+  `cableado::<c>::construir`, `cableado` y `aplicacion_<c>` en el `Cargo.toml` del worker, un doble
+  en sus tests) y `consumidores/comun.rs` (lo que comparten, escrito una vez; ningún consumidor se
+  llama `comun`)
+- `--propietario <campo>` (27.18, proyectos con auth, `[[entidad]] propietario`): el campo `Uuid`
+  fuera de las peticiones y los Params de crear y actualizar (`crear` pone `actor.id_usuario`,
+  `actualizar` lo conserva); `obtener`/`actualizar`/`borrar` dejan pasar al propietario o a quien
+  tiene todos los roles de la ruta (los comprueba el caso de uso, `Access::route_roles` los quita de
+  la ruta); `listar_mis_<plural>` y `GET /mis_<plural>`; `Filtro<Entidad>` gana el propietario. Web:
+  «Mis <plural>» (`ContenedorLista<Entidad> propias`), Editar/Borrar con `propio || puede(…)`. Sus
+  transiciones con ruta comprueban al propietario igual (28.2); `--solo-rol <caso>` (`[[entidad]]
+  solo_rol`, también `generar transicion … --rol <rol> --solo-rol`) deja un caso de uso solo a su
+  rol: la ruta conserva su `#[requiere_rol]` y el propietario no pasa. `Boton<Caso>` recibe la
+  entidad (`{ <entidad>, alTerminar }`) y se oculta salvo `propio || puede(…)`
+- `--interno` (27.13) en `generar caso-de-uso` y `generar transicion`: `[[entidad]] internos`, los
+  `Params` sin `actor`, sin campo en `Api<Entidad>` (tampoco tras `scaffold --forzar`) y, en una
+  transición, sin `Api<Caso>` ni botón; `cableado` los construye igual
+- Referencias (ADR-0022): `cliente_id:ref:Cliente` (`[[entidad.campos]] referencia`) — el dominio,
+  los Params y la madre guardan `IdCliente` (`IdCliente::generar()` en los tests), las filas y los
+  DTO un `Uuid`; `dominio_pedido` depende de `dominio_cliente`. `--db`:
+  `CONSTRAINT pedidos_cliente_id_fkey REFERENCES clientes (id)` + un índice; el repositorio
+  Postgres (la unidad de trabajo en proyectos con eventos) traduce `23503` con sus `REFERENCES` a
+  `ErrorRepositorio::ReferenciaInexistente(campo)`, que `errores.rs` convierte en
+  `Validacion("cliente_id_no_encontrado")` (422). Los tests de Postgres siembran el objetivo con
+  `infra_cliente::pruebas::siembra::sembrar` (dependencia opcional activada por la feature
+  `pruebas`). La lista filtra por cada referencia: `GET /pedidos?clienteId=` →
+  `ParamsListarPedidos { cliente_id }` → `buscar_todos(pagina, FiltroPedido)` (Postgres:
+  `$3::uuid IS NULL OR cliente_id = $3`). Web: un `<select>` con los primeros `LIMITE_PAGINA_MAXIMO`
+  elementos del objetivo (`opcionesReferencia`, etiquetados por su primer campo `String` obligatorio
+  o, si no, por su id), `<EnlaceReferencia>` en el detalle, `cliente_id_no_encontrado` bajo el
+  select (`mensajes.ts`). Con pantallas en los dos lados, el hijo escribe
+  `contenedores/enlace-crear-<entidad>.tsx` (28.6: `EnlaceCrear<Entidad>({ campo, id, base })`,
+  «Crear <entidad>» a `<base>/<plural>/nuevo?<campo>=<id>`, oculto a quien tiene sesión sin el rol
+  de crear; el texto es tuyo) y lo pone en las acciones del detalle del objetivo y, al instalarlo,
+  en cada tarjeta del escaparate (`base={rutaApp}`); no para un `vec:ref`, `Usuario` ni una
+  autorreferencia. `scaffold` rechaza un objetivo que aún no tiene código, y `scaffold` y `validar`,
+  una referencia que cierra un ciclo. Una autorreferencia (`padre_id:ref:opt:Categoria`, Fase 29) es
+  siempre opcional: ningún crate depende de sí mismo, la clave foránea va a su propia tabla y el
+  `<select>` quita la fila que se edita. En un proyecto con auth, `responsable_id:ref:Usuario`
+  (Fase 30) apunta a la fila `Usuario`: `scaffold` no pide su código, con OIDC solo existe tras su
+  primer login (si no, la clave foránea da el 422), los tests de Postgres siembran con
+  `infra_usuario::pruebas::siembra::sembrar`, y la web lo etiqueta por su email sin enlace
+  (`EnlaceReferencia` sin `ruta`; `web/src/pruebas/usuario.ts`, con el primer slice que lo
+  referencia). Un `etiquetas:vec:ref:Etiqueta` (Fase 32) es un conjunto: `Vec<IdEtiqueta>`, sin
+  columna — la tabla `pedidos_etiquetas (pedido_id, etiqueta_id)` con sus dos claves foráneas
+  (`origen_id`/`destino_id` en una autorreferencia), leída con un `ARRAY(…)` y reescrita en la
+  transacción de la fila; `<campo>_repetido` y `<campo>_demasiados` (más de
+  `LIMITE_PAGINA_MAXIMO`) son 422, `?etiquetas=` filtra con un `EXISTS`, y la web lo edita con una
+  casilla por opción
+- `puerto generar correo <nombre>` (cualquier proyecto, ADR-0020): el contexto `correo`
+  (`contextos/correo/{dominio,infraestructura}`, sin aplicación): `dominio_correo::<nombre>`
+  (`Correo<Nombre>` + el puerto `EnviadorCorreo<Nombre>` + su doble),
+  `infra_correo::<nombre>` (`EnviadorCorreo<Nombre>Plantilla` sobre `puerto-correo`, con tests de
+  renderizado) y `contextos/correo/infraestructura/plantillas/<nombre>/{asunto.txt,cuerpo.html,
+  cuerpo.txt}` — escritos una vez, del usuario. El primer correo añade `puerto-correo`, Mailpit a
+  `docker-compose.yml` (que se crea si no hay `--db`; sus puertos, `SMTP_HOST_PORT` / `MAILPIT_UI_PORT`), `SMTP_URL` / `MAIL_FROM`, `task correo:ui` y
+  una sección del `AGENTS.md` raíz. Una entidad no puede llamarse `Correo`. Con
+  `--tras <tipo_evento> --para <campo>` (proyectos con eventos), también
+  `presentacion/worker/src/consumidores/correo_<nombre>.rs` (`EnviarCorreo<Nombre>`: snapshot →
+  correo → `puerto_correo::enviar_una_vez`), `[[correo]] tras`, el consumidor `correo_<nombre>` en
+  `registro.rs` (un `EnviadorCorreoSmtp` + un `CorreosEnviadosPostgres`) y, la primera vez, la
+  migración de `correos_enviados` (el `templates/infrastructure/sent_mails.sql` de la CLI) y
+  `puerto-correo` en `worker`

@@ -94,15 +94,19 @@ make format      # Código formateado
 
 Cada arreglo o funcionalidad va en su propio commit, en cuanto sus tests y el lint están en
 verde, antes de empezar la siguiente — Conventional Commits, `!` cuando cambia la forma de lo
-generado (`release.md`). Una regla como "pasos pequeños" que no está atada a nada comprobable no
+generado (`.claude/skills/release/SKILL.md`). Una regla como "pasos pequeños" que no está atada a nada comprobable no
 se cumple (no se cumplió: una sesión de revisión acumuló veinte arreglos en un solo árbol sin
 commitear); un commit por pieza se ve en `git log`.
 
 #### 7. Actualizar docs — solo si hace falta
 
 - **PLAN.md**: marca la fase como hecha (✅), corrige texto desfasado
-- **AGENTS.md**: si hay comandos o reglas nuevas
-- **`rules/`**: si cambió la arquitectura, los nombres o el flujo
+- **AGENTS.md**: es el índice que se carga en cada sesión — solo un comando o una regla crítica
+  nueva, en una línea. El detalle de una funcionalidad va en la regla de su área
+  (`.claude/rules/contrato.md`, `architecture.md`…), que tiene `paths:` y solo se carga al abrir
+  un fichero de esa área; nunca un párrafo más en AGENTS.md
+- **`rules/`**: si cambió la arquitectura, los nombres o el flujo. Una regla nueva lleva `paths:`
+  salvo que haga falta en toda sesión; Claude Code avisa por encima de 150k caracteres en total
 - **`docs/glosario.md`**: cada palabra nueva de lo generado, antes de usarla
 - **No** actualices docs para describir lo que hace el código — para eso está el código
 - **ADR** (`docs/adr/`): cuando un cambio se apoya en una decisión de diseño que no se ve en el
@@ -233,47 +237,6 @@ task test
 task lint
 task format
 ```
-
----
-
-## Rutas clave
-
-### La CLI de Puerto
-
-| Fichero                                  | Para qué                                                    |
-| ---------------------------------------- | ----------------------------------------------------------- |
-| `crates/cli/src/main.rs`                 | Definición de la CLI + despacho                             |
-| `crates/cli/src/tests/`                  | Tests, un módulo por área (estructurales + compile matrix `#[ignore]`) |
-| `crates/cli/src/generators/`             | Generadores por capa, bootstrap, crates, guardas de sobrescritura y deriva |
-| `crates/cli/src/generators/layout.rs`    | Dónde va cada pieza de un proyecto generado                 |
-| `crates/cli/src/templates/`              | Plantillas `.tera` que renderizan los generadores           |
-| `crates/cli/src/patchers/`               | `routes_rs.rs`                                              |
-| `crates/cli/src/puerto_toml.rs`          | read/write/add_entity de puerto.toml + `parse_field_arg`    |
-| `crates/cli/src/validation.rs`           | Predicados de nombres que comparten el parser y `puerto validar` |
-| `crates/cli/src/scaffold.rs`             | Fachada de reexports sobre `generators/`                    |
-| `crates/cli/template/`                   | La plantilla que usa `puerto nuevo`                         |
-| `docs/glosario.md`                       | Los nombres de lo generado                                  |
-
-### Proyectos generados
-
-| Pieza                    | Ruta                                                                  |
-| ------------------------ | --------------------------------------------------------------------- |
-| Modelo de dominio        | `contextos/<c>/dominio/src/modelo.rs`                                 |
-| Errores de dominio       | `contextos/<c>/dominio/src/errores.rs`                                |
-| Puerto del repositorio   | `contextos/<c>/dominio/src/repositorio.rs`                            |
-| Objetos valor            | `contextos/<c>/dominio/src/valores.rs` (compartidos: `nucleo/src/valores.rs`) |
-| Madre                    | `contextos/<c>/dominio/src/pruebas/madres.rs`                         |
-| Caso de uso (entero)     | `contextos/<c>/aplicacion/src/<accion>.rs`                            |
-| Repositorio (adaptador)  | `contextos/<c>/infraestructura/src/repositorio.rs`                    |
-| Fila (Postgres)          | `contextos/<c>/infraestructura/src/fila.rs`                           |
-| Rutas REST               | `contextos/<c>/rest/src/rutas.rs`                                     |
-| DTO                      | `contextos/<c>/rest/src/dto.rs`                                       |
-| Respuestas               | `contextos/<c>/rest/src/respuestas.rs`                                |
-| Errores → HTTP           | `contextos/<c>/rest/src/errores.rs`                                   |
-| Migraciones              | `migraciones/` (+ el crate `migrador`)                                |
-| Composición              | `presentacion/cableado/src/lib.rs` (generado)                         |
-| Bootstrap de la API      | `presentacion/api/src/generado/bootstrap.rs` (generado)               |
-| Hook de la API           | `presentacion/api/src/app.rs` (del usuario)                           |
 
 ---
 

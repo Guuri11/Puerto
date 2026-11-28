@@ -1,3 +1,13 @@
+---
+paths:
+  - "crates/cli/src/puerto_toml.rs"
+  - "crates/cli/src/validation.rs"
+  - "crates/cli/src/main.rs"
+  - "crates/cli/src/commands/**"
+  - "crates/cli/src/generators/**"
+  - "**/puerto.toml"
+---
+
 # puerto.toml — Esquema y derivación de identificadores
 
 ## Esquema

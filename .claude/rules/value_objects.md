@@ -1,3 +1,13 @@
+---
+paths:
+  - "crates/cli/src/puerto_toml.rs"
+  - "crates/cli/src/validation.rs"
+  - "crates/cli/src/commands/validate.rs"
+  - "crates/cli/src/generators/types.rs"
+  - "crates/cli/src/templates/domain/**"
+  - "crates/cli/src/tests/*value_objects*"
+---
+
 # Objetos valor — reglas de generación de Puerto
 
 ## Sintaxis
@@ -152,37 +162,10 @@ tipo = "bool"
 # sin objeto_valor → campo primitivo
 ```
 
-## El struct `Field` (`puerto_toml.rs`)
+## El análisis (`puerto_toml.rs`)
 
-El código de Puerto sigue en inglés; las claves en castellano son renombres de serde:
-
-```rust
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct Field {
-    #[serde(rename = "nombre")]
-    pub name: String,
-    #[serde(rename = "tipo")]
-    pub field_type: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not", rename = "unico")]
-    pub unique: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "objeto_valor")]
-    pub value_object: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "clase_objeto_valor")]
-    pub value_object_kind: Option<String>,   // "enum" para los objetos valor enum
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "variantes")]
-    pub enum_variants: Option<Vec<String>>,  // ["Activo", "Inactivo"]
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "referencia")]
-    pub references: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct ValueObjectDefinition {
-    #[serde(rename = "nombre")]
-    pub name: String,
-    #[serde(rename = "tipo")]
-    pub inner_type: String,
-}
-```
+El código de Puerto sigue en inglés; las claves en castellano son renombres de serde (`Field`,
+`ValueObjectDefinition`). Los predicados de los objetos valor están en `generators/types.rs`.
 
 ### Ejemplos de análisis
 
@@ -216,25 +199,6 @@ Reglas de validación:
   PascalCase
 - `unico = true` no vale en campos con objeto valor `Option<T>` o `Vec<T>`
 - Un campo con `referencia` no lleva `objeto_valor`
-
-## Extensiones del registro de tipos (`generators/types.rs`)
-
-```rust
-is_value_object(field)                          // true si field.value_object es Some (de cualquier clase)
-is_option_vo(field)                             // true si field_type empieza por "Option<"
-is_vec_vo(field)                                // true si field_type empieza por "Vec<"
-is_enum_vo(field)                               // true si value_object_kind == "enum"
-is_shared_vo(field, shared_vos)                 // true si el nombre coincide con un [[objeto_valor]]
-vo_inner_type(field)                            // el primitivo interno: "String" de Option<String>, Vec<String>
-field_rust_type(field)                          // el tipo Rust en los structs: el VO, Option<VO>, Vec<VO> o el primitivo
-field_vo_conversion(field, source, pascal, shared_vos) // primitivo → valor de dominio (`Nombre::new(params.nombre)?`)
-field_value_accessor(field, owner)              // valor de dominio → primitivo (`entidad.nombre.valor().to_string()`)
-props_literal(field) / seed_literal(field)      // un valor de test válido / un valor para la siembra de Postgres, con la forma del VO
-field_ctx(field, pascal, shared_vos)            // FieldCtx: todo lo que una plantilla sabe de un campo (ADR-0011)
-vo_import_path(field, snake, shared_vos)        // ruta del import: local o compartida
-literal_import(field)                           // el import que necesita un literal (chrono::Utc, uuid::Uuid…)
-literal_names_vo(field)                         // si un literal nombra el VO (false para los VO Option/Vec)
-```
 
 ## Arquitectura: los objetos valor en cada capa
 
@@ -566,35 +530,3 @@ Se generan en `nucleo/src/valores.rs`. Cada uno tiene su propio tipo de error en
 | `nucleo/src/errores.rs` | **NUEVO** — sus tipos de error |
 | `nucleo/src/lib.rs` | **CAMBIA** — `pub mod errores; pub mod valores;` |
 | `contextos/<c>/*/Cargo.toml` | **CAMBIA** — `nucleo = { workspace = true }` donde se nombran |
-
-## Alcance V1 — COMPLETO
-
-- ✅ VO String con recorte y validación de vacío, variante de error `<Vo>Invalido`
-- ✅ VO numéricos/bool/Uuid/DateTime que pasan sin validar
-- ✅ Recorrido por todas las capas (dominio → aplicación → infraestructura → REST)
-- ✅ Integración con la madre
-- ✅ `puerto validar` comprueba las restricciones de los campos con VO
-- ✅ Análisis en la CLI: `nombre:Nombre:String`, `sku:Sku:String!`
-
-## Alcance V2 — COMPLETO
-
-- ✅ `Option<VO>` (campos VO nullables): `segundo_nombre:SegundoNombre:opt:String`
-- ✅ `Vec<VO>` (campos VO array): `etiquetas:Etiqueta:vec:String`
-- ✅ VO enum: `estado:Estado:enum:Activo/Inactivo/Suspendido`
-- ✅ VO compartidos (`[[objeto_valor]]` en `puerto.toml`, en el crate `nucleo`)
-
-## Alcance V3 — EN CURSO
-
-- ✅ **Deducción del tipo de un VO compartido**: si el VO de un campo coincide con un
-  `[[objeto_valor]]` declarado, el tipo interno se deduce — `email:Email` en vez de
-  `email:Email:String`
-- ✅ **Objetos valor compuestos** (Fase 31): `Direccion { calle, ciudad, cp }`, compartidos,
-  obligatorios, una columna por campo
-
-## Más adelante (V3+)
-
-- ✅ Snippets de los patrones de VO (`puerto generar snippets`): `vo-string`, `vo-numeric`,
-  `vo-enum`, `vo-option-construct`, `vo-vec-construct`
-- Reglas de validación propias en la CLI (p. ej. un modificador `min`/`max` en
-  `nombre:Nombre:String`) — el disparador para compartir el dominio con el frontend vía WASM
-  (`PLAN.md` § Fase 10)

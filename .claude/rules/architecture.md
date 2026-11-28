@@ -1,3 +1,11 @@
+---
+paths:
+  - "crates/cli/src/templates/**"
+  - "crates/cli/src/generators/**"
+  - "crates/cli/src/patchers/**"
+  - "crates/cli/template/**"
+---
+
 # Guía de arquitectura
 
 Lo que Puerto genera: un crate por contexto y capa (ADR-0023), todo en castellano (ADR-0024). Los
