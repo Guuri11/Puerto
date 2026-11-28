@@ -16,16 +16,7 @@ use crate::generators::types::{
     columns, example_of, is_composite_vo, is_enum_vo, is_reference, is_vec_reference,
 };
 use crate::puerto_toml::{Field, ValueObjectDefinition};
-
-/// Never copied: build output, dependencies, history, the devenv/direnv state.
-const NOT_COPIED: &[&str] = &[
-    "target",
-    "node_modules",
-    ".git",
-    "dist",
-    ".devenv",
-    ".direnv",
-];
+use crate::tree::{NOT_COPIED, copy_project};
 
 /// Never merged: the migrations, which this command writes itself.
 const NOT_MERGED: &str = "migraciones";
@@ -179,39 +170,6 @@ fn rendered(
     crate::generators::format::format_project(copy.path())
         .map_err(|e| format!("no se puede comparar sin formatear: {e}"))?;
     Ok(copy)
-}
-
-/// Links are skipped: no entity file is one, and `.devenv` points into the nix store.
-fn copy_project(from: &Path, to: &Path) -> std::io::Result<()> {
-    for entry in fs::read_dir(from).map_err(copy_error(from))? {
-        let entry = entry.map_err(copy_error(from))?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let target = to.join(&name);
-        let file_type = entry.file_type().map_err(copy_error(&path))?;
-        if file_type.is_symlink() {
-            continue;
-        }
-        if file_type.is_dir() {
-            if NOT_COPIED.iter().any(|d| name == *d) {
-                continue;
-            }
-            fs::create_dir_all(&target).map_err(copy_error(&target))?;
-            copy_project(&path, &target)?;
-        } else {
-            fs::copy(&path, &target).map_err(copy_error(&path))?;
-        }
-    }
-    Ok(())
-}
-
-fn copy_error(path: &Path) -> impl FnOnce(std::io::Error) -> std::io::Error + '_ {
-    move |e| {
-        std::io::Error::new(
-            e.kind(),
-            format!("no se puede copiar {}: {e}", path.display()),
-        )
-    }
 }
 
 #[derive(Debug, Default)]

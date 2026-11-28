@@ -122,6 +122,7 @@ mod repository_errors;
 mod runtime_crates;
 mod scaffolding;
 mod server_fields;
+mod simulate;
 mod startup_errors;
 mod taskfile;
 mod transitions;

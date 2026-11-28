@@ -6,6 +6,7 @@ mod puerto_toml;
 mod runtime;
 mod scaffold;
 mod snippets;
+mod tree;
 mod tui;
 mod validation;
 
@@ -124,10 +125,15 @@ enum Commands {
   puerto generar campo Producto -- stock:i64
   puerto generar caso-de-uso Producto publicar_producto
   puerto generar transicion Pedido cancelar --rol admin
+  puerto generar --simular scaffold Pedido -- total:Total:dinero   # qué cambiaría, sin escribir
 
 La sintaxis de los campos: puerto generar scaffold --help"
     )]
     Generate {
+        /// Ejecuta el comando sobre una copia del proyecto y dice qué cambiaría (+ nuevo, ~
+        /// cambiado, - borrado), sin escribir nada
+        #[arg(long = "simular", global = true)]
+        simulate: bool,
         #[command(subcommand)]
         action: GenerateAction,
     },
@@ -739,295 +745,19 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 }
             })
         }
-        Commands::Generate {
-            action:
-                GenerateAction::Scaffold {
-                    name,
-                    force,
-                    public,
-                    role,
-                    unique,
-                    order,
-                    private,
-                    defaults,
-                    generated,
-                    owner,
-                    role_only,
-                    examples,
-                    texts,
-                    fields,
-                },
-        } => {
+        Commands::Generate { simulate, action } => {
             let cwd = std::env::current_dir()?;
-            let policy = if force {
-                crate::generators::conflict::OverwritePolicy::Force
-            } else {
-                crate::generators::conflict::OverwritePolicy::Ask
-            };
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| parse_cli_fields(&cwd, &fields))
-                .and_then(|parsed| {
-                    let access = scaffold::ScaffoldAccess::from_args(&public, &role)?
-                        .with_role_only(&role_only);
-                    let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
-                        .with_server_set(&defaults, &generated)
-                        .with_owner(owner)
-                        .with_examples(&examples)
-                        .with_texts(&texts);
-                    scaffold::run_scaffold_with_options(
-                        &name, &cwd, &parsed, policy, &access, &shape,
-                    )
-                })
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action:
-                GenerateAction::UseCase {
-                    entity,
-                    action,
-                    internal,
-                },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &entity, "scaffold"))
-                .and_then(|_| scaffold::run_use_case_with(&entity, &action, internal, &cwd))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Event { entity, name },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &entity, "scaffold"))
-                .and_then(|_| scaffold::run_generate_event(&entity, &name, &cwd))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action:
-                GenerateAction::Transition {
-                    entity,
-                    verb,
-                    event,
-                    roles,
-                    internal,
-                    role_only,
-                },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &entity, "scaffold"))
-                .and_then(|_| {
-                    scaffold::run_generate_transition(
-                        &entity,
-                        &verb,
-                        event.as_deref(),
-                        &roles,
-                        internal,
-                        role_only,
-                        &cwd,
-                    )
-                })
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Consumer { name, on, uses },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| scaffold::run_generate_consumer_with(&name, &on, &uses, &cwd))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action:
-                GenerateAction::Mail {
-                    name,
-                    on,
-                    to,
-                    fields,
-                },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| {
-                    scaffold::run_generate_mail_on(&name, &fields, &on, to.as_deref(), &cwd)
-                })
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Bootstrap { allow_missing },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| scaffold::run_bootstrap_command(&cwd, allow_missing))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Migration { name },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| scaffold::run_generate_migration(&name, &cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Snippets { ide },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| snippets::run(&cwd, ide.as_deref()))
-        }
-        Commands::Generate {
-            action:
-                GenerateAction::Domain {
-                    name,
-                    unique,
-                    order,
-                    private,
-                    defaults,
-                    generated,
-                    owner,
-                    fields,
-                },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| parse_cli_fields(&cwd, &fields))
-                .and_then(|parsed| {
-                    let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
-                        .with_server_set(&defaults, &generated)
-                        .with_owner(owner);
-                    scaffold::run_generate_domain_with(&name, &cwd, &parsed, &shape)
-                })
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Field { name, fields },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &name, "scaffold"))
-                .and_then(|_| parse_cli_fields(&cwd, &fields))
-                .and_then(|parsed| {
-                    crate::generators::add_field::run_add_fields(&name, &cwd, &parsed)
-                })
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Application { name, force },
-        } => {
-            let cwd = std::env::current_dir()?;
-            let policy = if force {
-                crate::generators::conflict::OverwritePolicy::Force
-            } else {
-                crate::generators::conflict::OverwritePolicy::Ask
-            };
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &name, "dominio"))
-                .and_then(|_| scaffold::run_generate_application(&name, &cwd, policy))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Repository { name, force },
-        } => {
-            let cwd = std::env::current_dir()?;
-            let policy = if force {
-                crate::generators::conflict::OverwritePolicy::Force
-            } else {
-                crate::generators::conflict::OverwritePolicy::Ask
-            };
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &name, "dominio"))
-                .and_then(|_| scaffold::run_generate_repository(&name, &cwd, policy))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Presentation { name, force },
-        } => {
-            let cwd = std::env::current_dir()?;
-            let policy = if force {
-                crate::generators::conflict::OverwritePolicy::Force
-            } else {
-                crate::generators::conflict::OverwritePolicy::Ask
-            };
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &name, "dominio"))
-                .and_then(|_| scaffold::run_generate_presentation(&name, &cwd, policy))
-                .map(|()| format_after_generation(&cwd))
-        }
-        Commands::Generate {
-            action: GenerateAction::Web { name, force },
-        } => {
-            let cwd = std::env::current_dir()?;
-            let policy = if force {
-                crate::generators::conflict::OverwritePolicy::Force
-            } else {
-                crate::generators::conflict::OverwritePolicy::Ask
-            };
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| commands::list::require_entity(&cwd, &name, "scaffold"))
-                .and_then(|_| scaffold::run_generate_web(&name, &cwd, policy))
-        }
-        Commands::Generate {
-            action: GenerateAction::WebBlock { id: None, .. },
-        } => {
-            println!("Bloques de web/ (puerto generar web-bloque <hueco>/<variante>):\n");
-            print!("{}", crate::generators::blocks::catalog_text());
-            println!("\nCómo se ve cada uno: https://puerto-rs.vercel.app/bloques");
+            if !simulate {
+                return run_generate(action, &cwd);
+            }
+            commands::list::require_puerto_project(&cwd)?;
+            let args = commands::simulate::without_simulate(std::env::args().skip(1).collect());
+            let changes = commands::simulate::simulate(&cwd, |copy| {
+                commands::simulate::run_cli_in(copy, &args)
+            })?;
+            println!("Simulación: no se ha escrito nada. El comando cambiaría:\n");
+            print!("{}", commands::simulate::report(&changes));
             Ok(())
-        }
-        Commands::Generate {
-            action:
-                GenerateAction::WebBlock {
-                    id: Some(id),
-                    entity,
-                    force,
-                },
-        } => {
-            let cwd = std::env::current_dir()?;
-            let policy = if force {
-                crate::generators::conflict::OverwritePolicy::Force
-            } else {
-                crate::generators::conflict::OverwritePolicy::Ask
-            };
-            commands::list::require_puerto_project(&cwd)
-                .and_then(|_| match &entity {
-                    Some(entity) => commands::list::require_entity(&cwd, entity, "scaffold"),
-                    None => Ok(()),
-                })
-                .and_then(|_| {
-                    crate::generators::blocks::run_install_for(&id, entity.as_deref(), &cwd, policy)
-                })
-                .map(|installed| {
-                    for path in &installed.files {
-                        if installed.written.contains(path) {
-                            println!("✓ {}", path.display());
-                        } else {
-                            println!("= {}  (ya lo tenía)", path.display());
-                        }
-                    }
-                    for line in &installed.missing {
-                        eprintln!("⚠ {line}");
-                    }
-                })
-        }
-        Commands::Generate {
-            action:
-                GenerateAction::ValueObject {
-                    name,
-                    inner_type,
-                    example,
-                    fields,
-                },
-        } => {
-            let cwd = std::env::current_dir()?;
-            commands::list::require_puerto_project(&cwd).and_then(|_| match inner_type {
-                Some(inner_type) => {
-                    scaffold::run_value_object(&name, &inner_type, example.as_deref(), &cwd)
-                }
-                None => {
-                    scaffold::run_composite_value_object(&name, &fields, example.as_deref(), &cwd)
-                }
-            })
         }
         Commands::List => {
             let cwd = std::env::current_dir()?;
@@ -1045,6 +775,217 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
             clap_complete::generate(shell, &mut Cli::command(), "puerto", &mut std::io::stdout());
             Ok(())
         }
+    }
+}
+
+/// `puerto generar <action>` in the project at `cwd`.
+fn run_generate(
+    action: GenerateAction,
+    cwd: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match action {
+        GenerateAction::Scaffold {
+            name,
+            force,
+            public,
+            role,
+            unique,
+            order,
+            private,
+            defaults,
+            generated,
+            owner,
+            role_only,
+            examples,
+            texts,
+            fields,
+        } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| parse_cli_fields(cwd, &fields))
+                .and_then(|parsed| {
+                    let access = scaffold::ScaffoldAccess::from_args(&public, &role)?
+                        .with_role_only(&role_only);
+                    let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
+                        .with_server_set(&defaults, &generated)
+                        .with_owner(owner)
+                        .with_examples(&examples)
+                        .with_texts(&texts);
+                    scaffold::run_scaffold_with_options(
+                        &name, cwd, &parsed, policy, &access, &shape,
+                    )
+                })
+                .map(|()| format_after_generation(cwd))
+        }
+        GenerateAction::UseCase {
+            entity,
+            action,
+            internal,
+        } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| commands::list::require_entity(cwd, &entity, "scaffold"))
+            .and_then(|_| scaffold::run_use_case_with(&entity, &action, internal, cwd))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Event { entity, name } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| commands::list::require_entity(cwd, &entity, "scaffold"))
+            .and_then(|_| scaffold::run_generate_event(&entity, &name, cwd))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Transition {
+            entity,
+            verb,
+            event,
+            roles,
+            internal,
+            role_only,
+        } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| commands::list::require_entity(cwd, &entity, "scaffold"))
+            .and_then(|_| {
+                scaffold::run_generate_transition(
+                    &entity,
+                    &verb,
+                    event.as_deref(),
+                    &roles,
+                    internal,
+                    role_only,
+                    cwd,
+                )
+            })
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Consumer { name, on, uses } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| scaffold::run_generate_consumer_with(&name, &on, &uses, cwd))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Mail {
+            name,
+            on,
+            to,
+            fields,
+        } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| scaffold::run_generate_mail_on(&name, &fields, &on, to.as_deref(), cwd))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Bootstrap { allow_missing } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| scaffold::run_bootstrap_command(cwd, allow_missing))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Migration { name } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| scaffold::run_generate_migration(&name, cwd)),
+        GenerateAction::Snippets { ide } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| snippets::run(cwd, ide.as_deref())),
+        GenerateAction::Domain {
+            name,
+            unique,
+            order,
+            private,
+            defaults,
+            generated,
+            owner,
+            fields,
+        } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| parse_cli_fields(cwd, &fields))
+            .and_then(|parsed| {
+                let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
+                    .with_server_set(&defaults, &generated)
+                    .with_owner(owner);
+                scaffold::run_generate_domain_with(&name, cwd, &parsed, &shape)
+            })
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Field { name, fields } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| commands::list::require_entity(cwd, &name, "scaffold"))
+            .and_then(|_| parse_cli_fields(cwd, &fields))
+            .and_then(|parsed| crate::generators::add_field::run_add_fields(&name, cwd, &parsed))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Application { name, force } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| commands::list::require_entity(cwd, &name, "dominio"))
+                .and_then(|_| scaffold::run_generate_application(&name, cwd, policy))
+                .map(|()| format_after_generation(cwd))
+        }
+        GenerateAction::Repository { name, force } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| commands::list::require_entity(cwd, &name, "dominio"))
+                .and_then(|_| scaffold::run_generate_repository(&name, cwd, policy))
+                .map(|()| format_after_generation(cwd))
+        }
+        GenerateAction::Presentation { name, force } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| commands::list::require_entity(cwd, &name, "dominio"))
+                .and_then(|_| scaffold::run_generate_presentation(&name, cwd, policy))
+                .map(|()| format_after_generation(cwd))
+        }
+        GenerateAction::Web { name, force } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| commands::list::require_entity(cwd, &name, "scaffold"))
+                .and_then(|_| scaffold::run_generate_web(&name, cwd, policy))
+        }
+        GenerateAction::WebBlock { id: None, .. } => {
+            println!("Bloques de web/ (puerto generar web-bloque <hueco>/<variante>):\n");
+            print!("{}", crate::generators::blocks::catalog_text());
+            println!("\nCómo se ve cada uno: https://puerto-rs.vercel.app/bloques");
+            Ok(())
+        }
+        GenerateAction::WebBlock {
+            id: Some(id),
+            entity,
+            force,
+        } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| match &entity {
+                    Some(entity) => commands::list::require_entity(cwd, entity, "scaffold"),
+                    None => Ok(()),
+                })
+                .and_then(|_| {
+                    crate::generators::blocks::run_install_for(&id, entity.as_deref(), cwd, policy)
+                })
+                .map(|installed| {
+                    for path in &installed.files {
+                        if installed.written.contains(path) {
+                            println!("✓ {}", path.display());
+                        } else {
+                            println!("= {}  (ya lo tenía)", path.display());
+                        }
+                    }
+                    for line in &installed.missing {
+                        eprintln!("⚠ {line}");
+                    }
+                })
+        }
+        GenerateAction::ValueObject {
+            name,
+            inner_type,
+            example,
+            fields,
+        } => commands::list::require_puerto_project(cwd).and_then(|_| match inner_type {
+            Some(inner_type) => {
+                scaffold::run_value_object(&name, &inner_type, example.as_deref(), cwd)
+            }
+            None => scaffold::run_composite_value_object(&name, &fields, example.as_deref(), cwd),
+        }),
     }
 }
 
