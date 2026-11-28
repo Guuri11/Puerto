@@ -1,4 +1,5 @@
 mod commands;
+mod diagnostics;
 mod generators;
 mod patchers;
 mod puerto_toml;
@@ -492,8 +493,17 @@ fn parse_cli_fields(
         .map(|s| puerto_toml::parse_field_arg(s))
         .collect::<Result<_, _>>()?;
 
-    if let Ok(config) = puerto_toml::read(cwd) {
+    let config = puerto_toml::read(cwd).ok();
+    if let Some(config) = &config {
         parsed = puerto_toml::apply_shared_vo_inference(parsed, &config.value_object);
+    }
+    let shared: Vec<&str> = config
+        .iter()
+        .flat_map(|c| &c.value_object)
+        .map(|vo| vo.name.as_str())
+        .collect();
+    for (arg, field) in raw.iter().zip(&parsed) {
+        puerto_toml::check_field_type(arg, field, &shared)?;
     }
     generators::types::validate_fields(&parsed)?;
     validation::validate_unique_field_names(&parsed)?;
@@ -626,7 +636,10 @@ fn main() {
         None => explore(),
     };
     if let Err(e) = result {
-        eprintln!("Error: {e}");
+        eprintln!(
+            "{}",
+            diagnostics::paint("error", &e.to_string(), diagnostics::use_color())
+        );
         std::process::exit(1);
     }
 }
@@ -772,6 +785,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let cwd = std::env::current_dir()?;
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &entity, "scaffold"))
                 .and_then(|_| scaffold::run_use_case_with(&entity, &action, internal, &cwd))
                 .map(|()| format_after_generation(&cwd))
         }
@@ -780,6 +794,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let cwd = std::env::current_dir()?;
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &entity, "scaffold"))
                 .and_then(|_| scaffold::run_generate_event(&entity, &name, &cwd))
                 .map(|()| format_after_generation(&cwd))
         }
@@ -796,6 +811,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let cwd = std::env::current_dir()?;
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &entity, "scaffold"))
                 .and_then(|_| {
                     scaffold::run_generate_transition(
                         &entity,
@@ -884,6 +900,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let cwd = std::env::current_dir()?;
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &name, "scaffold"))
                 .and_then(|_| parse_cli_fields(&cwd, &fields))
                 .and_then(|parsed| {
                     crate::generators::add_field::run_add_fields(&name, &cwd, &parsed)
@@ -900,6 +917,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 crate::generators::conflict::OverwritePolicy::Ask
             };
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &name, "dominio"))
                 .and_then(|_| scaffold::run_generate_application(&name, &cwd, policy))
                 .map(|()| format_after_generation(&cwd))
         }
@@ -913,6 +931,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 crate::generators::conflict::OverwritePolicy::Ask
             };
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &name, "dominio"))
                 .and_then(|_| scaffold::run_generate_repository(&name, &cwd, policy))
                 .map(|()| format_after_generation(&cwd))
         }
@@ -926,6 +945,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 crate::generators::conflict::OverwritePolicy::Ask
             };
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &name, "dominio"))
                 .and_then(|_| scaffold::run_generate_presentation(&name, &cwd, policy))
                 .map(|()| format_after_generation(&cwd))
         }
@@ -939,6 +959,7 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 crate::generators::conflict::OverwritePolicy::Ask
             };
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| commands::list::require_entity(&cwd, &name, "scaffold"))
                 .and_then(|_| scaffold::run_generate_web(&name, &cwd, policy))
         }
         Commands::Generate {
@@ -964,6 +985,10 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 crate::generators::conflict::OverwritePolicy::Ask
             };
             commands::list::require_puerto_project(&cwd)
+                .and_then(|_| match &entity {
+                    Some(entity) => commands::list::require_entity(&cwd, entity, "scaffold"),
+                    None => Ok(()),
+                })
                 .and_then(|_| {
                     crate::generators::blocks::run_install_for(&id, entity.as_deref(), &cwd, policy)
                 })

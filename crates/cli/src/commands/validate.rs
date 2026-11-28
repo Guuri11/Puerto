@@ -488,25 +488,19 @@ pub fn run_validate(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
 
-    if !errors.is_empty() {
-        eprintln!("La validación falló:");
-        for e in &errors {
-            eprintln!("  ✗ {e}");
-        }
-        if !warnings.is_empty() {
-            for w in &warnings {
-                eprintln!("  ⚠ {w}");
-            }
-        }
-        let msg = errors.join("\n  ");
-        return Err(format!("{}\n  {} error(es) encontrado(s)", msg, errors.len()).into());
+    let color = crate::diagnostics::use_color();
+    for w in &warnings {
+        eprintln!("{}\n", crate::diagnostics::paint("aviso", w, color));
     }
-
-    if !warnings.is_empty() {
-        eprintln!("Avisos:");
-        for w in &warnings {
-            eprintln!("  ⚠ {w}");
-        }
+    if !errors.is_empty() {
+        // One block per error, as rustc says them; `main` prints the first `error: `.
+        let n = errors.len();
+        return Err(format!(
+            "{}\n\nerror: la validación falló: {n} error{}",
+            errors.join("\n\nerror: "),
+            if n == 1 { "" } else { "es" }
+        )
+        .into());
     }
 
     println!(

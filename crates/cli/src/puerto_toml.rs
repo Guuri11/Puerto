@@ -3,7 +3,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::validation::is_pascal_case;
+use crate::diagnostics::Diagnostic;
+use crate::validation::{is_pascal_case, pascal_help};
 
 // ── Config types ──────────────────────────────────────────────────────────────
 
@@ -312,20 +313,121 @@ pub fn parse_field_arg(s: &str) -> Result<Field, String> {
 
     let parts: Vec<&str> = raw.split(':').collect();
 
-    if parts.len() == 1 || parts[0].is_empty() {
-        return Err(format!(
-            "argumento de campo inválido '{}'. El formato es nombre:Tipo (p. ej. titulo:String)",
-            s
-        ));
+    if parts[0].is_empty() {
+        return Err(Diagnostic::new("falta el nombre del campo")
+            .at(s, 0..0)
+            .help("un campo es nombre:tipo, p. ej. `titulo:String`")
+            .into());
+    }
+    if parts.len() == 1 || (parts.len() == 2 && parts[1].is_empty()) {
+        return Err(missing_type(s, parts[0]));
     }
 
     let name = parts[0].to_string();
-    crate::validation::validate_field_name(&name)?;
+    crate::validation::validate_field_name(&name).map_err(|e| {
+        let snake = crate::generators::naming::pascal_to_snake(&name.replace('-', "_"));
+        Diagnostic::new(e)
+            .at(s, 0..name.len())
+            .maybe_help(
+                (snake != name && crate::validation::is_valid_field_name(&snake))
+                    .then(|| format!("en snake_case: `{snake}`")),
+            )
+            .to_string()
+    })?;
 
     let field = parse_field_shape(s, name, &parts, unique)?;
     // Fail at the command that caused it, not at `cargo build` inside the generated project.
-    crate::validation::validate_field(&field)?;
+    crate::validation::validate_field(&field)
+        .map_err(|e| Diagnostic::new(e).at(s, 0..raw.len()).to_string())?;
     Ok(field)
+}
+
+/// Where `parts[at]` starts in the argument they were split from.
+fn offset(parts: &[&str], at: usize) -> usize {
+    parts[..at].iter().map(|p| p.len() + 1).sum()
+}
+
+fn part(parts: &[&str], at: usize) -> std::ops::Range<usize> {
+    let start = offset(parts, at);
+    start..start + parts[at].len()
+}
+
+fn missing_type(arg: &str, name: &str) -> String {
+    let end = arg.trim_end_matches('!').len();
+    Diagnostic::new(format!("falta el tipo del campo `{name}`"))
+        .at(arg, end..end)
+        .help(format!("un campo es nombre:tipo, p. ej. `{name}:String`"))
+        .note(crate::generators::types::CLI_TYPES_NOTE)
+        .into()
+}
+
+/// A CLI field whose type is not in the registry, told in the syntax that was typed (37.3):
+/// `precio:opt:i46` is `i46`, never `Option<i46>`. `shared` are the declared value objects, which a
+/// misspelt `email:Emial` may have meant.
+pub fn check_field_type(arg: &str, field: &Field, shared: &[&str]) -> Result<(), String> {
+    use crate::generators::types::{self, CLI_TYPES_NOTE};
+    let Err(error) = types::validate_fields(std::slice::from_ref(field)) else {
+        return Ok(());
+    };
+    let raw = arg.strip_suffix('!').unwrap_or(arg);
+    if field.references.is_some() || types::resolve_type(&field.field_type).is_ok() {
+        return Err(Diagnostic::new(error).at(arg, 0..raw.len()).into());
+    }
+    let parts: Vec<&str> = raw.split(':').collect();
+    let last = parts.len() - 1;
+    let token = parts[last];
+    let modifier = (last >= 2)
+        .then(|| parts[last - 1])
+        .filter(|m| ["opt", "vec"].contains(m));
+    let prefix = modifier.map(|m| format!("{m}:")).unwrap_or_default();
+    let spelled: Vec<String> = types::TYPE_REGISTRY
+        .iter()
+        .map(|m| types::cli_spelling(m.rust_type))
+        .collect();
+    let bases = |prefix: &str| -> Vec<&str> {
+        spelled
+            .iter()
+            .filter_map(|s| s.strip_prefix(prefix))
+            .filter(|s| !s.contains(':'))
+            .collect()
+    };
+    let takes = bases(&prefix);
+    let name = &field.name;
+
+    if modifier.is_some() && bases("").contains(&token) {
+        let (rest, tail) = takes.split_at(takes.len() - 1);
+        let list = if rest.is_empty() {
+            tail[0].to_string()
+        } else {
+            format!("{} o {}", rest.join(", "), tail[0])
+        };
+        return Err(Diagnostic::new(format!(
+            "tipo no admitido `{prefix}{token}` en el campo `{name}`"
+        ))
+        .at(arg, offset(&parts, last - 1)..raw.len())
+        .note(format!("con {prefix}, {list}"))
+        .into());
+    }
+
+    let candidates = takes
+        .iter()
+        .copied()
+        .chain(shared.iter().copied().filter(|_| modifier.is_none()));
+    let help = crate::diagnostics::did_you_mean(token, candidates).or_else(|| {
+        is_pascal_case(token).then(|| {
+            format!(
+                "si `{token}` es un objeto valor compartido, se declara antes: `puerto generar \
+                 objeto-valor {token} <tipo>`"
+            )
+        })
+    });
+    Err(
+        Diagnostic::new(format!("tipo desconocido `{token}` en el campo `{name}`"))
+            .at(arg, part(&parts, last))
+            .maybe_help(help)
+            .note(CLI_TYPES_NOTE)
+            .into(),
+    )
 }
 
 fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Result<Field, String> {
@@ -342,10 +444,7 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
             // name:PrimitiveType
             let ft = expand_type(parts[1]);
             if ft.is_empty() {
-                return Err(format!(
-                    "argumento de campo inválido '{}'. Falta el tipo",
-                    s
-                ));
+                return Err(missing_type(s, &name));
             }
             Ok(Field {
                 name,
@@ -383,10 +482,16 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
                         ..Default::default()
                     })
                 }
-                _ => Err(format!(
-                    "argumento de campo inválido '{}'. '{}' no es una palabra conocida (opt, vec) ni el nombre de un objeto valor en PascalCase",
-                    s, second
-                )),
+                _ => Err(Diagnostic::new(format!(
+                    "`{second}` no es una palabra conocida (opt, vec, ref) ni un objeto valor en \
+                     PascalCase"
+                ))
+                .at(s, part(parts, 1))
+                .maybe_help(
+                    crate::diagnostics::did_you_mean(second, ["opt", "vec", "ref"])
+                        .or_else(|| pascal_help(second).map(|h| format!("un objeto valor va {h}"))),
+                )
+                .into()),
             }
         }
         4 => {
@@ -395,10 +500,13 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
             let rest = parts[3];
 
             if !is_pascal_case(vo_name) {
-                return Err(format!(
-                    "nombre de objeto valor inválido '{}'. Va en PascalCase (una mayúscula seguida de letras y dígitos)",
-                    vo_name
-                ));
+                return Err(Diagnostic::new(format!(
+                    "nombre de objeto valor inválido `{vo_name}`: va en PascalCase (una mayúscula \
+                     seguida de letras y dígitos)"
+                ))
+                .at(s, part(parts, 1))
+                .maybe_help(pascal_help(vo_name))
+                .into());
             }
 
             match modifier {
@@ -418,20 +526,31 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
                 }),
                 "enum" => {
                     if rest.is_empty() {
-                        return Err(format!(
-                            "argumento de campo inválido '{}'. Faltan las variantes del enum",
-                            s
-                        ));
+                        let end = s.trim_end_matches('!').len();
+                        return Err(Diagnostic::new(format!(
+                            "faltan las variantes del enum `{vo_name}`"
+                        ))
+                        .at(s, end..end)
+                        .help(format!(
+                            "separadas por /: `{}:{vo_name}:enum:Activo/Inactivo`",
+                            parts[0]
+                        ))
+                        .into());
                     }
                     let variants: Vec<String> =
                         rest.split('/').map(|v| v.trim().to_string()).collect();
-                    for variant in &variants {
+                    let mut at = offset(parts, 3);
+                    for (variant, typed) in variants.iter().zip(rest.split('/')) {
                         if !is_pascal_case(variant) {
-                            return Err(format!(
-                                "variante de enum inválida '{}'. Va en PascalCase (una mayúscula seguida de letras y dígitos)",
-                                variant
-                            ));
+                            return Err(Diagnostic::new(format!(
+                                "variante de enum inválida `{variant}`: va en PascalCase (una \
+                                 mayúscula seguida de letras y dígitos)"
+                            ))
+                            .at(s, at..at + typed.len())
+                            .maybe_help(pascal_help(variant))
+                            .into());
                         }
+                        at += typed.len() + 1;
                     }
                     Ok(Field {
                         name,
@@ -443,16 +562,23 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
                         ..Default::default()
                     })
                 }
-                _ => Err(format!(
-                    "argumento de campo inválido '{}'. El modificador '{}' no existe (valen: opt, vec, enum)",
-                    s, modifier
-                )),
+                _ => Err(Diagnostic::new(format!(
+                    "el modificador `{modifier}` no existe (valen: opt, vec, enum)"
+                ))
+                .at(s, part(parts, 2))
+                .maybe_help(crate::diagnostics::did_you_mean(
+                    modifier,
+                    ["opt", "vec", "enum"],
+                ))
+                .into()),
             }
         }
-        _ => Err(format!(
-            "argumento de campo inválido '{}'. Demasiadas partes separadas por dos puntos (van de 2 a 4)",
-            s
-        )),
+        _ => Err(
+            Diagnostic::new("demasiadas partes separadas por dos puntos (van de 2 a 4)")
+                .at(s, offset(parts, 4)..s.trim_end_matches('!').len())
+                .note("la más larga: nombre:Objeto:opt:Tipo (p. ej. apodo:Apodo:opt:String)")
+                .into(),
+        ),
     }
 }
 

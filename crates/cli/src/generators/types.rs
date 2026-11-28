@@ -15,7 +15,7 @@ pub struct TypeMapping {
     pub needs_import: Option<&'static str>,
 }
 
-const TYPE_REGISTRY: &[TypeMapping] = &[
+pub const TYPE_REGISTRY: &[TypeMapping] = &[
     TypeMapping {
         rust_type: "String",
         sql_type: "TEXT",
@@ -174,12 +174,38 @@ pub fn resolve_type(field_type: &str) -> Result<&'static TypeMapping, String> {
         .find(|m| m.rust_type == field_type)
         .ok_or_else(|| {
             let valid: Vec<&str> = TYPE_REGISTRY.iter().map(|m| m.rust_type).collect();
-            format!(
+            crate::diagnostics::Diagnostic::new(format!(
                 "tipo de campo no admitido '{}'. Los admitidos: {}",
                 field_type,
                 valid.join(", ")
-            )
+            ))
+            .maybe_help(crate::diagnostics::did_you_mean(field_type, valid))
+            .into()
         })
+}
+
+/// What `-- <campos>` takes, in the CLI's own syntax (37.3): the registry says `Option<String>`, the
+/// user types `opt:String`.
+pub const CLI_TYPES_NOTE: &str =
+    "los tipos: String, i64, bool, f64, Uuid, DateTime, map, y con opt: o vec:
+delante (nota:opt:String); un objeto valor: Nombre:String, Estado:enum:A/B,
+Precio:dinero; una referencia: ref:Cliente. Todos, en puerto generar scaffold --help";
+
+/// A registry type as the CLI spells it: `Option<DateTime<Utc>>` is `opt:DateTime`.
+pub fn cli_spelling(rust_type: &str) -> String {
+    for (wrapper, word) in [("Option<", "opt"), ("Vec<", "vec")] {
+        if let Some(inner) = rust_type
+            .strip_prefix(wrapper)
+            .and_then(|t| t.strip_suffix('>'))
+        {
+            return format!("{word}:{}", cli_spelling(inner));
+        }
+    }
+    match rust_type {
+        "DateTime<Utc>" => "DateTime".into(),
+        "HashMap<String, String>" => "map".into(),
+        other => other.into(),
+    }
 }
 
 pub fn validate_fields(fields: &[Field]) -> Result<(), String> {

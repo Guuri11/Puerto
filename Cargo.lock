@@ -3482,6 +3482,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "strsim",
  "tempfile",
  "tera",
  "tokio",

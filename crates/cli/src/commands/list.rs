@@ -10,6 +10,37 @@ pub fn require_puerto_project(cwd: &Path) -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// 37.3: the entity a command works on, which has to be in `puerto.toml` — if not, the similar one
+/// or `puerto generar <create> <name>`, the command that starts one.
+pub fn require_entity(
+    cwd: &Path,
+    name: &str,
+    create: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::diagnostics::{Diagnostic, did_you_mean};
+    let config = crate::puerto_toml::read(cwd)?;
+    let names: Vec<&str> = config.entity.iter().map(|e| e.name.as_str()).collect();
+    // The generators PascalCase what they are given: `producto` is `Producto`.
+    if names.contains(&crate::generators::naming::to_pascal_case(name).as_str()) {
+        return Ok(());
+    }
+    let help = did_you_mean(name, names.iter().copied()).unwrap_or_else(|| {
+        format!("una entidad nueva se empieza con `puerto generar {create} {name}`")
+    });
+    let note = if names.is_empty() {
+        "puerto.toml no declara ninguna entidad".to_string()
+    } else {
+        format!("las entidades: {}", names.join(", "))
+    };
+    Err(
+        Diagnostic::new(format!("la entidad `{name}` no está en puerto.toml"))
+            .help(help)
+            .note(note)
+            .to_string()
+            .into(),
+    )
+}
+
 pub fn run_list(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
     require_puerto_project(cwd)?;
     let config = crate::puerto_toml::read(cwd)?;

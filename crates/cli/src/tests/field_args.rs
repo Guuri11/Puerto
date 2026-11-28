@@ -144,7 +144,10 @@ fn parse_field_arg_rejects_unknown_keyword() {
 #[test]
 fn parse_field_arg_rejects_empty_enum_variants() {
     let err = puerto_toml::parse_field_arg("status:Status:enum:").unwrap_err();
-    assert!(err.contains("Faltan las variantes del enum") || err.contains("PascalCase"));
+    assert!(
+        err.starts_with("faltan las variantes del enum `Status`"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -172,14 +175,17 @@ fn parse_field_arg_uuid_unique() {
 #[test]
 fn parse_field_arg_rejects_no_colon() {
     let err = puerto_toml::parse_field_arg("titleString").unwrap_err();
-    assert!(err.contains("argumento de campo inválido"));
-    assert!(err.contains("El formato es nombre:Tipo"));
+    assert!(
+        err.starts_with("falta el tipo del campo `titleString`"),
+        "{err}"
+    );
+    assert!(err.contains("un campo es nombre:tipo"), "{err}");
 }
 
 #[test]
 fn parse_field_arg_rejects_empty_type() {
     let err = puerto_toml::parse_field_arg("title:").unwrap_err();
-    assert!(err.contains("Falta el tipo"));
+    assert!(err.starts_with("falta el tipo del campo `title`"), "{err}");
 }
 
 #[test]

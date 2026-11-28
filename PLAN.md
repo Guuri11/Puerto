@@ -4969,8 +4969,9 @@ error: tipo desconocido `i46` en el campo `precio`
 - `puerto validar`: un tipo desconocido de `puerto.toml` sugiere el parecido del registro
   (`Option<i46>` → `Option<i64>`); y la lista de errores sale una vez (hoy sale dos: la imprime y la
   devuelve).
-- El parecido, con la medida que usa clap para sus sugerencias (Jaro > 0,7, `strsim`, que clap ya
-  compila).
+- El parecido, con Damerau-Levenshtein normalizado ≥ 0,6 (`strsim`, que clap ya compila). No el
+  Jaro de las sugerencias de clap: en una palabra de tres letras no mira a los vecinos, e `i46` es
+  `i64` con dos cambiadas de sitio.
 
 Escenarios: los cinco de arriba, cada uno con su `ayuda:`; sin parecido, sin `ayuda:` y con la
 `nota:`; `validar` sobre un tipo `Option<i46>` sugiere `Option<i64>`; sin terminal, sin códigos de

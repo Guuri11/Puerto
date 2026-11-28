@@ -229,10 +229,13 @@ pub fn validate_unique_field_names(fields: &[Field]) -> Result<(), String> {
 /// A use case action becomes a file and module name, and is PascalCased into type names.
 pub fn validate_use_case_name(action: &str) -> Result<(), String> {
     if !is_valid_field_name(action) {
-        return Err(format!(
+        let snake = crate::generators::naming::pascal_to_snake(&action.replace('-', "_"));
+        return Err(crate::diagnostics::Diagnostic::new(format!(
             "nombre de caso de uso inválido '{action}'. Va en snake_case (minúsculas, dígitos y \
              guiones bajos, y empieza por una minúscula), p. ej. 'archivar_producto'"
-        ));
+        ))
+        .maybe_help(is_valid_field_name(&snake).then(|| format!("en snake_case: `{snake}`")))
+        .into());
     }
     if RUST_KEYWORDS.contains(&action) {
         return Err(format!(
@@ -571,16 +574,24 @@ pub fn validate_own_example(
         .map_err(|e| format!("ejemplo: '{name}': {e}"))
 }
 
+/// `en PascalCase: …` (37.3), if PascalCasing `word` gives a valid name.
+pub fn pascal_help(word: &str) -> Option<String> {
+    let pascal = crate::generators::naming::to_pascal_case(word);
+    (pascal != word && is_pascal_case(&pascal)).then(|| format!("en PascalCase: `{pascal}`"))
+}
+
 /// Full check for an entity name, in the PascalCase form the user typed.
 pub fn validate_entity_name(pascal: &str) -> Result<(), String> {
     if pascal.is_empty() {
         return Err("el nombre de la entidad está vacío".to_string());
     }
     if !is_pascal_case(pascal) {
-        return Err(format!(
+        return Err(crate::diagnostics::Diagnostic::new(format!(
             "nombre de entidad inválido '{pascal}'. Va en PascalCase (una mayúscula seguida de \
              letras y dígitos)"
-        ));
+        ))
+        .maybe_help(pascal_help(pascal))
+        .into());
     }
     if RESERVED_TYPE_NAMES.contains(&pascal) {
         return Err(format!(
@@ -609,10 +620,12 @@ pub fn validate_vo_name(vo_name: &str) -> Result<(), String> {
         return Err("el nombre del objeto valor está vacío".to_string());
     }
     if !is_pascal_case(vo_name) {
-        return Err(format!(
+        return Err(crate::diagnostics::Diagnostic::new(format!(
             "nombre de objeto valor inválido '{vo_name}'. Va en PascalCase (una mayúscula seguida \
              de letras y dígitos)"
-        ));
+        ))
+        .maybe_help(pascal_help(vo_name))
+        .into());
     }
     if RESERVED_TYPE_NAMES.contains(&vo_name) {
         return Err(format!(

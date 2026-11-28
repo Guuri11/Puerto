@@ -101,6 +101,7 @@ mod cli_surface;
 mod compile_matrix;
 mod composite_value_objects;
 mod conventions;
+mod diagnostics;
 mod domain_events;
 mod extension;
 mod field_args;
