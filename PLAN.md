@@ -4791,7 +4791,7 @@ baja, el correo llega a Mailpit una vez).
 Una pieza y un commit cada una. 36.1 es un arreglo sin cambio de forma: puede salir sola como
 0.31.1. Las demás cambian lo generado.
 
-### 36.1 — `generar campo` en un proyecto con devenv
+### 36.1 — `generar campo` en un proyecto con devenv ✅
 
 Tras `devenv shell` (lo que recomienda la Fase 34), `generar campo` se cae con el error en inglés de
 `std::fs::copy`: «the source path is neither a regular file nor a symlink to a regular file».

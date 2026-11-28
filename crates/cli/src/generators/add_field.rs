@@ -17,8 +17,15 @@ use crate::generators::types::{
 };
 use crate::puerto_toml::{Field, ValueObjectDefinition};
 
-/// Never copied: build output, dependencies, history.
-const NOT_COPIED: &[&str] = &["target", "node_modules", ".git", "dist"];
+/// Never copied: build output, dependencies, history, the devenv/direnv state.
+const NOT_COPIED: &[&str] = &[
+    "target",
+    "node_modules",
+    ".git",
+    "dist",
+    ".devenv",
+    ".direnv",
+];
 
 /// Never merged: the migrations, which this command writes itself.
 const NOT_MERGED: &str = "migraciones";
@@ -174,22 +181,37 @@ fn rendered(
     Ok(copy)
 }
 
+/// Links are skipped: no entity file is one, and `.devenv` points into the nix store.
 fn copy_project(from: &Path, to: &Path) -> std::io::Result<()> {
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
+    for entry in fs::read_dir(from).map_err(copy_error(from))? {
+        let entry = entry.map_err(copy_error(from))?;
+        let path = entry.path();
         let name = entry.file_name();
         let target = to.join(&name);
-        if entry.file_type()?.is_dir() {
+        let file_type = entry.file_type().map_err(copy_error(&path))?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
             if NOT_COPIED.iter().any(|d| name == *d) {
                 continue;
             }
-            fs::create_dir_all(&target)?;
-            copy_project(&entry.path(), &target)?;
+            fs::create_dir_all(&target).map_err(copy_error(&target))?;
+            copy_project(&path, &target)?;
         } else {
-            fs::copy(entry.path(), &target)?;
+            fs::copy(&path, &target).map_err(copy_error(&path))?;
         }
     }
     Ok(())
+}
+
+fn copy_error(path: &Path) -> impl FnOnce(std::io::Error) -> std::io::Error + '_ {
+    move |e| {
+        std::io::Error::new(
+            e.kind(),
+            format!("no se puede copiar {}: {e}", path.display()),
+        )
+    }
 }
 
 #[derive(Debug, Default)]
@@ -579,5 +601,40 @@ mod tests {
 
         // Assert
         assert!(!project.path().join("a.rs").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_copy_neither_links_nor_the_devenv_state() {
+        // Arrange
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        write_file(&project.path().join("src/lib.rs"), "").unwrap();
+        write_file(&project.path().join(".devenv/state/x"), "").unwrap();
+        write_file(&project.path().join(".direnv/x"), "").unwrap();
+        write_file(&elsewhere.path().join("f"), "").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), project.path().join("dir")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path().join("f"), project.path().join("f")).unwrap();
+        let copy = tempfile::tempdir().unwrap();
+
+        // Act
+        copy_project(project.path(), copy.path()).unwrap();
+
+        // Assert
+        assert!(copy.path().join("src/lib.rs").exists());
+        for skipped in [".devenv", ".direnv", "dir", "f"] {
+            assert!(!copy.path().join(skipped).exists(), "{skipped}");
+        }
+    }
+
+    #[test]
+    fn should_say_which_path_it_could_not_copy() {
+        // Act
+        let err = copy_project(Path::new("/no/existe"), Path::new("/tampoco"))
+            .unwrap_err()
+            .to_string();
+
+        // Assert
+        assert!(err.starts_with("no se puede copiar /no/existe: "), "{err}");
     }
 }

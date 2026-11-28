@@ -358,3 +358,29 @@ fn should_refuse_an_entity_that_is_not_declared() {
 
     cleanup(&dir);
 }
+
+// ── 36.1: a project after `devenv shell` ─────────────────────────────────────
+
+#[cfg(unix)]
+#[test]
+fn should_add_the_fields_in_a_project_with_a_devenv_profile() {
+    // Arrange: what `devenv shell` leaves, links into the nix store (a directory and a file).
+    let (dir, output) = producto_project("campo_devenv", in_memory, &["nombre:String"]);
+    let store = dir.join("store");
+    fs::create_dir_all(store.join("perfil")).unwrap();
+    fs::write(store.join("fichero"), "x").unwrap();
+    fs::create_dir_all(output.join(".devenv/gc")).unwrap();
+    std::os::unix::fs::symlink(store.join("perfil"), output.join(".devenv/profile")).unwrap();
+    std::os::unix::fs::symlink(store.join("fichero"), output.join(".devenv/gc/shell")).unwrap();
+    std::os::unix::fs::symlink(store.join("perfil"), output.join("enlace")).unwrap();
+
+    // Act
+    let result =
+        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]));
+
+    // Assert
+    assert!(result.is_ok(), "{:?}", result.map_err(|e| e.to_string()));
+    assert!(read(&output, MODELO).contains("pub stock: i64,"));
+
+    cleanup(&dir);
+}
