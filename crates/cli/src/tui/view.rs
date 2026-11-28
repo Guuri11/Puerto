@@ -129,6 +129,14 @@ fn field_type(entity: &Entity, field: &Field) -> Vec<Span<'static>> {
                 vo.clone().magenta(),
                 format!(" enum {}", variants.join("/")).dark_gray(),
             ],
+            // A composite one (Fase 31) is its own type: its parts say what it holds.
+            None if !field.parts.is_empty() => {
+                let parts: Vec<&str> = field.parts.iter().map(|p| p.name.as_str()).collect();
+                vec![
+                    vo.clone().magenta(),
+                    format!(" ({})", parts.join(", ")).dark_gray(),
+                ]
+            }
             None => vec![
                 vo.clone().magenta(),
                 format!(" {}", field.field_type).dark_gray(),

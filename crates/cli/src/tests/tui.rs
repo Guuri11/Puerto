@@ -178,6 +178,22 @@ fn the_listeners_of_an_entity_are_the_consumers_and_mails_after_its_events() {
 
 // ── 35.1: what each tab draws ───────────────────────────────────────────────
 
+#[test]
+fn a_composite_value_object_shows_its_parts_not_its_name_twice() {
+    // 36.6: `direccion:Direccion` read as `Direccion Direccion`.
+    let direccion = Field {
+        value_object: Some("Direccion".into()),
+        parts: vec![field("calle", "String"), field("cp", "Option<String>")],
+        ..field("direccion", "Direccion")
+    };
+    let app = App::new(config(vec![entity("Cliente", vec![direccion])]));
+
+    let screen = rendered(&app);
+
+    assert!(screen.contains("Direccion (calle, cp)"), "{screen}");
+    assert!(!screen.contains("Direccion Direccion"), "{screen}");
+}
+
 fn rendered(app: &App) -> String {
     let backend = ratatui::backend::TestBackend::new(120, 40);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
