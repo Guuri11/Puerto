@@ -462,6 +462,22 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | subir de versión, a través del agente | `puerto actualizar`; la skill `.claude/skills/actualizar-puerto/SKILL.md` |
 | un error de lo que se escribió | `error:`, `-->`, `= ayuda:`, `= nota:`, `aviso:` (como rustc) |
 
+## Fase 38 — los ficheros (decidido el 2026-11-30)
+
+| Dónde | Nombre |
+|---|---|
+| el tipo de campo | `foto:fichero`, `anexos:vec:fichero` (`Option<Fichero>`, `Vec<Fichero>` en `puerto.toml`) |
+| nucleo | `Fichero { id, nombre, tipo_contenido, tamano }`, `Fichero::nuevo`, `clave`, `en_linea`, `TIPOS_EN_LINEA` |
+| nucleo | `AlmacenFicheros` (`guardar`, `leer`, `borrar`), `ErrorFicheros::{NoEncontrado, NoDisponible}` |
+| nucleo, tras `pruebas` | `AlmacenFicherosEnMemoria` (`claves`), `MockAlmacenFicheros`, `MadreFichero` |
+| el crate del runtime | `puerto-ficheros`: `ConfigFicheros`, `ErrorConfigFicheros`, `AlmacenFicherosObjectStore::desde_config`, feature `s3` |
+| variables de entorno | `FICHEROS_URL`, `FICHEROS_TAMANO_MAXIMO`; el directorio `ficheros/` |
+| casos de uso | `subir_<campo>_<entidad>`, `descargar_<campo>_<entidad>`, `quitar_<campo>_<entidad>`; el param `contenido` |
+| la entidad | `cambiar_<campo>`, `anadir_<campo>`, `quitar_<campo>`; `Dependencias.almacen_ficheros` |
+| códigos | `<entidad>.<campo>_no_encontrado`, `<entidad>.<campo>_demasiado_grande`, `<entidad>.validacion.<campo>_vacio` |
+| REST y web | `FicheroDto`, la parte `fichero` del multipart, `:id_fichero`; `CampoFichero`, `CampoFicheros` en `compartido/ui/fichero.tsx`; `subir<Campo>`, `descargar<Campo>`, `quitar<Campo>` |
+| make | `make test/ficheros` |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

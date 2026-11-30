@@ -5063,3 +5063,166 @@ escribe y no cambia de pestaña; sin `task`, el mensaje.
 Deshacer una ficha que no es la última; rehacer; un `--json` en `listar` (un agente lee
 `puerto.toml`); la posición en `puerto.toml` (`--> puerto.toml:12:5`) de los errores de `validar`;
 que `actualizar` ejecute al agente; cuántas fichas se guardan (todas).
+
+## Fase 38 — Los ficheros: `foto:fichero` y `anexos:vec:fichero` (ADR-0034)
+
+**Estado:** especificada (2026-11-30), sin empezar. Una entidad con una foto, un PDF o unos anexos.
+Inspirada en Active Storage (Rails), Storage (Laravel) y `storage` (loco.rs); la comparación, en la
+ADR-0034. Decidido con Sergio el 2026-11-30:
+
+- **Un campo, no una entidad.** `foto:fichero` → `Option<Fichero>`, `anexos:vec:fichero` →
+  `Vec<Fichero>`. Siempre opcional: la entidad existe antes que su fichero.
+- **Una ruta por campo, después de crear la entidad.** Crear y editar siguen siendo JSON y no
+  llevan el campo; los ficheros se suben, descargan y quitan por su ruta, con los permisos de la
+  entidad.
+- **Disco y S3**, elegidos por `FICHEROS_URL`, con `object_store`; S3 tras una feature.
+
+Una pieza y un commit cada una.
+
+### 38.1 — El runtime: `puerto_nucleo::ficheros` y `puerto-ficheros`
+
+- `puerto_nucleo::ficheros`:
+  - `Fichero { id: Uuid, nombre: String, tipo_contenido: String, tamano: u64 }` (`Serialize`,
+    `Deserialize`, `Clone`, `PartialEq`), y `Fichero::nuevo(nombre, tipo_contenido, tamano)`, que
+    le da un id v7, limpia el nombre (el último componente de la ruta, sin caracteres de control,
+    255 bytes como mucho, `fichero` si queda vacío) y pone `application/octet-stream` a un tipo
+    vacío. `fichero.clave(contexto, campo)` → `"<contexto>/<campo>/<id>"`.
+  - `#[async_trait] trait AlmacenFicheros { guardar(&self, clave, contenido: Vec<u8>,
+    tipo_contenido), leer(&self, clave) -> Vec<u8>, borrar(&self, clave) }` y
+    `ErrorFicheros::{NoEncontrado, NoDisponible(String)}`. Borrar una clave que no existe no es un
+    error (lo que hace S3).
+  - `TIPOS_EN_LINEA` (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`) y
+    `fichero.en_linea()`.
+  - Tras `pruebas`: `dobles::AlmacenFicherosEnMemoria` (con `claves()` para los tests),
+    `dobles::MockAlmacenFicheros` y `dobles::MadreFichero` (`foto.png`, `image/png`, 4 bytes).
+- El crate nuevo `puerto-ficheros` (`object_store`): `ConfigFicheros::from_env` (`FICHEROS_URL`,
+  obligatoria; `FICHEROS_TAMANO_MAXIMO` en bytes, por defecto 10 MiB) con `ErrorConfigFicheros`, y
+  `AlmacenFicherosObjectStore::desde_config`. `file://` admite una ruta relativa (al directorio de
+  trabajo) y crea el directorio; `memory://` para probar a mano; `s3://<bucket>` lee las `AWS_*`
+  del entorno (`AWS_ENDPOINT` para R2 o MinIO) y solo existe con la feature `s3`. Un esquema
+  desconocido, o `s3://` sin la feature, es un error de arranque que dice cuál y qué esquemas hay.
+  Sin toolchain de C, como `puerto-auth`.
+- `runtime.rs` y la release: `puerto-ficheros` entra en la lista de los crates del runtime, tras
+  `puerto-nucleo`; el compile matrix lo parchea como a los demás.
+- `make test/ficheros` (Docker): el adaptador contra un MinIO desechable.
+
+Escenarios: `Fichero::nuevo` limpia `../../etc/passwd` a `passwd`, un nombre con `\n` y uno de 300
+bytes, da `fichero` a un nombre vacío y `application/octet-stream` a un tipo vacío; `clave()`;
+`en_linea()` con `image/png` sí y con `image/svg+xml` y `text/html` no; el doble guarda, lee, borra
+y da `NoEncontrado`; `ConfigFicheros` sin `FICHEROS_URL`, con un tamaño que no es un número y con un
+esquema desconocido. Con `file://` sobre un directorio temporal: guardar, leer, borrar,
+`NoEncontrado`, borrar dos veces. `make test/ficheros`: lo mismo contra MinIO.
+
+### 38.2 — `puerto.toml` y la CLI
+
+```toml
+[[entidad.campos]]
+nombre = "foto"
+tipo = "Option<Fichero>"
+
+[[entidad.campos]]
+nombre = "anexos"
+tipo = "Vec<Fichero>"
+```
+
+- `foto:fichero` y `anexos:vec:fichero` en `scaffold`, `dominio` y `campo`. Los dos tipos entran en
+  el registro de tipos (`JSONB` nulable y `JSONB NOT NULL DEFAULT '[]'`).
+- Se rechazan, con su `= ayuda:`: `opt:fichero` («un fichero ya es opcional: `foto:fichero`»), `!`,
+  `vec:opt:fichero`, y el campo en `--unico`, `--orden`, `--por-defecto`, `--generado`,
+  `--ejemplo`, `--textos`, `--privado` y `--propietario`; también en un objeto valor (simple o
+  compuesto), en un correo y en una entidad sin CRUD (sin `obtener` ni `actualizar` no hay a quién
+  pedir permiso).
+- Los casos de uso que salen del campo (`subir_<campo>_<entidad>`, `descargar_<campo>_<entidad>`,
+  `quitar_<campo>_<entidad>`) no se listan en `casos_de_uso`. `generar caso-de-uso` y
+  `generar transicion` rechazan un nombre que choca con ellos, y `validar` también.
+- `validar` comprueba lo mismo que la CLI.
+
+Escenarios: `parse_field_arg` lee `fichero` y `vec:fichero` y rechaza `opt:fichero`, `!` y
+`vec:opt:fichero`; `validar` rechaza el campo en cada opción de la lista, en un objeto valor y en un
+correo, una entidad sin CRUD con un fichero y un caso de uso que choca.
+
+### 38.3 — Lo generado: dominio, aplicación e infraestructura
+
+- **Dominio.** La entidad lleva el campo, fuera de los props de `new` y de `actualizar` (empieza en
+  `None` / `vec![]`). Métodos: `cambiar_<campo>(Option<Fichero>) -> Option<Fichero>` (devuelve el
+  anterior); en un `vec:`, `anadir_<campo>(Fichero)` (más de `LIMITE_PAGINA_MAXIMO` es
+  `Validacion("<campo>_demasiados")`) y `quitar_<campo>(id) -> Result<Fichero, …>` (uno que no
+  está es `<Campo>NoEncontrado`, `<entidad>.<campo>_no_encontrado`). Con eventos, los tres emiten
+  `Actualizado`, como `actualizar`. La madre: `con_<campo>(…)`, por defecto vacío. Un test por regla.
+- **Aplicación.** Por campo, tres casos de uso con su trait, doble, `Impl` y tests, que reciben
+  `repositorio` (o la factoría de la unidad de trabajo) y `almacen: Arc<dyn AlmacenFicheros>`:
+  - `subir_<campo>_<entidad>` (`id`, `nombre`, `tipo_contenido`, `contenido: Vec<u8>`, y `actor`
+    con auth) → `Fichero`. Un contenido vacío es `Validacion("<campo>_vacio")`. Orden: guarda en el
+    almacén, guarda la entidad y luego borra el anterior. Si guardar la entidad falla, borra el
+    nuevo; si borrar el anterior falla, `warn` y sigue (queda huérfano).
+  - `descargar_<campo>_<entidad>` (`id`, `id_fichero` en un `vec:`) → `(Fichero, Vec<u8>)`. Sin
+    fichero, `<Campo>NoEncontrado`.
+  - `quitar_<campo>_<entidad>` (`id`, `id_fichero` en un `vec:`): guarda la entidad y luego borra
+    del almacén (mismo `warn`).
+  - Permisos: subir y quitar, los de `actualizar_<entidad>` (`--rol`, `--publico`, `--solo-rol`,
+    propietario); descargar, los de `obtener_<entidad>`. El almacén caído es `NoDisponible` (503).
+  - Los tests usan `AlmacenFicherosEnMemoria`: el fichero queda bajo su clave, el anterior
+    desaparece, un fallo del repositorio no deja el nuevo y, con propietario, otro usuario recibe
+    `Prohibido`.
+- **Infraestructura.** `Fila<Entidad>`: `sqlx::types::Json<Option<Fichero>>` /
+  `Json<Vec<Fichero>>`; la columna, en la migración de la entidad (`generar campo`: el
+  `ALTER TABLE … ADD COLUMN`, con `DEFAULT '[]'` en un `vec:`). La siembra no siembra nada. En
+  memoria, sin cambios.
+- **Cableado.** `Dependencias` gana `almacen_ficheros: Arc<dyn AlmacenFicheros>` en los contextos
+  con un fichero, y `casos.rs` una función por caso de uso nuevo (ADR-0029). El binario `api` lo
+  construye desde `ConfigFicheros::from_env` (pista de arranque: `FICHEROS_URL` en `.env`), como el
+  SMTP; el `worker` no lo necesita. El proyecto depende de `puerto-ficheros` (con `s3`) desde el
+  primer campo `fichero`. `.env` y `.env.example` ganan `FICHEROS_URL=file://./ficheros` y
+  `.gitignore` `ficheros/`.
+
+### 38.4 — REST
+
+- Rutas, con el `#[requiere_rol]` y el `auth` que toque (38.3):
+  - `fichero`: `PUT /<plural>/:id/<campo>` (multipart, la parte `fichero`) → 200 con el
+    `FicheroDto`; `GET /<plural>/:id/<campo>` → los bytes; `DELETE /<plural>/:id/<campo>` → 204.
+  - `vec:fichero`: `POST /<plural>/:id/<campo>` → 201; `GET` y `DELETE`
+    `/<plural>/:id/<campo>/:id_fichero`.
+- `FicheroDto { id, nombre, tipo_contenido, tamano }` en `rest_<c>` (el dominio no sale de su
+  crate). Los DTO de la entidad lo llevan (`Option<FicheroDto>` / `Vec<FicheroDto>`); las peticiones
+  de crear y actualizar, no.
+- Descarga: `Content-Type` el del fichero si `en_linea()` y, si no, `application/octet-stream` con
+  `Content-Disposition: attachment; filename*=UTF-8''<nombre>`; `inline` con el nombre en los que van
+  en línea. Siempre `X-Content-Type-Options: nosniff` y `Cache-Control: private`.
+- Un cuerpo mayor que `FICHEROS_TAMANO_MAXIMO` se rechaza sin leerlo: 413,
+  `<entidad>.<campo>_demasiado_grande`; sin `Content-Length`, 411.
+- Errores nuevos en `errores.rs`: `_no_encontrado` (404), `_demasiado_grande` (413),
+  `validacion.<campo>_vacio` y `validacion.<campo>_demasiados` (422).
+- Tests de rutas: subir y releer (los mismos bytes), sustituir, quitar (luego 404), un HTML sale
+  como `attachment` y `octet-stream` y un PNG en línea, `nosniff` en los dos, 413 por encima del
+  máximo, 422 vacío, 404 sin fichero; con auth, 401 y 403 en cada una y el propietario.
+
+### 38.5 — Web
+
+- El detalle de la entidad enseña cada campo con `CampoFichero` (un fichero) o `CampoFicheros` (un
+  `vec:`), de `compartido/ui/fichero.tsx`: la imagen de un tipo en línea (descargada con el token y
+  mostrada con `URL.createObjectURL`, que se libera al desmontar), un enlace de descarga para el
+  resto, un `<input type="file">` que sube al elegir y un botón «Quitar». Subir y quitar solo
+  aparecen con `propio || puede(actualizar)`.
+- El formulario de crear y editar no lleva el campo; tras crear, la web ya va al detalle.
+- `api/<plural>.ts`: `subir<Campo>`, `descargar<Campo>`, `quitar<Campo>`. `mensajes.ts`: los
+  códigos nuevos, bajo el campo. La madre de la web: `null` / `[]`.
+- Tests (vitest): subir llama a la ruta con un `FormData`; una imagen se pinta y se libera al
+  desmontar; los botones no salen sin permiso; un 413 enseña su mensaje.
+
+### 38.6 — Docs y compile matrix
+
+- Compile matrix: `Documento` con `portada:fichero` y `anexos:vec:fichero` en `ficheros` (sin
+  base de datos), `ficheros_db` y `ficheros_auth_db` (con `--propietario`); los snapshots.
+  `make test/db`: guardar y releer la columna `JSONB` y `generar campo` con un `fichero` sobre una
+  entidad con filas.
+- `.claude/rules/contrato.md` (una entrada), `value_objects.md` (la fila del tipo), el `AGENTS.md`
+  de la plantilla (cómo se sube un fichero y `FICHEROS_URL`), la referencia de la web y el
+  CHANGELOG. La ADR-0034 pasa a Aceptada.
+
+### Fuera de alcance (Fase 38)
+
+Subir y descargar directo al bucket con URLs prefirmadas (la fase siguiente, sobre el mismo campo y
+el mismo puerto); variantes, miniaturas y vistas previas; tipos permitidos y tamaño máximo por
+campo; adivinar el tipo por el contenido; limpiar huérfanos y borrar los ficheros con la entidad;
+réplica entre motores; GCS y Azure; permisos propios de los casos de uso de un fichero; descargar en
+streaming (hoy el contenido pasa por memoria, acotado por `FICHEROS_TAMANO_MAXIMO`).
