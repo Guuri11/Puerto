@@ -15,16 +15,17 @@ categories = ["web-programming::http-server"]
 puerto-nucleo = { workspace = true }
 puerto-macros = { workspace = true }
 poem = "3"
-poem-openapi = { version = "5", features = ["swagger-ui"] }
+poem-openapi = { version = "5", features = ["swagger-ui", "uuid"] }
 tokio = { version = "1", features = ["macros", "signal"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dotenvy = "0.15"
 thiserror = "2"
+# Files (ADR-0034): the id of a `DtoFichero`.
+uuid = "1"
 
 [dev-dependencies]
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 serde_json = "1"
-uuid = "1"
 poem = { version = "3", features = ["test"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

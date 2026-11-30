@@ -3526,6 +3526,7 @@ dependencies = [
  "serde_yaml",
  "thiserror 2.0.18",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3745,6 +3746,7 @@ dependencies = [
  "rustls",
  "thiserror 2.0.18",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

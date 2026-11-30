@@ -1,6 +1,6 @@
 //! The HTTP shell every Puerto project shares (ADR-0017): the server with graceful shutdown, the
-//! health probes, the configuration read from the environment, CORS, the error body and bearer
-//! auth.
+//! health probes, the configuration read from the environment, CORS, the error body, bearer auth
+//! and the files' upload and download.
 //!
 //! A generated project calls it; it never calls the project. `main.rs` is
 //!
@@ -20,6 +20,7 @@
 pub mod app;
 pub mod auth;
 pub mod config;
+pub mod ficheros;
 pub mod health;
 pub mod respuesta_error;
 

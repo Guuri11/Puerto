@@ -55,7 +55,9 @@ fn s3(_bucket: &str) -> Result<Arc<dyn ObjectStore>, ErrorConfigFicheros> {
     Err(ErrorConfigFicheros::SinS3)
 }
 
-fn no_disponible(error: object_store::Error) -> ErrorFicheros {
+/// The store failed: logged here with its cause, once (the domain turns it into a code).
+fn no_disponible(operacion: &str, clave: &str, error: object_store::Error) -> ErrorFicheros {
+    tracing::error!(operacion, clave, error = %error, "el almacén de ficheros falló");
     ErrorFicheros::NoDisponible(error.to_string())
 }
 
@@ -66,26 +68,26 @@ impl AlmacenFicheros for AlmacenFicherosObjectStore {
             .put(&Path::from(clave), PutPayload::from(contenido))
             .await
             .map(|_| ())
-            .map_err(no_disponible)
+            .map_err(|e| no_disponible("guardar", clave, e))
     }
 
     async fn leer(&self, clave: &str) -> Result<Vec<u8>, ErrorFicheros> {
         let respuesta = match self.almacen.get(&Path::from(clave)).await {
             Ok(respuesta) => respuesta,
             Err(object_store::Error::NotFound { .. }) => return Err(ErrorFicheros::NoEncontrado),
-            Err(error) => return Err(no_disponible(error)),
+            Err(error) => return Err(no_disponible("leer", clave, error)),
         };
         respuesta
             .bytes()
             .await
             .map(|bytes| bytes.to_vec())
-            .map_err(no_disponible)
+            .map_err(|e| no_disponible("leer", clave, e))
     }
 
     async fn borrar(&self, clave: &str) -> Result<(), ErrorFicheros> {
         match self.almacen.delete(&Path::from(clave)).await {
             Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
-            Err(error) => Err(no_disponible(error)),
+            Err(error) => Err(no_disponible("borrar", clave, error)),
         }
     }
 }
