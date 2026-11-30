@@ -17,12 +17,16 @@ export const Madre{{ pascal }} = {
 
   aleatorio(cambios: Partial<{{ pascal }}> = {}): {{ pascal }} {
 {%- set server_set = fields | filter(attribute="defaulted", value=true) | concat(with=fields | filter(attribute="generated", value=true)) %}
-{%- if server_set or transitions %}
+{%- set file_lists = files | filter(attribute="list", value=true) %}
+{%- if server_set or transitions or file_lists %}
     return {
       id: crypto.randomUUID(),
       ...Madre{{ pascal }}.peticion(),
 {%- for f in server_set %}
       {{ f.camel }}: {{ f.mother }},
+{%- endfor %}
+{%- for f in file_lists %}
+      {{ f.camel }}: [],
 {%- endfor %}
 {%- for t in transitions %}
       {{ t.puede_camel }}: true,

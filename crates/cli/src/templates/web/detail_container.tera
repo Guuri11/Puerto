@@ -9,7 +9,8 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
-import { VistaDetalle{{ pascal }} } from "../vistas/detalle-{{ kebab }}";
+import { VistaDetalle{{ pascal }} } from "../vistas/detalle-{{ kebab }}";{% if files %}
+import { ContenedorFicheros{{ pascal }} } from "./ficheros-{{ kebab }}";{% endif %}
 {% for t in transitions %}import { Boton{{ t.uc_pascal }} } from "./{{ t.uc_kebab }}";
 {% endfor %}{% for c in children %}{{ c.import }}
 {% endfor %}
@@ -85,6 +86,9 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
               etiqueta{{ t.pascal }}={etiqueta{{ t.pascal }}}
 {%- endfor %}
             />
+{%- endif %}
+{%- if files %}
+{{ files_element }}
 {%- endif %}
             <div className="card-actions justify-end">
 {%- for t in transitions %}

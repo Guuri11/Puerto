@@ -142,6 +142,9 @@ En un proyecto con auth, `scaffold` también acepta `--publico <caso_de_uso>[,�
 que las rutas públicas solo dan a quien tiene sesión (`[[entidad.campos]] privado`; esas rutas
 reciben `auth: BearerAuthOpcional` y responden `Dto<Entidad>::from_dominio_publico` sin ella).
 
+Con `web/`, `scaffold` también escribe las pantallas de la entidad y `generar bootstrap` también
+reescribe los ficheros generados del frontend; `puerto generar web <Nombre>` escribe solo las
+pantallas de una entidad.
 
 ### Campos
 
@@ -186,6 +189,10 @@ apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` 
 | **Parcheados**: se añade una línea y se conserva el resto | el `Cargo.toml` raíz (miembros, `[workspace.dependencies]`), `presentacion/api/Cargo.toml` y `presentacion/worker/Cargo.toml` (el crate de un contexto), el `lib.rs` del crate de aplicación, `rutas.rs` (los campos de `Api<Entidad>`), `presentacion/worker/src/consumidores.rs`, `puerto.toml`, `presentacion/cableado/src/<contexto>/casos.rs` (cómo se construye cada caso de uso: una función más por caso de uso nuevo) | editándolos libremente; conserva las líneas que añadió Puerto |
 | **Se escriben una vez**: tuyos desde el principio | `presentacion/api/src/app.rs` (tus middleware y rutas), la impl de un `generar caso-de-uso`, los ficheros de una transición (su método, su caso de uso, su ruta, su botón), los consumidores, los correos y sus plantillas, las migraciones, los ficheros de auth | editándolos |
 
+Con `web/`: `web/src/generado/*`, `web/src/api/esquema.d.ts` y `docs/api/openapi.json` también se
+reescriben (`generar bootstrap`, `task web:sync`); las pantallas de una entidad son ficheros suyos
+como los demás; `web/src/rutas.tsx` (tus propias pantallas) es tuyo. El detalle, en
+`web/AGENTS.md`.
 
 ### Cambiar los campos de una entidad
 
@@ -239,6 +246,28 @@ la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
    (`contextos/AGENTS.md`).
 6. **Comprueba.** Todo lo de *Comprueba antes de terminar*, y después un commit.
 
+## Frontend (`web/`)
+
+Una app React + daisyUI sobre Bun que habla con la API bajo `/api`. Es solo presentación: los
+contenedores llaman a la API con su cliente tipado y las vistas pintan lo que reciben; las reglas
+viven en el backend. `task web:lint` comprueba que una vista no llama a la API. Sus reglas
+(carpetas, ficheros generados, tests) están en `web/AGENTS.md`.
+
+La spec OpenAPI es el contrato entre las dos mitades: `docs/api/openapi.json`, exportada por un test
+de `generado/bootstrap.rs`. **Después de un scaffold y después de tocar una ruta o un DTO, ejecuta
+`task web:sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
+`web/`) y haz commit de las dos cosas. Hasta entonces `task test` falla: ese fallo es la
+comprobación de desfase. `puerto generar scaffold` también escribe las pantallas de una entidad
+CRUD; `puerto generar web <Nombre>` las escribe solas.
+
+Con la portada de producto, `puerto generar web-bloque escaparate/tarjetas <Entidad>` (una con la
+lista pública) añade a la portada sus primeros elementos en tarjetas (`src/portada/escaparate.tsx`,
+tuyo). Las pantallas base (el acceso, el marco, el panel, el perfil), la portada y el tema tienen otras
+variantes: `puerto generar web-bloque` las lista, y `puerto generar web-bloque <hueco>/<variante>
+--forzar` cambia el fichero de ese hueco por otra. Cada variante cumple el contrato de su hueco (el
+mismo export, las mismas props), así que no toca nada más. Se ven en
+https://puerto-rs.vercel.app/bloques.
+
 ## Auth (`[proyecto] auth`)
 
 La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
@@ -273,6 +302,22 @@ producción.
   cerrarla, un `#[requiere_rol(…)]` encima de `listar`.
 - Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
   atributo.
+
+### Auth en `web/`
+
+- `useAuth()` (`auth/auth.tsx`) da `{ usuario, puede(rol), login, logout }`; `usuario` es
+  `GET /me`, nunca el token. Las pantallas generadas esconden lo que `puede` niega, pero decide la
+  API: su `403` llega a la alerta como `auth.prohibido`.
+- `generado/rutas.tsx` envuelve cada pantalla no pública en `<RequiereAuth>`, que inicia sesión y
+  vuelve. Envuelve igual tus propias rutas en `rutas.tsx`.
+- `/auth/callback` va en `main.tsx`, dentro de `MarcoAcceso` (sin el menú de la app); `/perfil`
+  (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de usuario.
+- El token se queda en memoria y `oidc-client-ts` se queda en `auth/pasarela-oidc.ts`
+  (`task web:lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
+  proveedor. `web/.env` guarda `VITE_AUTH_*`.
+- Los tests de pantalla inician sesión con alguien que tiene todos los roles
+  (`renderizarPantalla`); pasa `{ usuario }` para otro (`MadreUsuarioActual`), o
+  `{ auth: pasarelaAuthFalsa(…) }` para ver los inicios de sesión que lanza.
 
 ## Convenciones
 
@@ -316,6 +361,9 @@ task lint        # clippy --all-targets -D warnings: la toolchain está fijada e
 task format      # comprobación de rustfmt; `task format:fix` lo aplica
 ```
 
+- **Con `web/`:** `task web:sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
+  que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
+  pasan las comprobaciones del frontend.
 - **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
   necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.
@@ -409,6 +457,7 @@ tasks:
     desc: Ejecuta todos los tests
     cmds:
       - cargo nextest run --workspace
+      - task: web:test
 
   test:dominio:
     desc: Ejecuta los tests de cada crate de dominio (dominio_*)
@@ -426,6 +475,7 @@ tasks:
     desc: Clippy con -D warnings
     cmds:
       - cargo clippy --workspace --all-targets -- -D warnings
+      - task: web:lint
 
   format:
     desc: Comprueba el formato del código
@@ -470,6 +520,37 @@ tasks:
   generar:bootstrap:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
+
+  web:install:
+    desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
+    sources: [web/package.json, web/bun.lock]
+    status:
+      - test -d web/node_modules
+    cmd: cd web && bun install
+
+  web:dev:
+    desc: Arranca el servidor de desarrollo del frontend (http://localhost:5173, /api va a la API en SERVICE_PORT)
+    deps: [web:install]
+    cmd: cd web && bun run dev
+
+  web:test:
+    desc: Ejecuta los tests del frontend
+    deps: [web:install]
+    cmd: cd web && bun test
+
+  web:lint:
+    desc: Comprueba tipos, lint y la regla de dependencias del frontend
+    deps: [web:install]
+    cmd: cd web && bun run typecheck && bun run lint && bun run lint:arch
+
+  web:sync:
+    desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
+    deps: [web:install]
+    cmds:
+      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - cd web && bun run openapi:types
+      # Biome, sin arreglos de lint
+      - cd web && bun run format
 
   docker-compose:up:
     desc: Arranca todos los contenedores (y espera a que estén sanos)
@@ -6190,6 +6271,7 @@ mod tests {
     go-task
     cargo-nextest
     cargo-audit
+    bun
   ] ++ lib.optionals stdenv.isDarwin [
     libiconv # el enlazado de Rust en macOS
   ];
@@ -6420,6 +6502,75 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 /// exportación de un proyecto con `web/`) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    use aplicacion_documento::actualizar_documento::dobles::MockActualizarDocumento;
+    use aplicacion_documento::borrar_documento::dobles::MockBorrarDocumento;
+    use aplicacion_documento::crear_documento::dobles::MockCrearDocumento;
+    use aplicacion_documento::descargar_anexos_documento::dobles::MockDescargarAnexosDocumento;
+    use aplicacion_documento::descargar_portada_documento::dobles::MockDescargarPortadaDocumento;
+    use aplicacion_documento::listar_documentos::dobles::MockListarDocumentos;
+    use aplicacion_documento::obtener_documento::dobles::MockObtenerDocumento;
+    use aplicacion_documento::quitar_anexos_documento::dobles::MockQuitarAnexosDocumento;
+    use aplicacion_documento::quitar_portada_documento::dobles::MockQuitarPortadaDocumento;
+    use aplicacion_documento::subir_anexos_documento::dobles::MockSubirAnexosDocumento;
+    use aplicacion_documento::subir_portada_documento::dobles::MockSubirPortadaDocumento;
+    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
+
+    /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
+    const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
+
+    /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
+    /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
+    /// commit del diff.
+    #[test]
+    fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
+        let api_documento = ApiDocumento {
+            crear_documento: Arc::new(MockCrearDocumento::new()),
+            obtener_documento: Arc::new(MockObtenerDocumento::new()),
+            listar_documentos: Arc::new(MockListarDocumentos::new()),
+            actualizar_documento: Arc::new(MockActualizarDocumento::new()),
+            borrar_documento: Arc::new(MockBorrarDocumento::new()),
+        };
+        let api_ficheros_documento = ApiFicherosDocumento {
+            subir_portada_documento: Arc::new(MockSubirPortadaDocumento::new()),
+            descargar_portada_documento: Arc::new(MockDescargarPortadaDocumento::new()),
+            quitar_portada_documento: Arc::new(MockQuitarPortadaDocumento::new()),
+            subir_anexos_documento: Arc::new(MockSubirAnexosDocumento::new()),
+            descargar_anexos_documento: Arc::new(MockDescargarAnexosDocumento::new()),
+            quitar_anexos_documento: Arc::new(MockQuitarAnexosDocumento::new()),
+            tamano_maximo: 0,
+        };
+        let api_me = ApiMe;
+        let api_usuario = ApiUsuario {
+            listar_usuarios: Arc::new(MockListarUsuarios::new()),
+        };
+        let spec = servicio_openapi((
+            (api_documento, api_ficheros_documento),
+            (api_me, api_usuario),
+        ))
+        .spec();
+
+        let ruta = std::path::Path::new(OPENAPI_JSON);
+        if std::env::var_os("UPDATE_OPENAPI").is_some() || !ruta.exists() {
+            let directorio = ruta
+                .parent()
+                .expect("docs/api/openapi.json tiene directorio padre");
+            std::fs::create_dir_all(directorio).expect("crear docs/api");
+            std::fs::write(ruta, &spec).expect("escribir docs/api/openapi.json");
+            return;
+        }
+        let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
+        assert!(
+            en_disco == spec,
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
+        );
+    }
 }
 
 === presentacion/cableado/Cargo.toml ===
@@ -6665,6 +6816,7 @@ pub mod documento {
 === puerto.toml ===
 [proyecto]
 nombre = "snapshot"
+web = true
 auth = "oidc"
 
 [[entidad]]
@@ -6697,124 +6849,2728 @@ nombre = "anexos"
 tipo = "Vec<Fichero>"
 
 === web/.dependency-cruiser.cjs ===
-(borrado)
+// El frontend es la capa de presentación (ADR-0025 de Puerto): los contenedores llaman a la API y
+// las vistas reciben props. `bun run lint:arch` falla con cualquier import que lo rompa.
+module.exports = {
+  forbidden: [
+    {
+      name: "solo-la-pasarela-importa-oidc-client-ts",
+      comment:
+        "El cliente del proveedor se queda detrás de PasarelaAuth: las pantallas ven un UsuarioActual, nunca un token.",
+      severity: "error",
+      from: { pathNot: "^src/auth/pasarela-oidc" },
+      to: { path: "oidc-client-ts" },
+    },
+    {
+      name: "vistas-solo-props",
+      comment:
+        "Una vista pinta lo que le da su contenedor: ni el cliente de la API, ni las dependencias, ni hooks de datos (los tipos y generado/textos.ts sí).",
+      severity: "error",
+      from: { path: "^src/contextos/[^/]+/vistas/" },
+      to: {
+        // generado/textos.ts sí (28.4): son constantes, lo que se lee de cada variante.
+        path: "^src/(api/|dependencias\\.tsx$|generado/(?!textos\\.ts$)|compartido/use-carga\\.ts$)",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "solo-generado-construye-el-cliente",
+      comment:
+        "Las pantallas llegan a la API con useDependencias(), así un test les da un falso: solo generado/dependencias.ts y pruebas/ la construyen.",
+      severity: "error",
+      from: {
+        path: "^src/",
+        pathNot: ["^src/generado/dependencias\\.ts$", "^src/pruebas/"],
+      },
+      to: { path: "^src/api/cliente\\.ts$", dependencyTypesNot: ["type-only"] },
+    },
+    {
+      name: "solo-los-tests-importan-pruebas",
+      comment: "Los falsos y las madres son de los tests; la app nunca los lleva.",
+      severity: "error",
+      from: { path: "^src/", pathNot: ["^src/pruebas/", "\\.test\\.tsx?$"] },
+      to: { path: "^src/pruebas/" },
+    },
+    {
+      name: "sin-ciclos",
+      severity: "error",
+      from: {},
+      to: { circular: true },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    tsPreCompilationDeps: true,
+    tsConfig: { fileName: "tsconfig.json" },
+  },
+};
 
-=== web/.gitignore ===
-(borrado)
+=== web/.env ===
+# Auth — el proveedor OpenID Connect con el que inicia sesión el navegador (ADR-0021).
+# Keycloak en desarrollo; Auth0: VITE_AUTH_ISSUER=https://<tenant>.auth0.com/,
+# VITE_AUTH_CLIENT_ID=<el client id de la SPA>, VITE_AUTH_AUDIENCE=<el identificador de la
+# API, el AUTH_AUDIENCE de la API>.
+VITE_AUTH_ISSUER=http://localhost:8180/realms/snapshot
+VITE_AUTH_CLIENT_ID=web
+VITE_AUTH_AUDIENCE=
 
-=== web/AGENTS.md ===
-(borrado)
-
-=== web/biome.json ===
-(borrado)
-
-=== web/bunfig.toml ===
-(borrado)
-
-=== web/index.html ===
-(borrado)
+=== web/.env.example ===
+# Auth — el proveedor OpenID Connect con el que inicia sesión el navegador (ADR-0021).
+# Keycloak en desarrollo; Auth0: VITE_AUTH_ISSUER=https://<tenant>.auth0.com/,
+# VITE_AUTH_CLIENT_ID=<el client id de la SPA>, VITE_AUTH_AUDIENCE=<el identificador de la
+# API, el AUTH_AUDIENCE de la API>.
+VITE_AUTH_ISSUER=http://localhost:8180/realms/snapshot
+VITE_AUTH_CLIENT_ID=web
+VITE_AUTH_AUDIENCE=
 
 === web/package.json ===
-(borrado)
+{
+  "name": "web",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "scripts": {
+    "dev": "bun --bun vite",
+    "build": "tsc --noEmit && bun --bun vite build",
+    "preview": "bun --bun vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome check --write --linter-enabled=false .",
+    "lint:arch": "bun --bun depcruise src",
+    "test": "bun test",
+    "openapi:types": "bun --bun openapi-typescript ../docs/api/openapi.json -o src/api/esquema.d.ts"
+  },
+  "dependencies": {
+    "oidc-client-ts": "3.5.0",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "wouter": "3.13.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@happy-dom/global-registrator": "20.14.6",
+    "@tailwindcss/vite": "4.3.3",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/bun": "1.4.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "daisyui": "5.7.47",
+    "dependency-cruiser": "18.5.0",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3",
+    "vite": "8.3.4"
+  }
+}
 
-=== web/public/logo.svg ===
-(borrado)
+=== web/src/api/cliente.ts ===
+import createClient, { type Client, type ClientOptions } from "openapi-fetch";
+import type { components, paths } from "./esquema";
 
-=== web/src/api/http.ts ===
-(borrado)
+/** El cliente tipado de la API. `paths` sale de la especificación del backend (`task web:sync`). */
+export type ClienteApi = Client<paths>;
 
-=== web/src/compartido/formularios.test.ts ===
-(borrado)
+/** Los DTO de la API por nombre: `Esquemas["DtoProducto"]`, `Esquemas["PeticionCrearProducto"]`. */
+export type Esquemas = components["schemas"];
 
-=== web/src/compartido/formularios.ts ===
-(borrado)
+/** `/api` es el backend: en desarrollo, Vite lo pasa a `:8080`. */
+export function crearClienteApi(opciones: ClientOptions = {}): ClienteApi {
+  return createClient<paths>({ baseUrl: "/api", ...opciones });
+}
 
-=== web/src/compartido/ui/alerta-error.test.tsx ===
-(borrado)
+=== web/src/api/ficheros.test.ts ===
+import { describe, expect, test } from "bun:test";
+import { subida } from "./ficheros";
 
-=== web/src/compartido/ui/alerta-error.tsx ===
-(borrado)
+describe("subida", () => {
+  test("debería mandar el fichero tal cual, con su nombre y su tipo", () => {
+    // Preparar
+    const archivo = new File(["png"], "foto.png", { type: "image/png" });
 
-=== web/src/compartido/ui/dialogo-confirmar.test.tsx ===
-(borrado)
+    // Actuar
+    const opciones = subida("d1", archivo);
 
-=== web/src/compartido/ui/dialogo-confirmar.tsx ===
-(borrado)
+    // Comprobar
+    expect(opciones.params).toEqual({ path: { id: "d1" }, query: { nombre: "foto.png" } });
+    expect(opciones.bodySerializer(opciones.body)).toBe(archivo as unknown as string);
+    expect(opciones.headers["Content-Type"]).toBe("image/png");
+  });
 
-=== web/src/compartido/ui/enlace-referencia.test.tsx ===
-(borrado)
+  test("debería mandar un fichero sin tipo como octet-stream", () => {
+    // Actuar
+    const opciones = subida("d1", new File(["x"], "datos"));
 
-=== web/src/compartido/ui/enlace-referencia.tsx ===
-(borrado)
+    // Comprobar
+    expect(opciones.headers["Content-Type"]).toBe("application/octet-stream");
+  });
+});
 
-=== web/src/compartido/ui/error-campo.test.tsx ===
-(borrado)
+=== web/src/api/ficheros.ts ===
+/**
+ * Las opciones de openapi-fetch que suben `archivo` tal cual a la ruta de un fichero
+ * (`/<plural>/{id}/<campo>`, ADR-0034 de Puerto): su nombre en `?nombre=`, su tipo en
+ * `Content-Type`.
+ */
+export function subida(id: string, archivo: File) {
+  return {
+    params: { path: { id }, query: { nombre: archivo.name } },
+    // openapi-typescript escribe un cuerpo binario como `string`: va el fichero, sin serializar.
+    body: archivo as unknown as string,
+    bodySerializer: (cuerpo: string) => cuerpo,
+    headers: { "Content-Type": archivo.type || "application/octet-stream" },
+  };
+}
 
-=== web/src/compartido/ui/error-campo.tsx ===
-(borrado)
+=== web/src/auth/auth.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen, waitFor } from "@testing-library/react";
+import { MadreUsuarioActual, pasarelaAuthFalsa } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { RequiereAuth, useAuth } from "./auth";
+
+function Secreto() {
+  const { puede } = useAuth();
+  return <p>{puede("admin") ? "zona de admin" : "zona de socios"}</p>;
+}
+
+describe("RequiereAuth", () => {
+  test("debería iniciar una sesión que vuelve aquí cuando no hay sesión", async () => {
+    // Preparar
+    const auth = pasarelaAuthFalsa({ usuario: null });
+
+    // Actuar
+    renderizarPantalla(
+      <RequiereAuth>
+        <Secreto />
+      </RequiereAuth>,
+      { auth },
+      "/pedidos?pagina=2",
+    );
+
+    // Comprobar
+    await waitFor(() => expect(auth.logins).toEqual(["/pedidos?pagina=2"]));
+    expect(screen.queryByText("zona de socios")).toBeNull();
+  });
+
+  test("debería mostrar la página a quien tiene la sesión sin volver a iniciarla", async () => {
+    // Preparar
+    const auth = pasarelaAuthFalsa({ usuario: MadreUsuarioActual.aleatorio() });
+
+    // Actuar
+    renderizarPantalla(
+      <RequiereAuth>
+        <Secreto />
+      </RequiereAuth>,
+      { auth },
+    );
+
+    // Comprobar
+    expect(await screen.findByText("zona de socios")).toBeTruthy();
+    expect(auth.logins).toEqual([]);
+  });
+});
+
+describe("useAuth", () => {
+  test("debería permitir un rol solo cuando quien tiene la sesión lo tiene", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ roles: ["admin"] });
+
+    // Actuar
+    renderizarPantalla(<Secreto />, {}, "/", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("zona de admin")).toBeTruthy();
+  });
+});
+
+describe("ProveedorAuth", () => {
+  test("debería mostrar el código del error cuando la API no acepta la sesión", async () => {
+    // Preparar
+    const auth = {
+      ...pasarelaAuthFalsa(),
+      usuarioActual: () => Promise.reject(new Error("auth.no_autenticado")),
+    };
+
+    // Actuar
+    renderizarPantalla(<Secreto />, { auth });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("auth.no_autenticado");
+  });
+});
+
+=== web/src/auth/auth.tsx ===
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useLocation, useSearch } from "wouter";
+import { AlertaError } from "../compartido/ui/alerta-error";
+import { useDependencias } from "../dependencias";
+import type { UsuarioActual } from "./sesion";
+
+export interface Auth {
+  /** Quien tiene la sesión iniciada; `null` si no la tiene nadie. */
+  usuario: UsuarioActual | null;
+  /** Si tiene `rol`. Las pantallas esconden lo que la API rechazaría; decide la API. */
+  puede(rol: string): boolean;
+  /** Inicia sesión y después vuelve a la página actual. */
+  login(): Promise<void>;
+  logout(): Promise<void>;
+  /** Vuelve a preguntar a la pasarela quién tiene la sesión: tras un inicio que no salió de la app. */
+  refrescar(): Promise<void>;
+  /** Termina un inicio de sesión (`/auth/callback`): responde la página a la que volver. */
+  completarLogin(): Promise<string>;
+}
+
+type Estado =
+  | { estado: "cargando" }
+  | { estado: "listo"; usuario: UsuarioActual | null }
+  | { estado: "error"; error: unknown };
+
+const ContextoAuth = createContext<Auth | null>(null);
+
+/** Pregunta a la pasarela quién tiene la sesión una vez, antes de pintar la app: nada parpadea. */
+export function ProveedorAuth({ children }: { children: ReactNode }) {
+  const { auth } = useDependencias();
+  const [ubicacion] = useLocation();
+  const busqueda = useSearch();
+  const [estado, setEstado] = useState<Estado>({ estado: "cargando" });
+
+  useEffect(() => {
+    auth.usuarioActual().then(
+      (usuario) => setEstado({ estado: "listo", usuario }),
+      (error: unknown) => setEstado({ estado: "error", error }),
+    );
+  }, [auth]);
+
+  const aqui = busqueda === "" ? ubicacion : `${ubicacion}?${busqueda}`;
+  const login = useCallback(() => auth.login(aqui), [auth, aqui]);
+  const refrescar = useCallback(async () => {
+    setEstado({ estado: "listo", usuario: await auth.usuarioActual() });
+  }, [auth]);
+  const completarLogin = useCallback(async () => {
+    const vuelta = await auth.completarLogin();
+    await refrescar();
+    return vuelta;
+  }, [auth, refrescar]);
+  const logout = useCallback(async () => {
+    await auth.logout();
+    setEstado({ estado: "listo", usuario: null });
+  }, [auth]);
+  const usuario = estado.estado === "listo" ? estado.usuario : null;
+  const valor = useMemo<Auth>(
+    () => ({
+      usuario,
+      puede: (rol) => usuario?.roles.includes(rol) ?? false,
+      login,
+      logout,
+      refrescar,
+      completarLogin,
+    }),
+    [usuario, login, logout, refrescar, completarLogin],
+  );
+
+  if (estado.estado === "cargando") return <span className="loading loading-spinner" />;
+  if (estado.estado === "error") return <AlertaError error={estado.error} />;
+  return <ContextoAuth value={valor}>{children}</ContextoAuth>;
+}
+
+export function useAuth(): Auth {
+  const auth = useContext(ContextoAuth);
+  if (auth === null) {
+    throw new Error("useAuth() llamado fuera de <ProveedorAuth>");
+  }
+  return auth;
+}
+
+/** Pinta `children` a quien tiene la sesión iniciada; a cualquier otro lo manda a iniciarla, y vuelve. */
+export function RequiereAuth({ children }: { children: ReactNode }) {
+  const { usuario, login } = useAuth();
+  const empezado = useRef(false);
+
+  useEffect(() => {
+    // Una vez: StrictMode ejecuta los efectos dos veces.
+    if (usuario !== null || empezado.current) return;
+    empezado.current = true;
+    void login();
+  }, [usuario, login]);
+
+  return usuario === null ? <span className="loading loading-spinner" /> : children;
+}
+
+=== web/src/auth/middleware-bearer.test.ts ===
+import { describe, expect, test } from "bun:test";
+import createClient from "openapi-fetch";
+import { MadreUsuarioActual, pasarelaAuthFalsa } from "../pruebas/auth";
+import { middlewareBearer } from "./middleware-bearer";
+
+/** Basta con una ruta: el middleware no mira la ruta. */
+interface paths {
+  "/me": { get: { responses: { 200: { content: { "application/json": unknown } } } } };
+}
+
+/** Un cliente que responde `estado` a todas sus peticiones, firmado por `auth`. */
+function respondiendo(estado: number, auth: ReturnType<typeof pasarelaAuthFalsa>) {
+  const peticiones: Request[] = [];
+  const api = createClient<paths>({
+    baseUrl: "http://localhost/api",
+    fetch: async (peticion) => {
+      peticiones.push(peticion);
+      return Response.json({}, { status: estado });
+    },
+  });
+  api.use(middlewareBearer(auth));
+  return { api, peticiones };
+}
+
+describe("middlewareBearer", () => {
+  test("debería mandar el token de quien tiene la sesión iniciada", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio();
+    const { api, peticiones } = respondiendo(200, pasarelaAuthFalsa({ usuario }));
+
+    // Actuar
+    await api.GET("/me");
+
+    // Comprobar
+    expect(peticiones[0]?.headers.get("Authorization")).toBe(`Bearer token-de-${usuario.id}`);
+  });
+
+  test("no debería mandar ningún token cuando no hay sesión", async () => {
+    // Preparar
+    const { api, peticiones } = respondiendo(200, pasarelaAuthFalsa());
+
+    // Actuar
+    await api.GET("/me");
+
+    // Comprobar
+    expect(peticiones[0]?.headers.has("Authorization")).toBe(false);
+  });
+
+  test("debería volver a iniciar sesión cuando la API responde 401", async () => {
+    // Preparar
+    const auth = pasarelaAuthFalsa({ usuario: MadreUsuarioActual.aleatorio() });
+    const { api } = respondiendo(401, auth);
+
+    // Actuar
+    await api.GET("/me");
+
+    // Comprobar
+    expect(auth.logins).toHaveLength(1);
+  });
+});
+
+=== web/src/auth/middleware-bearer.ts ===
+import type { Middleware } from "openapi-fetch";
+import type { PasarelaAuth } from "./sesion";
+
+/**
+ * Firma cada llamada a la API con el token de quien tiene la sesión; un `401` quiere decir que la
+ * sesión ya no vale, así que vuelve a iniciarla y regresa a la página en la que estaba.
+ */
+export function middlewareBearer(auth: PasarelaAuth): Middleware {
+  return {
+    async onRequest({ request }) {
+      const token = await auth.tokenAcceso();
+      if (token !== null) request.headers.set("Authorization", `Bearer ${token}`);
+      return request;
+    },
+    async onResponse({ response }) {
+      if (response.status === 401) {
+        void auth.login(window.location.pathname + window.location.search);
+      }
+      return response;
+    },
+  };
+}
+
+=== web/src/auth/pasarela-oidc.test.ts ===
+import { describe, expect, test } from "bun:test";
+import type { User } from "oidc-client-ts";
+import { ajustesOidcDeEntorno, type ClienteOidc, pasarelaOidcSobre } from "./pasarela-oidc";
+import { ErrorAuth } from "./sesion";
+
+/** Un cliente con `usuario` en sesión (`null`: nadie); `redirecciones` guarda cada redirección. */
+function cliente(usuario: Partial<User> | null) {
+  const redirecciones: unknown[] = [];
+  const falso: ClienteOidc = {
+    getUser: async () => usuario as User | null,
+    signinRedirect: async (args) => {
+      redirecciones.push(args);
+    },
+    signinRedirectCallback: async () => ({ state: "/pedidos" }) as User,
+    signoutRedirect: async () => {},
+  };
+  return { falso, redirecciones };
+}
+
+/** Un `/me` que responde `estado` y `cuerpo`; `peticiones` guarda lo que se le pidió. */
+function me(estado: number, cuerpo: unknown) {
+  const peticiones: { url: string; init: RequestInit }[] = [];
+  const pedirMe = async (url: string, init: RequestInit) => {
+    peticiones.push({ url, init });
+    return Response.json(cuerpo, { status: estado });
+  };
+  return { pedirMe, peticiones };
+}
+
+describe("pasarelaOidc", () => {
+  test("debería preguntar a la API de quién es el token cuando hay sesión", async () => {
+    // Preparar
+    const { falso } = cliente({ access_token: "abc", expired: false });
+    const id = crypto.randomUUID();
+    const { pedirMe, peticiones } = me(200, { id, email: "ana@example.com", roles: ["admin"] });
+
+    // Actuar
+    const usuario = await pasarelaOidcSobre(falso, pedirMe).usuarioActual();
+
+    // Comprobar
+    expect(peticiones[0]?.url).toBe("/api/me");
+    expect(peticiones[0]?.init.headers).toEqual({ Authorization: "Bearer abc" });
+    expect(usuario).toEqual({ id, email: "ana@example.com", nombre: null, roles: ["admin"] });
+  });
+
+  test("no debería haber usuario ni token cuando la sesión caducó", async () => {
+    // Preparar
+    const { falso } = cliente({ access_token: "abc", expired: true });
+    const { pedirMe, peticiones } = me(200, {});
+    const pasarela = pasarelaOidcSobre(falso, pedirMe);
+
+    // Actuar
+    const usuario = await pasarela.usuarioActual();
+
+    // Comprobar
+    expect(usuario).toBeNull();
+    expect(await pasarela.tokenAcceso()).toBeNull();
+    expect(peticiones).toHaveLength(0);
+  });
+
+  test("debería fallar con el código de la API cuando rechaza el token", async () => {
+    // Preparar
+    const { falso } = cliente({ access_token: "abc", expired: false });
+    const codigo = "auth.no_autenticado";
+    const { pedirMe } = me(401, { codigo, mensaje: codigo });
+
+    // Actuar
+    const resultado = pasarelaOidcSobre(falso, pedirMe).usuarioActual();
+
+    // Comprobar
+    await expect(resultado).rejects.toBeInstanceOf(ErrorAuth);
+    await expect(resultado).rejects.toMatchObject({ codigo });
+  });
+
+  test("debería volver a la página en la que empezó el inicio de sesión", async () => {
+    // Preparar
+    const { falso, redirecciones } = cliente(null);
+    const pasarela = pasarelaOidcSobre(falso, me(200, {}).pedirMe);
+
+    // Actuar
+    await pasarela.login("/pedidos");
+    const vuelta = await pasarela.completarLogin();
+
+    // Comprobar
+    expect(redirecciones).toEqual([{ state: "/pedidos" }]);
+    expect(vuelta).toBe("/pedidos");
+  });
+});
+
+describe("ajustesOidcDeEntorno", () => {
+  test("debería nombrar la variable que falta cuando web/.env no tiene emisor", () => {
+    // Actuar
+    const leer = () => ajustesOidcDeEntorno({ VITE_AUTH_CLIENT_ID: "web" });
+
+    // Comprobar
+    expect(leer).toThrow("VITE_AUTH_ISSUER no está definida");
+  });
+
+  test("debería dejar vacía la audiencia cuando no está definida", () => {
+    // Actuar
+    const ajustes = ajustesOidcDeEntorno({
+      VITE_AUTH_ISSUER: "http://localhost:8180/realms/tienda",
+      VITE_AUTH_CLIENT_ID: "web",
+    });
+
+    // Comprobar
+    expect(ajustes.audiencia).toBe("");
+  });
+});
+
+=== web/src/auth/pasarela-oidc.ts ===
+import { InMemoryWebStorage, UserManager, WebStorageStateStore } from "oidc-client-ts";
+import { ErrorAuth, type PasarelaAuth, type UsuarioActual } from "./sesion";
+
+/** Dónde está el proveedor y quién es esta app para él: `web/.env`. */
+export interface AjustesOidc {
+  /** `VITE_AUTH_ISSUER`: la URL del realm de Keycloak, `https://<tenant>.auth0.com/`. */
+  emisor: string;
+  /** `VITE_AUTH_CLIENT_ID`: un cliente público, Authorization Code + PKCE. */
+  idCliente: string;
+  /** `VITE_AUTH_AUDIENCE`: el identificador de la API en Auth0. Vacío en Keycloak, que lo añade un mapper. */
+  audiencia: string;
+}
+
+/** Los ajustes de `web/.env`; si falta uno, es un error al arrancar, no una redirección a ninguna parte. */
+export function ajustesOidcDeEntorno(
+  entorno: Record<string, unknown> = import.meta.env,
+): AjustesOidc {
+  const leer = (nombre: string, obligatorio: boolean) => {
+    const valor = entorno[nombre];
+    if (typeof valor === "string" && valor !== "") return valor;
+    if (obligatorio)
+      throw new Error(`${nombre} no está definida: copia web/.env.example a web/.env`);
+    return "";
+  };
+  return {
+    emisor: leer("VITE_AUTH_ISSUER", true),
+    idCliente: leer("VITE_AUTH_CLIENT_ID", true),
+    audiencia: leer("VITE_AUTH_AUDIENCE", false),
+  };
+}
+
+/** Lo que necesita la pasarela del `UserManager` de `oidc-client-ts`. */
+export type ClienteOidc = Pick<
+  UserManager,
+  "getUser" | "signinRedirect" | "signinRedirectCallback" | "signoutRedirect"
+>;
+
+/** `PasarelaAuth` sobre un proveedor OpenID Connect (Keycloak, Auth0): Authorization Code + PKCE. */
+export function pasarelaOidc(ajustes: AjustesOidc): PasarelaAuth {
+  const origen = window.location.origin;
+  const cliente = new UserManager({
+    authority: ajustes.emisor,
+    client_id: ajustes.idCliente,
+    redirect_uri: `${origen}/auth/callback`,
+    post_logout_redirect_uri: origen,
+    scope: "openid profile email",
+    // En memoria, nunca en un almacenamiento que pueda leer un script: al recargar se vuelve a
+    // iniciar sesión con la sesión del propio proveedor (ADR-0021 § 5).
+    userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
+    extraQueryParams: ajustes.audiencia === "" ? {} : { audience: ajustes.audiencia },
+  });
+  return pasarelaOidcSobre(cliente, (url, init) => fetch(url, init));
+}
+
+interface CuerpoMe {
+  id: string;
+  email?: string | null;
+  nombre?: string | null;
+  roles: string[];
+}
+
+/** Cómo pide la pasarela `/me` a la API. */
+export type PedirMe = (url: string, init: RequestInit) => Promise<Response>;
+
+/** El `RespuestaError.codigo` de un `/me` que falló, o `http.<estado>` si la respuesta no es uno. */
+async function codigoDeError(respuesta: Response): Promise<string> {
+  const cuerpo: unknown = await respuesta.json().catch(() => null);
+  if (typeof cuerpo === "object" && cuerpo !== null && "codigo" in cuerpo) {
+    const { codigo } = cuerpo;
+    if (typeof codigo === "string") return codigo;
+  }
+  return `http.${respuesta.status}`;
+}
+
+/** La pasarela sobre cualquier cliente y `fetch`: lo que usan los tests. */
+export function pasarelaOidcSobre(cliente: ClienteOidc, pedirMe: PedirMe): PasarelaAuth {
+  const tokenAcceso = async () => {
+    const usuario = await cliente.getUser();
+    return usuario === null || usuario.expired === true ? null : usuario.access_token;
+  };
+  return {
+    tokenAcceso,
+    async usuarioActual(): Promise<UsuarioActual | null> {
+      const token = await tokenAcceso();
+      if (token === null) return null;
+      // Lo que la API sabe de quien llama: su id de usuario y los roles que comprueba.
+      const respuesta = await pedirMe("/api/me", { headers: { Authorization: `Bearer ${token}` } });
+      if (!respuesta.ok) throw new ErrorAuth(await codigoDeError(respuesta));
+      const me = (await respuesta.json()) as CuerpoMe;
+      return { id: me.id, email: me.email ?? null, nombre: me.nombre ?? null, roles: me.roles };
+    },
+    login: (volverA) => cliente.signinRedirect({ state: volverA }),
+    async completarLogin() {
+      const usuario = await cliente.signinRedirectCallback();
+      return typeof usuario.state === "string" ? usuario.state : "/";
+    },
+    logout: () => cliente.signoutRedirect(),
+  };
+}
+
+=== web/src/auth/sesion.ts ===
+/** Quien tiene la sesión iniciada, tal como lo resolvió la API (`GET /me`): nunca los claims del proveedor. */
+export interface UsuarioActual {
+  id: string;
+  email: string | null;
+  nombre: string | null;
+  /** Lo que la API comprueba con `#[requiere_rol]`. */
+  roles: string[];
+}
+
+/**
+ * Quién tiene la sesión iniciada, y cómo iniciarla y cerrarla. La pasarela habla con el proveedor
+ * (OIDC) o con la API (local); las pantallas llegan a ella con `useAuth()`.
+ */
+export interface PasarelaAuth {
+  /** Quien tiene la sesión iniciada, o `null` si no la tiene nadie. */
+  usuarioActual(): Promise<UsuarioActual | null>;
+  /** El token bearer para la API, o `null` si no hay sesión. */
+  tokenAcceso(): Promise<string | null>;
+  /** Inicia sesión y después vuelve a `volverA` (una ruta de esta app). */
+  login(volverA: string): Promise<void>;
+  /** Termina un inicio de sesión en `/auth/callback`; responde la ruta que se le dio a `login`. */
+  completarLogin(): Promise<string>;
+  logout(): Promise<void>;
+}
+
+/** Un inicio de sesión que rechazó el proveedor o la API, o un `GET /me` que falló. */
+export class ErrorAuth extends Error {
+  readonly codigo: string;
+
+  constructor(codigo: string) {
+    super(codigo);
+    this.name = "ErrorAuth";
+    this.codigo = codigo;
+  }
+}
+
+=== web/src/compartido/ui/avatar.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { MadreUsuarioActual } from "../../pruebas/auth";
+import { iniciales } from "./avatar";
+
+describe("iniciales", () => {
+  test("debería tomar la primera letra de las dos primeras palabras del nombre", () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ nombre: "ana lozano pérez" });
+
+    // Actuar
+    const resultado = iniciales(usuario);
+
+    // Comprobar
+    expect(resultado).toBe("AL");
+  });
+
+  test("debería tomar la primera letra del email cuando no hay nombre", () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ nombre: null, email: "bea@example.com" });
+
+    // Actuar
+    const resultado = iniciales(usuario);
+
+    // Comprobar
+    expect(resultado).toBe("B");
+  });
+
+  test("debería mostrar una interrogación cuando no hay nombre ni email", () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ nombre: "  ", email: null });
+
+    // Actuar
+    const resultado = iniciales(usuario);
+
+    // Comprobar
+    expect(resultado).toBe("?");
+  });
+});
+
+=== web/src/compartido/ui/avatar.tsx ===
+import type { UsuarioActual } from "../../auth/sesion";
+
+/** Las iniciales de quien tiene la sesión: de las dos primeras palabras de su nombre o, si no, de su email. */
+export function iniciales(usuario: UsuarioActual): string {
+  const palabras = (usuario.nombre ?? "").trim().split(/\s+/).filter(Boolean);
+  const letras =
+    palabras.length > 0
+      ? palabras.slice(0, 2).map((palabra) => palabra[0])
+      : [usuario.email?.[0] ?? "?"];
+  return letras.join("").toUpperCase();
+}
+
+/** Un círculo con las iniciales de `usuario`; `className` le da el tamaño (`w-8 text-xs` por defecto). */
+export function Avatar({
+  usuario,
+  className = "w-8 text-xs",
+}: {
+  usuario: UsuarioActual;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`inline-flex aspect-square items-center justify-center rounded-full bg-primary font-semibold text-primary-content ${className}`}
+      aria-hidden="true"
+    >
+      {iniciales(usuario)}
+    </span>
+  );
+}
+
+=== web/src/compartido/ui/fichero.test.tsx ===
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { CampoFichero, CampoFicheros, type DatosFichero, tamanoLegible } from "./fichero";
+
+const FOTO: DatosFichero = {
+  id: "f1",
+  nombre: "foto.png",
+  tipoContenido: "image/png",
+  tamano: 2048,
+};
+const INFORME: DatosFichero = {
+  id: "f2",
+  nombre: "informe.pdf",
+  tipoContenido: "application/pdf",
+  tamano: 10,
+};
+
+const crearUrl = URL.createObjectURL;
+const liberarUrl = URL.revokeObjectURL;
+const creadas = mock((_: Blob) => "blob:foto");
+const liberadas = mock((_: string) => {});
+
+beforeEach(() => {
+  creadas.mockClear();
+  liberadas.mockClear();
+  URL.createObjectURL = creadas;
+  URL.revokeObjectURL = liberadas;
+});
+
+afterEach(() => {
+  URL.createObjectURL = crearUrl;
+  URL.revokeObjectURL = liberarUrl;
+});
+
+describe("CampoFichero", () => {
+  test("debería pintar una imagen descargada y liberarla al desmontar", async () => {
+    // Preparar
+    const descargar = () => Promise.resolve(new Blob(["png"]));
+
+    // Actuar
+    const { unmount } = render(
+      <CampoFichero etiqueta="Foto" fichero={FOTO} descargar={descargar} />,
+    );
+
+    // Comprobar
+    const imagen = await screen.findByRole("img", { name: "foto.png" });
+    expect(imagen.getAttribute("src")).toBe("blob:foto");
+    unmount();
+    expect(liberadas).toHaveBeenCalledWith("blob:foto");
+  });
+
+  test("debería enseñar un guion cuando no hay fichero", () => {
+    // Actuar
+    render(<CampoFichero etiqueta="Foto" fichero={null} descargar={() => Promise.reject()} />);
+
+    // Comprobar
+    expect(screen.getByText("—")).toBeDefined();
+  });
+
+  test("debería subir el fichero elegido", async () => {
+    // Preparar
+    const subir = mock((_: File) => Promise.resolve());
+    const archivo = new File(["png"], "nueva.png", { type: "image/png" });
+    render(
+      <CampoFichero
+        etiqueta="Foto"
+        fichero={null}
+        descargar={() => Promise.reject()}
+        subir={subir}
+      />,
+    );
+
+    // Actuar
+    fireEvent.change(screen.getByLabelText("Subir Foto"), { target: { files: [archivo] } });
+
+    // Comprobar
+    await waitFor(() => expect(subir).toHaveBeenCalledWith(archivo));
+  });
+
+  test("debería ocultar subir y quitar cuando no se puede editar", () => {
+    // Actuar
+    render(
+      <CampoFichero etiqueta="Informe" fichero={INFORME} descargar={() => Promise.reject()} />,
+    );
+
+    // Comprobar
+    expect(screen.queryByLabelText("Subir Informe")).toBeNull();
+    expect(screen.queryByText("Quitar")).toBeNull();
+  });
+
+  test("debería decir lo que significa el error cuando no se puede subir", async () => {
+    // Preparar
+    const subir = () => Promise.reject({ codigo: "documento.portada_demasiado_grande" });
+    const mensaje = () => "Foto: el fichero es demasiado grande";
+    const archivo = new File(["png"], "enorme.png", { type: "image/png" });
+    render(
+      <CampoFichero
+        etiqueta="Foto"
+        fichero={null}
+        descargar={() => Promise.reject()}
+        subir={subir}
+        mensaje={mensaje}
+      />,
+    );
+
+    // Actuar
+    fireEvent.change(screen.getByLabelText("Subir Foto"), { target: { files: [archivo] } });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Foto: el fichero es demasiado grande",
+    );
+  });
+});
+
+describe("CampoFicheros", () => {
+  test("debería quitar el fichero que se pide", () => {
+    // Preparar
+    const quitar = mock((_: string) => Promise.resolve());
+    render(
+      <CampoFicheros
+        etiqueta="Anexos"
+        ficheros={[INFORME]}
+        descargar={() => Promise.reject()}
+        quitar={quitar}
+      />,
+    );
+
+    // Actuar
+    fireEvent.click(screen.getByText("Quitar"));
+
+    // Comprobar
+    expect(quitar).toHaveBeenCalledWith("f2");
+  });
+});
+
+describe("tamanoLegible", () => {
+  test("debería leer un tamaño en B, KB o MB", () => {
+    expect(tamanoLegible(512)).toBe("512 B");
+    expect(tamanoLegible(2048)).toBe("2 KB");
+    expect(tamanoLegible(3.5 * 1024 * 1024)).toBe("3,5 MB");
+  });
+});
+
+=== web/src/compartido/ui/fichero.tsx ===
+import { useEffect, useState } from "react";
+import { AlertaError } from "./alerta-error";
+
+/** Un fichero como lo enseña la API (`DtoFichero`): su contenido se pide aparte. */
+export interface DatosFichero {
+  id: string;
+  nombre: string;
+  tipoContenido: string;
+  tamano: number;
+}
+
+/** Las imágenes que la API sirve en línea: las que se pueden enseñar aquí. */
+const IMAGENES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+function esImagen(fichero: DatosFichero): boolean {
+  const esencia = fichero.tipoContenido.split(";")[0] ?? "";
+  return IMAGENES.includes(esencia.trim().toLowerCase());
+}
+
+/** El tamaño de un fichero para leerlo: `512 B`, `12 KB`, `3,4 MB`. */
+export function tamanoLegible(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString("es", { maximumFractionDigits: 1 })} MB`;
+}
+
+/** Guarda `contenido` en el equipo con `nombre`, como un enlace de descarga. */
+function guardar(contenido: Blob, nombre: string) {
+  const url = URL.createObjectURL(contenido);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = nombre;
+  enlace.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Una imagen, cargada con `descargar`: la API pide la sesión, y un `<img src>` no la manda. Su URL
+ * se libera al desmontar.
+ */
+function VistaPrevia({
+  fichero,
+  descargar,
+}: {
+  fichero: DatosFichero;
+  descargar: () => Promise<Blob>;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: se carga una vez por fichero, no por cada `descargar` que crea quien la pinta
+  useEffect(() => {
+    let vigente = true;
+    let creada: string | null = null;
+    descargar().then(
+      (contenido) => {
+        if (!vigente) return;
+        creada = URL.createObjectURL(contenido);
+        setUrl(creada);
+      },
+      () => setUrl(null),
+    );
+    return () => {
+      vigente = false;
+      if (creada !== null) URL.revokeObjectURL(creada);
+    };
+  }, [fichero.id]);
+
+  if (url === null) return <span className="loading loading-spinner" />;
+  return <img src={url} alt={fichero.nombre} className="max-h-48 rounded" />;
+}
+
+/** Un fichero: su vista previa si es una imagen, su nombre (que lo descarga), y quitarlo. */
+function Fichero({
+  fichero,
+  descargar,
+  quitar,
+  alFallar,
+}: {
+  fichero: DatosFichero;
+  descargar: () => Promise<Blob>;
+  quitar?: () => Promise<void>;
+  alFallar: (error: unknown) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {esImagen(fichero) && <VistaPrevia fichero={fichero} descargar={descargar} />}
+      <button
+        type="button"
+        className="link"
+        onClick={() =>
+          descargar().then((contenido) => guardar(contenido, fichero.nombre), alFallar)
+        }
+      >
+        {fichero.nombre}
+      </button>
+      <span className="text-sm opacity-70">{tamanoLegible(fichero.tamano)}</span>
+      {quitar !== undefined && (
+        <button type="button" className="btn btn-sm" onClick={() => quitar().catch(alFallar)}>
+          Quitar
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** El input que sube el fichero que se elige, en cuanto se elige. */
+function Subir({
+  etiqueta,
+  subir,
+  alFallar,
+}: {
+  etiqueta: string;
+  subir: (archivo: File) => Promise<void>;
+  alFallar: (error: unknown) => void;
+}) {
+  const [subiendo, setSubiendo] = useState(false);
+  return (
+    <input
+      type="file"
+      className="file-input file-input-sm"
+      aria-label={`Subir ${etiqueta}`}
+      disabled={subiendo}
+      onChange={async (evento) => {
+        const entrada = evento.currentTarget;
+        const archivo = entrada.files?.[0];
+        entrada.value = "";
+        if (archivo === undefined) return;
+        setSubiendo(true);
+        try {
+          await subir(archivo);
+        } catch (error) {
+          alFallar(error);
+        } finally {
+          setSubiendo(false);
+        }
+      }}
+    />
+  );
+}
+
+/**
+ * Un campo `fichero` en el detalle (ADR-0034 de Puerto): el fichero, o «—», y, con `subir` y
+ * `quitar` (quien puede editar), cambiarlo. `mensaje` dice lo que significa un error de la API.
+ */
+export function CampoFichero({
+  etiqueta,
+  fichero,
+  descargar,
+  subir,
+  quitar,
+  mensaje,
+}: {
+  etiqueta: string;
+  fichero: DatosFichero | null | undefined;
+  descargar: () => Promise<Blob>;
+  subir?: (archivo: File) => Promise<void>;
+  quitar?: () => Promise<void>;
+  mensaje?: (error: unknown) => string;
+}) {
+  const [fallo, setFallo] = useState<unknown>(null);
+  const alFallar = (error: unknown) => setFallo(() => error);
+  return (
+    <div className="space-y-2">
+      <h2 className="font-semibold">{etiqueta}</h2>
+      {fallo !== null && <AlertaError error={fallo} mensaje={mensaje?.(fallo)} />}
+      {fichero == null ? (
+        <p>—</p>
+      ) : (
+        <Fichero fichero={fichero} descargar={descargar} quitar={quitar} alFallar={alFallar} />
+      )}
+      {subir !== undefined && <Subir etiqueta={etiqueta} subir={subir} alFallar={alFallar} />}
+    </div>
+  );
+}
+
+/** Un campo `vec:fichero` en el detalle: sus ficheros, uno a uno, y añadir y quitar. */
+export function CampoFicheros({
+  etiqueta,
+  ficheros,
+  descargar,
+  subir,
+  quitar,
+  mensaje,
+}: {
+  etiqueta: string;
+  ficheros: DatosFichero[];
+  descargar: (id: string) => Promise<Blob>;
+  subir?: (archivo: File) => Promise<void>;
+  quitar?: (id: string) => Promise<void>;
+  mensaje?: (error: unknown) => string;
+}) {
+  const [fallo, setFallo] = useState<unknown>(null);
+  const alFallar = (error: unknown) => setFallo(() => error);
+  return (
+    <div className="space-y-2">
+      <h2 className="font-semibold">{etiqueta}</h2>
+      {fallo !== null && <AlertaError error={fallo} mensaje={mensaje?.(fallo)} />}
+      {ficheros.length === 0 ? (
+        <p>—</p>
+      ) : (
+        <ul className="space-y-1">
+          {ficheros.map((fichero) => (
+            <li key={fichero.id}>
+              <Fichero
+                fichero={fichero}
+                descargar={() => descargar(fichero.id)}
+                quitar={quitar && (() => quitar(fichero.id))}
+                alFallar={alFallar}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {subir !== undefined && <Subir etiqueta={etiqueta} subir={subir} alFallar={alFallar} />}
+    </div>
+  );
+}
+
+=== web/src/compartido/ui/marco-acceso.tsx ===
+import type { ReactNode } from "react";
+import { Link } from "wouter";
+import { marca } from "../../marca/marca";
+
+/**
+ * El marco de las páginas de acceso (iniciar sesión, crear una cuenta): sin el menú de la app, la
+ * marca a un lado y el formulario en una tarjeta al otro. En una pantalla estrecha, solo la tarjeta.
+ */
+export function MarcoAcceso({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid min-h-screen bg-base-200 lg:grid-cols-2">
+      <aside className="hidden flex-col justify-between bg-primary p-12 text-primary-content lg:flex">
+        <Link href="/" className="flex items-center gap-3 text-2xl font-bold">
+          <img src={marca.logo} alt="" className="size-12" />
+          {marca.nombre}
+        </Link>
+        <p className="max-w-md text-4xl font-semibold leading-tight">{marca.eslogan}</p>
+      </aside>
+      <main className="flex items-center justify-center p-4">
+        <div className="card w-full max-w-sm bg-base-100 shadow-xl">
+          <div className="card-body gap-4">
+            <Link href="/" className="flex items-center gap-2 text-lg font-bold lg:hidden">
+              <img src={marca.logo} alt="" className="size-8" />
+              {marca.nombre}
+            </Link>
+            {children}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
 
 === web/src/compartido/ui/marco.tsx ===
-(borrado)
+import { type ReactNode, useState } from "react";
+import { Link, useLocation } from "wouter";
+import type { Dependencias } from "../../generado/dependencias";
+import { marca } from "../../marca/marca";
+import { MenuUsuario } from "./menu-usuario";
 
-=== web/src/compartido/ui/paginacion.test.tsx ===
-(borrado)
+/** Una sección de la app: una entrada del menú y una tarjeta del panel. */
+export interface EntradaMenu {
+  etiqueta: string;
+  href: string;
+  /** Cuántos elementos tiene su lista: lo que enseña el panel. */
+  total: (dependencias: Dependencias) => Promise<number>;
+}
 
-=== web/src/compartido/ui/paginacion.tsx ===
-(borrado)
+/**
+ * La marca y el menú en un lateral, quien tiene la sesión arriba y el contenido debajo. En una
+ * pantalla estrecha el lateral se esconde tras un botón y se cierra al elegir una entrada.
+ */
+export function Marco({ menu, children }: { menu: EntradaMenu[]; children: ReactNode }) {
+  const [ubicacion] = useLocation();
+  const [abierto, setAbierto] = useState(false);
+  const enlace = (href: string, etiqueta: string) => {
+    const actual = ubicacion === href || (href !== "/" && ubicacion.startsWith(`${href}/`));
+    return (
+      <li key={href}>
+        <Link
+          href={href}
+          className={actual ? "menu-active" : undefined}
+          aria-current={actual ? "page" : undefined}
+          onClick={() => setAbierto(false)}
+        >
+          {etiqueta}
+        </Link>
+      </li>
+    );
+  };
 
-=== web/src/compartido/ui/sin-elementos.tsx ===
-(borrado)
+  return (
+    <div className="drawer lg:drawer-open">
+      <input
+        id="marco-menu"
+        type="checkbox"
+        className="drawer-toggle"
+        checked={abierto}
+        onChange={(event) => setAbierto(event.target.checked)}
+      />
+      <div className="drawer-content flex min-h-screen flex-col bg-base-200">
+        <header className="navbar bg-base-100 shadow-sm">
+          <label
+            htmlFor="marco-menu"
+            className="btn btn-square btn-ghost lg:hidden"
+            aria-label="Abrir el menú"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="size-6"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </label>
+          <Link href="/" className="flex items-center gap-2 px-2 text-lg font-bold lg:hidden">
+            <img src={marca.logo} alt="" className="size-8" />
+            {marca.nombre}
+          </Link>
+          <div className="ml-auto">
+            <MenuUsuario />
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 lg:p-8">{children}</main>
+      </div>
+      <div className="drawer-side z-20">
+        <label htmlFor="marco-menu" className="drawer-overlay" aria-label="Cerrar el menú" />
+        <aside className="flex min-h-full w-64 flex-col border-base-300 border-r bg-base-100">
+          <Link href="/" className="flex items-center gap-3 p-5 text-xl font-bold">
+            <img src={marca.logo} alt="" className="size-10" />
+            {marca.nombre}
+          </Link>
+          <nav>
+            <ul className="menu w-full gap-1">
+              {enlace("/", "Panel")}
+              {menu.map((entrada) => enlace(entrada.href, entrada.etiqueta))}
+            </ul>
+          </nav>
+        </aside>
+      </div>
+    </div>
+  );
+}
 
-=== web/src/compartido/use-carga.test.ts ===
-(borrado)
+=== web/src/compartido/ui/menu-usuario.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { MadreUsuarioActual, pasarelaAuthFalsa } from "../../pruebas/auth";
+import { renderizarPantalla } from "../../pruebas/renderizar";
+import { MenuUsuario } from "./menu-usuario";
 
-=== web/src/compartido/use-carga.ts ===
-(borrado)
+describe("MenuUsuario", () => {
+  test("debería mostrar quién tiene la sesión iniciada y enlazar su perfil", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ nombre: "Ana Lozano" });
 
-=== web/src/dependencias.tsx ===
-(borrado)
+    // Actuar
+    renderizarPantalla(<MenuUsuario />, {}, "/", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("Ana Lozano")).toBeTruthy();
+    expect(screen.getByText("AL")).toBeTruthy();
+    expect(screen.getByText("Perfil").getAttribute("href")).toBe("/perfil");
+    expect(screen.getByText("Cerrar sesión")).toBeTruthy();
+  });
+
+  test("debería iniciar sesión desde la página actual cuando se pulsa Iniciar sesión", async () => {
+    // Preparar
+    const auth = pasarelaAuthFalsa();
+    renderizarPantalla(<MenuUsuario />, { auth }, "/productos");
+
+    // Actuar
+    fireEvent.click(await screen.findByText("Iniciar sesión"));
+
+    // Comprobar
+    await waitFor(() => expect(auth.logins).toEqual(["/productos"]));
+  });
+});
+
+=== web/src/compartido/ui/menu-usuario.tsx ===
+import { Link } from "wouter";
+import { useAuth } from "../../auth/auth";
+import { Avatar } from "./avatar";
+
+/** Quién tiene la sesión iniciada, con su perfil y el botón para cerrarla; o el botón para iniciarla. */
+export function MenuUsuario() {
+  const { usuario, login, logout } = useAuth();
+  if (usuario === null) {
+    return (
+      <button type="button" className="btn btn-primary btn-sm" onClick={() => void login()}>
+        Iniciar sesión
+      </button>
+    );
+  }
+  return (
+    <div className="dropdown dropdown-end">
+      <button type="button" className="btn btn-ghost gap-2 px-2">
+        <Avatar usuario={usuario} />
+        <span className="hidden text-sm sm:inline">
+          {usuario.nombre ?? usuario.email ?? "Con sesión"}
+        </span>
+      </button>
+      <ul className="dropdown-content menu z-30 mt-2 w-52 rounded-box bg-base-100 p-2 shadow-lg">
+        <li>
+          <Link href="/perfil">Perfil</Link>
+        </li>
+        <li>
+          <button type="button" onClick={() => void logout()}>
+            Cerrar sesión
+          </button>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+=== web/src/contextos/documento/contenedores/detalle-documento.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { MadreUsuarioActual } from "../../../pruebas/auth";
+import { coleccionDocumento, MadreDocumento } from "../../../pruebas/documento";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorDetalleDocumento } from "./detalle-documento";
+
+describe("ContenedorDetalleDocumento", () => {
+  test("debería mostrar el detalle cuando existe", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const api = apiFalsa([coleccionDocumento([sembrado])]);
+
+    const pantalla = <ContenedorDetalleDocumento id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Editar")).toBeTruthy();
+  });
+
+  test("debería mostrar el código de no encontrado cuando no existe", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionDocumento()]);
+    const pantalla = <ContenedorDetalleDocumento id={crypto.randomUUID()} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("documento.no_encontrado");
+  });
+
+  test("debería borrar solo tras confirmar el borrado", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const guardados = coleccionDocumento([sembrado]);
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorDetalleDocumento id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
+    expect(guardados.elementos.has(sembrado.id)).toBe(true);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe("/documentos"));
+    expect(guardados.elementos.has(sembrado.id)).toBe(false);
+  });
+
+  test("no debería ofrecer Editar a quien no tiene su rol", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const api = apiFalsa([coleccionDocumento([sembrado])]);
+    const usuario = MadreUsuarioActual.aleatorio();
+    const pantalla = <ContenedorDetalleDocumento id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api }, "/", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("Título", { selector: "dt" })).toBeTruthy();
+    expect(screen.queryByText("Editar", { selector: ".card-actions *" })).toBeNull();
+  });
+
+  test("debería mostrar auth.prohibido cuando la API rechaza el borrado", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const fallos = { "DELETE /documentos": "auth.prohibido" };
+    const api = apiFalsa([coleccionDocumento([sembrado])], fallos);
+    const pantalla = <ContenedorDetalleDocumento id={sembrado.id} />;
+    renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
+
+    // Actuar
+    fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("auth.prohibido");
+  });
+});
+
+=== web/src/contextos/documento/contenedores/detalle-documento.tsx ===
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { desenvolver } from "../../../api/http";
+import { useAuth } from "../../../auth/auth";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaDetalleDocumento } from "../vistas/detalle-documento";
+import { ContenedorFicherosDocumento } from "./ficheros-documento";
+
+export function ContenedorDetalleDocumento({ id }: { id: string }) {
+  const { api } = useDependencias();
+  const { puede } = useAuth();
+  const documento = useCarga(
+    () => desenvolver(api.GET("/documentos/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const [, navegar] = useLocation();
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const borrar = async () => {
+    setConfirmando(false);
+    try {
+      await desenvolver(api.DELETE("/documentos/{id}", { params: { path: { id } } }));
+      navegar("/documentos");
+    } catch (error) {
+      setFallo(error);
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Documento</h1>
+      {fallo !== null && <AlertaError error={fallo} />}
+      {documento.estado === "cargando" && <span className="loading loading-spinner" />}
+      {documento.estado === "error" && <AlertaError error={documento.error} />}
+      {documento.estado === "listo" && (
+        <div className="card bg-base-100">
+          <div className="card-body">
+            <VistaDetalleDocumento documento={documento.datos} />
+            <ContenedorFicherosDocumento
+              documento={documento.datos}
+              editable={puede("editor")}
+              alCambiar={documento.recargar}
+            />
+            <div className="card-actions justify-end">
+              {puede("editor") && (
+                <Link href={`/documentos/${id}/editar`} className="btn">
+                  Editar
+                </Link>
+              )}
+              <button type="button" className="btn btn-error" onClick={() => setConfirmando(true)}>
+                Borrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <Link href="/documentos" className="link">
+        Volver a documentos
+      </Link>
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Borrar documento?"
+        alConfirmar={borrar}
+        alCancelar={() => setConfirmando(false)}
+      />
+    </section>
+  );
+}
+
+=== web/src/contextos/documento/contenedores/ficheros-documento.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiQueApunta } from "../../../pruebas/api-que-apunta";
+import { MadreDocumento } from "../../../pruebas/documento";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorFicherosDocumento } from "./ficheros-documento";
+
+const FICHERO = { id: "f1", nombre: "foto.png", tipoContenido: "image/png", tamano: 3 };
+
+describe("ContenedorFicherosDocumento", () => {
+  test("debería subir portada a su ruta, con su nombre y su tipo", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const { api, peticiones } = apiQueApunta(FICHERO);
+    const pantalla = (
+      <ContenedorFicherosDocumento documento={sembrado} editable alCambiar={() => {}} />
+    );
+    renderizarPantalla(pantalla, { api });
+    const archivo = new File(["png"], "foto.png", { type: "image/png" });
+
+    // Actuar
+    const entrada = await screen.findByLabelText("Subir Portada");
+    fireEvent.change(entrada, { target: { files: [archivo] } });
+
+    // Comprobar
+    await waitFor(() => expect(peticiones).toHaveLength(1));
+    const [peticion] = peticiones;
+    const url = new URL(peticion?.url ?? "");
+    expect(peticion?.method).toBe("PUT");
+    expect(url.pathname).toBe(`/api/documentos/${sembrado.id}/portada`);
+    expect(url.searchParams.get("nombre")).toBe("foto.png");
+    expect(peticion?.headers.get("Content-Type")).toBe("image/png");
+  });
+
+  test("debería no ofrecer subir ni quitar cuando no se puede editar", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const { api } = apiQueApunta(FICHERO);
+    const pantalla = (
+      <ContenedorFicherosDocumento documento={sembrado} editable={false} alCambiar={() => {}} />
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Portada")).toBeTruthy();
+    expect(screen.queryByLabelText("Subir Portada")).toBeNull();
+  });
+});
+
+=== web/src/contextos/documento/contenedores/ficheros-documento.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { subida } from "../../../api/ficheros";
+import { desenvolver } from "../../../api/http";
+import { codigoError } from "../../../compartido/ui/alerta-error";
+import { CampoFichero, CampoFicheros } from "../../../compartido/ui/fichero";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+
+type Documento = Esquemas["DtoDocumento"];
+
+const RUTA_PORTADA = "/documentos/{id}/portada" as const;
+const RUTA_ANEXOS = "/documentos/{id}/anexos" as const;
+const RUTA_ANEXOS_FICHERO = "/documentos/{id}/anexos/{id_fichero}" as const;
+const BLOB = { parseAs: "blob" } as const;
+
+/** Lo que dice un error de la API: su texto de `mensajes.ts`. */
+function mensaje(error: unknown) {
+  return aProblema(codigoError(error)).texto;
+}
+
+/**
+ * Los ficheros de documento (ADR-0034 de Puerto): verlos y descargarlos y, si es `editable`,
+ * subirlos y quitarlos; después de cada cambio, `alCambiar`.
+ */
+export function ContenedorFicherosDocumento({
+  documento,
+  editable,
+  alCambiar,
+}: {
+  documento: Documento;
+  editable: boolean;
+  alCambiar: () => void;
+}) {
+  const { api } = useDependencias();
+  const { id } = documento;
+  const opciones = { params: { path: { id } }, parseAs: "blob" } as const;
+  const fichero = (idFichero: string) => ({ params: { path: { id, id_fichero: idFichero } } });
+
+  const descargarPortada = () => {
+    return desenvolver(api.GET(RUTA_PORTADA, opciones));
+  };
+  const subirPortada = async (archivo: File) => {
+    await desenvolver(api.PUT(RUTA_PORTADA, subida(id, archivo)));
+    alCambiar();
+  };
+  const quitarPortada = async () => {
+    await desenvolver(api.DELETE(RUTA_PORTADA, { params: { path: { id } } }));
+    alCambiar();
+  };
+
+  const descargarAnexos = (idFichero: string) => {
+    return desenvolver(api.GET(RUTA_ANEXOS_FICHERO, { ...fichero(idFichero), ...BLOB }));
+  };
+  const subirAnexos = async (archivo: File) => {
+    await desenvolver(api.POST(RUTA_ANEXOS, subida(id, archivo)));
+    alCambiar();
+  };
+  const quitarAnexos = async (idFichero: string) => {
+    await desenvolver(api.DELETE(RUTA_ANEXOS_FICHERO, fichero(idFichero)));
+    alCambiar();
+  };
+
+  return (
+    <div className="space-y-4">
+      <CampoFichero
+        etiqueta="Portada"
+        fichero={documento.portada}
+        descargar={descargarPortada}
+        subir={editable ? subirPortada : undefined}
+        quitar={editable ? quitarPortada : undefined}
+        mensaje={mensaje}
+      />
+      <CampoFicheros
+        etiqueta="Anexos"
+        ficheros={documento.anexos}
+        descargar={descargarAnexos}
+        subir={editable ? subirAnexos : undefined}
+        quitar={editable ? quitarAnexos : undefined}
+        mensaje={mensaje}
+      />
+    </div>
+  );
+}
+
+=== web/src/contextos/documento/contenedores/formulario-documento.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Esquemas } from "../../../api/cliente";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionDocumento, MadreDocumento } from "../../../pruebas/documento";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { aProblema } from "../mensajes";
+import { ContenedorFormularioDocumento } from "./formulario-documento";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+/** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
+async function rellenar(peticion: Esquemas["PeticionCrearDocumento"]) {
+  await screen.findByText("Guardar");
+  escribir("Título", peticion.titulo);
+}
+
+describe("ContenedorFormularioDocumento", () => {
+  test("debería crear con lo escrito e ir a su detalle", async () => {
+    // Preparar
+    const peticion = MadreDocumento.peticion();
+    const guardados = coleccionDocumento();
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorFormularioDocumento />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toStartWith("/documentos/"));
+    const [creado] = guardados.elementos.values();
+    expect(creado).toMatchObject(peticion);
+    expect(historial.at(-1)).toBe(`/documentos/${creado?.id}`);
+  });
+
+  test("debería guardar la edición cuando se envía el formulario", async () => {
+    // Preparar
+    const sembrado = MadreDocumento.aleatorio();
+    const guardados = coleccionDocumento([sembrado]);
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorFormularioDocumento id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+
+    // Actuar
+    fireEvent.click(await screen.findByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe(`/documentos/${sembrado.id}`));
+    expect(guardados.elementos.get(sembrado.id)).toEqual(sembrado);
+  });
+
+  test("debería mostrar el propio código cuando la API responde uno que el formulario no conoce", async () => {
+    // Preparar
+    const peticion = MadreDocumento.peticion();
+    const codigo = "documento.validacion.invalido";
+    const fallos = { "POST /documentos": codigo };
+    const api = apiFalsa([coleccionDocumento()], fallos);
+    renderizarPantalla(<ContenedorFormularioDocumento />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(codigo);
+  });
+
+  test("debería decir que los valores ya están en uso cuando la API responde un duplicado", async () => {
+    // Preparar
+    const peticion = MadreDocumento.peticion();
+    const codigo = "documento.duplicado";
+    const fallos = { "POST /documentos": codigo };
+    const api = apiFalsa([coleccionDocumento()], fallos);
+    renderizarPantalla(<ContenedorFormularioDocumento />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(aProblema(codigo).texto);
+  });
+
+  test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
+    // Preparar
+    const peticion = MadreDocumento.peticion();
+    const codigo = "documento.validacion.titulo_vacio";
+    const fallos = { "POST /documentos": codigo };
+    const api = apiFalsa([coleccionDocumento()], fallos);
+    renderizarPantalla(<ContenedorFormularioDocumento />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect(await screen.findByText(aProblema(codigo).texto)).toBeTruthy();
+    const campo = screen.getByLabelText("Título");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+=== web/src/contextos/documento/contenedores/formulario-documento.tsx ===
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { desenvolver } from "../../../api/http";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+import {
+  aFormularioDocumento,
+  aPeticionDocumento,
+  VistaFormularioDocumento,
+} from "../vistas/formulario-documento";
+
+type Documento = Esquemas["DtoDocumento"];
+
+/** Crear, o editar con `id`: el formulario de documentos. */
+export function ContenedorFormularioDocumento({ id }: { id?: string }) {
+  const { api } = useDependencias();
+  const existente = useCarga(
+    () =>
+      id === undefined
+        ? Promise.resolve(null)
+        : desenvolver(api.GET("/documentos/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const titulo = id === undefined ? "Crear documento" : "Editar documento";
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">{titulo}</h1>
+      {existente.estado === "cargando" && <span className="loading loading-spinner" />}
+      {existente.estado === "error" && <AlertaError error={existente.error} />}
+      {existente.estado === "listo" && <FormularioDocumento existente={existente.datos} />}
+      <Link href={id === undefined ? "/documentos" : `/documentos/${id}`} className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+function FormularioDocumento({ existente }: { existente: Documento | null }) {
+  const { api } = useDependencias();
+  const [, navegar] = useLocation();
+  const [valores, setValores] = useState(aFormularioDocumento(existente));
+  const [guardando, setGuardando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblema(codigoError(fallo));
+
+  const guardar = async () => {
+    setGuardando(true);
+    setFallo(null);
+    try {
+      const cuerpo = aPeticionDocumento(valores);
+      const guardado = await desenvolver(
+        existente === null
+          ? api.POST("/documentos", { body: cuerpo })
+          : api.PUT("/documentos/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
+      );
+      navegar(`/documentos/${guardado.id}`);
+    } catch (error) {
+      setFallo(error);
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body">
+        {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        <VistaFormularioDocumento
+          valores={valores}
+          guardando={guardando}
+          problema={problema}
+          alCambiar={setValores}
+          alEnviar={guardar}
+        />
+      </div>
+    </div>
+  );
+}
+
+=== web/src/contextos/documento/contenedores/lista-documento.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionDocumento, MadreDocumento } from "../../../pruebas/documento";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorListaDocumento } from "./lista-documento";
+
+describe("ContenedorListaDocumento", () => {
+  test("debería mostrar una fila por cada documento", async () => {
+    // Preparar
+    const semilla = [MadreDocumento.aleatorio(), MadreDocumento.aleatorio()];
+    const api = apiFalsa([coleccionDocumento(semilla)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaDocumento />, { api });
+
+    // Comprobar
+    expect(await screen.findAllByText("Ver")).toHaveLength(2);
+  });
+
+  test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreDocumento.aleatorio());
+    const api = apiFalsa([coleccionDocumento(semilla)]);
+    renderizarPantalla(<ContenedorListaDocumento />, { api });
+    expect(await screen.findAllByText("Ver")).toHaveLength(20);
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+    expect(screen.getAllByText("Ver")).toHaveLength(5);
+  });
+
+  test("debería abrir la página que nombra la URL", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreDocumento.aleatorio());
+    const api = apiFalsa([coleccionDocumento(semilla)]);
+    const ruta = "/documentos?pagina=2";
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaDocumento />, { api }, ruta);
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando no hay documentos", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionDocumento()]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaDocumento />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Todavía no hay documentos.")).toBeTruthy();
+  });
+
+  test("debería mostrar el código del error cuando la API no da la lista", async () => {
+    // Preparar
+    const fallos = { "GET /documentos": "documento.repositorio" };
+    const api = apiFalsa([coleccionDocumento()], fallos);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaDocumento />, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("documento.repositorio");
+  });
+});
+
+=== web/src/contextos/documento/contenedores/lista-documento.tsx ===
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, TAMANO_PAGINA } from "../../../api/http";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
+import { SinElementos } from "../../../compartido/ui/sin-elementos";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaListaDocumento } from "../vistas/lista-documento";
+
+/** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
+export function ContenedorListaDocumento() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const documentos = useCarga(
+    () => desenvolver(api.GET("/documentos", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Documentos</h1>
+        <Link href="/documentos/nuevo" className="btn btn-primary">
+          Crear documento
+        </Link>
+      </div>
+      {documentos.estado === "cargando" && <span className="loading loading-spinner" />}
+      {documentos.estado === "error" && <AlertaError error={documentos.error} />}
+      {documentos.estado === "listo" &&
+        (documentos.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay documentos." />
+        ) : (
+          <>
+            <VistaListaDocumento documentos={documentos.datos.elementos} />
+            <Paginacion
+              total={documentos.datos.total}
+              limite={documentos.datos.limite}
+              desplazamiento={documentos.datos.desplazamiento}
+              alCambiarDesplazamiento={irA}
+            />
+          </>
+        ))}
+    </section>
+  );
+}
+
+=== web/src/contextos/documento/mensajes.ts ===
+/** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
+export interface ProblemaDocumento {
+  campo: string | null;
+  texto: string;
+}
+
+/**
+ * Los mensajes de los códigos de `errores.rs` del backend, generados de la misma lista. Un código que
+ * no está aquí se muestra tal cual.
+ */
+const TEXTOS: Record<string, string> = {
+  "documento.validacion.titulo_vacio": "Título: campo obligatorio",
+  "documento.duplicado": "Estos valores ya están en uso",
+  "documento.no_encontrado": "Ya no existe",
+  "documento.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "documento.desconocido": "Algo ha ido mal",
+  "documento.validacion.portada_vacio": "Portada: el fichero está vacío",
+  "documento.portada_demasiado_grande": "Portada: el fichero es demasiado grande",
+  "documento.portada_ilegible": "Portada: no se ha podido enviar el fichero",
+  "documento.portada_no_encontrado": "Portada: el fichero ya no está",
+  "documento.validacion.anexos_vacio": "Anexos: el fichero está vacío",
+  "documento.anexos_demasiado_grande": "Anexos: el fichero es demasiado grande",
+  "documento.anexos_ilegible": "Anexos: no se ha podido enviar el fichero",
+  "documento.anexos_no_encontrado": "Anexos: el fichero ya no está",
+  "documento.validacion.anexos_demasiados": "Anexos: demasiados ficheros",
+  "documento.almacen_no_disponible": "Los ficheros no están disponibles; inténtalo más tarde",
+};
+
+/** El input del que trata el código de cada campo. */
+const CAMPOS: Record<string, string> = {
+  "documento.validacion.titulo_vacio": "titulo",
+};
+
+export function aProblema(codigo: string): ProblemaDocumento {
+  return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
+}
+
+=== web/src/contextos/documento/vistas/detalle-documento.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+
+type Documento = Esquemas["DtoDocumento"];
+
+export function VistaDetalleDocumento({ documento }: { documento: Documento }) {
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+      <dt className="font-semibold">Título</dt>
+      <dd>{documento.titulo}</dd>
+    </dl>
+  );
+}
+
+=== web/src/contextos/documento/vistas/formulario-documento.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import type { ProblemaDocumento } from "../mensajes";
+
+type Documento = Esquemas["DtoDocumento"];
+type PeticionDocumento = Esquemas["PeticionCrearDocumento"];
+
+/** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
+export interface ValoresFormularioDocumento {
+  titulo: string;
+}
+
+/** Los inputs de `documento`, vacíos cuando todavía no hay ninguno. */
+export function aFormularioDocumento(documento: Documento | null): ValoresFormularioDocumento {
+  if (documento === null) {
+    return {
+      titulo: "",
+    };
+  }
+  return {
+    titulo: documento.titulo,
+  };
+}
+
+/** Lo que mandan crear y actualizar: los mismos campos en los dos. */
+export function aPeticionDocumento(valores: ValoresFormularioDocumento): PeticionDocumento {
+  return {
+    titulo: valores.titulo,
+  };
+}
+
+export function VistaFormularioDocumento({
+  valores,
+  guardando,
+  problema,
+  alCambiar,
+  alEnviar,
+}: {
+  valores: ValoresFormularioDocumento;
+  guardando: boolean;
+  /** Lo que dijo la API del último envío: se muestra bajo su input. */
+  problema: ProblemaDocumento | null;
+  alCambiar: (valores: ValoresFormularioDocumento) => void;
+  alEnviar: () => void;
+}) {
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        alEnviar();
+      }}
+    >
+      <label className="fieldset">
+        <span className="fieldset-legend">Título</span>
+        <input
+          className="input w-full"
+          type="text"
+          aria-invalid={problema?.campo === "titulo"}
+          required
+          value={valores.titulo}
+          onChange={(event) => alCambiar({ ...valores, titulo: event.target.value })}
+        />
+      </label>
+      <ErrorCampo problema={problema} campo="titulo" />
+      <button type="submit" className="btn btn-primary" disabled={guardando}>
+        Guardar
+      </button>
+    </form>
+  );
+}
+
+=== web/src/contextos/documento/vistas/lista-documento.tsx ===
+import { Link } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+
+type Documento = Esquemas["DtoDocumento"];
+
+export function VistaListaDocumento({ documentos }: { documentos: Documento[] }) {
+  return (
+    <div className="overflow-x-auto rounded-box bg-base-100">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Título</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {documentos.map((documento) => (
+            <tr key={documento.id}>
+              <td>{documento.titulo}</td>
+              <td className="text-right">
+                <Link href={`/documentos/${documento.id}`} className="link">
+                  Ver
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 === web/src/generado/dependencias.ts ===
-(borrado)
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// La raíz de composición: el único módulo que construye el cliente de la API. Las pantallas llegan
+// a él con `useDependencias()`, así un test les da un falso.
+
+import { type ClienteApi, crearClienteApi } from "../api/cliente";
+import { middlewareBearer } from "../auth/middleware-bearer";
+import { ajustesOidcDeEntorno, pasarelaOidc } from "../auth/pasarela-oidc";
+import type { PasarelaAuth } from "../auth/sesion";
+
+export interface Dependencias {
+  api: ClienteApi;
+  auth: PasarelaAuth;
+}
+
+export function crearDependencias(): Dependencias {
+  const auth = pasarelaOidc(ajustesOidcDeEntorno());
+  const api = crearClienteApi();
+  api.use(middlewareBearer(auth));
+  return { api, auth };
+}
+
+=== web/src/generado/roles.ts ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+
+/**
+ * Cada rol que comprueba una pantalla generada (`roles` en puerto.toml). Quien llama en los tests de
+ * pantalla los tiene todos (`MadreUsuarioActual.llamante()`).
+ */
+export const ROLES: string[] = ["editor"];
 
 === web/src/generado/rutas.tsx ===
-(borrado)
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 
-=== web/src/index.css ===
-(borrado)
+import type { ReactNode } from "react";
+import { Route, Switch } from "wouter";
+import { contarTotal, PAGINA_DE_UNO } from "../api/http";
+import { RequiereAuth, useAuth } from "../auth/auth";
+import { type EntradaMenu, Marco } from "../compartido/ui/marco";
+import { ContenedorDetalleDocumento } from "../contextos/documento/contenedores/detalle-documento";
+import { ContenedorFormularioDocumento } from "../contextos/documento/contenedores/formulario-documento";
+import { ContenedorListaDocumento } from "../contextos/documento/contenedores/lista-documento";
+import { PaginaNoEncontrada } from "../paginas/no-encontrada";
+import { PaginaPanel } from "../paginas/panel";
+import { PaginaPerfil } from "../paginas/perfil";
+import { rutasPropias } from "../rutas";
+
+/** Dónde va la app: en la raíz o, con portada, en `[proyecto] ruta_app` (`puerto nuevo --portada`). */
+export const rutaApp = "/";
+
+export const entradasMenu: EntradaMenu[] = [
+  {
+    etiqueta: "Documentos",
+    href: "/documentos",
+    total: ({ api }) => contarTotal(api.GET("/documentos", PAGINA_DE_UNO)),
+  },
+];
+
+/** Los roles que pide la lista de cada sección (`[[entidad]] roles`): sin ellos, daría un 403. */
+const ROLES_LISTA: Record<string, string[]> = {};
+
+/** Las secciones que puede abrir quien usa la app: el menú y el panel no le ofrecen un 403. */
+export function useEntradasMenu(): EntradaMenu[] {
+  const { puede } = useAuth();
+  return entradasMenu.filter((entrada) => (ROLES_LISTA[entrada.href] ?? []).every(puede));
+}
+
+/** El marco de la app, con las secciones de {@link useEntradasMenu}. */
+export function MarcoApp({ children }: { children: ReactNode }) {
+  const entradas = useEntradasMenu();
+  return <Marco menu={entradas}>{children}</Marco>;
+}
+
+export function RutasApp() {
+  const entradas = useEntradasMenu();
+  return (
+    <Switch>
+      <Route path="/">
+        <PaginaPanel entradas={entradas} />
+      </Route>
+      <Route path="/perfil">
+        <RequiereAuth>
+          <PaginaPerfil />
+        </RequiereAuth>
+      </Route>
+      {rutasPropias}
+      <Route path="/documentos">
+        <ContenedorListaDocumento />
+      </Route>
+      <Route path="/documentos/nuevo">
+        <RequiereAuth>
+          <ContenedorFormularioDocumento />
+        </RequiereAuth>
+      </Route>
+      <Route path="/documentos/:id/editar">
+        {(params) => (
+          <RequiereAuth>
+            <ContenedorFormularioDocumento id={params.id} />
+          </RequiereAuth>
+        )}
+      </Route>
+      <Route path="/documentos/:id">
+        {(params) => <ContenedorDetalleDocumento id={params.id} />}
+      </Route>
+      <Route>
+        <PaginaNoEncontrada />
+      </Route>
+    </Switch>
+  );
+}
 
 === web/src/main.tsx ===
-(borrado)
+import "./index.css";
 
-=== web/src/marca/marca.ts ===
-(borrado)
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { Route, Switch } from "wouter";
+import { ProveedorAuth } from "./auth/auth";
+import { MarcoAcceso } from "./compartido/ui/marco-acceso";
+import { ProveedorDependencias } from "./dependencias";
+import { crearDependencias } from "./generado/dependencias";
+import { MarcoApp, RutasApp } from "./generado/rutas";
+import { marca } from "./marca/marca";
+import { PaginaAuthCallback } from "./paginas/auth-callback";
 
-=== web/src/marca/tema.css ===
-(borrado)
+const raiz = document.getElementById("root");
+if (raiz === null) {
+  throw new Error("index.html no tiene el elemento #root");
+}
+document.title = marca.nombre;
 
-=== web/src/paginas/no-encontrada.tsx ===
-(borrado)
+createRoot(raiz).render(
+  <StrictMode>
+    <ProveedorDependencias valor={crearDependencias()}>
+      <ProveedorAuth>
+        <Switch>
+          <Route path="/auth/callback">
+            <MarcoAcceso>
+              <PaginaAuthCallback />
+            </MarcoAcceso>
+          </Route>
+          <Route>
+            <MarcoApp>
+              <RutasApp />
+            </MarcoApp>
+          </Route>
+        </Switch>
+      </ProveedorAuth>
+    </ProveedorDependencias>
+  </StrictMode>,
+);
 
-=== web/src/paginas/panel.test.tsx ===
-(borrado)
+=== web/src/paginas/auth-callback.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen, waitFor } from "@testing-library/react";
+import { MadreUsuarioActual, pasarelaAuthFalsa } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaAuthCallback } from "./auth-callback";
 
-=== web/src/paginas/panel.tsx ===
-(borrado)
+describe("PaginaAuthCallback", () => {
+  test("debería volver a la página en la que empezó el inicio de sesión", async () => {
+    // Preparar
+    const auth = { ...pasarelaAuthFalsa(), completarLogin: async () => "/pedidos?pagina=2" };
 
-=== web/src/pruebas/happy-dom.ts ===
-(borrado)
+    // Actuar
+    const { historial } = renderizarPantalla(<PaginaAuthCallback />, { auth }, "/auth/callback");
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe("/pedidos?pagina=2"));
+  });
+
+  test("debería decir por qué cuando se rechaza la respuesta del proveedor", async () => {
+    // Preparar
+    const auth = {
+      ...pasarelaAuthFalsa({ usuario: MadreUsuarioActual.aleatorio() }),
+      completarLogin: () => Promise.reject(new Error("No matching state found in storage")),
+    };
+
+    // Actuar
+    renderizarPantalla(<PaginaAuthCallback />, { auth }, "/auth/callback");
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "No matching state found in storage",
+    );
+  });
+});
+
+=== web/src/paginas/auth-callback.tsx ===
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { useAuth } from "../auth/auth";
+import { AlertaError } from "../compartido/ui/alerta-error";
+
+/** Adonde devuelve el proveedor a quien acaba de iniciar sesión (`redirect_uri`). */
+export function PaginaAuthCallback() {
+  const { completarLogin } = useAuth();
+  const [, navegar] = useLocation();
+  const [fallo, setFallo] = useState<unknown>(null);
+  const empezado = useRef(false);
+
+  useEffect(() => {
+    // Una vez: StrictMode ejecuta los efectos dos veces, y la respuesta del proveedor solo se canjea una.
+    if (empezado.current) return;
+    empezado.current = true;
+    completarLogin().then((vuelta) => navegar(vuelta, { replace: true }), setFallo);
+  }, [completarLogin, navegar]);
+
+  return fallo === null ? (
+    <span className="loading loading-spinner" />
+  ) : (
+    <AlertaError error={fallo} />
+  );
+}
+
+=== web/src/paginas/perfil.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { MadreUsuarioActual, pasarelaAuthFalsa } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaPerfil } from "./perfil";
+
+describe("PaginaPerfil", () => {
+  test("debería mostrar el nombre, el email y los roles de quien tiene la sesión", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({
+      nombre: "Ana Lozano",
+      email: "ana@example.com",
+      roles: ["admin"],
+    });
+
+    // Actuar
+    renderizarPantalla(<PaginaPerfil />, {}, "/perfil", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("Ana Lozano")).toBeTruthy();
+    expect(screen.getByText("ana@example.com")).toBeTruthy();
+    expect(screen.getByText("admin")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando quien tiene la sesión no tiene roles", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ roles: [] });
+
+    // Actuar
+    renderizarPantalla(<PaginaPerfil />, {}, "/perfil", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("Sin roles")).toBeTruthy();
+  });
+
+  test("debería cerrar la sesión cuando se pulsa Cerrar sesión", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio();
+    let cerrada = false;
+    const auth = {
+      ...pasarelaAuthFalsa({ usuario }),
+      logout: async () => {
+        cerrada = true;
+      },
+    };
+    renderizarPantalla(<PaginaPerfil />, { auth }, "/perfil");
+
+    // Actuar
+    fireEvent.click(await screen.findByText("Cerrar sesión"));
+
+    // Comprobar
+    await waitFor(() => expect(cerrada).toBe(true));
+  });
+});
+
+=== web/src/paginas/perfil.tsx ===
+import { useAuth } from "../auth/auth";
+import { Avatar } from "../compartido/ui/avatar";
+
+/** Quién tiene la sesión iniciada, tal como lo responde la API (`GET /me`), y el botón para cerrarla. */
+export function PaginaPerfil() {
+  const { usuario, logout } = useAuth();
+  // `RequiereAuth` la protege: sin sesión, nunca llega a pintarse.
+  if (usuario === null) return null;
+  return (
+    <section className="mx-auto max-w-xl space-y-6">
+      <h1 className="text-3xl font-bold">Perfil</h1>
+      <div className="card bg-base-100 shadow-sm">
+        <div className="card-body gap-6">
+          <div className="flex items-center gap-4">
+            <Avatar usuario={usuario} className="w-16 text-xl" />
+            <div>
+              <p className="text-xl font-semibold">{usuario.nombre ?? "Sin nombre"}</p>
+              <p className="text-base-content/70">{usuario.email ?? "Sin email"}</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <h2 className="font-semibold">Roles</h2>
+            {usuario.roles.length === 0 ? (
+              <p className="text-base-content/70">Sin roles</p>
+            ) : (
+              <ul className="flex flex-wrap gap-2">
+                {usuario.roles.map((rol) => (
+                  <li key={rol} className="badge badge-outline">
+                    {rol}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="card-actions justify-end">
+            <button type="button" className="btn" onClick={() => void logout()}>
+              Cerrar sesión
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+=== web/src/pruebas/api-falsa.test.ts ===
+import { describe, expect, test } from "bun:test";
+import { coleccion, fetchFalso } from "./api-falsa";
+
+function pedir(metodo: string, ruta: string) {
+  return new Request(`http://localhost/api${ruta}`, { method: metodo });
+}
+
+function sembrarCosas() {
+  return coleccion("/cosas", "cosa", [{ id: "1", estado: "Activa" }], {
+    cancelar: { estado: "Cancelada" },
+  });
+}
+
+describe("fetchFalso", () => {
+  test("debería conservar al actualizar solo lo que la colección conserva", async () => {
+    // Preparar
+    const semilla: { id: string; codigo: string; nota?: string }[] = [
+      { id: "1", codigo: "AB12", nota: "vieja" },
+    ];
+    const cosas = coleccion("/cosas", "cosa", semilla, {}, ["codigo"]);
+    const pedido = new Request("http://localhost/api/cosas/1", { method: "PUT", body: "{}" });
+
+    // Actuar
+    const respuesta = await fetchFalso([cosas])(pedido);
+
+    // Comprobar: `nota` no se mandó, así que queda vacía; `codigo` la pone la API.
+    expect(respuesta.status).toBe(200);
+    expect(cosas.elementos.get("1")).toEqual({ id: "1", codigo: "AB12" });
+  });
+
+  test("debería poner en el elemento los campos de la acción cuando se le pide", async () => {
+    // Preparar
+    const cosas = sembrarCosas();
+
+    // Actuar
+    const respuesta = await fetchFalso([cosas])(pedir("POST", "/cosas/1/cancelar"));
+
+    // Comprobar
+    expect(respuesta.status).toBe(200);
+    expect(await respuesta.json()).toEqual({ id: "1", estado: "Cancelada" });
+    expect(cosas.elementos.get("1")).toEqual({ id: "1", estado: "Cancelada" });
+  });
+
+  test("debería responder 404 cuando la acción no existe", async () => {
+    // Preparar
+    const cosas = sembrarCosas();
+
+    // Actuar
+    const respuesta = await fetchFalso([cosas])(pedir("POST", "/cosas/1/archivar"));
+
+    // Comprobar
+    expect(respuesta.status).toBe(404);
+    expect(cosas.elementos.get("1")).toEqual({ id: "1", estado: "Activa" });
+  });
+
+  test("debería responder el fallo de la acción sin cambiar el elemento", async () => {
+    // Preparar
+    const cosas = sembrarCosas();
+    const fallos = { "POST /cosas/{id}/cancelar": "cosa.validacion.ya_cancelada" };
+
+    // Actuar
+    const respuesta = await fetchFalso([cosas], fallos)(pedir("POST", "/cosas/1/cancelar"));
+
+    // Comprobar
+    expect((await respuesta.json()).codigo).toBe("cosa.validacion.ya_cancelada");
+    expect(cosas.elementos.get("1")).toEqual({ id: "1", estado: "Activa" });
+  });
+});
+
+=== web/src/pruebas/api-falsa.ts ===
+import { type ClienteApi, crearClienteApi } from "../api/cliente";
+
+/** Lo que guarda la API falsa bajo `ruta`: los DTO de la API, por id. */
+export interface Coleccion<T extends { id: string }> {
+  ruta: string;
+  /** El código que responde un elemento que no está: `producto.no_encontrado`. */
+  noEncontrado: string;
+  elementos: Map<string, T>;
+  /** Los campos que `POST <ruta>/{id}/<accion>` pone en el elemento, por acción. */
+  acciones: Record<string, Partial<T>>;
+  /** Lo que `PUT <ruta>/{id}` conserva aunque no se mande: los campos generados (27.17). */
+  conservados: string[];
+}
+
+/**
+ * Los elementos bajo `ruta` (`/productos`) de `entidad` (`producto`), empezando por `semilla`, las
+ * `acciones` que entiende (`{ cancelar: { estado: "Cancelado" } }`) y los campos que actualizar
+ * `conservados` (`["codigo"]`).
+ */
+export function coleccion<T extends { id: string }>(
+  ruta: string,
+  entidad: string,
+  semilla: T[] = [],
+  acciones: Record<string, Partial<T>> = {},
+  conservados: string[] = [],
+): Coleccion<T> {
+  const elementos = new Map(semilla.map((elemento) => [elemento.id, elemento]));
+  return { ruta, noEncontrado: `${entidad}.no_encontrado`, elementos, acciones, conservados };
+}
+
+/** Un `ClienteApi` sobre {@link fetchFalso}. */
+export function apiFalsa(
+  colecciones: Coleccion<{ id: string }>[],
+  fallos: Record<string, string> = {},
+): ClienteApi {
+  return crearClienteApi({
+    baseUrl: "http://localhost/api",
+    fetch: fetchFalso(colecciones, fallos),
+  });
+}
+
+/**
+ * Un `fetch` que responde como la API generada, sobre colecciones en memoria: una página por
+ * `limite` / `desplazamiento`, un `404` con `<entidad>.no_encontrado`, `201`, `200` y `204`, y
+ * `200` con el elemento cambiado a una acción. Cada uno de `fallos` responde su código en su lugar:
+ * `{ "POST /productos": "producto.duplicado" }` (también a las acciones), o solo el de una acción,
+ * `{ "POST /productos/{id}/publicar": "producto.validacion.ya_publicado" }`.
+ */
+export function fetchFalso(
+  colecciones: Coleccion<{ id: string }>[],
+  fallos: Record<string, string> = {},
+) {
+  return async (peticion: Request): Promise<Response> => {
+    const url = new URL(peticion.url);
+    const ruta = url.pathname.replace(/^\/api/, "");
+    const objetivo = colecciones.find((c) => ruta === c.ruta || ruta.startsWith(`${c.ruta}/`));
+    if (objetivo === undefined) return responderError(404, "http.404");
+    const [id = "", accion] = ruta.slice(objetivo.ruta.length + 1).split("/");
+    const fallo =
+      fallos[`${peticion.method} ${objetivo.ruta}/{id}/${accion}`] ??
+      fallos[`${peticion.method} ${objetivo.ruta}`];
+    if (fallo !== undefined) return responderError(400, fallo);
+    if (accion !== undefined) return servirAccion(objetivo, peticion, id, accion);
+    return id === ""
+      ? servirLista(objetivo, peticion, url)
+      : servirElemento(objetivo, peticion, id);
+  };
+}
+
+async function servirLista(objetivo: Coleccion<{ id: string }>, peticion: Request, url: URL) {
+  if (peticion.method === "POST") {
+    const creado = { ...(await peticion.json()), id: crypto.randomUUID() };
+    objetivo.elementos.set(creado.id, creado);
+    return Response.json(creado, { status: 201 });
+  }
+  const limite = Number(url.searchParams.get("limite") ?? 20);
+  const desplazamiento = Number(url.searchParams.get("desplazamiento") ?? 0);
+  const todos = [...objetivo.elementos.values()];
+  const elementos = todos.slice(desplazamiento, desplazamiento + limite);
+  return Response.json({ elementos, total: todos.length, limite, desplazamiento });
+}
+
+async function servirElemento(objetivo: Coleccion<{ id: string }>, peticion: Request, id: string) {
+  const encontrado = objetivo.elementos.get(id);
+  if (encontrado === undefined) return responderError(404, objetivo.noEncontrado);
+  if (peticion.method === "DELETE") {
+    objetivo.elementos.delete(id);
+    return new Response(null, { status: 204 });
+  }
+  if (peticion.method === "PUT") {
+    // Como la API, actualizar reemplaza todos los campos: el que no se manda queda vacío, salvo
+    // los que la API pone ella (los generados), que se conservan.
+    const previo: Record<string, unknown> = encontrado;
+    const conservado = Object.fromEntries(
+      objetivo.conservados.map((campo) => [campo, previo[campo]]),
+    );
+    const actualizado = { ...conservado, ...(await peticion.json()), id };
+    objetivo.elementos.set(id, actualizado);
+    return Response.json(actualizado);
+  }
+  return Response.json(encontrado);
+}
+
+function servirAccion(
+  objetivo: Coleccion<{ id: string }>,
+  peticion: Request,
+  id: string,
+  accion: string,
+) {
+  const cambios = objetivo.acciones[accion];
+  if (peticion.method !== "POST" || cambios === undefined) return responderError(404, "http.404");
+  const encontrado = objetivo.elementos.get(id);
+  if (encontrado === undefined) return responderError(404, objetivo.noEncontrado);
+  const cambiado = { ...encontrado, ...cambios };
+  objetivo.elementos.set(id, cambiado);
+  return Response.json(cambiado);
+}
+
+/** Un `RespuestaError` como lo responde la API. */
+function responderError(estado: number, codigo: string) {
+  return Response.json({ codigo, mensaje: codigo }, { status: estado });
+}
+
+=== web/src/pruebas/api-que-apunta.ts ===
+import { type ClienteApi, crearClienteApi } from "../api/cliente";
+
+/** Un `ClienteApi` que apunta cada petición en `peticiones` y responde `respuesta` (un JSON). */
+export function apiQueApunta(respuesta: unknown) {
+  const peticiones: Request[] = [];
+  const api: ClienteApi = crearClienteApi({
+    baseUrl: "http://localhost/api",
+    fetch: async (peticion: Request) => {
+      peticiones.push(peticion);
+      return Response.json(respuesta);
+    },
+  });
+  return { api, peticiones };
+}
+
+=== web/src/pruebas/auth.ts ===
+import type { PasarelaAuth, UsuarioActual } from "../auth/sesion";
+import { ROLES } from "../generado/roles";
+
+/** Usuarios con la sesión iniciada para los tests; en `cambios`, aquello de lo que trata el test. */
+export const MadreUsuarioActual = {
+  aleatorio(cambios: Partial<UsuarioActual> = {}): UsuarioActual {
+    const id = crypto.randomUUID();
+    return { id, email: `ana-${id.slice(0, 8)}@example.com`, nombre: "Ana", roles: [], ...cambios };
+  },
+
+  /** Tiene todos los roles que comprueba una pantalla generada: con él inicia sesión `renderizarPantalla`. */
+  llamante(): UsuarioActual {
+    return MadreUsuarioActual.aleatorio({ roles: [...ROLES] });
+  },
+};
+
+/** Una `PasarelaAuth` con `usuario` en sesión (`null`: nadie). `logins` guarda cada llamada a `login`. */
+export function pasarelaAuthFalsa({ usuario = null }: { usuario?: UsuarioActual | null } = {}) {
+  const logins: string[] = [];
+  const pasarela: PasarelaAuth = {
+    usuarioActual: async () => usuario,
+    tokenAcceso: async () => (usuario === null ? null : `token-de-${usuario.id}`),
+    login: async (volverA) => {
+      logins.push(volverA);
+    },
+    completarLogin: async () => "/",
+    logout: async () => {},
+  };
+  return { ...pasarela, logins };
+}
+
+=== web/src/pruebas/documento.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Documento = Esquemas["DtoDocumento"];
+type PeticionDocumento = Esquemas["PeticionCrearDocumento"];
+
+/** Datos válidos de documentos; en `cambios`, los campos de los que trata el test. */
+export const MadreDocumento = {
+  peticion(cambios: Partial<PeticionDocumento> = {}): PeticionDocumento {
+    return {
+      titulo: "example",
+      ...cambios,
+    };
+  },
+
+  aleatorio(cambios: Partial<Documento> = {}): Documento {
+    return {
+      id: crypto.randomUUID(),
+      ...MadreDocumento.peticion(),
+      anexos: [],
+      ...cambios,
+    };
+  },
+};
+
+/** El `/documentos` de la API falsa, con `semilla`. */
+export function coleccionDocumento(semilla: Documento[] = []) {
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/documentos", "documento", semilla, {}, ["portada", "anexos"]);
+}
 
 === web/src/pruebas/renderizar.tsx ===
-(borrado)
+import { render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+import { ProveedorAuth } from "../auth/auth";
+import type { UsuarioActual } from "../auth/sesion";
+import { ProveedorDependencias } from "../dependencias";
+import type { Dependencias } from "../generado/dependencias";
+import { MadreUsuarioActual, pasarelaAuthFalsa } from "./auth";
 
-=== web/src/pruebas/testing-library.ts ===
-(borrado)
-
-=== web/src/rutas.tsx ===
-(borrado)
-
-=== web/tsconfig.json ===
-(borrado)
-
-=== web/vite.config.ts ===
-(borrado)
+/**
+ * Pinta una pantalla en `ruta` con las dependencias que usa (`dependencias` solo necesita esas) y
+ * la sesión de `usuario`: por defecto, alguien con todos los roles; `null`, nadie. `historial`
+ * guarda cada ruta a la que navega la pantalla.
+ */
+export function renderizarPantalla(
+  ui: ReactNode,
+  dependencias: Partial<Dependencias>,
+  ruta = "/",
+  { usuario = MadreUsuarioActual.llamante() }: { usuario?: UsuarioActual | null } = {},
+) {
+  const ubicacion = memoryLocation({ path: ruta, record: true });
+  const resultado = render(
+    // Una pantalla que pide una dependencia que no se le dio falla a la vista: es `undefined`.
+    <ProveedorDependencias
+      valor={{ auth: pasarelaAuthFalsa({ usuario }), ...dependencias } as Dependencias}
+    >
+      <Router hook={ubicacion.hook}>
+        <ProveedorAuth>{ui}</ProveedorAuth>
+      </Router>
+    </ProveedorDependencias>,
+  );
+  return { ...resultado, historial: ubicacion.history };
+}

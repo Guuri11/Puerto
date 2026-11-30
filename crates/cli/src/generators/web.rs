@@ -68,6 +68,28 @@ const ONCE_FILES: [(&str, &str); 3] = [
     ),
 ];
 
+/// Written with the first `fichero` field (Fase 38), never overwritten: what every entity's files
+/// share — the fields of the detail, the upload's options and the tests' recording client.
+const FILE_ONCE_FILES: [(&str, &str); 5] = [
+    (
+        "web/src/compartido/ui/fichero.tsx",
+        "web/ficheros/fichero.tsx",
+    ),
+    (
+        "web/src/compartido/ui/fichero.test.tsx",
+        "web/ficheros/fichero.test.tsx",
+    ),
+    ("web/src/api/ficheros.ts", "web/ficheros/ficheros.ts"),
+    (
+        "web/src/api/ficheros.test.ts",
+        "web/ficheros/ficheros.test.ts",
+    ),
+    (
+        "web/src/pruebas/api-que-apunta.ts",
+        "web/ficheros/api-que-apunta.ts",
+    ),
+];
+
 /// Whether `entity` gets a frontend slice: it has the five CRUD use cases, the endpoints the
 /// screens call. The Saludo demo and custom-only entities have none.
 pub fn has_web_slice(entity: &Entity) -> bool {
@@ -636,8 +658,11 @@ fn entity_template_ctx(
                 .collect()
         })
         .unwrap_or_default();
-    let problems = web_problems(&entity, &eff, &web_fields, &groups, &verbs);
-    // What the fake API's `PUT` keeps (27.17, 28.5): what the API sets, not the request.
+    let files = web_files(&entity, fields);
+    let problems = web_problems(&entity, &eff, &web_fields, &groups, &verbs, &files);
+    insert_files(&mut ctx, &entity, &files, access);
+    // What the fake API's `PUT` keeps (27.17, 28.5): what the API sets, not the request — and the
+    // files (Fase 38), which only their own routes change.
     let kept: Vec<String> = web_fields
         .iter()
         .filter(|f| f.generated)
@@ -647,6 +672,7 @@ fn entity_template_ctx(
                 .iter()
                 .map(|verb| snake_to_camel(&format!("puede_{verb}"))),
         )
+        .chain(files.iter().map(|f| f.camel.clone()))
         .collect();
     ctx.insert("coleccion_body", &coleccion_body(&entity, &kept));
     // 28.6: what references it links to creating that child from its detail.
@@ -787,6 +813,180 @@ fn entity_template_ctx(
     ctx
 }
 
+/// A `fichero` field on the screens (Fase 38): what `contenedores/ficheros-<k>.tsx` shows and the
+/// routes it calls.
+#[derive(Serialize)]
+struct WebFileCtx {
+    name: String,
+    camel: String,
+    pascal: String,
+    upper: String,
+    label: String,
+    list: bool,
+    /// `const RUTA_<CAMPO> = "/<plural>/{id}/<campo>" as const;`, and that of one of its files.
+    route_line: String,
+    item_route_line: String,
+}
+
+/// A route constant, broken after `=` when it does not fit (what Biome prints).
+fn route_const(name: &str, path: &str) -> String {
+    let line = format!("const {name} = \"{path}\" as const;");
+    if fits(&line) {
+        line
+    } else {
+        format!("const {name} =\n  \"{path}\" as const;")
+    }
+}
+
+fn web_files(entity: &WebEntityCtx, fields: &[Field]) -> Vec<WebFileCtx> {
+    crate::generators::types::file_ctxs(&entity.snake, fields)
+        .into_iter()
+        .map(|f| {
+            let upper = f.name.to_uppercase();
+            let route = format!("/{}/{{id}}/{}", entity.plural, f.name);
+            WebFileCtx {
+                route_line: route_const(&format!("RUTA_{upper}"), &route),
+                item_route_line: route_const(
+                    &format!("RUTA_{upper}_FICHERO"),
+                    &format!("{route}/{{id_fichero}}"),
+                ),
+                name: f.name,
+                camel: f.camel,
+                pascal: f.pascal,
+                upper,
+                label: f.label,
+                list: f.list,
+            }
+        })
+        .collect()
+}
+
+/// A JSX element among others at `indent`: on one line when it fits, else an attribute per line.
+fn jsx_element(indent: usize, tag: &str, attrs: &[String]) -> String {
+    let pad = " ".repeat(indent);
+    let line = format!("{pad}<{tag} {} />", attrs.join(" "));
+    if fits(&line) {
+        return line;
+    }
+    let lines: String = attrs.iter().map(|a| format!("{pad}  {a}\n")).collect();
+    format!("{pad}<{tag}\n{lines}{pad}/>")
+}
+
+/// `const <var> = <element />;` at `indent`, as Biome prints it: on one line, or the element alone
+/// in parentheses, or that with an attribute per line.
+fn jsx_const(indent: usize, var: &str, tag: &str, attrs: &[String]) -> String {
+    let pad = " ".repeat(indent);
+    let element = format!("<{tag} {} />", attrs.join(" "));
+    let line = format!("{pad}const {var} = {element};");
+    if fits(&line) {
+        return line;
+    }
+    let inner = format!("{pad}  {element}");
+    let body = if fits(&inner) {
+        inner
+    } else {
+        jsx_element(indent + 2, tag, attrs)
+    };
+    format!("{pad}const {var} = (\n{body}\n{pad});")
+}
+
+/// What the alert of a file says for each code of its routes (Fase 38).
+fn file_problems(snake: &str, files: &[WebFileCtx]) -> Vec<WebProblemCtx> {
+    let mut problems = vec![];
+    for f in files {
+        let label = &f.label;
+        let mut codes = vec![
+            (
+                format!("{snake}.validacion.{}_vacio", f.name),
+                format!("{label}: el fichero está vacío"),
+            ),
+            (
+                format!("{snake}.{}_demasiado_grande", f.name),
+                format!("{label}: el fichero es demasiado grande"),
+            ),
+            (
+                format!("{snake}.{}_ilegible", f.name),
+                format!("{label}: no se ha podido enviar el fichero"),
+            ),
+            (
+                format!("{snake}.{}_no_encontrado", f.name),
+                format!("{label}: el fichero ya no está"),
+            ),
+        ];
+        if f.list {
+            codes.push((
+                format!("{snake}.validacion.{}_demasiados", f.name),
+                format!("{label}: demasiados ficheros"),
+            ));
+        }
+        for (code, text) in codes {
+            problems.push(WebProblemCtx {
+                code,
+                field: None,
+                label: String::new(),
+                text,
+            });
+        }
+    }
+    if !files.is_empty() {
+        problems.push(WebProblemCtx {
+            code: format!("{snake}.almacen_no_disponible"),
+            field: None,
+            label: String::new(),
+            text: "Los ficheros no están disponibles; inténtalo más tarde".to_string(),
+        });
+    }
+    problems
+}
+
+/// What the screens of an entity with files need (Fase 38): its files, the detail's element that
+/// shows them, and the screens of their tests.
+fn insert_files(
+    ctx: &mut tera::Context,
+    entity: &WebEntityCtx,
+    files: &[WebFileCtx],
+    access: &Access,
+) {
+    let tag = format!("ContenedorFicheros{}", entity.pascal);
+    let ident = &entity.ident;
+    let guard = web_access_ctx(access, &entity.snake).update_guard;
+    let editable = if guard.is_empty() {
+        "editable".to_string()
+    } else {
+        format!("editable={{{guard}}}")
+    };
+    ctx.insert(
+        "files_element",
+        &jsx_element(
+            12,
+            &tag,
+            &[
+                format!("{ident}={{{ident}.datos}}"),
+                editable,
+                format!("alCambiar={{{ident}.recargar}}"),
+            ],
+        ),
+    );
+    let screen = |editable: &str| {
+        jsx_const(
+            4,
+            "pantalla",
+            &tag,
+            &[
+                format!("{ident}={{sembrado}}"),
+                editable.to_string(),
+                "alCambiar={() => {}}".to_string(),
+            ],
+        )
+    };
+    ctx.insert("editable_screen", &screen("editable"));
+    ctx.insert("readonly_screen", &screen("editable={false}"));
+    ctx.insert("any_single", &files.iter().any(|f| !f.list));
+    ctx.insert("any_list", &files.iter().any(|f| f.list));
+    ctx.insert("first", &files.first());
+    ctx.insert("files", files);
+}
+
 /// What the form says when the API answers a duplicate: no article, the entity's gender is unknown.
 const DUPLICATE_TEXT: &str = "Estos valores ya están en uso";
 
@@ -809,6 +1009,7 @@ fn web_problems(
     web_fields: &[WebFieldCtx],
     groups: &[Vec<String>],
     transitions: &[String],
+    files: &[WebFileCtx],
 ) -> Vec<WebProblemCtx> {
     let snake = &entity.snake;
     let mut problems: Vec<WebProblemCtx> = vec![];
@@ -886,6 +1087,7 @@ fn web_problems(
             text: text.to_string(),
         });
     }
+    problems.extend(file_problems(snake, files));
     // Last: `generar transicion` appends its own to a `mensajes.ts` already written.
     problems.extend(
         transitions
@@ -1498,6 +1700,22 @@ pub fn write_web_files(
     for (path, template) in web_entity_files(&snake).iter().zip(ENTITY_TEMPLATES) {
         write_file(&base.join(path), &render_ts(template, &ctx)?)?;
     }
+    // Fase 38: the files of the detail, with their test; gone with the entity's last file.
+    let k = snake_to_kebab(&snake);
+    let has_files = !crate::generators::file_fields(fields).is_empty();
+    for (file, template) in [
+        ("tsx", "web/files_container.tera"),
+        ("test.tsx", "web/files_container_test.tera"),
+    ] {
+        let path = base.join(format!(
+            "web/src/contextos/{k}/contenedores/ficheros-{k}.{file}"
+        ));
+        if has_files {
+            write_file(&path, &render_ts(template, &ctx)?)?;
+        } else if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+    }
     write_transition_files(base, &ctx, &snake)?;
     // 28.6: the entity as it is being written — `puerto.toml` may not have it yet.
     if let Some(config) = &config {
@@ -1518,7 +1736,8 @@ pub fn write_web_files(
     let user_support = [(USER_TEST_SUPPORT, "web/test_support_user.tera")];
     let once = ONCE_FILES
         .iter()
-        .chain(user_support.iter().filter(|_| refs_user));
+        .chain(user_support.iter().filter(|_| refs_user))
+        .chain(FILE_ONCE_FILES.iter().filter(|_| has_files));
     for (path, template) in once {
         let path = base.join(path);
         if !path.exists() {

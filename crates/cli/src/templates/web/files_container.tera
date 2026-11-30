@@ -1,0 +1,85 @@
+import type { Esquemas } from "../../../api/cliente";
+import { subida } from "../../../api/ficheros";
+import { desenvolver } from "../../../api/http";
+import { codigoError } from "../../../compartido/ui/alerta-error";
+import { {% if any_single %}CampoFichero{% endif %}{% if any_single and any_list %}, {% endif %}{% if any_list %}CampoFicheros{% endif %} } from "../../../compartido/ui/fichero";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+
+type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
+
+{% for f in files %}{{ f.route_line }}
+{% if f.list %}{{ f.item_route_line }}
+{% endif %}{% endfor %}{% if any_list %}const BLOB = { parseAs: "blob" } as const;
+{% endif %}
+/** Lo que dice un error de la API: su texto de `mensajes.ts`. */
+function mensaje(error: unknown) {
+  return aProblema(codigoError(error)).texto;
+}
+
+/**
+ * Los ficheros de {{ words }} (ADR-0034 de Puerto): verlos y descargarlos y, si es `editable`,
+ * subirlos y quitarlos; después de cada cambio, `alCambiar`.
+ */
+export function ContenedorFicheros{{ pascal }}({
+  {{ ident }},
+  editable,
+  alCambiar,
+}: {
+  {{ ident }}: {{ pascal }};
+  editable: boolean;
+  alCambiar: () => void;
+}) {
+  const { api } = useDependencias();
+  const { id } = {{ ident }};
+{%- if any_single %}
+  const opciones = { params: { path: { id } }, parseAs: "blob" } as const;
+{%- endif %}
+{%- if any_list %}
+  const fichero = (idFichero: string) => ({ params: { path: { id, id_fichero: idFichero } } });
+{%- endif %}
+{%- for f in files %}
+{%- if f.list %}
+
+  const descargar{{ f.pascal }} = (idFichero: string) => {
+    return desenvolver(api.GET(RUTA_{{ f.upper }}_FICHERO, { ...fichero(idFichero), ...BLOB }));
+  };
+  const subir{{ f.pascal }} = async (archivo: File) => {
+    await desenvolver(api.POST(RUTA_{{ f.upper }}, subida(id, archivo)));
+    alCambiar();
+  };
+  const quitar{{ f.pascal }} = async (idFichero: string) => {
+    await desenvolver(api.DELETE(RUTA_{{ f.upper }}_FICHERO, fichero(idFichero)));
+    alCambiar();
+  };
+{%- else %}
+
+  const descargar{{ f.pascal }} = () => {
+    return desenvolver(api.GET(RUTA_{{ f.upper }}, opciones));
+  };
+  const subir{{ f.pascal }} = async (archivo: File) => {
+    await desenvolver(api.PUT(RUTA_{{ f.upper }}, subida(id, archivo)));
+    alCambiar();
+  };
+  const quitar{{ f.pascal }} = async () => {
+    await desenvolver(api.DELETE(RUTA_{{ f.upper }}, { params: { path: { id } } }));
+    alCambiar();
+  };
+{%- endif %}
+{%- endfor %}
+
+  return (
+    <div className="space-y-4">
+{%- for f in files %}
+      <CampoFichero{% if f.list %}s{% endif %}
+        etiqueta="{{ f.label }}"
+        {% if f.list %}ficheros{% else %}fichero{% endif %}={{ "{" }}{{ ident }}.{{ f.camel }}}
+        descargar={descargar{{ f.pascal }}}
+        subir={editable ? subir{{ f.pascal }} : undefined}
+        quitar={editable ? quitar{{ f.pascal }} : undefined}
+        mensaje={mensaje}
+      />
+{%- endfor %}
+    </div>
+  );
+}

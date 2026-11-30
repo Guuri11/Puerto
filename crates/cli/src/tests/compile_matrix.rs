@@ -888,7 +888,7 @@ pub(super) const FILES: Scenario = Scenario {
     auth: None,
     access: &[],
     no_demo: true,
-    no_web: true,
+    no_web: false,
     shared_vos: &[],
     mails: &[],
     use_cases: &[],
@@ -924,6 +924,7 @@ pub(super) const FILES_AUTH: Scenario = Scenario {
 pub(super) const FILES_OWNER_DB: Scenario = Scenario {
     name: "files_owner_db",
     db: true,
+    no_web: true,
     auth: Some("oidc"),
     entities: &[(
         "Documento",
@@ -944,6 +945,7 @@ pub(super) const FILES_OWNER_DB: Scenario = Scenario {
 pub(super) const FILES_EVENTS_DB: Scenario = Scenario {
     name: "files_events_db",
     db: true,
+    no_web: true,
     events: Some("db"),
     ..FILES
 };
@@ -1673,13 +1675,13 @@ fn compiles_a_fresh_events_project_before_any_scaffold() {
 }
 
 #[test]
-#[ignore = "slow: compiles and tests a generated project"]
+#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn compiles_with_files_on_an_entity() {
     assert_scenario_compiles(&FILES);
 }
 
 #[test]
-#[ignore = "slow: compiles and tests a generated project"]
+#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn compiles_with_files_in_an_auth_project() {
     assert_scenario_compiles(&FILES_AUTH);
 }

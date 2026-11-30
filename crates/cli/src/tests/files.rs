@@ -437,3 +437,80 @@ fn should_store_each_file_in_a_jsonb_column_when_the_project_has_a_database() {
     assert!(fila.contains("pub anexos: Json<Vec<Fichero>>,"), "{fila}");
     cleanup(&dir);
 }
+
+// ── 38.5: the files on the screens ───────────────────────────────────────────
+
+#[test]
+fn should_show_the_files_on_the_detail_and_write_what_they_share_once() {
+    let (dir, output) = documento_with_files(
+        "files_web",
+        NewOptions {
+            no_db: true,
+            ..Default::default()
+        },
+    );
+
+    let k = "web/src/contextos/documento";
+    let detalle = read(&output, &format!("{k}/contenedores/detalle-documento.tsx"));
+    assert!(
+        detalle.contains("<ContenedorFicherosDocumento"),
+        "{detalle}"
+    );
+    let ficheros = read(&output, &format!("{k}/contenedores/ficheros-documento.tsx"));
+    assert!(
+        ficheros.contains(r#"const RUTA_PORTADA = "/documentos/{id}/portada" as const;"#),
+        "{ficheros}"
+    );
+    assert!(ficheros.contains("<CampoFicheros"), "{ficheros}");
+    assert!(
+        output
+            .join(format!("{k}/contenedores/ficheros-documento.test.tsx"))
+            .exists()
+    );
+    for shared in [
+        "web/src/compartido/ui/fichero.tsx",
+        "web/src/api/ficheros.ts",
+        "web/src/pruebas/api-que-apunta.ts",
+    ] {
+        assert!(output.join(shared).exists(), "{shared}");
+    }
+    let madre = read(&output, "web/src/pruebas/documento.ts");
+    assert!(madre.contains("anexos: [],"), "{madre}");
+    let mensajes = read(&output, &format!("{k}/mensajes.ts"));
+    assert!(
+        mensajes.contains(r#""documento.portada_demasiado_grande""#),
+        "{mensajes}"
+    );
+    assert!(
+        mensajes.contains(r#""documento.almacen_no_disponible""#),
+        "{mensajes}"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_leave_the_shared_file_components_out_of_a_project_without_files() {
+    let dir = temp_dir("files_web_none");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project(
+        Some("files-web-none".into()),
+        NewOptions {
+            no_db: true,
+            no_portada: true,
+            ..Default::default()
+        },
+        Some(dir.clone()),
+    )
+    .unwrap();
+    let fields = [puerto_toml::parse_field_arg("titulo:String").unwrap()];
+    scaffold::run_scaffold("Documento", &output, &fields, OverwritePolicy::Force).unwrap();
+
+    assert!(!output.join("web/src/compartido/ui/fichero.tsx").exists());
+    assert!(
+        !output
+            .join("web/src/contextos/documento/contenedores/ficheros-documento.tsx")
+            .exists()
+    );
+    cleanup(&dir);
+}
