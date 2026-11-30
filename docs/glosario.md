@@ -481,6 +481,23 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | web | `contenedores/ficheros-<k>.tsx` (`ContenedorFicheros<Entidad>`, `editable`, `alCambiar`, `RUTA_<CAMPO>`); `compartido/ui/fichero.tsx` (`CampoFichero`, `CampoFicheros`, `DatosFichero`, `tamanoLegible`); `api/ficheros.ts` (`subida`); `pruebas/api-que-apunta.ts` (`apiQueApunta`) |
 | make | `make test/ficheros` |
 
+## Fase 39 — el ciclo de la cuenta local (decidido el 2026-11-30)
+
+Sergio aprobó la lista tal cual; `CorreoNoDisponible`, las vigencias y `AjustesCuenta` se decidieron
+por el camino (Sergio puede cambiarlos).
+
+| Dónde | Nombre |
+|---|---|
+| nucleo | `AlmacenTokens` (`emitir`, `canjear`), `USO_RESTABLECER`, `USO_VERIFICAR`, `MockAlmacenTokens`; `AlmacenSesiones::revocar_todas`, `AlmacenCredenciales::marcar_email_verificado`; `Principal.email_verificado`, `con_email_verificado` |
+| sqlx | `TokensPostgres`; la tabla `tokens` (`hash_token`, `id_usuario`, `uso`, `creado_en`, `expira_en`); la columna `credenciales.email_verificado_en` |
+| casos de uso | `solicitar_restablecimiento`, `restablecer_contrasena`, `cambiar_contrasena`, `enviar_verificacion`, `verificar_email`, `actualizar_perfil`; sus params `email`, `token`, `contrasena`, `actual`, `nueva`, `nombre`; los campos `tokens`, `correo`, `url_app`, `verificacion`; `VIGENCIA_RESTABLECIMIENTO`, `VIGENCIA_VERIFICACION`; `Usuario::cambiar_nombre` |
+| correos | `restablecer_contrasena`, `verificar_email`, con el campo `enlace` |
+| códigos | `usuario.validacion.token_invalido`, `usuario.validacion.contrasena_incorrecta`, `usuario.correo_no_disponible` (`ErrorUsuario::CorreoNoDisponible`) |
+| REST | `POST /auth/restablecimiento`, `/auth/restablecimiento/confirmar`, `PUT /auth/contrasena`, `POST /auth/verificacion`, `/auth/verificacion/confirmar`, `PUT /auth/perfil`; `PeticionRestablecimiento`, `PeticionRestablecer`, `PeticionCambiarContrasena`, `PeticionVerificar`, `PeticionPerfil`, `Respuesta<Caso>`; `DtoMe.email_verificado` (`emailVerificado`) |
+| variables de entorno | `APP_URL` |
+| web | `/contrasena/olvidada`, `/contrasena/nueva?token=`, `/verificar?token=`; `PaginaContrasenaOlvidada`, `PaginaContrasenaNueva`, `PaginaVerificar`; `auth/ajustes-cuenta.tsx` (`AjustesCuenta`); `Cuentas`: `solicitarRestablecimiento`, `restablecerContrasena`, `cambiarContrasena`, `enviarVerificacion`, `verificarEmail`, `actualizarPerfil`; `UsuarioActual.emailVerificado` |
+| textos | «¿Has olvidado la contraseña?», «Restablecer contraseña», «Cambiar contraseña», «Verifica tu email», «Reenviar», «Email verificado» |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

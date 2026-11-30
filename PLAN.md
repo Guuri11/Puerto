@@ -5243,3 +5243,143 @@ el mismo puerto); variantes, miniaturas y vistas previas; tipos permitidos y tam
 campo; adivinar el tipo por el contenido; limpiar huérfanos y borrar los ficheros con la entidad;
 réplica entre motores; GCS y Azure; permisos propios de los casos de uso de un fichero; descargar en
 streaming (hoy el contenido pasa por memoria, acotado por `FICHEROS_TAMANO_MAXIMO`).
+
+---
+
+## Fase 39 — El ciclo de la cuenta local: restablecer, verificar, cambiar la contraseña y el perfil (ADR-0035)
+
+**Estado:** en curso. Lo que la Fase 16 dejó fuera de las cuentas locales (`--auth local`): quien
+olvida la contraseña no puede volver, nadie sabe si un email es de quien lo registró y `/perfil` es
+de solo lectura. Inspirada en `mix phx.gen.auth` (Phoenix: una tabla de tokens con su contexto),
+el generador de auth de Rails 8 y Fortify (Laravel); la comparación, en la ADR-0035. Decidido con
+Sergio el 2026-11-30:
+
+- **La verificación solo se marca.** Quien no ha verificado su email inicia sesión igual;
+  `Principal.email_verificado` y `GET /me` lo dicen, y cada proyecto decide qué caso de uso lo exige.
+- **Los dos correos salen del caso de uso**, en la misma petición: sin `--eventos` y sin que el
+  token pase en claro por el `outbox`.
+- **El perfil es el nombre.** Cambiar el email cambia el sujeto de la cuenta y pide verificarlo
+  otra vez: otra fase.
+
+Un proyecto sin `--auth local` se genera igual que hoy: ningún snapshot de OIDC ni sin auth cambia.
+Una pieza y un commit cada una.
+
+### 39.1 — El runtime: los tokens de un solo uso, revocar todas las sesiones, el email verificado
+
+- `puerto_nucleo::auth`:
+  - `#[async_trait] trait AlmacenTokens { emitir(&self, id_usuario: Uuid, uso: &str, vigencia:
+    Duration) -> Result<String, ErrorRepositorio>; canjear(&self, token: &str, uso: &str) ->
+    Result<Option<Uuid>, ErrorRepositorio> }`. `emitir` sustituye los tokens que el usuario tuviera
+    para ese uso (el último enlace enviado es el único que vale); `canjear` lo gasta: devuelve el
+    usuario una vez y después `None`, también si es de otro uso o ha caducado.
+  - `USO_RESTABLECER = "restablecer_contrasena"`, `USO_VERIFICAR = "verificar_email"`.
+  - `AlmacenSesiones::revocar_todas(id_usuario)` y `AlmacenCredenciales::marcar_email_verificado(
+    id_usuario)` (marcar dos veces no es un error y conserva la primera fecha).
+  - `Principal.email_verificado: Option<bool>` (`con_email_verificado(bool)`): `None` cuando quien
+    autentica no lo sabe (OIDC, `Principal::sistema`).
+  - Sus dobles: `MockAlmacenTokens`, y los métodos nuevos en `MockAlmacenSesiones` y
+    `MockAlmacenCredenciales`.
+- `puerto_sqlx::auth`: `TokensPostgres` (el token, `generar_token`; la fila, su `hash_token`, como
+  una sesión), `SesionesPostgres::revocar_todas`, `CredencialesPostgres::marcar_email_verificado`,
+  y `autenticar` lee `credenciales.email_verificado_en` (`Some(true|false)`).
+- La migración de `auth` (la de `crates/sqlx/migrations/` y la de `templates/auth/local/`, iguales
+  byte a byte): `credenciales.email_verificado_en TIMESTAMPTZ` y la tabla
+  `tokens (hash_token BYTEA PRIMARY KEY, id_usuario UUID → usuarios ON DELETE CASCADE, uso TEXT,
+  creado_en, expira_en)` con un índice por `(id_usuario, uso)`. Como las sesiones, los caducados se
+  rechazan y no se borran solos.
+
+Escenarios (unitarios): los códigos, `Principal::sistema` y `Principal::new` sin
+`email_verificado`, `con_email_verificado`. Contra Postgres (`make test/db`): canjear un token
+emitido da su usuario una vez; uno desconocido, uno de otro uso y uno caducado dan `None`; emitir
+otro deja sin valor el anterior del mismo uso pero no el de otro uso; la fila no guarda el token;
+`revocar_todas` deja en 401 todas las sesiones del usuario y no las de otro; una sesión dice
+`email_verificado: Some(false)` y, tras `marcar_email_verificado`, `Some(true)`; marcar dos veces
+conserva la fecha.
+
+### 39.2 — Lo generado: los casos de uso, los correos y las rutas
+
+`puerto nuevo --auth local` escribe además, una vez y del usuario desde entonces:
+
+- **Los correos**, como dos `generar correo` (`[[correo]]` en `puerto.toml`, el contexto `correo`,
+  Mailpit, `SMTP_URL` y `MAIL_FROM`): `restablecer_contrasena` y `verificar_email`, con el campo
+  `enlace: String` y sus plantillas escritas (no las de arranque). `APP_URL=http://localhost:5173`
+  en `.env` y `.env.example`: la web a la que apuntan los enlaces.
+- **Los casos de uso** (`contextos/usuario/aplicacion/src/`, uno por fichero, con sus tests):
+  - `solicitar_restablecimiento { email }`: si hay una cuenta local con ese email, emite un token de
+    `USO_RESTABLECER` (`VIGENCIA_RESTABLECIMIENTO`, una hora) y le envía
+    `<APP_URL>/contrasena/nueva?token=<token>`. Con o sin cuenta responde `Ok(())`; un fallo del
+    envío se registra (`error`) y también responde `Ok(())`: la respuesta no dice qué emails
+    existen.
+  - `restablecer_contrasena { token, contrasena }`: la longitud primero (sin gastar el token), luego
+    canjea el token (`usuario.validacion.token_invalido` si no vale), guarda el hash nuevo y revoca
+    todas las sesiones del usuario.
+  - `cambiar_contrasena { actor, actual, nueva }`: la longitud de la nueva, la actual contra su
+    hash (`usuario.validacion.contrasena_incorrecta`: un 422, no un 401, que haría salir a la web),
+    el hash nuevo, revoca todas las sesiones y abre una: devuelve la `Sesion` nueva.
+  - `enviar_verificacion { actor }`: si `actor.email_verificado` ya es `Some(true)`, nada; si no,
+    emite un token de `USO_VERIFICAR` (`VIGENCIA_VERIFICACION`, siete días) y envía
+    `<APP_URL>/verificar?token=<token>`. Un fallo del envío es `ErrorUsuario::CorreoNoDisponible`
+    (503, `usuario.correo_no_disponible`).
+  - `verificar_email { token }`: canjea (`usuario.validacion.token_invalido`) y marca el email.
+  - `actualizar_perfil { actor, nombre }`: el nombre de su `Usuario` (`Usuario::cambiar_nombre`: sin
+    espacios alrededor, vacío → sin nombre); `usuario.no_encontrado` si su fila no está.
+  - `registrar_usuario` llama a `enviar_verificacion` con la cuenta nueva; si falla, lo registra
+    (`warn`) y el registro sigue: el correo se puede reenviar.
+- **Las rutas** (`ApiAuth`, `contextos/usuario/rest/src/auth/`): `POST /auth/restablecimiento`
+  (`PeticionRestablecimiento { email }`, 204), `POST /auth/restablecimiento/confirmar`
+  (`PeticionRestablecer { token, contrasena }`, 204 / 422), `PUT /auth/contrasena` (bearer,
+  `PeticionCambiarContrasena { actual, nueva }`, 200 `DtoSesion` / 422), `POST /auth/verificacion`
+  (bearer, 204 / 503), `POST /auth/verificacion/confirmar` (`PeticionVerificar { token }`, 204 /
+  422) y `PUT /auth/perfil` (bearer, `PeticionPerfil { nombre }`, 200 `DtoMe`); cada una con su
+  `Respuesta<Caso>` y un test por estado. `DtoMe.email_verificado` (`emailVerificado`), solo en un
+  proyecto local: `GET /me` lo lee del `Principal`.
+- **El cableado** (`bootstrap.rs`): `APP_URL` (sin ella, un error de arranque con pista),
+  `ConfigCorreo::from_env` + `EnviadorCorreoSmtp`, los dos `EnviadorCorreo<Nombre>Plantilla`,
+  `TokensPostgres` y los seis casos de uso; el test de la especificación OpenAPI, con sus dobles.
+  `aplicacion_usuario` depende de `dominio_correo`; `api`, de `infra_correo` y `puerto-correo`.
+- La sección Auth del `AGENTS.md` raíz: los enlaces, `APP_URL`, que la verificación solo se marca
+  (`actor.email_verificado == Some(true)` para exigirla) y que los tokens caducados, como las
+  sesiones, se podan a mano.
+
+Escenarios (en `src/tests/auth.rs`, y los tests de cada fichero generado): un proyecto local tiene
+los seis ficheros, los dos `[[correo]]`, sus plantillas con `{{ enlace }}`, `APP_URL`, las rutas en
+`rutas.rs` y su cableado en `bootstrap.rs`; uno OIDC no tiene nada de esto y su `DtoMe` no cambia.
+En el proyecto generado (`make test/full`): cada caso de uso, su camino feliz y cada error (token
+inválido sin tocar las credenciales, contraseña corta sin gastar el token, contraseña actual
+equivocada, envío fallido); cada ruta, cada estado. `make test/db`: el e2e de la API local sigue de
+registro → login → el enlace de verificación (de Mailpit) → `/me` con `emailVerificado: true` →
+`restablecimiento` → el enlace (de Mailpit) → contraseña nueva → la sesión vieja es 401 → login con
+la nueva.
+
+### 39.3 — La web
+
+- `Cuentas` gana `solicitarRestablecimiento(email)`, `restablecerContrasena(token, contrasena)`,
+  `cambiarContrasena(actual, nueva)` (guarda la sesión nueva), `enviarVerificacion()`,
+  `verificarEmail(token)` y `actualizarPerfil(nombre)`; `UsuarioActual.emailVerificado` en un
+  proyecto local. `pasarelaLocal()` los implementa y `cuentasFalsas()` los dobla.
+- Las páginas de acceso nuevas, dentro de `MarcoAcceso`: `/contrasena/olvidada`
+  (`PaginaContrasenaOlvidada`: el email y, enviado, el mismo aviso exista o no la cuenta),
+  `/contrasena/nueva?token=` (`PaginaContrasenaNueva`: la contraseña nueva; hecha, a `/login`) y
+  `/verificar?token=` (`PaginaVerificar`: verifica al abrirse y dice «Email verificado» o que el
+  enlace no vale). `/login` enlaza «¿Has olvidado la contraseña?».
+- `/perfil`, en las dos variantes del hueco `perfil`, pinta `AjustesCuenta`
+  (`auth/ajustes-cuenta.tsx`, con su test) en un proyecto local: el aviso «Verifica tu email» con
+  «Reenviar» mientras `emailVerificado` sea `false`, el nombre editable y «Cambiar contraseña».
+- `auth/mensajes.ts`, los códigos nuevos bajo su campo.
+
+Escenarios (Vitest, en el proyecto generado): cada página y `AjustesCuenta` piden a `Cuentas` lo que
+deben y muestran sus errores bajo el campo; `pasarelaLocal()` llama a cada ruta con su cuerpo y
+guarda el token de `cambiarContrasena`; el aviso no se pinta con el email verificado.
+
+### 39.4 — Docs y compile matrix
+
+`.claude/rules/contrato.md` (las entradas de `--auth local`), el CHANGELOG, la guía de
+`puerto actualizar` para un proyecto local de antes (la migración: la columna y la tabla), los
+snapshots, y la ADR-0035, Aceptada.
+
+### Fuera de alcance (Fase 39)
+
+Cambiar el email; limitar los intentos (login, restablecer, reenviar); podar los tokens y las
+sesiones caducados; el `email_verified` del token en OIDC; iniciar sesión con un enlace (magic
+link); cerrar sesión en los demás dispositivos sin cambiar la contraseña; bloquear el login hasta
+verificar (una línea en el login del proyecto).

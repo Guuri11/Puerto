@@ -43,3 +43,4 @@ ADR; supersede it with a new one and link both ways.
 | [0032](0032-deshacer-sin-commits.md) | Deshacer sin commits: el antes y el después en `.puerto/` | Aceptada |
 | [0033](0033-actualizar-lo-hace-el-agente.md) | Subir de versión lo hace el agente, con lo que le prepara `puerto actualizar` | Aceptada |
 | [0034](0034-los-ficheros.md) | Los ficheros: un campo `fichero`, un almacén por URL y una ruta por campo | Aceptada |
+| [0035](0035-el-ciclo-de-la-cuenta-local.md) | El ciclo de la cuenta local: tokens de un solo uso y correos desde el caso de uso | Propuesta |
