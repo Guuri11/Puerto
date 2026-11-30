@@ -45,6 +45,16 @@ pub fn bootstrap_required_files(entity: &Entity) -> Vec<PathBuf> {
             files.push(PathBuf::from(layout::rest_file(&snake, &uc)));
         }
     }
+    // Fase 38: the use cases of its files, and the routes `bootstrap.rs` mounts.
+    let file_use_cases = crate::generators::naming::entity_file_use_cases(&snake, &entity.fields);
+    if !file_use_cases.is_empty() {
+        files.push(PathBuf::from(layout::rest_file(&snake, "ficheros")));
+    }
+    files.extend(
+        file_use_cases
+            .iter()
+            .map(|uc| PathBuf::from(layout::use_case(&snake, uc))),
+    );
     files
 }
 
@@ -379,6 +389,30 @@ mod tests {
             "contextos/order_item/aplicacion/src/listar_order_item.rs"
         )));
         assert!(files.contains(&PathBuf::from("contextos/order_item/rest/src/rutas.rs")));
+    }
+
+    #[test]
+    fn required_files_cover_the_use_cases_and_routes_of_each_file() {
+        let entity = Entity {
+            name: "Documento".into(),
+            use_cases: vec!["crear_documento".into()],
+            fields: vec![crate::puerto_toml::Field {
+                name: "portada".into(),
+                field_type: "Option<Fichero>".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let files = bootstrap_required_files(&entity);
+
+        for path in [
+            "contextos/documento/rest/src/ficheros.rs",
+            "contextos/documento/aplicacion/src/subir_portada_documento.rs",
+            "contextos/documento/aplicacion/src/descargar_portada_documento.rs",
+            "contextos/documento/aplicacion/src/quitar_portada_documento.rs",
+        ] {
+            assert!(files.contains(&PathBuf::from(path)), "{path}");
+        }
     }
 
     #[test]

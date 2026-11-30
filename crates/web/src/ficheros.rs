@@ -186,6 +186,19 @@ mod tests {
     }
 
     #[test]
+    fn should_document_a_download_as_binary_in_the_spec() {
+        // Act
+        let schema = <Descarga as Payload>::schema_ref();
+
+        // Assert
+        let MetaSchemaRef::Inline(schema) = schema else {
+            panic!("a download is an inline schema");
+        };
+        assert_eq!(schema.ty, "string");
+        assert_eq!(schema.format, Some("binary"));
+    }
+
+    #[test]
     fn should_percent_encode_the_name_so_nothing_breaks_the_header() {
         assert_eq!(
             codificar_nombre("año \"1\";x.pdf"),

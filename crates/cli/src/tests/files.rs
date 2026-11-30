@@ -514,3 +514,33 @@ fn should_leave_the_shared_file_components_out_of_a_project_without_files() {
     );
     cleanup(&dir);
 }
+
+#[test]
+fn should_refuse_a_use_case_or_a_transition_named_like_a_file_use_case() {
+    let (dir, output) = documento_with_files(
+        "files_clash_commands",
+        NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        },
+    );
+    // Gone, as after a hand edit: only the name is left to clash.
+    let path = output.join("contextos/documento/aplicacion/src/subir_portada_documento.rs");
+    fs::remove_file(&path).unwrap();
+
+    let use_case = scaffold::run_use_case("Documento", "subir_portada_documento", &output);
+    let transition = scaffold::run_generate_transition(
+        "Documento",
+        "subir_portada",
+        None,
+        &[],
+        false,
+        false,
+        &output,
+    );
+
+    cleanup(&dir);
+    assert!(use_case.unwrap_err().to_string().contains("ya existe"));
+    assert!(transition.unwrap_err().to_string().contains("ya existe"));
+}
