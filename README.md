@@ -321,7 +321,8 @@ puerto/
     │                       #   las sondas de salud y el apagado ordenado
     ├── kafka/              # puerto-kafka, runtime: el transporte Kafka de eventos
     ├── correo/             # puerto-correo, runtime: envío SMTP, plantillas, enviar una vez
-    └── auth/               # puerto-auth, runtime: el autenticador OIDC, el hash de contraseñas argon2
+    ├── auth/               # puerto-auth, runtime: el autenticador OIDC, el hash de contraseñas argon2
+    └── ficheros/           # puerto-ficheros, runtime: el almacén de ficheros (disco, memoria, S3)
 ```
 
 Lo que comparten todos los proyectos generados no se copia en ellos: dependen de los crates del

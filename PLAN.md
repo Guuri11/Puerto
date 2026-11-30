@@ -5087,31 +5087,34 @@ Una pieza y un commit cada una.
     le da un id v7, limpia el nombre (el último componente de la ruta, sin caracteres de control,
     255 bytes como mucho, `fichero` si queda vacío) y pone `application/octet-stream` a un tipo
     vacío. `fichero.clave(contexto, campo)` → `"<contexto>/<campo>/<id>"`.
-  - `#[async_trait] trait AlmacenFicheros { guardar(&self, clave, contenido: Vec<u8>,
-    tipo_contenido), leer(&self, clave) -> Vec<u8>, borrar(&self, clave) }` y
+  - `#[async_trait] trait AlmacenFicheros { guardar(&self, clave, contenido: Vec<u8>),
+    leer(&self, clave) -> Vec<u8>, borrar(&self, clave) }` (el tipo vive en el `Fichero`, no en el
+    almacén) y
     `ErrorFicheros::{NoEncontrado, NoDisponible(String)}`. Borrar una clave que no existe no es un
     error (lo que hace S3).
-  - `TIPOS_EN_LINEA` (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`) y
-    `fichero.en_linea()`.
+  - `TIPOS_EN_LINEA` (`image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`),
+    `fichero.tipo_en_linea()` (el de la lista, nunca la cadena del cliente) y `fichero.en_linea()`.
   - Tras `pruebas`: `dobles::AlmacenFicherosEnMemoria` (con `claves()` para los tests),
     `dobles::MockAlmacenFicheros` y `dobles::MadreFichero` (`foto.png`, `image/png`, 4 bytes).
 - El crate nuevo `puerto-ficheros` (`object_store`): `ConfigFicheros::from_env` (`FICHEROS_URL`,
   obligatoria; `FICHEROS_TAMANO_MAXIMO` en bytes, por defecto 10 MiB) con `ErrorConfigFicheros`, y
-  `AlmacenFicherosObjectStore::desde_config`. `file://` admite una ruta relativa (al directorio de
+  `AlmacenFicherosObjectStore::new(&config)`. `file://` admite una ruta relativa (al directorio de
   trabajo) y crea el directorio; `memory://` para probar a mano; `s3://<bucket>` lee las `AWS_*`
   del entorno (`AWS_ENDPOINT` para R2 o MinIO) y solo existe con la feature `s3`. Un esquema
   desconocido, o `s3://` sin la feature, es un error de arranque que dice cuál y qué esquemas hay.
-  Sin toolchain de C, como `puerto-auth`.
+  `s3` firma con ring, no con aws-lc-rs: ring ya está en el árbol de un proyecto (lettre) y no pide
+  cmake; reqwest va sin proveedor y el adaptador instala el de ring.
 - `runtime.rs` y la release: `puerto-ficheros` entra en la lista de los crates del runtime, tras
   `puerto-nucleo`; el compile matrix lo parchea como a los demás.
-- `make test/ficheros` (Docker): el adaptador contra un MinIO desechable.
+- `make test/ficheros` (Docker): el adaptador contra un S3 desechable (S3Mock: MinIO ya no publica
+  imágenes).
 
 Escenarios: `Fichero::nuevo` limpia `../../etc/passwd` a `passwd`, un nombre con `\n` y uno de 300
 bytes, da `fichero` a un nombre vacío y `application/octet-stream` a un tipo vacío; `clave()`;
 `en_linea()` con `image/png` sí y con `image/svg+xml` y `text/html` no; el doble guarda, lee, borra
 y da `NoEncontrado`; `ConfigFicheros` sin `FICHEROS_URL`, con un tamaño que no es un número y con un
 esquema desconocido. Con `file://` sobre un directorio temporal: guardar, leer, borrar,
-`NoEncontrado`, borrar dos veces. `make test/ficheros`: lo mismo contra MinIO.
+`NoEncontrado`, borrar dos veces. `make test/ficheros`: lo mismo contra S3Mock.
 
 ### 38.2 — `puerto.toml` y la CLI
 

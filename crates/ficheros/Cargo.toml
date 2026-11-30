@@ -1,0 +1,36 @@
+[package]
+name = "puerto-ficheros"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Runtime de Puerto: los ficheros de los proyectos Puerto: el adaptador del almacén de ficheros sobre object_store (disco, memoria y, con la feature `s3`, S3 o compatibles), elegido por FICHEROS_URL."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["ddd", "puerto", "files", "uploads", "s3"]
+categories = ["filesystem"]
+
+[features]
+# `s3://<bucket>`: S3 and S3-compatible stores (R2, MinIO), configured by the `AWS_*` variables.
+# Signed with ring, not aws-lc-rs: ring is already in a project's tree (lettre) and needs no cmake.
+s3 = [
+    "object_store/aws-base",
+    "object_store/reqwest",
+    "object_store/ring",
+    "dep:reqwest",
+    "dep:rustls",
+]
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+async-trait = "0.1"
+dotenvy = "0.15"
+object_store = "0.14"
+thiserror = "2"
+# TLS for `s3`, without the crypto provider reqwest's `rustls` feature would bring (aws-lc-rs):
+# `AlmacenFicherosObjectStore` installs ring's.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

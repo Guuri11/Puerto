@@ -1,4 +1,4 @@
-.PHONY: help run build install setup site/data test test/full test/db test/kafka test/mail test/auth test/mutation test/snapshots lint check format format/fix audit audit/fix
+.PHONY: help run build install setup site/data test test/full test/db test/kafka test/mail test/ficheros test/auth test/mutation test/snapshots lint check format format/fix audit audit/fix
 
 CARGO := cargo
 
@@ -82,6 +82,16 @@ test/mail: ## Slow test: the SMTP adapter against a throwaway Mailpit (needs Doc
 	PUERTO_TEST_SMTP_URL=smtp://localhost:51025 PUERTO_TEST_MAILPIT_API=http://localhost:58025 \
 		$(CARGO) test -p puerto-correo --test mailpit -- --ignored; \
 		status=$$?; docker stop puerto-test-mailpit >/dev/null; exit $$status
+
+test/ficheros: ## Slow test: the S3 adapter of puerto-ficheros against a throwaway S3Mock (needs Docker)
+	@echo "${YELLOW}Starting throwaway S3Mock on :59090 (bucket puerto)...${NC}"
+	@docker run -d --rm --name puerto-test-s3 -p 59090:9090 \
+		-e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=puerto adobe/s3mock:4.7.0 >/dev/null
+	@until curl -sf http://localhost:59090/ >/dev/null; do sleep 1; done
+	PUERTO_TEST_S3_BUCKET=puerto AWS_ENDPOINT=http://localhost:59090 AWS_ALLOW_HTTP=true \
+		AWS_ACCESS_KEY_ID=puerto AWS_SECRET_ACCESS_KEY=puerto AWS_REGION=us-east-1 \
+		$(CARGO) test -p puerto-ficheros --features s3 --test s3 -- --ignored; \
+		status=$$?; docker stop puerto-test-s3 >/dev/null; exit $$status
 
 test/auth: ## Slow test: the OIDC adapter and a generated OIDC project against a throwaway Keycloak + Postgres (needs Docker + sqlx-cli)
 	@echo "${YELLOW}Starting throwaway Keycloak on :58180 (realms puerto, other) and Postgres on :55434...${NC}"

@@ -467,10 +467,10 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | Dónde | Nombre |
 |---|---|
 | el tipo de campo | `foto:fichero`, `anexos:vec:fichero` (`Option<Fichero>`, `Vec<Fichero>` en `puerto.toml`) |
-| nucleo | `Fichero { id, nombre, tipo_contenido, tamano }`, `Fichero::nuevo`, `clave`, `en_linea`, `TIPOS_EN_LINEA` |
+| nucleo | `Fichero { id, nombre, tipo_contenido, tamano }`, `Fichero::nuevo`, `clave`, `tipo_en_linea`, `en_linea`, `TIPOS_EN_LINEA` |
 | nucleo | `AlmacenFicheros` (`guardar`, `leer`, `borrar`), `ErrorFicheros::{NoEncontrado, NoDisponible}` |
 | nucleo, tras `pruebas` | `AlmacenFicherosEnMemoria` (`claves`), `MockAlmacenFicheros`, `MadreFichero` |
-| el crate del runtime | `puerto-ficheros`: `ConfigFicheros`, `ErrorConfigFicheros`, `AlmacenFicherosObjectStore::desde_config`, feature `s3` |
+| el crate del runtime | `puerto-ficheros`: `ConfigFicheros { motor, tamano_maximo }`, `Motor::{Disco, Memoria, S3}`, `ErrorConfigFicheros::{Falta, Invalido, SinS3, Motor}`, `TAMANO_MAXIMO_POR_DEFECTO`, `AlmacenFicherosObjectStore::new`, feature `s3` |
 | variables de entorno | `FICHEROS_URL`, `FICHEROS_TAMANO_MAXIMO`; el directorio `ficheros/` |
 | casos de uso | `subir_<campo>_<entidad>`, `descargar_<campo>_<entidad>`, `quitar_<campo>_<entidad>`; el param `contenido` |
 | la entidad | `cambiar_<campo>`, `anadir_<campo>`, `quitar_<campo>`; `Dependencias.almacen_ficheros` |

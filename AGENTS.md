@@ -16,7 +16,7 @@ código fuente de Puerto sigue en inglés.
 crates/
   nucleo/    puerto-nucleo, el runtime que importa el dominio (ADR-0017): ErrorRepositorio, Pagina,
              PeticionPagina y los puertos de eventos (ADR-0018), correo (ADR-0020) y auth
-             (ADR-0021); sus dobles, tras la feature `pruebas`
+             (ADR-0021) y ficheros (ADR-0034); sus dobles, tras la feature `pruebas`
   macros/    puerto-macros: #[requiere_rol("<rol>")] (ADR-0021 § 4), usado como puerto_web::requiere_rol
   web/       puerto-web: App (tracing, CORS, apagado ordenado), Config::from_env, las sondas de salud,
              RespuestaError, BearerAuth / BearerAuthOpcional
@@ -26,6 +26,7 @@ crates/
   kafka/     puerto-kafka (--eventos kafka); compilarlo pide cmake y las cabeceras de libcurl
   correo/    puerto-correo: el envío SMTP (lettre), Plantillas (minijinja), enviar_una_vez
   auth/      puerto-auth: features `oidc` (AutenticadorOidc) y `local` (HasherArgon2)
+  ficheros/  puerto-ficheros: AlmacenFicherosObjectStore (disco, memoria; S3 con la feature `s3`), FICHEROS_URL
   cli/       el binario `puerto`
     src/main.rs         la definición de la CLI (clap) y el despacho
     src/commands/       nuevo, listar, validar
@@ -177,6 +178,7 @@ make test/db       # Lento: un proyecto --db generado contra un Postgres + Mailp
                    #        también el e2e de la API de un proyecto con auth local (registro → login → /me → logout)
 make test/kafka    # Lento: el transporte Kafka contra un Redpanda desechable (+ Postgres, Mailpit; Docker, cmake)
 make test/mail     # Lento: el adaptador SMTP contra un Mailpit desechable (Docker)
+make test/ficheros # Lento: el adaptador S3 de puerto-ficheros contra un S3Mock desechable (Docker)
 make test/auth     # Lento: el adaptador OIDC + la API de un proyecto OIDC generado contra un Keycloak 26.8
                    #        y un Postgres desechables (Docker + sqlx-cli)
 make test/mutation # Lento: cargo-mutants sobre validation / migrations / types / patchers
