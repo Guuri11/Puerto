@@ -1,0 +1,4 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//! Los repositorios, unidades de trabajo y casos de uso de cada contexto, construidos para los
+//! binarios (ADR-0023 § 7 de Puerto). Aquí no hay HTTP: `api` monta sus rutas sobre estos casos de
+//! uso. Cómo se construye cada caso de uso es tuyo: `src/<contexto>/casos.rs` (ADR-0029 de Puerto).

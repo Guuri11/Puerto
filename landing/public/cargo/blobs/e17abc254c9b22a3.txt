@@ -1,0 +1,2 @@
+comando = "puerto generar scaffold Cliente --publico listar_clientes,obtener_cliente --rol borrar_cliente=admin -- email:Email:String! nombre:String etiquetas:Etiqueta:vec:String"
+version = "0.33.0"

@@ -1,0 +1,4 @@
+[proyecto]
+nombre = "tienda"
+db = true
+eventos = "kafka"

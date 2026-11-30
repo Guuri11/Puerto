@@ -1,0 +1,2 @@
+[proyecto]
+nombre = "tienda"

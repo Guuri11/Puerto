@@ -1,3 +1,60 @@
+## [0.33.0] - 2026-11-30
+
+La CLI acompaña (PLAN Fase 37): un error de lo que se escribe se explica como los de rustc, un
+generador se puede simular antes y deshacer después, y subir de versión lo hace el agente con lo
+que le prepara `puerto actualizar`. Puerto sigue sin hacer commits.
+
+### Added
+
+- **`puerto deshacer [--forzar]`** (Fase 37.6, ADR-0032): revierte el último `puerto generar …`
+  sin pisar lo que cambiaste después; otra vez, el anterior. Cada `generar` que cambia algo deja en
+  `.puerto/historial/<nnnn>/` su `operacion.toml` y el antes y el después de lo que tocó, y
+  deshacer es una fusión a tres bandas, la de `generar campo`. Si algo no se puede fusionar (un
+  fichero que creó y cambiaste, una fusión que choca) no toca nada y dice qué y por qué;
+  `--forzar` deshace el resto y deja las marcas de conflicto. `.puerto/` es local: trae su propio
+  `.gitignore`. Deshacer una migración avisa de que la base de datos no se toca.
+- **`puerto generar --simular <subcomando> …`** (Fase 37.5): el mismo comando sobre una copia del
+  proyecto, y lo que cambiaría (`+ nuevo`, `~ cambiado (+3 −1)`, `- borrado`), sin escribir nada.
+- **`puerto actualizar`** (Fase 37.7, ADR-0033): no toca código. Dice de qué minor es el proyecto
+  y cuál es la de la CLI, los pasos y, de la más antigua a la más nueva, el `Breaking` y la
+  `Migration Guide` de cada versión que cruza, del CHANGELOG que lleva dentro la CLI.
+- Los proyectos nuevos traen la skill `.claude/skills/actualizar-puerto/SKILL.md`, que le dice al
+  agente cómo subir el proyecto de versión, y su `AGENTS.md` la nombra junto a `puerto deshacer`,
+  `puerto generar --simular` y `puerto validar --json`.
+- **`puerto validar --json`** (Fase 37.4): el informe (`valido`, `entidades`, `errores`, `avisos`)
+  en stdout, para un agente.
+- **La TUI ejecuta el Taskfile** (Fase 37.8): la pestaña `4 Tareas` lista las tareas de
+  `task --list --json`; `Intro` ejecuta la elegida y `/` abre una línea para escribir una con sus
+  argumentos (`test:dominio -- --nocapture`; `Tab` completa). Ctrl+C para la tarea, no la TUI.
+
+### Changed
+
+- **Los errores, como los de rustc** (Fase 37.3): qué falla, dónde (el argumento, con `^^^` bajo
+  la parte mala), una `ayuda:` con el arreglo y una `nota:` con lo que vale, en la sintaxis de la
+  CLI (`precio:opt:i46` es `i46`, nunca `Option<i46>`). Sugiere lo parecido: un tipo (`i64`), un
+  modificador (`opt`), un objeto valor compartido declarado, una entidad (`Salud` → `Saludo`; todo
+  comando que nombra una que existe lo comprueba antes de empezar) y el nombre bien escrito
+  (`Precio` → `precio`, `linea_pedido` → `LineaPedido`, `PublicarProducto` → `publicar_producto`).
+  Empiezan por `error:`, como los de clap, con colores solo en una terminal y sin `NO_COLOR`.
+- `puerto validar` dice cada error una vez (antes los imprimía y los devolvía), cada aviso como
+  `aviso:`, y termina con cuántos errores hay.
+- `puerto generar --help` lista los generadores por el orden en que se usan (los de una entidad,
+  las capas sueltas, el mantenimiento) y termina con ejemplos; `scaffold`, `dominio` y `campo`
+  traen la tabla de la sintaxis de los campos.
+- La TUI: el Manual pasa a la tecla `5`.
+
+### Migration Guide
+
+Un proyecto de la 0.32:
+
+1. Sube los crates del runtime a la 0.33 en el `[workspace.dependencies]` del `Cargo.toml` raíz.
+   El código generado no cambia.
+2. **Opcional, la skill de las próximas subidas.** Genera un proyecto de usar y tirar
+   (`puerto nuevo --nombre x --sin-db --sin-web --sin-portada --destino /tmp`) y copia su
+   `.claude/skills/actualizar-puerto/SKILL.md` al proyecto. En su `AGENTS.md` raíz, añade la
+   sección «Actualizar Puerto» (antes de «Entorno») y, en la tabla de comandos, las filas de
+   `puerto validar --json`, `puerto generar --simular`, `puerto deshacer` y `puerto actualizar`.
+
 ## [0.32.0] - 2026-11-28
 
 Lo que encontró Taller, un taller de bicicletas hecho con la 0.31 de crates.io (PLAN Fase 36): con

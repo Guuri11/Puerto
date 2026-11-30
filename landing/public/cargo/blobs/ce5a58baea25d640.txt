@@ -1,0 +1,18 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// La raíz de composición: el único módulo que construye el cliente de la API. Las pantallas llegan
+// a él con `useDependencias()`, así un test les da un falso.
+
+import type { Cuentas } from "../auth/cuentas";
+import { pasarelaLocal } from "../auth/pasarela-local";
+import type { PasarelaAuth } from "../auth/sesion";
+
+export interface Dependencias {
+  auth: PasarelaAuth;
+  cuentas: Cuentas;
+}
+
+export function crearDependencias(): Dependencias {
+  const auth = pasarelaLocal();
+  return { auth, cuentas: auth };
+}
