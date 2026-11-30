@@ -42,30 +42,23 @@ if (binVersion !== workspaceVersion) {
 }
 
 // ── CLI reference ──────────────────────────────────────────────────────────────────────────
-const COMMANDS = [
-  ['nuevo'],
-  ['generar', 'scaffold'],
-  ['generar', 'caso-de-uso'],
-  ['generar', 'objeto-valor'],
-  ['generar', 'migracion'],
-  ['generar', 'evento'],
-  ['generar', 'consumidor'],
-  ['generar', 'correo'],
-  ['generar', 'web'],
-  ['generar', 'web-bloque'],
-  ['generar', 'dominio'],
-  ['generar', 'aplicacion'],
-  ['generar', 'repositorio'],
-  ['generar', 'presentacion'],
-  ['generar', 'bootstrap'],
-  ['generar', 'snippets'],
-  ['listar'],
-  ['validar'],
-  ['completions'],
-];
+/** The commands under «Comandos:» of a `--help`, in the CLI's order (without `help`). */
+const subcommands = (help) =>
+  (help.split('Comandos:\n')[1] ?? '')
+    .split('\n\n')[0]
+    .split('\n')
+    .filter((line) => /^ {2}\S/.test(line))
+    .map((line) => line.trim().split(/\s+/)[0])
+    .filter((name) => name !== 'help');
+// From the CLI itself, so a new command reaches the reference without touching this list.
+const rootHelp = run(['--help']);
+const generarHelp = run(['generar', '--help']);
+const COMMANDS = subcommands(rootHelp).flatMap((c) =>
+  c === 'generar' ? subcommands(generarHelp).map((g) => ['generar', g]) : [[c]],
+);
 const cli = {
-  root: run(['--help']),
-  generar: run(['generar', '--help']),
+  root: rootHelp,
+  generar: generarHelp,
   commands: COMMANDS.map((c) => ({ command: c.join(' '), help: run([...c, '--help']) })),
 };
 

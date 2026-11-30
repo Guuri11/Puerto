@@ -155,6 +155,7 @@ const GUIDES = {
   'generar snippets': ['Snippets del IDE', '/docs/guides/configuration/#snippets-del-ide'],
   listar: ['puerto.toml', '/docs/reference/puerto-toml/'],
   validar: ['Lo que comprueba puerto validar', '/docs/reference/puerto-toml/#lo-que-comprueba-puerto-validar'],
+  actualizar: ['Actualizar', '/docs/guides/upgrading/'],
 };
 
 const commandDoc = ({ command, help }) => {
@@ -184,7 +185,7 @@ writeFileSync(
   [
     '---',
     'title: CLI',
-    `description: ${yaml('Todos los comandos y opciones de puerto, generados desde la ayuda de la CLI publicada: nuevo, los generadores, listar, validar y completions.')}`,
+    `description: ${yaml('Todos los comandos y opciones de puerto, generados desde la ayuda de la CLI publicada: nuevo, los generadores, deshacer, validar, actualizar y los demás.')}`,
     'tableOfContents:',
     '  maxHeadingLevel: 2',
     '---',
