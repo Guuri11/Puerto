@@ -14,7 +14,9 @@ pub fn a_respuesta_error(err: Error{{ pascal }}) -> (StatusCode, Json<RespuestaE
         Error{{ pascal }}::Duplicado => StatusCode::CONFLICT,
         Error{{ pascal }}::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         Error{{ pascal }}::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,{% if auth %}
-        Error{{ pascal }}::Prohibido => StatusCode::FORBIDDEN,{% endif %}{% for v in vos %}
+        Error{{ pascal }}::Prohibido => StatusCode::FORBIDDEN,{% endif %}{% if files %}
+        Error{{ pascal }}::FicheroNoEncontrado(_) => StatusCode::NOT_FOUND,
+        Error{{ pascal }}::AlmacenNoDisponible => StatusCode::SERVICE_UNAVAILABLE,{% endif %}{% for v in vos %}
         Error{{ pascal }}::{{ v.vo }}Invalido => StatusCode::UNPROCESSABLE_ENTITY,{% endfor %}
     };
     (status, Json(RespuestaError::from_codigo(err.to_string())))
@@ -30,4 +32,6 @@ mod tests {
 {{- macros::error_case(name="deberia_mapear_repositorio_a_500_con_su_codigo", error="Error" ~ pascal ~ "::Repositorio", status="INTERNAL_SERVER_ERROR", code=snake ~ ".repositorio") }}
 {{- macros::error_case(name="deberia_mapear_desconocido_a_500_con_su_codigo", error="Error" ~ pascal ~ "::Desconocido", status="INTERNAL_SERVER_ERROR", code=snake ~ ".desconocido") }}
 {%- if auth %}{{ macros::error_case(name="deberia_mapear_prohibido_a_403_con_su_codigo", error="Error" ~ pascal ~ "::Prohibido", status="FORBIDDEN", code=snake ~ ".prohibido") }}{% endif %}
+{%- if files %}{{ macros::error_case(name="deberia_mapear_fichero_no_encontrado_a_404_con_su_codigo", error="Error" ~ pascal ~ '::FicheroNoEncontrado("' ~ first_file ~ '".into())', status="NOT_FOUND", code=snake ~ "." ~ first_file ~ "_no_encontrado") }}
+{{- macros::error_case(name="deberia_mapear_almacen_no_disponible_a_503_con_su_codigo", error="Error" ~ pascal ~ "::AlmacenNoDisponible", status="SERVICE_UNAVAILABLE", code=snake ~ ".almacen_no_disponible") }}{% endif %}
 {%- for v in vos %}{{ macros::error_case(name="deberia_mapear_" ~ v.vo_snake ~ "_invalido_a_422_con_su_codigo", error="Error" ~ pascal ~ "::" ~ v.vo ~ "Invalido", status="UNPROCESSABLE_ENTITY", code=snake ~ "." ~ v.vo_snake ~ "_invalido") }}{% endfor %}}

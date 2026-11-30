@@ -40,6 +40,7 @@ pub(crate) fn build_dto_ctx(
     ctx.insert("is_crud", &is_crud);
     ctx.insert("imports", &imports);
     ctx.insert("transitions", &Vec::<String>::new());
+    ctx.insert("files", &crate::generators::types::file_ctxs(snake, fields));
     ctx
 }
 
@@ -75,6 +76,12 @@ pub(crate) fn build_error_mapper_ctx(pascal: &str, snake: &str, fields: &[Field]
     }
     let mut ctx = build_simple_ctx(pascal, snake);
     ctx.insert("vos", &vos);
+    let files = crate::generators::file_fields(fields);
+    ctx.insert("files", &!files.is_empty());
+    ctx.insert(
+        "first_file",
+        &files.first().map(|f| f.name.clone()).unwrap_or_default(),
+    );
     ctx
 }
 
@@ -225,7 +232,47 @@ pub fn write_presentation_files(
             &build_routes_crud_ctx(pascal, snake, fields, &access),
         )?,
     )?;
+    write_file_routes(pascal, snake, base, fields, &access)?;
     crate::generators::crates::finish(base, snake, Layer::Rest, &ContextDeps::read(base, fields))
+}
+
+/// `rest/src/ficheros.rs` (Fase 38): the routes of the entity's `fichero` fields, in an `Api` of
+/// their own. Uploading and removing take the access of `actualizar_<entidad>`, downloading that of
+/// `obtener_<entidad>`. Removed when the entity has none left (a forced re-scaffold).
+fn write_file_routes(
+    pascal: &str,
+    snake: &str,
+    base: &Path,
+    fields: &[Field],
+    access: &Access,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(layout::rest_file(snake, "ficheros"));
+    let files = crate::generators::types::file_ctxs(snake, fields);
+    if files.is_empty() {
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        return Ok(());
+    }
+    let update = crud_use_case("update", snake);
+    let get = crud_use_case("get", snake);
+    let mut ctx = entity_ctx(pascal, snake);
+    ctx.insert("files", &files);
+    ctx.insert("subir_protected", &access.is_protected(&update));
+    ctx.insert("subir_roles", &access.route_roles(&update));
+    ctx.insert("descargar_protected", &access.is_protected(&get));
+    ctx.insert("descargar_roles", &access.route_roles(&get));
+    ctx.insert(
+        "protected",
+        &(access.is_protected(&update) || access.is_protected(&get)),
+    );
+    ctx.insert(
+        "any_roles",
+        &!(access.route_roles(&update).is_empty() && access.route_roles(&get).is_empty()),
+    );
+    ctx.insert("caller_roles", &access.all_roles(&[update, get]));
+    write_file(&path, &render("presentation/ficheros.tera", &ctx)?)?;
+    Ok(())
 }
 
 /// `puerto generar presentacion <Name>`: refuses to overwrite a layer already on disk unless

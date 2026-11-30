@@ -1,5 +1,6 @@
 use puerto_nucleo::ErrorRepositorio;
-use thiserror::Error;
+{% if files %}use puerto_nucleo::ficheros::ErrorFicheros;
+{% endif %}use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error{{ pascal }} {
@@ -16,6 +17,12 @@ pub enum Error{{ pascal }} {
 {% if auth %}    /// Quien llama no puede hacer esto con estos datos: regla del caso de uso, sobre su `actor`.
     #[error("{{ snake }}.prohibido")]
     Prohibido,
+{% endif %}{% if files %}    /// El fichero que se pide no está: el campo (su nombre, el `{0}`) está vacío o no tiene ese id.
+    #[error("{{ snake }}.{0}_no_encontrado")]
+    FicheroNoEncontrado(String),
+    /// El almacén de ficheros no responde (`FICHEROS_URL`): el adaptador ya registró la causa.
+    #[error("{{ snake }}.almacen_no_disponible")]
+    AlmacenNoDisponible,
 {% endif %}{% for f in vo_fields %}    #[error("{{ snake }}.{{ f.vo_snake }}_invalido")]
     {{ f.vo_pascal }}Invalido,
 {% endfor %}}
@@ -37,10 +44,25 @@ impl From<ErrorRepositorio> for Error{{ pascal }} {
     }
 }
 
+{% if files %}
+impl From<ErrorFicheros> for Error{{ pascal }} {
+    /// Un fallo del almacén. Al leer, el caso de uso convierte antes su `NoEncontrado` en el
+    /// `FicheroNoEncontrado` del campo.
+    fn from(_: ErrorFicheros) -> Self {
+        Self::AlmacenNoDisponible
+    }
+}
+{% endif %}
 #[cfg(test)]
 mod tests {
     use super::*;
-
+{% if files %}
+    #[test]
+    fn deberia_convertir_un_fallo_del_almacen_de_ficheros_en_almacen_no_disponible() {
+        let err = Error{{ pascal }}::from(ErrorFicheros::NoDisponible("caído".into()));
+        assert_eq!(err.to_string(), "{{ snake }}.almacen_no_disponible");
+    }
+{% endif %}
     #[test]
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = Error{{ pascal }}::from(ErrorRepositorio::Duplicado);

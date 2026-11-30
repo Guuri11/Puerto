@@ -1,0 +1,199 @@
+{% import "application/macros.tera" as macros %}use std::sync::Arc;
+
+use async_trait::async_trait;
+{% if actor %}use puerto_nucleo::auth::Principal;
+{% endif %}use puerto_nucleo::ficheros::{AlmacenFicheros, ErrorFicheros, Fichero};
+{% if f.list %}use uuid::Uuid;
+{% endif %}
+use dominio_{{ snake }}::{
+    errores::Error{{ pascal }},
+    modelo::Id{{ pascal }},
+    repositorio::Repositorio{{ pascal }},
+};
+
+#[derive(Debug, Clone)]
+pub struct Params{{ uc_pascal }} {
+{% if actor %}    /// Quien lo pide (ADR-0021): descarga con los permisos de `obtener_{{ snake }}`.
+    pub actor: Principal,
+{% endif %}    pub id: Id{{ pascal }},
+{% if f.list %}    /// Cuál de los ficheros de `{{ f.name }}`.
+    pub id_fichero: Uuid,
+{% endif %}}
+
+/// El fichero de `{{ f.name }}` de {{ pascal }} y su contenido (ADR-0034 de Puerto).
+#[async_trait]
+pub trait {{ uc_pascal }}: Send + Sync {
+    async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<(Fichero, Vec<u8>), Error{{ pascal }}>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub {{ uc_pascal }} {}
+
+        #[async_trait]
+        impl {{ uc_pascal }} for {{ uc_pascal }} {
+            async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<(Fichero, Vec<u8>), Error{{ pascal }}>;
+        }
+    }
+}
+
+pub struct {{ uc_pascal }}Impl {
+    pub repositorio: Arc<dyn Repositorio{{ pascal }}>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl {{ uc_pascal }} for {{ uc_pascal }}Impl {
+    #[tracing::instrument(name = "{{ uc }}", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<(Fichero, Vec<u8>), Error{{ pascal }}> {
+        let entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(Error{{ pascal }}::NoEncontrado)?;{% if owner %}{{ macros::owner_check(owner=owner, roles=owner_roles, pascal=pascal) }}{% endif %}
+        let no_esta = || Error{{ pascal }}::FicheroNoEncontrado("{{ f.name }}".into());
+{% if f.list %}        let fichero = entidad
+            .{{ f.name }}
+            .into_iter()
+            .find(|fichero| fichero.id == params.id_fichero)
+            .ok_or_else(no_esta)?;
+{% else %}        let fichero = entidad.{{ f.name }}.ok_or_else(no_esta)?;
+{% endif %}        let contenido = self
+            .almacen
+            .leer(&fichero.clave("{{ snake }}", "{{ f.name }}"))
+            .await
+            .map_err(|error| match error {
+                ErrorFicheros::NoEncontrado => no_esta(),
+                otro => otro.into(),
+            })?;
+        Ok((fichero, contenido))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+{% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
+{% endif %}    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+    use dominio_{{ snake }}::{
+        modelo::{{ pascal }},
+        pruebas::madres::Madre{{ pascal }},
+        repositorio::dobles::MockRepositorio{{ pascal }},
+    };
+
+    /// `{{ uc_pascal }}Impl` sobre sus dobles, encontrando `encontrado`: una dependencia más se le
+    /// da solo aquí.
+    fn caso_de_uso(encontrado: Option<{{ pascal }}>, almacen: &Arc<AlmacenFicherosEnMemoria>) -> {{ uc_pascal }}Impl {
+        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        {{ uc_pascal }}Impl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+{% if owner %}
+{{ macros::owner_caller() }}{% endif %}
+    fn params(id: Id{{ pascal }}{% if f.list %}, id_fichero: Uuid{% endif %}) -> Params{{ uc_pascal }} {
+        Params{{ uc_pascal }} {
+{% if owner %}            actor: propietario(),
+{% elif actor %}            actor: MadrePrincipal::aleatorio(),
+{% endif %}            id,
+{% if f.list %}            id_fichero,
+{% endif %}        }
+    }
+
+    /// {{ pascal }} con un fichero en `{{ f.name }}`, y su contenido en `almacen`.
+    async fn con_fichero(almacen: &AlmacenFicherosEnMemoria) -> ({{ pascal }}, Fichero) {
+        let mut entidad = Madre{{ pascal }}::aleatorio();
+        let fichero = Fichero::nuevo("informe.pdf", "application/pdf", 3);
+{% if f.list %}        entidad.{{ f.name }}.push(fichero.clone());
+{% else %}        entidad.{{ f.name }} = Some(fichero.clone());
+{% endif %}        let _ = almacen
+            .guardar(&fichero.clave("{{ snake }}", "{{ f.name }}"), vec![1, 2, 3])
+            .await;
+        (entidad, fichero)
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_contenido_de_{{ f.name }}_cuando_lo_tiene() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let (entidad, fichero) = con_fichero(&almacen).await;
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id{% if f.list %}, fichero.id{% endif %})).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Ok((fichero, vec![1, 2, 3]))
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_{{ f.name }}_no_tiene_ese_fichero() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let entidad = Madre{{ pascal }}::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id{% if f.list %}, Uuid::new_v4(){% endif %})).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.{{ f.name }}_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_{{ snake }}_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(Id{{ pascal }}::generar(){% if f.list %}, Uuid::new_v4(){% endif %})).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.no_encontrado"
+        );
+    }
+{% if owner %}
+    #[tokio::test]
+    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
+        // Preparar: la fila es de otro
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let (entidad, {% if f.list %}fichero{% else %}_{% endif %}) = con_fichero(&almacen).await;
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(Params{{ uc_pascal }} {
+                actor: MadrePrincipal::aleatorio(),
+                ..params(id{% if f.list %}, fichero.id{% endif %})
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.prohibido"
+        );
+    }
+{% endif %}}

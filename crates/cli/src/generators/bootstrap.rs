@@ -15,6 +15,8 @@ struct BootstrapUseCase {
     /// Unit-of-work entities only: which ports the use case is built with.
     repository: bool,
     uow: bool,
+    /// A use case of a `fichero` field (Fase 38): built with the file store too.
+    almacen: bool,
 }
 
 #[derive(Serialize)]
@@ -32,6 +34,9 @@ struct BootstrapEntity {
     api_use_cases: Vec<BootstrapUseCase>,
     /// Its transitions' use cases (27.12), each on its own `Api{UseCase}`.
     transitions: Vec<BootstrapUseCase>,
+    /// The use cases of its `fichero` fields (Fase 38), built by `construir_ficheros` and routed by
+    /// `ApiFicheros{Entity}`.
+    files: Vec<BootstrapUseCase>,
 }
 
 /// Whether an entity's writes go through a unit of work: a CRUD entity of an `events` project.
@@ -67,8 +72,28 @@ fn bootstrap_entities(
                     uc_pascal: to_pascal_case(uc),
                     repository: !uow || *uc != create,
                     uow: uow && !reads.contains(uc),
+                    almacen: false,
                 })
                 .collect();
+            // Fase 38: uploading and removing write; downloading only reads.
+            let files: Vec<BootstrapUseCase> =
+                crate::generators::types::file_ctxs(&snake, &entity.fields)
+                    .into_iter()
+                    .flat_map(|f| {
+                        [
+                            (f.subir, f.subir_pascal, true),
+                            (f.descargar, f.descargar_pascal, false),
+                            (f.quitar, f.quitar_pascal, true),
+                        ]
+                    })
+                    .map(|(action, uc_pascal, writes)| BootstrapUseCase {
+                        action,
+                        uc_pascal,
+                        repository: true,
+                        uow: uow && writes,
+                        almacen: true,
+                    })
+                    .collect();
             let routed = entity.routed_transition_use_cases();
             let own = entity.api_use_cases();
             let pick = |names: &[String]| -> Vec<BootstrapUseCase> {
@@ -83,6 +108,7 @@ fn bootstrap_entities(
                 pascal: entity.name.clone(),
                 api_use_cases,
                 transitions,
+                files,
                 db: entity.db,
                 uow,
                 needs_repository: use_cases.iter().any(|uc| uc.repository),
@@ -111,6 +137,12 @@ fn build_context(
     ctx.insert("local", &local);
     ctx.insert("apis", &api_expression(entities, auth, local));
     ctx.insert("any_db", &entities.iter().any(|e| e.db));
+    ctx.insert(
+        "any_files",
+        &entities
+            .iter()
+            .any(|e| !crate::generators::file_fields(&e.fields).is_empty()),
+    );
     // The spec export test wraps a mock per use case in an `Arc`.
     ctx.insert(
         "wraps_mocks",
@@ -126,12 +158,20 @@ fn api_expression(entities: &[crate::puerto_toml::Entity], auth: bool, local: bo
     let mut apis: Vec<String> = entities
         .iter()
         .map(|e| {
-            let own = format!("api_{}", pascal_to_snake(&e.name));
-            let transitions = e.routed_transition_use_cases();
-            if transitions.is_empty() {
+            let snake = pascal_to_snake(&e.name);
+            let own = format!("api_{snake}");
+            let mut rest: Vec<String> = e
+                .routed_transition_use_cases()
+                .iter()
+                .map(|uc| format!("api_{uc}"))
+                .collect();
+            // Fase 38: the routes of its files, on their own `Api`.
+            if !crate::generators::file_fields(&e.fields).is_empty() {
+                rest.push(format!("api_ficheros_{snake}"));
+            }
+            if rest.is_empty() {
                 own
             } else {
-                let rest: Vec<String> = transitions.iter().map(|uc| format!("api_{uc}")).collect();
                 format!("({own}, {})", rest.join(", "))
             }
         })
@@ -246,6 +286,13 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         &base.join(layout::BOOTSTRAP_RS),
         &render("bootstrap/bootstrap.tera", &ctx)?,
     )?;
+    if config
+        .entity
+        .iter()
+        .any(|e| !crate::generators::file_fields(&e.fields).is_empty())
+    {
+        add_files_to_project(base)?;
+    }
     for entity in &config.entity {
         let snake = pascal_to_snake(&entity.name);
         add_crate_dependency(
@@ -293,6 +340,7 @@ fn write_use_case_builders(
         let missing: Vec<&BootstrapUseCase> = entity
             .use_cases
             .iter()
+            .chain(&entity.files)
             .filter(|uc| {
                 existing
                     .as_deref()
@@ -312,6 +360,44 @@ fn write_use_case_builders(
             None => functions,
         };
         write_file(&path, &content)?;
+    }
+    Ok(())
+}
+
+/// What the first `fichero` field brings to a project (Fase 38): `puerto-ficheros` in the `api`
+/// binary (with `s3`, so `FICHEROS_URL=s3://…` needs no rebuild), `FICHEROS_URL` in `.env` and
+/// `.env.example`, and the local store's directory in `.gitignore`. Each only once.
+fn add_files_to_project(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    add_crate_dependency(
+        base,
+        layout::API_MANIFEST,
+        "dependencies",
+        "puerto-ficheros",
+        "{ workspace = true, features = [\"s3\"] }",
+    )?;
+    let vars = "\n# Ficheros (ADR-0034 de Puerto): dónde van sus bytes. En producción, s3://<bucket> con las\n\
+                # AWS_* (AWS_ENDPOINT para R2 o MinIO). FICHEROS_TAMANO_MAXIMO, en bytes (10 MiB por defecto).\n\
+                FICHEROS_URL=file://./ficheros\n";
+    for file in [".env", ".env.example"] {
+        let path = base.join(file);
+        let mut content = fs::read_to_string(&path).unwrap_or_default();
+        if content.contains("FICHEROS_URL") {
+            continue;
+        }
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(vars);
+        fs::write(&path, content)?;
+    }
+    let gitignore = base.join(".gitignore");
+    let mut ignored = fs::read_to_string(&gitignore).unwrap_or_default();
+    if !ignored.lines().any(|l| l == "/ficheros") {
+        if !ignored.is_empty() && !ignored.ends_with('\n') {
+            ignored.push('\n');
+        }
+        ignored.push_str("/ficheros\n");
+        fs::write(&gitignore, ignored)?;
     }
     Ok(())
 }

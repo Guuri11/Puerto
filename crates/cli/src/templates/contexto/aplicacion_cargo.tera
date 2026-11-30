@@ -22,6 +22,8 @@ pruebas = ["dep:mockall", "dominio_{{ c }}/pruebas"]
 [dev-dependencies]
 {% if auth %}# Quien llama en los tests: `MadrePrincipal`, y el `MockAutenticador` de las rutas.
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
+{% elif files %}# El almacén de ficheros en memoria de los tests (`AlmacenFicherosEnMemoria`).
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
 {% endif %}dominio_{{ c }} = { workspace = true, features = ["pruebas"] }
 mockall = { workspace = true }
 tokio = { workspace = true }

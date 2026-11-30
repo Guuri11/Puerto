@@ -20,6 +20,9 @@ pub struct ContextDeps {
     pub db: bool,
     /// An auth project: the tests' callers come from `puerto-nucleo`'s doubles.
     pub auth: bool,
+    /// It has a `fichero` field (Fase 38): the use cases' tests take the in-memory file store from
+    /// `puerto-nucleo`'s doubles.
+    pub files: bool,
 }
 
 impl ContextDeps {
@@ -44,6 +47,7 @@ impl ContextDeps {
             events,
             db,
             auth: false,
+            files: fields.iter().any(crate::generators::types::is_file),
         }
     }
 
@@ -102,6 +106,7 @@ pub fn write_manifest(
     ctx.insert("events", &deps.events);
     ctx.insert("db", &deps.db);
     ctx.insert("auth", &deps.auth);
+    ctx.insert("files", &deps.files);
     write_file(
         &base.join(layout::crate_manifest(c, layer)),
         &render(template, &ctx)?,

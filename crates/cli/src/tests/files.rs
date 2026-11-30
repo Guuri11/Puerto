@@ -238,3 +238,202 @@ fn should_name_the_three_use_cases_of_each_file_field() {
         ]
     );
 }
+
+// ── 38.3–38.4: what a file brings to each layer ─────────────────────────────
+
+use crate::commands::new::{NewOptions, new_project};
+
+/// A project (`options`) with `Documento` scaffolded: `titulo`, `portada:fichero`,
+/// `anexos:vec:fichero`.
+fn documento_with_files(name: &str, options: NewOptions) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project(
+        Some(name.replace('_', "-")),
+        NewOptions {
+            no_portada: true,
+            ..options
+        },
+        Some(dir.clone()),
+    )
+    .unwrap();
+    let fields: Vec<puerto_toml::Field> =
+        ["titulo:String", "portada:fichero", "anexos:vec:fichero"]
+            .iter()
+            .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+            .collect();
+    scaffold::run_scaffold("Documento", &output, &fields, OverwritePolicy::Force).unwrap();
+    (dir, output)
+}
+
+fn read(base: &Path, path: &str) -> String {
+    fs::read_to_string(base.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+#[test]
+fn should_keep_the_files_on_the_entity_but_out_of_its_props() {
+    let (dir, output) = documento_with_files(
+        "files_domain",
+        NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        },
+    );
+
+    let modelo = read(&output, "contextos/documento/dominio/src/modelo.rs");
+    let props = &modelo[modelo.find("pub struct PropsDocumento").unwrap()..];
+    let props = &props[..props.find('}').unwrap()];
+    assert!(!props.contains("portada"), "{props}");
+    assert!(modelo.contains("pub portada: Option<Fichero>,"), "{modelo}");
+    assert!(modelo.contains("pub anexos: Vec<Fichero>,"), "{modelo}");
+    assert!(modelo.contains("pub fn cambiar_portada("), "{modelo}");
+    assert!(modelo.contains("pub fn anadir_anexos("), "{modelo}");
+    assert!(modelo.contains("pub fn quitar_anexos("), "{modelo}");
+    let errores = read(&output, "contextos/documento/dominio/src/errores.rs");
+    assert!(errores.contains("FicheroNoEncontrado(String)"), "{errores}");
+    assert!(errores.contains("AlmacenNoDisponible"), "{errores}");
+    cleanup(&dir);
+}
+
+#[test]
+fn should_write_three_use_cases_and_a_route_file_per_entity_with_files() {
+    let (dir, output) = documento_with_files(
+        "files_layers",
+        NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        },
+    );
+
+    for field in ["portada", "anexos"] {
+        for uc in crate::generators::naming::file_use_cases(field, "documento") {
+            assert!(
+                output
+                    .join(format!("contextos/documento/aplicacion/src/{uc}.rs"))
+                    .exists(),
+                "{uc}"
+            );
+        }
+    }
+    let lib = read(&output, "contextos/documento/aplicacion/src/lib.rs");
+    assert!(lib.contains("pub mod subir_portada_documento;"), "{lib}");
+    let rutas = read(&output, "contextos/documento/rest/src/ficheros.rs");
+    assert!(rutas.contains("pub struct ApiFicherosDocumento"), "{rutas}");
+    assert!(
+        rutas.contains(r#"path = "/documentos/:id/portada", method = "put""#),
+        "{rutas}"
+    );
+    assert!(
+        rutas.contains(r#"path = "/documentos/:id/anexos", method = "post""#),
+        "{rutas}"
+    );
+    assert!(
+        rutas.contains(r#"path = "/documentos/:id/anexos/:id_fichero", method = "delete""#),
+        "{rutas}"
+    );
+    let dto = read(&output, "contextos/documento/rest/src/dto.rs");
+    assert!(dto.contains("pub portada: Option<DtoFichero>,"), "{dto}");
+    let crear = &dto[dto.find("pub struct PeticionCrearDocumento").unwrap()..];
+    assert!(
+        !crear[..crear.find('}').unwrap()].contains("portada"),
+        "{dto}"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_wire_the_file_store_from_the_environment_once() {
+    let (dir, output) = documento_with_files(
+        "files_wiring",
+        NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        },
+    );
+
+    let cableado = read(&output, "presentacion/cableado/src/lib.rs");
+    assert!(
+        cableado.contains("pub fn construir_con_ficheros("),
+        "{cableado}"
+    );
+    assert!(cableado.contains("pub struct CasosFicheros"), "{cableado}");
+    let casos = read(&output, "presentacion/cableado/src/documento/casos.rs");
+    assert!(casos.contains("pub fn subir_portada_documento("), "{casos}");
+    let bootstrap = read(&output, "presentacion/api/src/generado/bootstrap.rs");
+    assert!(
+        bootstrap.contains("ConfigFicheros::from_env()"),
+        "{bootstrap}"
+    );
+    assert!(bootstrap.contains("ApiFicherosDocumento"), "{bootstrap}");
+    let api = read(&output, "presentacion/api/Cargo.toml");
+    assert!(
+        api.contains(r#"puerto-ficheros = { workspace = true, features = ["s3"] }"#),
+        "{api}"
+    );
+    assert!(read(&output, "Cargo.toml").contains("puerto-ficheros = \""));
+    for env in [".env", ".env.example"] {
+        let content = read(&output, env);
+        assert_eq!(
+            content.matches("FICHEROS_URL=").count(),
+            1,
+            "{env}: {content}"
+        );
+    }
+    assert!(
+        read(&output, ".gitignore")
+            .lines()
+            .any(|l| l == "/ficheros")
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_store_each_file_in_a_jsonb_column_when_the_project_has_a_database() {
+    let (dir, output) = documento_with_files(
+        "files_db",
+        NewOptions {
+            db: true,
+            no_web: true,
+            ..Default::default()
+        },
+    );
+
+    let migration = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("crear_tabla_documento.sql")
+        })
+        .map(|e| fs::read_to_string(e.path()).unwrap())
+        .unwrap();
+    assert!(migration.contains("    portada JSONB,"), "{migration}");
+    assert!(
+        migration.contains("    anexos JSONB NOT NULL DEFAULT '[]',"),
+        "{migration}"
+    );
+    let repositorio = read(
+        &output,
+        "contextos/documento/infraestructura/src/repositorio.rs",
+    );
+    assert!(
+        repositorio.contains(r#"portada as \"portada: Json<Fichero>\""#),
+        "{repositorio}"
+    );
+    assert!(
+        repositorio.contains("async fn deberia_guardar_y_releer_sus_ficheros("),
+        "{repositorio}"
+    );
+    let fila = read(&output, "contextos/documento/infraestructura/src/fila.rs");
+    assert!(
+        fila.contains("pub portada: Option<Json<Fichero>>,"),
+        "{fila}"
+    );
+    assert!(fila.contains("pub anexos: Json<Vec<Fichero>>,"), "{fila}");
+    cleanup(&dir);
+}

@@ -1,0 +1,5047 @@
+---
+source: crates/cli/src/tests/generated_output.rs
+expression: generated_output(& FILES)
+---
+=== .env ===
+
+# Ficheros (ADR-0034 de Puerto): dónde van sus bytes. En producción, s3://<bucket> con las
+# AWS_* (AWS_ENDPOINT para R2 o MinIO). FICHEROS_TAMANO_MAXIMO, en bytes (10 MiB por defecto).
+FICHEROS_URL=file://./ficheros
+
+=== .env.example ===
+
+# Ficheros (ADR-0034 de Puerto): dónde van sus bytes. En producción, s3://<bucket> con las
+# AWS_* (AWS_ENDPOINT para R2 o MinIO). FICHEROS_TAMANO_MAXIMO, en bytes (10 MiB por defecto).
+FICHEROS_URL=file://./ficheros
+
+=== .gitignore ===
+/target
+# Lo que Task recuerda de sus `sources` (task web:install).
+.task/
+.devenv*
+.direnv/
+devenv.local.nix
+/ficheros
+
+=== AGENTS.md ===
+# Instrucciones para agentes de IA
+
+Un backend en Rust generado por [Puerto](https://github.com/Guuri11/Puerto): DDD + hexagonal
+(puertos y adaptadores), un crate por contexto y capa, API REST con poem-openapi. Este fichero es
+la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa). El detalle está junto
+al código: `contextos/AGENTS.md`, `presentacion/AGENTS.md`.
+
+## Arquitectura
+
+```
+nucleo/                 objetos valor compartidos — sin E/S
+contextos/<c>/          un contexto por entidad de puerto.toml, cuatro crates cada uno:
+  dominio/              → dominio_<c>      modelos, objetos valor, errores, puertos de repositorio
+  aplicacion/           → aplicacion_<c>   un fichero por caso de uso: params, trait, impl, tests
+  infraestructura/      → infra_<c>        adaptadores: repositorios en memoria o de Postgres
+  rest/                 → rest_<c>         HTTP: rutas, DTO, respuestas, mapeo de errores
+presentacion/
+  cableado/             GENERADO: construye los repositorios y casos de uso de cada contexto
+  api/                  el binario: sondas de salud, el bootstrap generado, tu `app.rs`
+migraciones/, migrador/ el SQL de toda la base de datos y su único `MIGRADOR` (proyectos `--db`)
+```
+
+Las dependencias solo apuntan hacia dentro, y Cargo las hace cumplir: `rest → aplicacion → dominio
+→ nucleo`, `infraestructura → dominio`; solo `presentacion/*` depende de `infra_*`. Una referencia
+entre entidades es una dependencia entre sus crates de dominio, así que las referencias nunca
+forman un ciclo.
+
+| Crate | Contiene | Nunca |
+|---|---|---|
+| `dominio_<c>` | el modelo, su tipo de id, los objetos valor, los errores, el puerto del repositorio | importa un driver de base de datos, un framework HTTP o un adaptador |
+| `aplicacion_<c>` | los casos de uso: el contrato de cada uno y su implementación | sabe de HTTP o de almacenamiento |
+| `infra_<c>` | los adaptadores que implementan los puertos del dominio | contiene reglas de negocio |
+| `rest_<c>` | rutas, DTO, respuestas, mapeo de errores | expone un modelo de dominio en una respuesta |
+
+**El runtime de Puerto.** Lo que comparten todos los proyectos de Puerto no se copia en ellos: es
+un crate, declarado una vez en el `Cargo.toml` raíz (`[workspace.dependencies]`, en la misma minor
+que la CLI `puerto`) y que cada miembro hereda con `{ workspace = true }`.
+
+| Crate | Es dueño de | Lo importan |
+|---|---|---|
+| `puerto-nucleo` | `ErrorRepositorio` (con lo que falla todo puerto de repositorio), `PeticionPagina` / `Pagina<T>` (listas paginadas, límite máximo de 100) | todos los crates: `use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};` |
+| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError` | `rest_*` y `presentacion/api` |
+| `puerto-sqlx` (proyectos `--db`) | el pool de Postgres, las migraciones en el arranque, el `ping` de disponibilidad, `mapear_error_sqlx` (error del driver → `ErrorRepositorio`) | `infra_*` y los binarios |
+
+`puerto-nucleo` solo depende de `thiserror`, así que el dominio puede usarlo; `puerto-web` arrastra
+poem y se queda en los crates REST y en el binario; `puerto-sqlx` arrastra sqlx y se queda en los
+crates de infraestructura y en los binarios. No copies su código en el proyecto; actualízalos con
+la CLI `puerto` (`puerto validar` avisa cuando se desfasan). Tus propios middleware y rutas van en
+`presentacion/api/src/app.rs`, que ningún generador toca.
+
+**Las rutas se sirven bajo `/api`**: `#[oai(path = "/productos")]` responde en
+`GET /api/productos`. La Swagger UI está en `/` y las sondas en `/health` y `/health/ready`, sin
+prefijo.
+
+**El `lib.rs` de cada crate es plano**: un `pub mod` por fichero, sin `mod.rs`. Añadir un caso de
+uso es una línea en el `lib.rs` del crate de aplicación más su fichero, y `puerto generar
+caso-de-uso` escribe las dos cosas.
+
+## `puerto.toml` es la fuente de verdad
+
+Describe cada entidad, sus campos y casos de uso, y las funcionalidades del proyecto (`db`, `web`,
+`eventos`, `auth`). La CLI `puerto` genera a partir de él el código y el cableado; `puerto validar`
+comprueba que los dos siguen de acuerdo. `puerto listar` muestra lo que declara (`puerto`, a secas, lo enseña en una TUI: los contextos, el
+mapa de sus referencias y un formulario por generador), y `puerto <comando> --help` cuenta con más detalle todo lo que sigue.
+
+| Comando | Qué escribe |
+|---|---|
+| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db` |
+| `puerto generar dominio <Nombre> [-- campos…]` | solo la capa de dominio, y la entidad en `puerto.toml`; después `puerto generar aplicacion <Nombre>`, `puerto generar repositorio <Nombre>`, `puerto generar presentacion <Nombre>`: una capa cada vez, y cada una comprueba la anterior |
+| `puerto generar campo <Entidad> -- <campo:Tipo> …` | campos nuevos en una entidad que ya tiene código, en todas sus capas, sin pisar lo que escribiste (ver «Cambiar los campos de una entidad»); con `db`, la migración que los añade |
+| `puerto generar caso-de-uso <Entidad> <accion> [--interno]` | un caso de uso más: su fichero (trait + doble, la impl por rellenar; ver más abajo) y un campo en `Api<Entidad>`; con `--interno`, sin campo ni `actor`: lo llama el worker u otro caso de uso (`[[entidad]] internos`) |
+| `puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <rol>] [--interno]` | un cambio de estado de punta a punta (`cancelar`): el método `<verbo>` de la entidad en `dominio/src/<verbo>.rs` (la regla, por escribir), el caso de uso `<verbo>_<entidad>` con sus tests, `POST /<plural>/{id}/<verbo>` en `rest/src/<verbo>_<entidad>.rs` y, con pantallas, su botón en el detalle; con `--interno`, sin ruta ni botón |
+| `puerto generar objeto-valor <Nombre> <tipo> [--ejemplo <valor>]` | un objeto valor compartido (`[[objeto_valor]]`), reutilizable por todas las entidades; con `--ejemplo`, el valor válido que usan los tests de sus campos (dale uno en cuanto su `new` tenga una regla) |
+| `puerto generar migracion <nombre>` | una migración SQL vacía (proyectos `db`) |
+| `puerto generar bootstrap` | vuelve a cablear `presentacion/cableado` y `generado/bootstrap.rs` a partir de `puerto.toml` |
+| `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
+| `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
+| `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
+| `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
+| `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
+| `puerto generar --simular <comando> …` | lo que cambiaría un generador (`+` nuevo, `~` cambiado, `-` borrado), sin escribir nada |
+| `puerto deshacer [--forzar]` | revierte el último `puerto generar …` (su ficha en `.puerto/historial/`, que es local) sin pisar lo que cambiaste después; otra vez, el anterior. Si algo no se puede fusionar, no toca nada y dice qué |
+| `puerto actualizar` | lo que hay que hacer para subir el proyecto a la versión de la CLI (ver «Actualizar Puerto») |
+
+Un único sobre varios campos (una línea por jugador y partido) es `--unico jugador_id,partido_id`
+en `scaffold` o `dominio` (se puede repetir): un índice único parcial en Postgres, comprobado
+también por el repositorio en memoria; queda en `[[entidad]] unicos`. El orden de la lista es
+`--orden=-puntos,nombre` (`-`, descendente; después, los más recientes primero): queda en
+`[[entidad]] orden`. Lo que pone el servidor no lo pide `crear`: `--por-defecto estado=Pendiente`
+le da un valor al crear (actualizar sí lo cambia) y `--generado codigo` (un `String` único) lo
+inventa `<Entidad>::generar_codigo()`, en `dominio/src/generados.rs`, que es tuyo; actualizar lo
+conserva. Quedan en el campo (`por_defecto`, `generado`). En un proyecto con auth, `--propietario comprador_id` (un campo
+`Uuid`) dice de quién es cada fila: `crear` lo pone con quien llama, obtener, actualizar y borrar
+solo dejan pasar a su propietario o a quien tiene los roles de la ruta (`Prohibido`, 403, a
+cualquier otro), y listar le da a cada uno sus filas (todas, a quien tiene su rol; con
+`--solo-rol listar_<plural>`, solo a él).
+
+En un proyecto con auth, `scaffold` también acepta `--publico <caso_de_uso>[,…]` (sin token),
+`--rol <caso_de_uso>=<rol>[,…]` (ver la sección Auth) y `--privado <campo>[,…]`: un campo de texto
+que las rutas públicas solo dan a quien tiene sesión (`[[entidad.campos]] privado`; esas rutas
+reciben `auth: BearerAuthOpcional` y responden `Dto<Entidad>::from_dominio_publico` sin ella).
+
+
+### Campos
+
+Los campos van después de `--`, un argumento cada uno, sin comillas:
+
+| Argumento | Campo |
+|---|---|
+| `titulo:String`, `precio:i64`, `activo:bool`, `ratio:f64`, `propietario_id:Uuid` | un primitivo |
+| `precio:i64!` | `!` al final: único (un índice único parcial en Postgres; no en `opt`/`vec`) |
+| `resumen:opt:String` | `Option<String>`: admite nulo |
+| `etiquetas:vec:String` | `Vec<String>` (`String` o `i64`) |
+| `publicado_en:DateTime` | `DateTime<Utc>` (también `opt:DateTime`) |
+| `meta:map` | `HashMap<String, String>`: una columna `JSONB` |
+| `nombre:Nombre:String` | un objeto valor `Nombre` que envuelve un primitivo: se valida una vez, en `Nombre::new` |
+| `segundo_nombre:SegundoNombre:opt:String` | un objeto valor opcional |
+| `etiqueta:Etiqueta:vec:String` | una lista de objetos valor |
+| `estado:Estado:enum:Borrador/Publicado` | un objeto valor enum (`"Borrador".parse::<Estado>()`) |
+| `contacto:Email:email` | un objeto valor `email`: un texto con la forma `usuario@dominio.tld` (la regla y sus tests vienen hechos) |
+| `precio:Precio:dinero` | un objeto valor `dinero`: céntimos, nunca negativos; la web los escribe y los muestra en euros |
+| `email:Email` | un objeto valor compartido declarado con `generar objeto-valor` (el tipo se infiere) |
+| `cliente_id:ref:Cliente` | una referencia: el `IdCliente` de un `Cliente` generado antes (`!`: uno a uno) |
+| `revisor_id:ref:opt:Cliente` | una referencia opcional |
+
+Mejor un objeto valor que un primitivo suelto cuando el campo tiene una regla: la regla vive
+entonces en un solo sitio, y un valor inválido es un código de error (`producto.nombre_invalido`,
+`422`) en todas partes.
+
+Una entidad se refiere a otra por su id, nunca conteniéndola: un caso de uso que necesita el
+cliente se lo pide al repositorio de clientes. Con base de datos la columna es una clave foránea, y
+una escritura que nombra un cliente que no existe responde `422`
+`pedido.validacion.cliente_id_no_encontrado`. Borrar un cliente (un borrado lógico) deja sus pedidos
+apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` (`ParamsListarPedidos
+{ cliente_id }`, `FiltroPedido` en el puerto del repositorio). En la web la referencia es un
+`<select>` de clientes y un enlace en el detalle.
+
+### Lo generado y lo tuyo
+
+| | Ficheros | Se cambian |
+|---|---|---|
+| **Se reescriben en cada ejecución**: no los edites a mano | `presentacion/cableado/` (también su `Cargo.toml`) salvo sus `src/<contexto>/casos.rs`, `presentacion/api/src/generado/bootstrap.rs`, `contextos/<c>/dominio/src/eventos.rs`, `presentacion/worker/src/generado/registro.rs` | editando `puerto.toml` y ejecutando después el comando que los escribe (`generar bootstrap`, `generar evento`, `generar consumidor`) |
+| **Los ficheros de la entidad**: son tuyos, pero `scaffold --forzar` (y `generar aplicacion\|repositorio\|presentacion --forzar`, los de su capa) los reescribe | los cuatro crates de un contexto: los casos de uso CRUD, el modelo, los errores, el repositorio, las rutas, los DTO, los mapeos, la madre, y sus `Cargo.toml` y `lib.rs` | editándolos; `--forzar` solo mientras sigan siendo lo que escribió el generador |
+| **Parcheados**: se añade una línea y se conserva el resto | el `Cargo.toml` raíz (miembros, `[workspace.dependencies]`), `presentacion/api/Cargo.toml` y `presentacion/worker/Cargo.toml` (el crate de un contexto), el `lib.rs` del crate de aplicación, `rutas.rs` (los campos de `Api<Entidad>`), `presentacion/worker/src/consumidores.rs`, `puerto.toml`, `presentacion/cableado/src/<contexto>/casos.rs` (cómo se construye cada caso de uso: una función más por caso de uso nuevo) | editándolos libremente; conserva las líneas que añadió Puerto |
+| **Se escriben una vez**: tuyos desde el principio | `presentacion/api/src/app.rs` (tus middleware y rutas), la impl de un `generar caso-de-uso`, los ficheros de una transición (su método, su caso de uso, su ruta, su botón), los consumidores, los correos y sus plantillas, las migraciones, los ficheros de auth | editándolos |
+
+
+### Cambiar los campos de una entidad
+
+- **Añadir campos:** `puerto generar campo <Entidad> -- stock:i64 nota:opt:String` (la sintaxis de
+  `scaffold`). Los añade en todas las capas de la entidad y conserva lo que escribiste en ellas:
+  genera la entidad sin y con los campos, y aplica la diferencia a tus ficheros como un merge de
+  git. Si un campo cae sobre una línea que cambiaste, ese fichero queda con marcas de conflicto
+  (`<<<<<<<`) y el comando lo dice: resuélvelo y compila. Con `db` escribe también
+  `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
+  obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
+  un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
+  `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
+  referencia obligatoria: las filas que ya existen no tendrían valor válido.
+- **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
+  generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
+  ejecuta `puerto generar scaffold <Nombre> --forzar`. Los casos de uso añadidos con
+  `generar caso-de-uso` y `presentacion/cableado/src/<contexto>/casos.rs` se conservan; cualquier
+  otro cambio a mano en los ficheros de la entidad se pierde. Si el código ya es tuyo, a mano en
+  todas las capas, y actualiza `[[entidad.campos]]` para que `puerto.toml` siga describiendo el
+  código.
+- **En un proyecto `--db` la migración de la tabla nunca se reescribe** (puede estar ya aplicada).
+  Si aún no se ha aplicado en ningún sitio: edita esa migración `crear_tabla_<entidad>`. Si ya se
+  ha aplicado: `puerto generar migracion <nombre>` con el `ALTER TABLE`, y después
+  `task sqlx:migrate && task sqlx:prepare`.
+
+## Trabajar con Puerto
+
+Primero genera; después escribe las reglas de negocio, empezando por el test. No escribas nunca el
+cableado a mano: si el cableado, un `lib.rs` o `Api<Entidad>` necesitan una línea, la escribe un
+comando. La excepción es `presentacion/cableado/src/<contexto>/casos.rs`, tuyo: ahí se le da a un
+caso de uso una dependencia más (un campo en su `Impl` y la línea que lo construye; en sus tests,
+la de `fn caso_de_uso`, que es el único sitio donde lo construyen).
+
+1. **Modélalo en el generador.** Una entidad nueva: `puerto generar scaffold <Nombre> -- …` con sus
+   campos, objetos valor y enums. Un cambio de estado (cancelar, publicar, archivar):
+   `puerto generar transicion <Entidad> <verbo>`, que solo deja por escribir la regla. Cualquier
+   otra operación sobre una entidad: `puerto generar caso-de-uso <Entidad> <accion>`.
+2. **Enumera los escenarios** antes del código: el camino feliz, la entrada vacía o inválida, los
+   límites, los cambios de estado y la regresión que pida un arreglo.
+3. **Rojo.** Una entidad generada con `scaffold` ya tiene tests de lo que generó; añade los tuyos al
+   lado. `generar caso-de-uso` deja la impl en `todo!()`, unos `Params` de relleno y un test marcado
+   `#[ignore = "escribe este test"]` en `contextos/<c>/aplicacion/src/<accion>.rs`: quita el
+   `ignore`, escribe el test y míralo fallar.
+4. **Verde.** Primero el dominio: los invariantes en el `validar` del modelo (lo llaman `new` y
+   `actualizar`) o en un objeto valor (`contextos/<c>/dominio/`); si uno rechaza un valor por
+   defecto de la madre, cámbialo en la madre: los tests generados toman de ahí sus valores. Después
+   los `Params`, el trait y la impl del caso de uso, en un solo fichero.
+5. **El endpoint, API primero.** `generar caso-de-uso` pone el caso de uso en `Api<Entidad>` pero no
+   añade ninguna ruta: escribe `dto.rs`, `respuestas.rs`, el brazo de `errores.rs` de cada error
+   nuevo (con su test), después el handler en `rutas.rs` y un test de ruta por cada código de estado
+   (`contextos/AGENTS.md`).
+6. **Comprueba.** Todo lo de *Comprueba antes de terminar*, y después un commit.
+
+## Convenciones
+
+- **TDD.** Escribe primero el test que falla, y después el código mínimo. Nombres de test:
+  `deberia_<resultado>_cuando_<escenario>`, con `// Preparar` / `// Actuar` / `// Comprobar`.
+- **Los errores son códigos legibles por máquina** (`producto.no_encontrado`,
+  `producto.validacion.titulo_vacio`), nunca frases. La API los devuelve en
+  `RespuestaError.codigo`; los fallos de validación del dominio son `422`.
+- **Logs:** `tracing` directamente, sin logger inyectado. El `ejecutar` de un caso de uso lleva
+  `#[tracing::instrument(name = "<caso_de_uso>", skip_all, err(level = "warn"))]`: el span da
+  nombre a los logs de lo que llama y registra su error una vez. No escribas líneas de inicio ni de
+  fin, y nunca registres el contenido de una petición (son datos del usuario: por eso `skip_all`).
+- **Nada de `unwrap()` / `expect()`** fuera de los tests.
+- **API primero:** cambia `rutas.rs` + `dto.rs` (el contrato) antes que la implementación.
+
+## Datos de ejemplo
+
+`scripts/sembrar.sh` es tuyo: escribe ahí, con sus helpers (`peticion`, `crear` y, con auth,
+`sesion`), las filas con las que quieres probar la app, y siémbralas con `task sembrar` con la API
+en marcha.
+
+## Actualizar Puerto
+
+Cuando el usuario pide subir de versión, o `puerto validar` avisa de que el runtime es de otra:
+sigue `.claude/skills/actualizar-puerto/SKILL.md`. Empieza por `puerto actualizar`, que no toca
+código: dice los pasos y las guías de migración de cada versión.
+
+## Entorno
+
+Las herramientas (la toolchain de `rust-toolchain.toml`, `task` y lo que usan sus tareas) las da
+devenv, en `devenv.nix`: `devenv shell`, o `direnv allow` una vez y se cargan al entrar en el
+directorio. Las tareas están en `Taskfile.yml`: `task` las lista. Los servicios (la base de datos,
+el correo, el proveedor de auth) corren en `docker-compose.yml`.
+
+## Comprueba antes de terminar
+
+```bash
+puerto validar   # el manifiesto y el código están de acuerdo
+task test        # tests unitarios y de integración
+task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
+task format      # comprobación de rustfmt; `task format:fix` lo aplica
+```
+
+- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
+  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
+  de `.sqlx/`.
+
+`rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
+toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
+
+## Cómo se trabaja aquí
+
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
+en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
+nada comprobable no se cumple; un commit por pieza se ve en `git log`.
+
+**Dónde tiene que leer el diff una persona**: calibra según lo que perdona el sistema cuando el
+código está mal:
+
+- **Nivel 1: falla en silencio, despacio o caro.** Un juego de tests en verde no basta; una persona
+  lee el diff entero antes del commit: las migraciones SQL (sobre todo las destructivas), todo lo
+  que toque dinero u otra aritmética de la que dependa el negocio, las comprobaciones de
+  autenticación y autorización, las reglas de unicidad o deduplicación, los datos que cruzan la
+  frontera de un inquilino o de un cliente.
+- **Nivel 2: falla de forma ruidosa y reversible.** Bastan las comprobaciones de arriba: el mapeo
+  DTO ↔ dominio, los adaptadores cubiertos por tests de integración reales, las consultas de solo
+  lectura, la documentación.
+
+Un cambio que toca los dos niveles es de Nivel 1.
+
+**Deja las decisiones por escrito.** Cuando una decisión de diseño se apoya en un contexto que no
+está en el código, regístralo (una ADR en `docs/adr/` o un cambio en estos ficheros) para que la
+siguiente sesión herede el motivo en vez de volver a deducirlo o de deshacerlo.
+
+=== Cargo.toml ===
+[workspace]
+# Un crate por contexto y capa (ADR-0023 de Puerto): `contextos/*/*` incluye cada uno nuevo.
+members = ["nucleo", "contextos/*/*", "presentacion/*"]
+resolver = "3"
+
+[workspace.dependencies]
+# Crates de terceros: una sola versión para todo el proyecto.
+async-trait = "0.1"
+thiserror = "2"
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+mockall = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+poem = "3"
+# Feature `chrono`: sin ella, poem-openapi no implementa `Type` para DateTime<Utc>.
+poem-openapi = { version = "5", features = ["swagger-ui", "uuid", "chrono"] }
+
+# El runtime de Puerto (ADR-0017 de Puerto): lo que comparten todos los proyectos de Puerto vive
+# en estos crates, en la misma versión minor que la CLI `puerto` que generó este proyecto.
+puerto-web = "0.33"
+puerto-nucleo = "0.33"
+puerto-ficheros = "0.33"
+
+# Los crates de este proyecto: cada `Cargo.toml` los nombra con `{ workspace = true }`.
+cableado = { path = "presentacion/cableado" }
+dominio_documento = { path = "contextos/documento/dominio" }
+aplicacion_documento = { path = "contextos/documento/aplicacion" }
+infra_documento = { path = "contextos/documento/infraestructura" }
+rest_documento = { path = "contextos/documento/rest" }
+
+=== Taskfile.yml ===
+# Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
+# devenv (devenv.nix): entra con `devenv shell`, o con `direnv allow` una vez.
+version: "3"
+
+tasks:
+  default:
+    desc: Lista las tareas
+    silent: true
+    cmd: "{{.TASK_EXE}} --list"
+
+  run:
+    desc: "Arranca el servidor de la API en el SERVICE_PORT de .env (en memoria: los datos se pierden al reiniciar)"
+    cmd: cargo run -p api
+
+  sembrar:
+    desc: Siembra datos de ejemplo contra la API en marcha (scripts/sembrar.sh, tuyo)
+    dotenv: [".env"]
+    cmd: scripts/sembrar.sh
+
+  test:
+    desc: Ejecuta todos los tests
+    cmds:
+      - cargo nextest run --workspace
+
+  test:dominio:
+    desc: Ejecuta los tests de cada crate de dominio (dominio_*)
+    cmd: cargo nextest run --workspace -E 'package(dominio_*)' --no-tests=warn
+
+  test:aplicacion:
+    desc: Ejecuta los tests de cada crate de aplicación (aplicacion_*)
+    cmd: cargo nextest run --workspace -E 'package(aplicacion_*)' --no-tests=warn
+
+  test:infraestructura:
+    desc: Ejecuta los tests de cada crate de infraestructura (infra_*; con --db, necesita la base de datos)
+    cmd: cargo nextest run --workspace -E 'package(infra_*)' --no-tests=warn
+
+  lint:
+    desc: Clippy con -D warnings
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+
+  format:
+    desc: Comprueba el formato del código
+    cmd: cargo fmt --all -- --check
+
+  format:fix:
+    desc: Corrige el formato del código
+    cmd: cargo fmt --all
+
+  check:
+    desc: Comprobación rápida de compilación (sin binario)
+    cmd: cargo check --workspace
+
+  clean:
+    desc: Borra lo compilado
+    cmd: cargo clean
+
+  clean:incremental:
+    desc: Borra las cachés incrementales (crecen deprisa con un crate por contexto)
+    cmd: rm -rf target/debug/incremental target/release/incremental
+
+  audit:
+    desc: Audita la seguridad de las dependencias
+    cmd: cargo audit
+
+  audit:fix:
+    desc: Muestra los arreglos de seguridad sin aplicarlos (dry-run)
+    cmd: cargo audit fix --dry-run
+
+  generar:entidad:
+    desc: Genera una entidad DDD nueva — task generar:entidad NOMBRE=Producto
+    requires:
+      vars: [NOMBRE]
+    cmd: puerto generar scaffold {{.NOMBRE}}
+
+  generar:caso-de-uso:
+    desc: Añade un caso de uso a una entidad — task generar:caso-de-uso ENTIDAD=Producto ACCION=publicar_producto
+    requires:
+      vars: [ENTIDAD, ACCION]
+    cmd: puerto generar caso-de-uso {{.ENTIDAD}} {{.ACCION}}
+
+  generar:bootstrap:
+    desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
+    cmd: puerto generar bootstrap
+
+=== contextos/documento/aplicacion/Cargo.toml ===
+[package]
+name = "aplicacion_documento"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_documento = { workspace = true }
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall", "dominio_documento/pruebas"]
+
+[dev-dependencies]
+# El almacén de ficheros en memoria de los tests (`AlmacenFicherosEnMemoria`).
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
+dominio_documento = { workspace = true, features = ["pruebas"] }
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/documento/aplicacion/src/actualizar_documento.rs ===
+use async_trait::async_trait;
+use dominio_documento::errores::ErrorDocumento;
+use dominio_documento::modelo::{Documento, IdDocumento, PropsDocumento};
+use dominio_documento::repositorio::RepositorioDocumento;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsActualizarDocumento {
+    pub id: IdDocumento,
+    pub titulo: String,
+}
+
+#[async_trait]
+pub trait ActualizarDocumento: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsActualizarDocumento,
+    ) -> Result<Documento, ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarDocumento {}
+
+        #[async_trait]
+        impl ActualizarDocumento for ActualizarDocumento {
+            async fn ejecutar(&self, params: ParamsActualizarDocumento) -> Result<Documento, ErrorDocumento>;
+        }
+    }
+}
+
+pub struct ActualizarDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+}
+
+#[async_trait]
+impl ActualizarDocumento for ActualizarDocumentoImpl {
+    #[tracing::instrument(name = "actualizar_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsActualizarDocumento,
+    ) -> Result<Documento, ErrorDocumento> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        entidad.actualizar(PropsDocumento {
+            titulo: params.titulo,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::IdDocumento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+
+    /// `ActualizarDocumentoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioDocumento) -> ActualizarDocumentoImpl {
+        ActualizarDocumentoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_actualizar_documento_cuando_los_parametros_son_validos() {
+        // Preparar
+        let props = MadreDocumento::new().construir_props();
+        let mut entidad = MadreDocumento::aleatorio();
+        // Lo que estaba guardado, distinto de lo que trae la actualización.
+        entidad.titulo = "original".to_string();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarDocumento {
+                id: id_entidad,
+                titulo: props.titulo,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap().titulo,
+            MadreDocumento::new().construir_props().titulo
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let props = MadreDocumento::new().construir_props();
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarDocumento {
+                id: IdDocumento::generar(),
+                titulo: props.titulo,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_titulo_es_una_cadena_vacia() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarDocumento {
+                id: id_entidad,
+                titulo: "".to_string(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.validacion.titulo_vacio"
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/borrar_documento.rs ===
+use async_trait::async_trait;
+use dominio_documento::errores::ErrorDocumento;
+use dominio_documento::modelo::IdDocumento;
+use dominio_documento::repositorio::RepositorioDocumento;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsBorrarDocumento {
+    pub id: IdDocumento,
+}
+
+#[async_trait]
+pub trait BorrarDocumento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsBorrarDocumento) -> Result<(), ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub BorrarDocumento {}
+
+        #[async_trait]
+        impl BorrarDocumento for BorrarDocumento {
+            async fn ejecutar(&self, params: ParamsBorrarDocumento) -> Result<(), ErrorDocumento>;
+        }
+    }
+}
+
+pub struct BorrarDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+}
+
+#[async_trait]
+impl BorrarDocumento for BorrarDocumentoImpl {
+    #[tracing::instrument(name = "borrar_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsBorrarDocumento) -> Result<(), ErrorDocumento> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        entidad.borrar();
+        self.repositorio.guardar(&entidad).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::IdDocumento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+
+    /// `BorrarDocumentoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioDocumento) -> BorrarDocumentoImpl {
+        BorrarDocumentoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_hacer_borrado_logico_de_documento_cuando_el_id_existe() {
+        let entidad = MadreDocumento::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarDocumento { id: id_entidad })
+            .await;
+
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarDocumento {
+                id: IdDocumento::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/crear_documento.rs ===
+use async_trait::async_trait;
+use dominio_documento::errores::ErrorDocumento;
+use dominio_documento::modelo::{Documento, PropsDocumento};
+use dominio_documento::repositorio::RepositorioDocumento;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsCrearDocumento {
+    pub titulo: String,
+}
+
+#[async_trait]
+pub trait CrearDocumento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCrearDocumento) -> Result<Documento, ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CrearDocumento {}
+
+        #[async_trait]
+        impl CrearDocumento for CrearDocumento {
+            async fn ejecutar(&self, params: ParamsCrearDocumento) -> Result<Documento, ErrorDocumento>;
+        }
+    }
+}
+
+pub struct CrearDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+}
+
+#[async_trait]
+impl CrearDocumento for CrearDocumentoImpl {
+    #[tracing::instrument(name = "crear_documento", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCrearDocumento) -> Result<Documento, ErrorDocumento> {
+        let entidad = Documento::new(PropsDocumento {
+            titulo: params.titulo,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::pruebas::madres::MadreDocumento;
+    use dominio_documento::repositorio::dobles::MockRepositorioDocumento;
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `CrearDocumentoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioDocumento) -> CrearDocumentoImpl {
+        CrearDocumentoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_crear_documento_cuando_los_campos_son_validos() {
+        // Preparar
+        let props = MadreDocumento::new().construir_props();
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearDocumento {
+                titulo: props.titulo,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+        assert_eq!(
+            resultado.unwrap().titulo,
+            MadreDocumento::new().construir_props().titulo
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_duplicado_cuando_el_almacen_rechaza_un_duplicado() {
+        // Preparar
+        let props = MadreDocumento::new().construir_props();
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::Duplicado));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearDocumento {
+                titulo: props.titulo,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "documento.duplicado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_titulo_es_una_cadena_vacia() {
+        // Preparar
+        let repositorio_doble = MockRepositorioDocumento::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearDocumento {
+                titulo: "".to_string(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.validacion.titulo_vacio"
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/descargar_anexos_documento.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::ficheros::{AlmacenFicheros, ErrorFicheros, Fichero};
+use uuid::Uuid;
+
+use dominio_documento::{
+    errores::ErrorDocumento, modelo::IdDocumento, repositorio::RepositorioDocumento,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsDescargarAnexosDocumento {
+    pub id: IdDocumento,
+    /// Cuál de los ficheros de `anexos`.
+    pub id_fichero: Uuid,
+}
+
+/// El fichero de `anexos` de Documento y su contenido (ADR-0034 de Puerto).
+#[async_trait]
+pub trait DescargarAnexosDocumento: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsDescargarAnexosDocumento,
+    ) -> Result<(Fichero, Vec<u8>), ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub DescargarAnexosDocumento {}
+
+        #[async_trait]
+        impl DescargarAnexosDocumento for DescargarAnexosDocumento {
+            async fn ejecutar(&self, params: ParamsDescargarAnexosDocumento) -> Result<(Fichero, Vec<u8>), ErrorDocumento>;
+        }
+    }
+}
+
+pub struct DescargarAnexosDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl DescargarAnexosDocumento for DescargarAnexosDocumentoImpl {
+    #[tracing::instrument(name = "descargar_anexos_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsDescargarAnexosDocumento,
+    ) -> Result<(Fichero, Vec<u8>), ErrorDocumento> {
+        let entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        let no_esta = || ErrorDocumento::FicheroNoEncontrado("anexos".into());
+        let fichero = entidad
+            .anexos
+            .into_iter()
+            .find(|fichero| fichero.id == params.id_fichero)
+            .ok_or_else(no_esta)?;
+        let contenido = self
+            .almacen
+            .leer(&fichero.clave("documento", "anexos"))
+            .await
+            .map_err(|error| match error {
+                ErrorFicheros::NoEncontrado => no_esta(),
+                otro => otro.into(),
+            })?;
+        Ok((fichero, contenido))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::Documento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+
+    /// `DescargarAnexosDocumentoImpl` sobre sus dobles, encontrando `encontrado`: una dependencia más se le
+    /// da solo aquí.
+    fn caso_de_uso(
+        encontrado: Option<Documento>,
+        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> DescargarAnexosDocumentoImpl {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        DescargarAnexosDocumentoImpl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+
+    fn params(id: IdDocumento, id_fichero: Uuid) -> ParamsDescargarAnexosDocumento {
+        ParamsDescargarAnexosDocumento { id, id_fichero }
+    }
+
+    /// Documento con un fichero en `anexos`, y su contenido en `almacen`.
+    async fn con_fichero(almacen: &AlmacenFicherosEnMemoria) -> (Documento, Fichero) {
+        let mut entidad = MadreDocumento::aleatorio();
+        let fichero = Fichero::nuevo("informe.pdf", "application/pdf", 3);
+        entidad.anexos.push(fichero.clone());
+        let _ = almacen
+            .guardar(&fichero.clave("documento", "anexos"), vec![1, 2, 3])
+            .await;
+        (entidad, fichero)
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_contenido_de_anexos_cuando_lo_tiene() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let (entidad, fichero) = con_fichero(&almacen).await;
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, fichero.id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Ok((fichero, vec![1, 2, 3]))
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_anexos_no_tiene_ese_fichero() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, Uuid::new_v4())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.anexos_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(params(IdDocumento::generar(), Uuid::new_v4()))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/descargar_portada_documento.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::ficheros::{AlmacenFicheros, ErrorFicheros, Fichero};
+
+use dominio_documento::{
+    errores::ErrorDocumento, modelo::IdDocumento, repositorio::RepositorioDocumento,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsDescargarPortadaDocumento {
+    pub id: IdDocumento,
+}
+
+/// El fichero de `portada` de Documento y su contenido (ADR-0034 de Puerto).
+#[async_trait]
+pub trait DescargarPortadaDocumento: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsDescargarPortadaDocumento,
+    ) -> Result<(Fichero, Vec<u8>), ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub DescargarPortadaDocumento {}
+
+        #[async_trait]
+        impl DescargarPortadaDocumento for DescargarPortadaDocumento {
+            async fn ejecutar(&self, params: ParamsDescargarPortadaDocumento) -> Result<(Fichero, Vec<u8>), ErrorDocumento>;
+        }
+    }
+}
+
+pub struct DescargarPortadaDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl DescargarPortadaDocumento for DescargarPortadaDocumentoImpl {
+    #[tracing::instrument(name = "descargar_portada_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsDescargarPortadaDocumento,
+    ) -> Result<(Fichero, Vec<u8>), ErrorDocumento> {
+        let entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        let no_esta = || ErrorDocumento::FicheroNoEncontrado("portada".into());
+        let fichero = entidad.portada.ok_or_else(no_esta)?;
+        let contenido = self
+            .almacen
+            .leer(&fichero.clave("documento", "portada"))
+            .await
+            .map_err(|error| match error {
+                ErrorFicheros::NoEncontrado => no_esta(),
+                otro => otro.into(),
+            })?;
+        Ok((fichero, contenido))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::Documento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+
+    /// `DescargarPortadaDocumentoImpl` sobre sus dobles, encontrando `encontrado`: una dependencia más se le
+    /// da solo aquí.
+    fn caso_de_uso(
+        encontrado: Option<Documento>,
+        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> DescargarPortadaDocumentoImpl {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        DescargarPortadaDocumentoImpl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+
+    fn params(id: IdDocumento) -> ParamsDescargarPortadaDocumento {
+        ParamsDescargarPortadaDocumento { id }
+    }
+
+    /// Documento con un fichero en `portada`, y su contenido en `almacen`.
+    async fn con_fichero(almacen: &AlmacenFicherosEnMemoria) -> (Documento, Fichero) {
+        let mut entidad = MadreDocumento::aleatorio();
+        let fichero = Fichero::nuevo("informe.pdf", "application/pdf", 3);
+        entidad.portada = Some(fichero.clone());
+        let _ = almacen
+            .guardar(&fichero.clave("documento", "portada"), vec![1, 2, 3])
+            .await;
+        (entidad, fichero)
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_contenido_de_portada_cuando_lo_tiene() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let (entidad, fichero) = con_fichero(&almacen).await;
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Ok((fichero, vec![1, 2, 3]))
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_portada_no_tiene_ese_fichero() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.portada_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(IdDocumento::generar())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/lib.rs ===
+pub mod actualizar_documento;
+pub mod borrar_documento;
+pub mod crear_documento;
+pub mod descargar_anexos_documento;
+pub mod descargar_portada_documento;
+pub mod listar_documentos;
+pub mod obtener_documento;
+pub mod quitar_anexos_documento;
+pub mod quitar_portada_documento;
+pub mod subir_anexos_documento;
+pub mod subir_portada_documento;
+
+=== contextos/documento/aplicacion/src/listar_documentos.rs ===
+use async_trait::async_trait;
+use dominio_documento::errores::ErrorDocumento;
+use dominio_documento::modelo::Documento;
+use dominio_documento::repositorio::RepositorioDocumento;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarDocumentos {
+    pub pagina: PeticionPagina,
+}
+
+#[async_trait]
+pub trait ListarDocumentos: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsListarDocumentos,
+    ) -> Result<Pagina<Documento>, ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarDocumentos {}
+
+        #[async_trait]
+        impl ListarDocumentos for ListarDocumentos {
+            async fn ejecutar(&self, params: ParamsListarDocumentos) -> Result<Pagina<Documento>, ErrorDocumento>;
+        }
+    }
+}
+
+pub struct ListarDocumentosImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+}
+
+#[async_trait]
+impl ListarDocumentos for ListarDocumentosImpl {
+    #[tracing::instrument(name = "listar_documentos", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarDocumentos,
+    ) -> Result<Pagina<Documento>, ErrorDocumento> {
+        self.repositorio
+            .buscar_todos(params.pagina)
+            .await
+            .map_err(ErrorDocumento::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        pruebas::madres::MadreDocumento, repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::PeticionPagina;
+
+    /// `ListarDocumentosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioDocumento) -> ListarDocumentosImpl {
+        ListarDocumentosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_documentos() {
+        let entidades = MadreDocumento::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarDocumentos {
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert_eq!(pagina.elementos.len(), 2);
+        assert_eq!(pagina.total, 2);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_documentos() {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarDocumentos {
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert!(pagina.elementos.is_empty());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarDocumentos {
+                pagina: PeticionPagina::new(Some(5), Some(10)),
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+}
+
+=== contextos/documento/aplicacion/src/obtener_documento.rs ===
+use async_trait::async_trait;
+use dominio_documento::errores::ErrorDocumento;
+use dominio_documento::modelo::{Documento, IdDocumento};
+use dominio_documento::repositorio::RepositorioDocumento;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsObtenerDocumento {
+    pub id: IdDocumento,
+}
+
+#[async_trait]
+pub trait ObtenerDocumento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsObtenerDocumento) -> Result<Documento, ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ObtenerDocumento {}
+
+        #[async_trait]
+        impl ObtenerDocumento for ObtenerDocumento {
+            async fn ejecutar(&self, params: ParamsObtenerDocumento) -> Result<Documento, ErrorDocumento>;
+        }
+    }
+}
+
+pub struct ObtenerDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+}
+
+#[async_trait]
+impl ObtenerDocumento for ObtenerDocumentoImpl {
+    #[tracing::instrument(name = "obtener_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsObtenerDocumento) -> Result<Documento, ErrorDocumento> {
+        self.repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::IdDocumento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `ObtenerDocumentoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioDocumento) -> ObtenerDocumentoImpl {
+        ObtenerDocumentoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_documento_cuando_el_id_existe() {
+        let entidad = MadreDocumento::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerDocumento { id: id_entidad })
+            .await;
+
+        assert_eq!(resultado.unwrap().id, id_entidad);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerDocumento {
+                id: IdDocumento::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerDocumento {
+                id: IdDocumento::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "documento.repositorio");
+    }
+}
+
+=== contextos/documento/aplicacion/src/quitar_anexos_documento.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::ficheros::AlmacenFicheros;
+use uuid::Uuid;
+
+use dominio_documento::{
+    errores::ErrorDocumento, modelo::IdDocumento, repositorio::RepositorioDocumento,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsQuitarAnexosDocumento {
+    pub id: IdDocumento,
+    /// Cuál de los ficheros de `anexos`.
+    pub id_fichero: Uuid,
+}
+
+/// Quita un fichero de `anexos` de Documento y borra su contenido del almacén
+/// (ADR-0034 de Puerto).
+#[async_trait]
+pub trait QuitarAnexosDocumento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsQuitarAnexosDocumento) -> Result<(), ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub QuitarAnexosDocumento {}
+
+        #[async_trait]
+        impl QuitarAnexosDocumento for QuitarAnexosDocumento {
+            async fn ejecutar(&self, params: ParamsQuitarAnexosDocumento) -> Result<(), ErrorDocumento>;
+        }
+    }
+}
+
+pub struct QuitarAnexosDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl QuitarAnexosDocumento for QuitarAnexosDocumentoImpl {
+    #[tracing::instrument(name = "quitar_anexos_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsQuitarAnexosDocumento) -> Result<(), ErrorDocumento> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        let fichero = entidad.quitar_anexos(params.id_fichero)?;
+        self.repositorio.guardar(&entidad).await?;
+        let clave = fichero.clave("documento", "anexos");
+        // La fila ya no lo nombra: si no se puede borrar, queda huérfano, pero ya no está.
+        if let Err(error) = self.almacen.borrar(&clave).await {
+            tracing::warn!(clave, %error, "no se pudo borrar un fichero del almacén: queda huérfano");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::Documento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ficheros::Fichero;
+    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+
+    /// `QuitarAnexosDocumentoImpl` sobre sus dobles, encontrando `encontrado`: una dependencia más se le
+    /// da solo aquí.
+    fn caso_de_uso(
+        encontrado: Option<Documento>,
+        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> QuitarAnexosDocumentoImpl {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        QuitarAnexosDocumentoImpl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+
+    fn params(id: IdDocumento, id_fichero: Uuid) -> ParamsQuitarAnexosDocumento {
+        ParamsQuitarAnexosDocumento { id, id_fichero }
+    }
+
+    /// Documento con un fichero en `anexos`, y su contenido en `almacen`.
+    async fn con_fichero(almacen: &AlmacenFicherosEnMemoria) -> (Documento, Fichero) {
+        let mut entidad = MadreDocumento::aleatorio();
+        let fichero = Fichero::nuevo("informe.pdf", "application/pdf", 3);
+        entidad.anexos.push(fichero.clone());
+        let _ = almacen
+            .guardar(&fichero.clave("documento", "anexos"), vec![1, 2, 3])
+            .await;
+        (entidad, fichero)
+    }
+
+    #[tokio::test]
+    async fn deberia_quitar_anexos_y_borrar_su_contenido() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let (entidad, fichero) = con_fichero(&almacen).await;
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, fichero.id)).await;
+
+        // Comprobar
+        assert_eq!(resultado.map_err(|e| e.to_string()), Ok(()));
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_anexos_no_tiene_ese_fichero() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, Uuid::new_v4())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Err("documento.anexos_no_encontrado".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(params(IdDocumento::generar(), Uuid::new_v4()))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Err("documento.no_encontrado".to_string())
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/quitar_portada_documento.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::ficheros::AlmacenFicheros;
+
+use dominio_documento::{
+    errores::ErrorDocumento, modelo::IdDocumento, repositorio::RepositorioDocumento,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsQuitarPortadaDocumento {
+    pub id: IdDocumento,
+}
+
+/// Quita el fichero de `portada` de Documento y borra su contenido del almacén
+/// (ADR-0034 de Puerto).
+#[async_trait]
+pub trait QuitarPortadaDocumento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsQuitarPortadaDocumento) -> Result<(), ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub QuitarPortadaDocumento {}
+
+        #[async_trait]
+        impl QuitarPortadaDocumento for QuitarPortadaDocumento {
+            async fn ejecutar(&self, params: ParamsQuitarPortadaDocumento) -> Result<(), ErrorDocumento>;
+        }
+    }
+}
+
+pub struct QuitarPortadaDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl QuitarPortadaDocumento for QuitarPortadaDocumentoImpl {
+    #[tracing::instrument(name = "quitar_portada_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsQuitarPortadaDocumento) -> Result<(), ErrorDocumento> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        if entidad.portada.is_none() {
+            return Err(ErrorDocumento::FicheroNoEncontrado("portada".into()));
+        }
+        let anterior = entidad.cambiar_portada(None);
+        self.repositorio.guardar(&entidad).await?;
+        let Some(clave) = anterior.map(|fichero| fichero.clave("documento", "portada")) else {
+            return Ok(());
+        };
+        // La fila ya no lo nombra: si no se puede borrar, queda huérfano, pero ya no está.
+        if let Err(error) = self.almacen.borrar(&clave).await {
+            tracing::warn!(clave, %error, "no se pudo borrar un fichero del almacén: queda huérfano");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::Documento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ficheros::Fichero;
+    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+
+    /// `QuitarPortadaDocumentoImpl` sobre sus dobles, encontrando `encontrado`: una dependencia más se le
+    /// da solo aquí.
+    fn caso_de_uso(
+        encontrado: Option<Documento>,
+        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> QuitarPortadaDocumentoImpl {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        QuitarPortadaDocumentoImpl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+
+    fn params(id: IdDocumento) -> ParamsQuitarPortadaDocumento {
+        ParamsQuitarPortadaDocumento { id }
+    }
+
+    /// Documento con un fichero en `portada`, y su contenido en `almacen`.
+    async fn con_fichero(almacen: &AlmacenFicherosEnMemoria) -> (Documento, Fichero) {
+        let mut entidad = MadreDocumento::aleatorio();
+        let fichero = Fichero::nuevo("informe.pdf", "application/pdf", 3);
+        entidad.portada = Some(fichero.clone());
+        let _ = almacen
+            .guardar(&fichero.clave("documento", "portada"), vec![1, 2, 3])
+            .await;
+        (entidad, fichero)
+    }
+
+    #[tokio::test]
+    async fn deberia_quitar_portada_y_borrar_su_contenido() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let (entidad, _) = con_fichero(&almacen).await;
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(resultado.map_err(|e| e.to_string()), Ok(()));
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_portada_no_tiene_ese_fichero() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let caso_de_uso = caso_de_uso(Some(entidad), &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Err("documento.portada_no_encontrado".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(IdDocumento::generar())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map_err(|e| e.to_string()),
+            Err("documento.no_encontrado".to_string())
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/subir_anexos_documento.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::ficheros::{AlmacenFicheros, Fichero};
+
+use dominio_documento::{
+    errores::ErrorDocumento, modelo::IdDocumento, repositorio::RepositorioDocumento,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsSubirAnexosDocumento {
+    pub id: IdDocumento,
+    /// Cómo lo llama el cliente: solo se enseña (`Fichero::nuevo` lo limpia).
+    pub nombre: String,
+    /// Lo que el cliente dice que es (su `Content-Type`).
+    pub tipo_contenido: String,
+    pub contenido: Vec<u8>,
+}
+
+/// Sube un fichero más a `anexos` de Documento (ADR-0034 de Puerto).
+#[async_trait]
+pub trait SubirAnexosDocumento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsSubirAnexosDocumento)
+    -> Result<Fichero, ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub SubirAnexosDocumento {}
+
+        #[async_trait]
+        impl SubirAnexosDocumento for SubirAnexosDocumento {
+            async fn ejecutar(&self, params: ParamsSubirAnexosDocumento) -> Result<Fichero, ErrorDocumento>;
+        }
+    }
+}
+
+pub struct SubirAnexosDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl SubirAnexosDocumento for SubirAnexosDocumentoImpl {
+    #[tracing::instrument(name = "subir_anexos_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsSubirAnexosDocumento,
+    ) -> Result<Fichero, ErrorDocumento> {
+        if params.contenido.is_empty() {
+            return Err(ErrorDocumento::Validacion("anexos_vacio".into()));
+        }
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        let tamano = params.contenido.len() as u64;
+        let fichero = Fichero::nuevo(&params.nombre, &params.tipo_contenido, tamano);
+        entidad.anadir_anexos(fichero.clone())?;
+        let clave = fichero.clave("documento", "anexos");
+        self.almacen.guardar(&clave, params.contenido).await?;
+        // Sin la fila que lo nombra, el fichero nuevo no es de nadie: se borra.
+        if let Err(error) = self.repositorio.guardar(&entidad).await {
+            borrar_o_avisar(self.almacen.as_ref(), &clave).await;
+            return Err(error.into());
+        }
+        Ok(fichero)
+    }
+}
+
+/// Borra `clave` del almacén; si no puede, lo deja en el log y sigue: el fichero queda huérfano,
+/// pero lo que se pidió ya está hecho.
+async fn borrar_o_avisar(almacen: &dyn AlmacenFicheros, clave: &str) {
+    if let Err(error) = almacen.borrar(clave).await {
+        tracing::warn!(clave, %error, "no se pudo borrar un fichero del almacén: queda huérfano");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::Documento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+
+    const CONTENIDO: [u8; 4] = [0x89, b'P', b'N', b'G'];
+
+    /// `SubirAnexosDocumentoImpl` sobre sus dobles: una dependencia más se le da solo aquí. Encuentra
+    /// `encontrado`; si `falla_al_guardar`, guardarlo falla.
+    fn caso_de_uso(
+        encontrado: Option<Documento>,
+        falla_al_guardar: bool,
+        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> SubirAnexosDocumentoImpl {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble.expect_guardar().returning(move |_| {
+            if falla_al_guardar {
+                Err(ErrorRepositorio::NoDisponible)
+            } else {
+                Ok(())
+            }
+        });
+        SubirAnexosDocumentoImpl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+
+    fn params(id: IdDocumento, contenido: Vec<u8>) -> ParamsSubirAnexosDocumento {
+        ParamsSubirAnexosDocumento {
+            id,
+            nombre: "foto.png".into(),
+            tipo_contenido: "image/png".into(),
+            contenido,
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_el_fichero_en_anexos_cuando_se_sube() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        let fichero = match resultado {
+            Ok(fichero) => fichero,
+            Err(e) => panic!("la subida falló: {e}"),
+        };
+        assert_eq!(fichero.nombre, "foto.png");
+        assert_eq!(fichero.tamano, 4);
+        let clave = fichero.clave("documento", "anexos");
+        assert_eq!(almacen.claves(), vec![clave.clone()]);
+        assert_eq!(almacen.leer(&clave).await, Ok(CONTENIDO.to_vec()));
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_un_fichero_vacio_sin_guardar_nada() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, vec![])).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.validacion.anexos_vacio"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(params(IdDocumento::generar(), CONTENIDO.to_vec()))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_no_dejar_el_fichero_nuevo_cuando_no_se_puede_guardar_documento() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(Some(entidad), true, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_almacen_no_disponible_cuando_el_almacen_no_responde() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::no_disponible());
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.almacen_no_disponible"
+        );
+    }
+}
+
+=== contextos/documento/aplicacion/src/subir_portada_documento.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::ficheros::{AlmacenFicheros, Fichero};
+
+use dominio_documento::{
+    errores::ErrorDocumento, modelo::IdDocumento, repositorio::RepositorioDocumento,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsSubirPortadaDocumento {
+    pub id: IdDocumento,
+    /// Cómo lo llama el cliente: solo se enseña (`Fichero::nuevo` lo limpia).
+    pub nombre: String,
+    /// Lo que el cliente dice que es (su `Content-Type`).
+    pub tipo_contenido: String,
+    pub contenido: Vec<u8>,
+}
+
+/// Sube el fichero de `portada` de Documento (ADR-0034 de Puerto): sustituye al que
+/// tuviera, que se borra del almacén.
+#[async_trait]
+pub trait SubirPortadaDocumento: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsSubirPortadaDocumento,
+    ) -> Result<Fichero, ErrorDocumento>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub SubirPortadaDocumento {}
+
+        #[async_trait]
+        impl SubirPortadaDocumento for SubirPortadaDocumento {
+            async fn ejecutar(&self, params: ParamsSubirPortadaDocumento) -> Result<Fichero, ErrorDocumento>;
+        }
+    }
+}
+
+pub struct SubirPortadaDocumentoImpl {
+    pub repositorio: Arc<dyn RepositorioDocumento>,
+    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl SubirPortadaDocumento for SubirPortadaDocumentoImpl {
+    #[tracing::instrument(name = "subir_portada_documento", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsSubirPortadaDocumento,
+    ) -> Result<Fichero, ErrorDocumento> {
+        if params.contenido.is_empty() {
+            return Err(ErrorDocumento::Validacion("portada_vacio".into()));
+        }
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorDocumento::NoEncontrado)?;
+        let tamano = params.contenido.len() as u64;
+        let fichero = Fichero::nuevo(&params.nombre, &params.tipo_contenido, tamano);
+        let anterior = entidad.cambiar_portada(Some(fichero.clone()));
+        let clave = fichero.clave("documento", "portada");
+        self.almacen.guardar(&clave, params.contenido).await?;
+        // Sin la fila que lo nombra, el fichero nuevo no es de nadie: se borra.
+        if let Err(error) = self.repositorio.guardar(&entidad).await {
+            borrar_o_avisar(self.almacen.as_ref(), &clave).await;
+            return Err(error.into());
+        }
+        if let Some(anterior) = anterior {
+            borrar_o_avisar(
+                self.almacen.as_ref(),
+                &anterior.clave("documento", "portada"),
+            )
+            .await;
+        }
+        Ok(fichero)
+    }
+}
+
+/// Borra `clave` del almacén; si no puede, lo deja en el log y sigue: el fichero queda huérfano,
+/// pero lo que se pidió ya está hecho.
+async fn borrar_o_avisar(almacen: &dyn AlmacenFicheros, clave: &str) {
+    if let Err(error) = almacen.borrar(clave).await {
+        tracing::warn!(clave, %error, "no se pudo borrar un fichero del almacén: queda huérfano");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::{
+        modelo::Documento, pruebas::madres::MadreDocumento,
+        repositorio::dobles::MockRepositorioDocumento,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+
+    const CONTENIDO: [u8; 4] = [0x89, b'P', b'N', b'G'];
+
+    /// `SubirPortadaDocumentoImpl` sobre sus dobles: una dependencia más se le da solo aquí. Encuentra
+    /// `encontrado`; si `falla_al_guardar`, guardarlo falla.
+    fn caso_de_uso(
+        encontrado: Option<Documento>,
+        falla_al_guardar: bool,
+        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> SubirPortadaDocumentoImpl {
+        let mut repositorio_doble = MockRepositorioDocumento::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble.expect_guardar().returning(move |_| {
+            if falla_al_guardar {
+                Err(ErrorRepositorio::NoDisponible)
+            } else {
+                Ok(())
+            }
+        });
+        SubirPortadaDocumentoImpl {
+            repositorio: Arc::new(repositorio_doble),
+            almacen: almacen.clone(),
+        }
+    }
+
+    fn params(id: IdDocumento, contenido: Vec<u8>) -> ParamsSubirPortadaDocumento {
+        ParamsSubirPortadaDocumento {
+            id,
+            nombre: "foto.png".into(),
+            tipo_contenido: "image/png".into(),
+            contenido,
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_el_fichero_en_portada_cuando_se_sube() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        let fichero = match resultado {
+            Ok(fichero) => fichero,
+            Err(e) => panic!("la subida falló: {e}"),
+        };
+        assert_eq!(fichero.nombre, "foto.png");
+        assert_eq!(fichero.tamano, 4);
+        let clave = fichero.clave("documento", "portada");
+        assert_eq!(almacen.claves(), vec![clave.clone()]);
+        assert_eq!(almacen.leer(&clave).await, Ok(CONTENIDO.to_vec()));
+    }
+
+    #[tokio::test]
+    async fn deberia_borrar_portada_anterior_cuando_se_sustituye() {
+        // Preparar
+        let mut entidad = MadreDocumento::aleatorio();
+        let anterior = Fichero::nuevo("vieja.png", "image/png", 1);
+        entidad.portada = Some(anterior.clone());
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let clave_anterior = anterior.clave("documento", "portada");
+        let _ = almacen.guardar(&clave_anterior, vec![1]).await;
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        let nueva = resultado
+            .map(|f| f.clave("documento", "portada"))
+            .map_err(|e| e.to_string());
+        assert_eq!(nueva.map(|clave| vec![clave]), Ok(almacen.claves()));
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_un_fichero_vacio_sin_guardar_nada() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, vec![])).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.validacion.portada_vacio"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_documento_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(None, false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(params(IdDocumento::generar(), CONTENIDO.to_vec()))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.no_encontrado"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_no_dejar_el_fichero_nuevo_cuando_no_se_puede_guardar_documento() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let caso_de_uso = caso_de_uso(Some(entidad), true, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_almacen_no_disponible_cuando_el_almacen_no_responde() {
+        // Preparar
+        let entidad = MadreDocumento::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::no_disponible());
+        let caso_de_uso = caso_de_uso(Some(entidad), false, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.almacen_no_disponible"
+        );
+    }
+}
+
+=== contextos/documento/dominio/Cargo.toml ===
+[package]
+name = "dominio_documento"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles (`mock!`) y la madre de objetos, para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/documento/dominio/src/errores.rs ===
+use puerto_nucleo::ErrorRepositorio;
+use puerto_nucleo::ficheros::ErrorFicheros;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorDocumento {
+    #[error("documento.validacion.{0}")]
+    Validacion(String),
+    #[error("documento.no_encontrado")]
+    NoEncontrado,
+    #[error("documento.duplicado")]
+    Duplicado,
+    #[error("documento.repositorio")]
+    Repositorio,
+    #[error("documento.desconocido")]
+    Desconocido,
+    /// El fichero que se pide no está: el campo (su nombre, el `{0}`) está vacío o no tiene ese id.
+    #[error("documento.{0}_no_encontrado")]
+    FicheroNoEncontrado(String),
+    /// El almacén de ficheros no responde (`FICHEROS_URL`): el adaptador ya registró la causa.
+    #[error("documento.almacen_no_disponible")]
+    AlmacenNoDisponible,
+}
+
+impl From<ErrorRepositorio> for ErrorDocumento {
+    /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
+    /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
+    /// hasta que tenga aquí un significado.
+    fn from(err: ErrorRepositorio) -> Self {
+        match err {
+            ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
+            _ => Self::Repositorio,
+        }
+    }
+}
+
+impl From<ErrorFicheros> for ErrorDocumento {
+    /// Un fallo del almacén. Al leer, el caso de uso convierte antes su `NoEncontrado` en el
+    /// `FicheroNoEncontrado` del campo.
+    fn from(_: ErrorFicheros) -> Self {
+        Self::AlmacenNoDisponible
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_convertir_un_fallo_del_almacen_de_ficheros_en_almacen_no_disponible() {
+        let err = ErrorDocumento::from(ErrorFicheros::NoDisponible("caído".into()));
+        assert_eq!(err.to_string(), "documento.almacen_no_disponible");
+    }
+
+    #[test]
+    fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
+        let err = ErrorDocumento::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "documento.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
+        let err = ErrorDocumento::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "documento.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
+        let err = ErrorDocumento::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "documento.repositorio");
+    }
+}
+
+=== contextos/documento/dominio/src/lib.rs ===
+pub mod errores;
+pub mod modelo;
+pub mod repositorio;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod madres;
+}
+
+=== contextos/documento/dominio/src/modelo.rs ===
+use chrono::{DateTime, Utc};
+use puerto_nucleo::ficheros::Fichero;
+use uuid::Uuid;
+
+use crate::errores::ErrorDocumento;
+
+/// El id de cada `Documento`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdDocumento(Uuid);
+
+impl IdDocumento {
+    /// Un id nuevo y aleatorio — para una entidad que se está creando.
+    pub fn generar() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Un id leído de fuera (un parámetro de ruta, una fila) — sin validar: cualquier `Uuid` es un
+    /// id.
+    pub fn from_uuid(valor: Uuid) -> Self {
+        Self(valor)
+    }
+
+    pub fn valor(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for IdDocumento {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PropsDocumento {
+    pub titulo: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Documento {
+    pub id: IdDocumento,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub titulo: String,
+    /// El fichero de `portada`, si tiene, por su ruta (`subir_portada_documento`).
+    pub portada: Option<Fichero>,
+    /// Los ficheros de `anexos`: se añaden y se quitan uno a uno, por su ruta (`subir_anexos_documento`).
+    pub anexos: Vec<Fichero>,
+}
+
+impl Documento {
+    pub fn new(props: PropsDocumento) -> Result<Self, ErrorDocumento> {
+        Self::validar(&props)?;
+        let ahora = chrono::Utc::now();
+        Ok(Self {
+            id: IdDocumento::generar(),
+            creado_en: ahora,
+            actualizado_en: ahora,
+            borrado: false,
+            borrado_en: None,
+            titulo: props.titulo,
+            portada: None,
+            anexos: Vec::new(),
+        })
+    }
+
+    /// Cambia los campos propios, con las mismas reglas que `new`.
+    pub fn actualizar(&mut self, props: PropsDocumento) -> Result<(), ErrorDocumento> {
+        Self::validar(&props)?;
+        self.titulo = props.titulo;
+        self.actualizado_en = chrono::Utc::now();
+        Ok(())
+    }
+
+    /// El borrado lógico: la fila se queda, marcada como borrada.
+    pub fn borrar(&mut self) {
+        let ahora = chrono::Utc::now();
+        self.borrado = true;
+        self.borrado_en = Some(ahora);
+        self.actualizado_en = ahora;
+    }
+
+    /// Pone `portada` (`Some`) o la quita (`None`), y devuelve la que tenía: su contenido se borra del almacén después de guardar.
+    pub fn cambiar_portada(&mut self, portada: Option<Fichero>) -> Option<Fichero> {
+        self.actualizado_en = chrono::Utc::now();
+        std::mem::replace(&mut self.portada, portada)
+    }
+
+    /// Añade un fichero a `anexos`: como mucho `LIMITE_PAGINA_MAXIMO`.
+    pub fn anadir_anexos(&mut self, fichero: Fichero) -> Result<(), ErrorDocumento> {
+        if self.anexos.len() >= puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorDocumento::Validacion("anexos_demasiados".into()));
+        }
+        self.anexos.push(fichero);
+        self.actualizado_en = chrono::Utc::now();
+        Ok(())
+    }
+
+    /// Quita de `anexos` el fichero `id` y lo devuelve: su contenido
+    /// se borra del almacén después de guardar.
+    pub fn quitar_anexos(&mut self, id: Uuid) -> Result<Fichero, ErrorDocumento> {
+        let posicion = self
+            .anexos
+            .iter()
+            .position(|fichero| fichero.id == id)
+            .ok_or_else(|| ErrorDocumento::FicheroNoEncontrado("anexos".into()))?;
+        let fichero = self.anexos.remove(posicion);
+        self.actualizado_en = chrono::Utc::now();
+        Ok(fichero)
+    }
+
+    pub fn from_repositorio(datos: Documento) -> Self {
+        datos
+    }
+
+    /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
+    /// se escribe solo aquí.
+    fn validar(props: &PropsDocumento) -> Result<(), ErrorDocumento> {
+        if props.titulo.trim().is_empty() {
+            return Err(ErrorDocumento::Validacion("titulo_vacio".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreDocumento;
+
+    #[test]
+    fn deberia_crear_documento_cuando_los_campos_son_validos() {
+        let resultado = Documento::new(MadreDocumento::new().construir_props());
+        assert_eq!(
+            resultado.unwrap().titulo,
+            MadreDocumento::new().construir_props().titulo
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_documento_cuando_titulo_es_una_cadena_vacia() {
+        let resultado = Documento::new(MadreDocumento::new().con_titulo_vacio().construir_props());
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.validacion.titulo_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_documento_cuando_titulo_solo_tiene_espacios() {
+        let resultado = Documento::new(MadreDocumento::new().con_titulo("   ").construir_props());
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn deberia_rechazar_actualizar_documento_cuando_titulo_es_una_cadena_vacia() {
+        let mut entidad = MadreDocumento::aleatorio();
+        let resultado =
+            entidad.actualizar(MadreDocumento::new().con_titulo_vacio().construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "documento.validacion.titulo_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_devolver_portada_anterior_cuando_se_cambia() {
+        // Preparar
+        let mut entidad = MadreDocumento::aleatorio();
+        let primera = Fichero::nuevo("foto.png", "image/png", 4);
+        let _ = entidad.cambiar_portada(Some(primera.clone()));
+
+        // Actuar
+        let anterior = entidad.cambiar_portada(None);
+
+        // Comprobar
+        assert_eq!(anterior, Some(primera));
+        assert!(entidad.portada.is_none());
+    }
+
+    #[test]
+    fn deberia_rechazar_anadir_a_anexos_cuando_pasa_del_limite() {
+        // Preparar
+        let mut entidad = MadreDocumento::aleatorio();
+        for _ in 0..puerto_nucleo::LIMITE_PAGINA_MAXIMO {
+            let _ = entidad.anadir_anexos(Fichero::nuevo("anexo.pdf", "application/pdf", 1));
+        }
+
+        // Actuar
+        let resultado = entidad.anadir_anexos(Fichero::nuevo("otro.pdf", "application/pdf", 1));
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.validacion.anexos_demasiados"
+        );
+    }
+
+    #[test]
+    fn deberia_quitar_de_anexos_el_fichero_que_se_pide() {
+        // Preparar
+        let mut entidad = MadreDocumento::aleatorio();
+        let fichero = Fichero::nuevo("anexo.pdf", "application/pdf", 1);
+        let _ = entidad.anadir_anexos(fichero.clone());
+
+        // Actuar
+        let resultado = entidad.quitar_anexos(fichero.id);
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|q| q.id).map_err(|e| e.to_string()),
+            Ok(fichero.id)
+        );
+        assert!(entidad.anexos.is_empty());
+    }
+
+    #[test]
+    fn deberia_devolver_no_encontrado_cuando_se_quita_de_anexos_un_fichero_que_no_esta() {
+        // Preparar
+        let mut entidad = MadreDocumento::aleatorio();
+
+        // Actuar
+        let resultado = entidad.quitar_anexos(Uuid::new_v4());
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "documento.anexos_no_encontrado"
+        );
+    }
+
+    #[test]
+    fn deberia_marcar_documento_como_borrado_cuando_se_borra() {
+        // Preparar
+        let mut entidad = MadreDocumento::aleatorio();
+
+        // Actuar
+        entidad.borrar();
+
+        // Comprobar
+        assert!(entidad.borrado);
+        assert!(entidad.borrado_en.is_some());
+    }
+}
+
+=== contextos/documento/dominio/src/pruebas/madres.rs ===
+use crate::modelo::Documento;
+use crate::modelo::PropsDocumento;
+
+pub struct MadreDocumento {
+    titulo: Option<String>,
+}
+
+impl MadreDocumento {
+    pub fn new() -> Self {
+        Self { titulo: None }
+    }
+
+    pub fn con_titulo(mut self, titulo: &str) -> Self {
+        self.titulo = Some(titulo.to_string());
+        self
+    }
+
+    pub fn con_titulo_vacio(mut self) -> Self {
+        self.titulo = Some(String::new());
+        self
+    }
+
+    pub fn construir(self) -> Documento {
+        Documento::new(PropsDocumento {
+            titulo: self.titulo.unwrap_or_else(|| "example".to_string()),
+        })
+        .expect("MadreDocumento: Documento::new rechazó los props")
+    }
+
+    pub fn construir_props(self) -> PropsDocumento {
+        PropsDocumento {
+            titulo: self.titulo.unwrap_or_else(|| "example".to_string()),
+        }
+    }
+
+    pub fn aleatorio() -> Documento {
+        Self::new().construir()
+    }
+
+    pub fn aleatorios(n: usize) -> Vec<Documento> {
+        (0..n).map(|_| Self::aleatorio()).collect()
+    }
+}
+
+impl Default for MadreDocumento {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+=== contextos/documento/dominio/src/repositorio.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{Documento, IdDocumento};
+
+#[async_trait]
+pub trait RepositorioDocumento: Send + Sync {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Documento>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdDocumento) -> Result<Option<Documento>, ErrorRepositorio>;
+    async fn guardar(&self, entidad: &Documento) -> Result<(), ErrorRepositorio>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioDocumento {}
+
+        #[async_trait]
+        impl RepositorioDocumento for RepositorioDocumento {
+            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Documento>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdDocumento) -> Result<Option<Documento>, ErrorRepositorio>;
+            async fn guardar(&self, entidad: &Documento) -> Result<(), ErrorRepositorio>;
+        }
+    }
+}
+
+=== contextos/documento/infraestructura/Cargo.toml ===
+[package]
+name = "infra_documento"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_documento = { workspace = true }
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[features]
+pruebas = ["dominio_documento/pruebas"]
+
+[dev-dependencies]
+dominio_documento = { workspace = true, features = ["pruebas"] }
+tokio = { workspace = true }
+
+=== contextos/documento/infraestructura/src/lib.rs ===
+pub mod repositorio;
+
+=== contextos/documento/infraestructura/src/repositorio.rs ===
+use std::collections::HashMap;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use async_trait::async_trait;
+use dominio_documento::{
+    modelo::{Documento, IdDocumento},
+    repositorio::RepositorioDocumento,
+};
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+/// Guarda documentos en la memoria del proceso: se pierden cuando el proceso se para.
+/// Como el adaptador de Postgres, oculta las filas borradas y lista primero las más recientes.
+/// Cubre el hueco hasta que haya base de datos (`puerto nuevo --db` genera repositorios Postgres).
+#[derive(Default)]
+pub struct RepositorioDocumentoEnMemoria {
+    filas: RwLock<HashMap<IdDocumento, Documento>>,
+}
+
+impl RepositorioDocumentoEnMemoria {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // Un cerrojo envenenado significa que un escritor hizo panic; cada escritura es un solo
+    // insert, así que el mapa sigue entero y se usa tal cual.
+    fn leer(&self) -> RwLockReadGuard<'_, HashMap<IdDocumento, Documento>> {
+        self.filas.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn escribir(&self) -> RwLockWriteGuard<'_, HashMap<IdDocumento, Documento>> {
+        self.filas.write().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[async_trait]
+impl RepositorioDocumento for RepositorioDocumentoEnMemoria {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Documento>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        let filas = self.leer();
+        let mut vivos: Vec<&Documento> = filas.values().filter(|fila| !fila.borrado).collect();
+        vivos.sort_by(|a, b| {
+            b.creado_en
+                .cmp(&a.creado_en)
+                .then_with(|| a.id.valor().cmp(&b.id.valor()))
+        });
+        let total = vivos.len() as u64;
+        let elementos = vivos
+            .into_iter()
+            .skip(pagina.desplazamiento() as usize)
+            .take(pagina.limite() as usize)
+            .cloned()
+            .collect();
+        Ok(Pagina::new(elementos, total, pagina))
+    }
+
+    async fn buscar_por_id(&self, id: IdDocumento) -> Result<Option<Documento>, ErrorRepositorio> {
+        tracing::debug!(%id, "buscar_por_id");
+        Ok(self.leer().get(&id).filter(|fila| !fila.borrado).cloned())
+    }
+
+    async fn guardar(&self, entidad: &Documento) -> Result<(), ErrorRepositorio> {
+        tracing::debug!(id = %entidad.id, "guardar");
+        let mut filas = self.escribir();
+        filas.insert(entidad.id, entidad.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_documento::pruebas::madres::MadreDocumento;
+
+    /// Una entidad válida, con los valores de la madre.
+    fn nuevo_documento() -> Documento {
+        MadreDocumento::aleatorio()
+    }
+
+    #[tokio::test]
+    async fn deberia_encontrar_documento_por_id_tras_guardar() {
+        // Preparar
+        let repositorio = RepositorioDocumentoEnMemoria::new();
+        let entidad = nuevo_documento();
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Actuar
+        let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
+
+        // Comprobar
+        assert_eq!(encontrado.map(|fila| fila.id), Some(entidad.id));
+    }
+
+    #[tokio::test]
+    async fn deberia_actualizar_la_fila_cuando_se_guarda_de_nuevo() {
+        // Preparar
+        let repositorio = RepositorioDocumentoEnMemoria::new();
+        let mut entidad = nuevo_documento();
+        repositorio.guardar(&entidad).await.unwrap();
+        entidad.actualizado_en = chrono::Utc::now();
+
+        // Actuar
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Comprobar
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::default())
+            .await
+            .unwrap();
+        assert_eq!(pagina.total, 1);
+        assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_encontrar_documento_tras_su_borrado() {
+        // Preparar
+        let repositorio = RepositorioDocumentoEnMemoria::new();
+        let mut entidad = nuevo_documento();
+        entidad.borrado = true;
+        entidad.borrado_en = Some(entidad.actualizado_en);
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Actuar
+        let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert!(encontrado.is_none());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor() {
+        // Preparar
+        let repositorio = RepositorioDocumentoEnMemoria::new();
+        for _ in 0..3 {
+            repositorio.guardar(&nuevo_documento()).await.unwrap();
+        }
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::new(Some(2), Some(2)))
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 3);
+        assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+}
+
+=== contextos/documento/rest/Cargo.toml ===
+[package]
+name = "rest_documento"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_documento = { workspace = true }
+dominio_documento = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+aplicacion_documento = { workspace = true, features = ["pruebas"] }
+dominio_documento = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
+tokio = { workspace = true }
+
+=== contextos/documento/rest/src/dto.rs ===
+use dominio_documento::modelo::Documento;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use puerto_web::ficheros::DtoFichero;
+use uuid::Uuid;
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoDocumento {
+    pub id: Uuid,
+    pub titulo: String,
+    /// El fichero de `portada`: se sube y se descarga por su ruta.
+    pub portada: Option<DtoFichero>,
+    /// Los ficheros de `anexos`: se añaden y se descargan por su ruta.
+    pub anexos: Vec<DtoFichero>,
+}
+
+impl DtoDocumento {
+    pub fn from_dominio(entidad: &Documento) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            titulo: entidad.titulo.clone(),
+            portada: entidad.portada.as_ref().map(DtoFichero::from_dominio),
+            anexos: entidad
+                .anexos
+                .iter()
+                .map(DtoFichero::from_dominio)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionCrearDocumento {
+    pub titulo: String,
+}
+
+/// Una página de Documentos: `total` es el recuento completo y `limite`, el que aplicó
+/// la API.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaDocumento {
+    pub elementos: Vec<DtoDocumento>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaDocumento {
+    pub fn from_dominio(pagina: &Pagina<Documento>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoDocumento::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionActualizarDocumento {
+    pub titulo: String,
+}
+
+=== contextos/documento/rest/src/errores.rs ===
+use dominio_documento::errores::ErrorDocumento;
+use poem::http::StatusCode;
+use poem_openapi::payload::Json;
+use puerto_web::RespuestaError;
+
+/// Un error de documento como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
+/// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
+/// una variante de error nueva no compila hasta que tiene un estado.
+pub fn a_respuesta_error(err: ErrorDocumento) -> (StatusCode, Json<RespuestaError>) {
+    let status = match &err {
+        ErrorDocumento::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorDocumento::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorDocumento::Duplicado => StatusCode::CONFLICT,
+        ErrorDocumento::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorDocumento::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorDocumento::FicheroNoEncontrado(_) => StatusCode::NOT_FOUND,
+        ErrorDocumento::AlmacenNoDisponible => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    (status, Json(RespuestaError::from_codigo(err.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_mapear_validacion_a_422_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorDocumento::Validacion("nombre_vacio".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cuerpo.codigo, "documento.validacion.nombre_vacio");
+    }
+
+    #[test]
+    fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorDocumento::NoEncontrado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "documento.no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_duplicado_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorDocumento::Duplicado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "documento.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_repositorio_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorDocumento::Repositorio);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "documento.repositorio");
+    }
+
+    #[test]
+    fn deberia_mapear_desconocido_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorDocumento::Desconocido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "documento.desconocido");
+    }
+
+    #[test]
+    fn deberia_mapear_fichero_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorDocumento::FicheroNoEncontrado("portada".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "documento.portada_no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_almacen_no_disponible_a_503_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorDocumento::AlmacenNoDisponible);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(cuerpo.codigo, "documento.almacen_no_disponible");
+    }
+}
+
+=== contextos/documento/rest/src/ficheros.rs ===
+// Las variantes de éxito llevan el DTO o los bytes del fichero.
+#![allow(clippy::large_enum_variant)]
+
+use std::sync::Arc;
+
+use aplicacion_documento::descargar_anexos_documento::{
+    DescargarAnexosDocumento, ParamsDescargarAnexosDocumento,
+};
+use aplicacion_documento::descargar_portada_documento::{
+    DescargarPortadaDocumento, ParamsDescargarPortadaDocumento,
+};
+use aplicacion_documento::quitar_anexos_documento::{
+    ParamsQuitarAnexosDocumento, QuitarAnexosDocumento,
+};
+use aplicacion_documento::quitar_portada_documento::{
+    ParamsQuitarPortadaDocumento, QuitarPortadaDocumento,
+};
+use aplicacion_documento::subir_anexos_documento::{
+    ParamsSubirAnexosDocumento, SubirAnexosDocumento,
+};
+use aplicacion_documento::subir_portada_documento::{
+    ParamsSubirPortadaDocumento, SubirPortadaDocumento,
+};
+use dominio_documento::modelo::IdDocumento;
+use poem::http::StatusCode;
+use poem::{Body, Request};
+use poem_openapi::param::{Path, Query};
+use poem_openapi::payload::{Binary, Json};
+use poem_openapi::{ApiResponse, OpenApi, Tags};
+use puerto_web::RespuestaError;
+use puerto_web::ficheros::{Descarga, DtoFichero, ErrorSubida, leer_subida, tipo_de};
+use uuid::Uuid;
+
+use crate::errores::a_respuesta_error;
+
+/// La misma etiqueta que `rutas.rs`: poem-openapi junta las dos por su nombre.
+#[derive(Tags)]
+enum ApiTags {
+    Documento,
+}
+
+/// Las rutas de los ficheros de Documento (ADR-0034 de Puerto). Subir es el fichero tal cual en el
+/// cuerpo (`Content-Type`, su tipo; `?nombre=`, su nombre); descargar responde sus bytes, en línea
+/// solo si es una imagen o un PDF. Va en su propio `Api` para que `rutas.rs` no cambie;
+/// `generado/bootstrap.rs` lo monta junto a `ApiDocumento`.
+pub struct ApiFicherosDocumento {
+    pub subir_portada_documento: Arc<dyn SubirPortadaDocumento>,
+    pub descargar_portada_documento: Arc<dyn DescargarPortadaDocumento>,
+    pub quitar_portada_documento: Arc<dyn QuitarPortadaDocumento>,
+    pub subir_anexos_documento: Arc<dyn SubirAnexosDocumento>,
+    pub descargar_anexos_documento: Arc<dyn DescargarAnexosDocumento>,
+    pub quitar_anexos_documento: Arc<dyn QuitarAnexosDocumento>,
+    /// El tamaño máximo de una subida, en bytes (`FICHEROS_TAMANO_MAXIMO`): más es un 413.
+    pub tamano_maximo: u64,
+}
+
+#[OpenApi]
+impl ApiFicherosDocumento {
+    /// Subir el fichero de `portada`: Documento
+    #[oai(
+        path = "/documentos/:id/portada",
+        method = "put",
+        tag = "ApiTags::Documento"
+    )]
+    async fn subir_portada_documento(
+        &self,
+        id: Path<Uuid>,
+        nombre: Query<Option<String>>,
+        peticion: &Request,
+        cuerpo: Binary<Body>,
+    ) -> RespuestaSubirPortadaDocumento {
+        let contenido = match leer_subida(cuerpo.0, self.tamano_maximo).await {
+            Ok(contenido) => contenido,
+            Err(ErrorSubida::DemasiadoGrande) => {
+                return RespuestaSubirPortadaDocumento::DemasiadoGrande(Json(
+                    RespuestaError::from_codigo("documento.portada_demasiado_grande"),
+                ));
+            }
+            Err(ErrorSubida::Ilegible) => {
+                return RespuestaSubirPortadaDocumento::PeticionIncorrecta(Json(
+                    RespuestaError::from_codigo("documento.portada_ilegible"),
+                ));
+            }
+        };
+        let params = ParamsSubirPortadaDocumento {
+            id: IdDocumento::from_uuid(id.0),
+            nombre: nombre.0.unwrap_or_default(),
+            tipo_contenido: tipo_de(peticion),
+            contenido,
+        };
+        match self.subir_portada_documento.ejecutar(params).await {
+            Ok(fichero) => {
+                RespuestaSubirPortadaDocumento::Ok(Json(DtoFichero::from_dominio(&fichero)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaSubirPortadaDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Descargar el fichero de `portada`: Documento
+    #[oai(
+        path = "/documentos/:id/portada",
+        method = "get",
+        tag = "ApiTags::Documento"
+    )]
+    async fn descargar_portada_documento(
+        &self,
+        id: Path<Uuid>,
+    ) -> RespuestaDescargarPortadaDocumento {
+        let params = ParamsDescargarPortadaDocumento {
+            id: IdDocumento::from_uuid(id.0),
+        };
+        match self.descargar_portada_documento.ejecutar(params).await {
+            Ok((fichero, contenido)) => {
+                RespuestaDescargarPortadaDocumento::Ok(Descarga::new(fichero, contenido))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaDescargarPortadaDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Quitar el fichero de `portada`: Documento
+    #[oai(
+        path = "/documentos/:id/portada",
+        method = "delete",
+        tag = "ApiTags::Documento"
+    )]
+    async fn quitar_portada_documento(&self, id: Path<Uuid>) -> RespuestaQuitarPortadaDocumento {
+        let params = ParamsQuitarPortadaDocumento {
+            id: IdDocumento::from_uuid(id.0),
+        };
+        match self.quitar_portada_documento.ejecutar(params).await {
+            Ok(()) => RespuestaQuitarPortadaDocumento::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaQuitarPortadaDocumento::from_status(status, error)
+            }
+        }
+    }
+    /// Subir un fichero a `anexos`: Documento
+    #[oai(
+        path = "/documentos/:id/anexos",
+        method = "post",
+        tag = "ApiTags::Documento"
+    )]
+    async fn subir_anexos_documento(
+        &self,
+        id: Path<Uuid>,
+        nombre: Query<Option<String>>,
+        peticion: &Request,
+        cuerpo: Binary<Body>,
+    ) -> RespuestaSubirAnexosDocumento {
+        let contenido = match leer_subida(cuerpo.0, self.tamano_maximo).await {
+            Ok(contenido) => contenido,
+            Err(ErrorSubida::DemasiadoGrande) => {
+                return RespuestaSubirAnexosDocumento::DemasiadoGrande(Json(
+                    RespuestaError::from_codigo("documento.anexos_demasiado_grande"),
+                ));
+            }
+            Err(ErrorSubida::Ilegible) => {
+                return RespuestaSubirAnexosDocumento::PeticionIncorrecta(Json(
+                    RespuestaError::from_codigo("documento.anexos_ilegible"),
+                ));
+            }
+        };
+        let params = ParamsSubirAnexosDocumento {
+            id: IdDocumento::from_uuid(id.0),
+            nombre: nombre.0.unwrap_or_default(),
+            tipo_contenido: tipo_de(peticion),
+            contenido,
+        };
+        match self.subir_anexos_documento.ejecutar(params).await {
+            Ok(fichero) => {
+                RespuestaSubirAnexosDocumento::Creado(Json(DtoFichero::from_dominio(&fichero)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaSubirAnexosDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Descargar un fichero de `anexos`: Documento
+    #[oai(
+        path = "/documentos/:id/anexos/:id_fichero",
+        method = "get",
+        tag = "ApiTags::Documento"
+    )]
+    async fn descargar_anexos_documento(
+        &self,
+        id: Path<Uuid>,
+        id_fichero: Path<Uuid>,
+    ) -> RespuestaDescargarAnexosDocumento {
+        let params = ParamsDescargarAnexosDocumento {
+            id: IdDocumento::from_uuid(id.0),
+            id_fichero: id_fichero.0,
+        };
+        match self.descargar_anexos_documento.ejecutar(params).await {
+            Ok((fichero, contenido)) => {
+                RespuestaDescargarAnexosDocumento::Ok(Descarga::new(fichero, contenido))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaDescargarAnexosDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Quitar un fichero de `anexos`: Documento
+    #[oai(
+        path = "/documentos/:id/anexos/:id_fichero",
+        method = "delete",
+        tag = "ApiTags::Documento"
+    )]
+    async fn quitar_anexos_documento(
+        &self,
+        id: Path<Uuid>,
+        id_fichero: Path<Uuid>,
+    ) -> RespuestaQuitarAnexosDocumento {
+        let params = ParamsQuitarAnexosDocumento {
+            id: IdDocumento::from_uuid(id.0),
+            id_fichero: id_fichero.0,
+        };
+        match self.quitar_anexos_documento.ejecutar(params).await {
+            Ok(()) => RespuestaQuitarAnexosDocumento::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaQuitarAnexosDocumento::from_status(status, error)
+            }
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaSubirPortadaDocumento {
+    #[oai(status = 200)]
+    Ok(Json<DtoFichero>),
+    /// El cuerpo no se pudo leer entero.
+    #[oai(status = 400)]
+    PeticionIncorrecta(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// Más grande que `FICHEROS_TAMANO_MAXIMO`.
+    #[oai(status = 413)]
+    DemasiadoGrande(Json<RespuestaError>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    /// El almacén de ficheros no responde.
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaSubirPortadaDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaDescargarPortadaDocumento {
+    /// El contenido: en línea si es una imagen o un PDF; si no, como descarga.
+    #[oai(status = 200)]
+    Ok(Descarga),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// El almacén de ficheros no responde.
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaDescargarPortadaDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaQuitarPortadaDocumento {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// El almacén de ficheros no responde.
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaQuitarPortadaDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaSubirAnexosDocumento {
+    #[oai(status = 201)]
+    Creado(Json<DtoFichero>),
+    /// El cuerpo no se pudo leer entero.
+    #[oai(status = 400)]
+    PeticionIncorrecta(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// Más grande que `FICHEROS_TAMANO_MAXIMO`.
+    #[oai(status = 413)]
+    DemasiadoGrande(Json<RespuestaError>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    /// El almacén de ficheros no responde.
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaSubirAnexosDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaDescargarAnexosDocumento {
+    /// El contenido: en línea si es una imagen o un PDF; si no, como descarga.
+    #[oai(status = 200)]
+    Ok(Descarga),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// El almacén de ficheros no responde.
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaDescargarAnexosDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaQuitarAnexosDocumento {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// El almacén de ficheros no responde.
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaQuitarAnexosDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_documento::descargar_anexos_documento::dobles::MockDescargarAnexosDocumento;
+    use aplicacion_documento::descargar_portada_documento::dobles::MockDescargarPortadaDocumento;
+    use aplicacion_documento::quitar_anexos_documento::dobles::MockQuitarAnexosDocumento;
+    use aplicacion_documento::quitar_portada_documento::dobles::MockQuitarPortadaDocumento;
+    use aplicacion_documento::subir_anexos_documento::dobles::MockSubirAnexosDocumento;
+    use aplicacion_documento::subir_portada_documento::dobles::MockSubirPortadaDocumento;
+    use dominio_documento::errores::ErrorDocumento;
+    use poem::{Route, test::TestClient};
+    use poem_openapi::OpenApiService;
+    use puerto_nucleo::ficheros::Fichero;
+
+    use super::*;
+
+    /// El máximo de los tests: 4 bytes.
+    const TAMANO_MAXIMO: u64 = 4;
+
+    /// Los casos de uso de las rutas, doblados: sin expectativas, fallan si se les llama.
+    struct Dobles {
+        subir_portada_documento: MockSubirPortadaDocumento,
+        descargar_portada_documento: MockDescargarPortadaDocumento,
+        quitar_portada_documento: MockQuitarPortadaDocumento,
+        subir_anexos_documento: MockSubirAnexosDocumento,
+        descargar_anexos_documento: MockDescargarAnexosDocumento,
+        quitar_anexos_documento: MockQuitarAnexosDocumento,
+    }
+
+    impl Dobles {
+        fn new() -> Self {
+            Self {
+                subir_portada_documento: MockSubirPortadaDocumento::new(),
+                descargar_portada_documento: MockDescargarPortadaDocumento::new(),
+                quitar_portada_documento: MockQuitarPortadaDocumento::new(),
+                subir_anexos_documento: MockSubirAnexosDocumento::new(),
+                descargar_anexos_documento: MockDescargarAnexosDocumento::new(),
+                quitar_anexos_documento: MockQuitarAnexosDocumento::new(),
+            }
+        }
+
+        fn api(self) -> ApiFicherosDocumento {
+            ApiFicherosDocumento {
+                subir_portada_documento: Arc::new(self.subir_portada_documento),
+                descargar_portada_documento: Arc::new(self.descargar_portada_documento),
+                quitar_portada_documento: Arc::new(self.quitar_portada_documento),
+                subir_anexos_documento: Arc::new(self.subir_anexos_documento),
+                descargar_anexos_documento: Arc::new(self.descargar_anexos_documento),
+                quitar_anexos_documento: Arc::new(self.quitar_anexos_documento),
+                tamano_maximo: TAMANO_MAXIMO,
+            }
+        }
+    }
+
+    /// Las rutas sobre `dobles`.
+    fn cliente(dobles: Dobles) -> TestClient<Route> {
+        TestClient::new(Route::new().nest("/", OpenApiService::new(dobles.api(), "test", "1.0")))
+    }
+
+    fn ruta_portada() -> String {
+        format!("/documentos/{}/portada", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_el_fichero_cuando_se_sube_a_portada() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .subir_portada_documento
+            .expect_ejecutar()
+            .withf(|params| params.nombre == "foto.png" && params.tipo_contenido == "image/png")
+            .return_once(|params| Ok(Fichero::nuevo(&params.nombre, &params.tipo_contenido, 3)));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente
+            .put(ruta_portada())
+            .query("nombre", &"foto.png")
+            .content_type("image/png")
+            .body(vec![1u8, 2, 3])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let fichero = json.value().object();
+        fichero.get("nombre").assert_string("foto.png");
+        fichero.get("tipoContenido").assert_string("image/png");
+        fichero.get("tamano").assert_i64(3);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_413_sin_llamar_al_caso_de_uso_cuando_portada_pasa_del_maximo() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let cliente = cliente(Dobles::new());
+
+        // Actuar
+        let respuesta = cliente
+            .put(ruta_portada())
+            .content_type("application/octet-stream")
+            .body(vec![0u8; TAMANO_MAXIMO as usize + 1])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::PAYLOAD_TOO_LARGE);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("documento.portada_demasiado_grande");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_portada_llega_vacio() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .subir_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::Validacion("portada_vacio".into())));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente
+            .put(ruta_portada())
+            .content_type("application/octet-stream")
+            .body(Vec::<u8>::new())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("documento.validacion.portada_vacio");
+    }
+
+    #[tokio::test]
+    async fn deberia_servir_en_linea_una_imagen_de_portada() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .descargar_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Ok((Fichero::nuevo("foto.png", "image/png", 3), vec![1, 2, 3])));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.get(ruta_portada()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        respuesta.assert_header("content-type", "image/png");
+        respuesta.assert_header("content-disposition", "inline; filename*=UTF-8''foto.png");
+        respuesta.assert_header("x-content-type-options", "nosniff");
+        respuesta.assert_bytes(vec![1u8, 2, 3]).await;
+    }
+
+    #[tokio::test]
+    async fn deberia_servir_como_descarga_un_html_de_portada() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .descargar_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Ok((Fichero::nuevo("pagina.html", "text/html", 3), vec![1, 2, 3])));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.get(ruta_portada()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        respuesta.assert_header("content-type", "application/octet-stream");
+        respuesta.assert_header(
+            "content-disposition",
+            "attachment; filename*=UTF-8''pagina.html",
+        );
+        respuesta.assert_header("x-content-type-options", "nosniff");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_portada_no_tiene_el_fichero() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .descargar_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::FicheroNoEncontrado("portada".into())));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.get(ruta_portada()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("documento.portada_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_quita_portada() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .quitar_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Ok(()));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_portada()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_503_cuando_el_almacen_de_portada_no_responde() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .quitar_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::AlmacenNoDisponible));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_portada()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    fn ruta_anexos() -> String {
+        format!("/documentos/{}/anexos", Uuid::new_v4())
+    }
+
+    fn ruta_anexos_fichero() -> String {
+        format!("/documentos/{}/anexos/{}", Uuid::new_v4(), Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_201_con_el_fichero_cuando_se_sube_a_anexos() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .subir_anexos_documento
+            .expect_ejecutar()
+            .withf(|params| params.nombre == "foto.png" && params.tipo_contenido == "image/png")
+            .return_once(|params| Ok(Fichero::nuevo(&params.nombre, &params.tipo_contenido, 3)));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente
+            .post(ruta_anexos())
+            .query("nombre", &"foto.png")
+            .content_type("image/png")
+            .body(vec![1u8, 2, 3])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CREATED);
+        let json = respuesta.json().await;
+        let fichero = json.value().object();
+        fichero.get("nombre").assert_string("foto.png");
+        fichero.get("tipoContenido").assert_string("image/png");
+        fichero.get("tamano").assert_i64(3);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_413_sin_llamar_al_caso_de_uso_cuando_anexos_pasa_del_maximo() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let cliente = cliente(Dobles::new());
+
+        // Actuar
+        let respuesta = cliente
+            .post(ruta_anexos())
+            .content_type("application/octet-stream")
+            .body(vec![0u8; TAMANO_MAXIMO as usize + 1])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::PAYLOAD_TOO_LARGE);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("documento.anexos_demasiado_grande");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_anexos_llega_vacio() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .subir_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::Validacion("anexos_vacio".into())));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente
+            .post(ruta_anexos())
+            .content_type("application/octet-stream")
+            .body(Vec::<u8>::new())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("documento.validacion.anexos_vacio");
+    }
+
+    #[tokio::test]
+    async fn deberia_servir_en_linea_una_imagen_de_anexos() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .descargar_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Ok((Fichero::nuevo("foto.png", "image/png", 3), vec![1, 2, 3])));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.get(ruta_anexos_fichero()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        respuesta.assert_header("content-type", "image/png");
+        respuesta.assert_header("content-disposition", "inline; filename*=UTF-8''foto.png");
+        respuesta.assert_header("x-content-type-options", "nosniff");
+        respuesta.assert_bytes(vec![1u8, 2, 3]).await;
+    }
+
+    #[tokio::test]
+    async fn deberia_servir_como_descarga_un_html_de_anexos() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .descargar_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Ok((Fichero::nuevo("pagina.html", "text/html", 3), vec![1, 2, 3])));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.get(ruta_anexos_fichero()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        respuesta.assert_header("content-type", "application/octet-stream");
+        respuesta.assert_header(
+            "content-disposition",
+            "attachment; filename*=UTF-8''pagina.html",
+        );
+        respuesta.assert_header("x-content-type-options", "nosniff");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_anexos_no_tiene_el_fichero() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .descargar_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::FicheroNoEncontrado("anexos".into())));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.get(ruta_anexos_fichero()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("documento.anexos_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_quita_anexos() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .quitar_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Ok(()));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_anexos_fichero()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_503_cuando_el_almacen_de_anexos_no_responde() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .quitar_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::AlmacenNoDisponible));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_anexos_fichero()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
+
+=== contextos/documento/rest/src/lib.rs ===
+pub mod dto;
+pub mod errores;
+pub mod ficheros;
+pub mod respuestas;
+pub mod rutas;
+
+=== contextos/documento/rest/src/respuestas.rs ===
+// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
+// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
+// en un `Box` solo añadiría una reserva de memoria.
+#![allow(clippy::large_enum_variant)]
+
+use poem::http::StatusCode;
+use poem_openapi::{ApiResponse, payload::Json};
+use puerto_web::RespuestaError;
+
+use crate::dto::{DtoDocumento, DtoPaginaDocumento};
+
+#[derive(ApiResponse)]
+pub enum RespuestaCrearDocumento {
+    #[oai(status = 201)]
+    Creado(Json<DtoDocumento>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaCrearDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaObtenerDocumento {
+    #[oai(status = 200)]
+    Ok(Json<DtoDocumento>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaObtenerDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaListarDocumentos {
+    #[oai(status = 200)]
+    Ok(Json<DtoPaginaDocumento>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaListarDocumentos {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaActualizarDocumento {
+    #[oai(status = 200)]
+    Ok(Json<DtoDocumento>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaActualizarDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaBorrarDocumento {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaBorrarDocumento {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+=== contextos/documento/rest/src/rutas.rs ===
+use std::sync::Arc;
+
+use aplicacion_documento::{
+    actualizar_documento::{ActualizarDocumento, ParamsActualizarDocumento},
+    borrar_documento::{BorrarDocumento, ParamsBorrarDocumento},
+    crear_documento::{CrearDocumento, ParamsCrearDocumento},
+    listar_documentos::{ListarDocumentos, ParamsListarDocumentos},
+    obtener_documento::{ObtenerDocumento, ParamsObtenerDocumento},
+};
+use dominio_documento::modelo::IdDocumento;
+use poem_openapi::{
+    OpenApi, Tags,
+    param::{Path, Query},
+    payload::Json,
+};
+use puerto_nucleo::PeticionPagina;
+use uuid::Uuid;
+
+use crate::dto::{
+    DtoDocumento, DtoPaginaDocumento, PeticionActualizarDocumento, PeticionCrearDocumento,
+};
+use crate::errores::a_respuesta_error;
+use crate::respuestas::{
+    RespuestaActualizarDocumento, RespuestaBorrarDocumento, RespuestaCrearDocumento,
+    RespuestaListarDocumentos, RespuestaObtenerDocumento,
+};
+
+#[derive(Tags)]
+enum ApiTags {
+    Documento,
+}
+
+/// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
+pub struct ApiDocumento {
+    pub crear_documento: Arc<dyn CrearDocumento>,
+    pub obtener_documento: Arc<dyn ObtenerDocumento>,
+    pub listar_documentos: Arc<dyn ListarDocumentos>,
+    pub actualizar_documento: Arc<dyn ActualizarDocumento>,
+    pub borrar_documento: Arc<dyn BorrarDocumento>,
+}
+
+#[OpenApi]
+impl ApiDocumento {
+    /// Crea: Documento
+    #[oai(path = "/documentos", method = "post", tag = "ApiTags::Documento")]
+    async fn crear(&self, cuerpo: Json<PeticionCrearDocumento>) -> RespuestaCrearDocumento {
+        match self
+            .crear_documento
+            .ejecutar(ParamsCrearDocumento {
+                titulo: cuerpo.titulo.clone(),
+            })
+            .await
+        {
+            Ok(entidad) => {
+                RespuestaCrearDocumento::Creado(Json(DtoDocumento::from_dominio(&entidad)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaCrearDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Obtiene: Documento por id
+    #[oai(path = "/documentos/:id", method = "get", tag = "ApiTags::Documento")]
+    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerDocumento {
+        match self
+            .obtener_documento
+            .ejecutar(ParamsObtenerDocumento {
+                id: IdDocumento::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(entidad) => {
+                RespuestaObtenerDocumento::Ok(Json(DtoDocumento::from_dominio(&entidad)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaObtenerDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Lista Documentos, página a página (el dominio acota `limite`)
+    #[oai(path = "/documentos", method = "get", tag = "ApiTags::Documento")]
+    async fn listar(
+        &self,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> RespuestaListarDocumentos {
+        match self
+            .listar_documentos
+            .ejecutar(ParamsListarDocumentos {
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+            })
+            .await
+        {
+            Ok(pagina) => {
+                RespuestaListarDocumentos::Ok(Json(DtoPaginaDocumento::from_dominio(&pagina)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaListarDocumentos::from_status(status, error)
+            }
+        }
+    }
+
+    /// Actualiza: Documento
+    #[oai(path = "/documentos/:id", method = "put", tag = "ApiTags::Documento")]
+    async fn actualizar(
+        &self,
+        id: Path<Uuid>,
+        cuerpo: Json<PeticionActualizarDocumento>,
+    ) -> RespuestaActualizarDocumento {
+        match self
+            .actualizar_documento
+            .ejecutar(ParamsActualizarDocumento {
+                id: IdDocumento::from_uuid(id.0),
+                titulo: cuerpo.titulo.clone(),
+            })
+            .await
+        {
+            Ok(entidad) => {
+                RespuestaActualizarDocumento::Ok(Json(DtoDocumento::from_dominio(&entidad)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaActualizarDocumento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Borra: Documento
+    #[oai(
+        path = "/documentos/:id",
+        method = "delete",
+        tag = "ApiTags::Documento"
+    )]
+    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarDocumento {
+        match self
+            .borrar_documento
+            .ejecutar(ParamsBorrarDocumento {
+                id: IdDocumento::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(()) => RespuestaBorrarDocumento::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaBorrarDocumento::from_status(status, error)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_documento::{
+        actualizar_documento::dobles::MockActualizarDocumento,
+        borrar_documento::dobles::MockBorrarDocumento, crear_documento::dobles::MockCrearDocumento,
+        listar_documentos::dobles::MockListarDocumentos,
+        obtener_documento::dobles::MockObtenerDocumento,
+    };
+    use dominio_documento::errores::ErrorDocumento;
+    use dominio_documento::pruebas::madres::MadreDocumento;
+    use poem::{Route, http::StatusCode, test::TestClient};
+    use poem_openapi::{OpenApiService, types::ToJSON};
+    use puerto_nucleo::Pagina;
+
+    use super::*;
+
+    /// Un doble por caso de uso. Cada test pone expectativas solo en el que su ruta debe llamar:
+    /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
+    #[derive(Default)]
+    struct Dobles {
+        crear: MockCrearDocumento,
+        obtener: MockObtenerDocumento,
+        listar: MockListarDocumentos,
+        actualizar: MockActualizarDocumento,
+        borrar: MockBorrarDocumento,
+    }
+
+    impl Dobles {
+        fn cliente(self) -> TestClient<Route> {
+            let api = ApiDocumento {
+                crear_documento: Arc::new(self.crear),
+                obtener_documento: Arc::new(self.obtener),
+                listar_documentos: Arc::new(self.listar),
+                actualizar_documento: Arc::new(self.actualizar),
+                borrar_documento: Arc::new(self.borrar),
+            };
+            TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+        }
+    }
+
+    fn peticion_crear() -> PeticionCrearDocumento {
+        PeticionCrearDocumento {
+            titulo: "example".to_string(),
+        }
+    }
+
+    fn peticion_actualizar() -> PeticionActualizarDocumento {
+        PeticionActualizarDocumento {
+            titulo: "example".to_string(),
+        }
+    }
+
+    fn ruta_elemento() -> String {
+        format!("/documentos/{}", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_201_cuando_se_crea_documento() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreDocumento::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/documentos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_documento_no_supera_la_validacion() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorDocumento::Validacion("invalid".to_string())));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/documentos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_documento_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreDocumento::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_documento_no_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorDocumento::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_una_pagina_de_documentos_cuando_se_listan() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|params| Ok(Pagina::new(MadreDocumento::aleatorios(2), 7, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/documentos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let cuerpo = json.value().object();
+        cuerpo.get("elementos").array().assert_len(2);
+        cuerpo.get("total").assert_i64(7);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_limite_y_desplazamiento_al_caso_de_uso() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(|params| params.pagina == PeticionPagina::new(Some(5), Some(10)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get("/documentos?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_el_listado_falla_en_el_repositorio() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorDocumento::Repositorio));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/documentos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_actualiza_documento() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreDocumento::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_actualiza_documento_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorDocumento::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_borra_documento() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles.borrar.expect_ejecutar().returning(|_| Ok(()));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_borra_documento_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorDocumento::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+}
+
+=== contextos/saludo/aplicacion/Cargo.toml ===
+(borrado)
+
+=== contextos/saludo/aplicacion/src/lib.rs ===
+(borrado)
+
+=== contextos/saludo/aplicacion/src/obtener_saludo.rs ===
+(borrado)
+
+=== contextos/saludo/dominio/Cargo.toml ===
+(borrado)
+
+=== contextos/saludo/dominio/src/errores.rs ===
+(borrado)
+
+=== contextos/saludo/dominio/src/lib.rs ===
+(borrado)
+
+=== contextos/saludo/dominio/src/modelo.rs ===
+(borrado)
+
+=== contextos/saludo/dominio/src/repositorio.rs ===
+(borrado)
+
+=== contextos/saludo/infraestructura/Cargo.toml ===
+(borrado)
+
+=== contextos/saludo/infraestructura/src/lib.rs ===
+(borrado)
+
+=== contextos/saludo/infraestructura/src/repositorio.rs ===
+(borrado)
+
+=== contextos/saludo/rest/Cargo.toml ===
+(borrado)
+
+=== contextos/saludo/rest/src/dto.rs ===
+(borrado)
+
+=== contextos/saludo/rest/src/errores.rs ===
+(borrado)
+
+=== contextos/saludo/rest/src/lib.rs ===
+(borrado)
+
+=== contextos/saludo/rest/src/respuestas.rs ===
+(borrado)
+
+=== contextos/saludo/rest/src/rutas.rs ===
+(borrado)
+
+=== devenv.nix ===
+# Las herramientas del proyecto: `devenv shell` las pone en el PATH (o direnv, al entrar en el
+# directorio, tras un `direnv allow`). Las tareas que las usan están en Taskfile.yml: `task` las
+# lista. Las bases de datos y los demás servicios siguen en docker-compose.yml.
+{ pkgs, lib, ... }:
+
+{
+  # La toolchain de rust-toolchain.toml, con sus componentes: la versión se fija en un solo sitio.
+  languages.rust = {
+    enable = true;
+    toolchainFile = ./rust-toolchain.toml;
+  };
+
+  packages = with pkgs; [
+    go-task
+    cargo-nextest
+    cargo-audit
+  ] ++ lib.optionals stdenv.isDarwin [
+    libiconv # el enlazado de Rust en macOS
+  ];
+}
+
+=== presentacion/api/Cargo.toml ===
+[package]
+name = "api"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "snapshot"
+path = "src/main.rs"
+
+[dependencies]
+# Los repositorios y casos de uso de cada contexto, ya construidos (`generado/bootstrap.rs`).
+cableado = { workspace = true }
+# El servidor, las sondas de salud, la configuración y el cuerpo de error (`main.rs`,
+# `generado/bootstrap.rs`).
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+tokio = { workspace = true }
+puerto-ficheros = { workspace = true, features = ["s3"] }
+rest_documento = { workspace = true }
+
+[dev-dependencies]
+# El test que exporta la spec construye cada API con los dobles de los casos de uso.
+aplicacion_documento = { workspace = true, features = ["pruebas"] }
+
+=== presentacion/api/src/generado/bootstrap.rs ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+use poem::Endpoint;
+use poem_openapi::OpenApiService;
+use rest_documento::ficheros::ApiFicherosDocumento;
+use rest_documento::rutas::ApiDocumento;
+
+/// Las rutas, cableadas. Un error es lo que paró el arranque: `main` lo muestra y sale con 1.
+pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, String> {
+    // Los ficheros (ADR-0034 de Puerto): `FICHEROS_URL` dice dónde van sus bytes.
+    let config_ficheros = puerto_ficheros::ConfigFicheros::from_env().map_err(|e| e.to_string())?;
+    let almacen_ficheros: std::sync::Arc<dyn puerto_ficheros::AlmacenFicheros> =
+        std::sync::Arc::new(
+            puerto_ficheros::AlmacenFicherosObjectStore::new(&config_ficheros)
+                .map_err(|e| e.to_string())?,
+        );
+    let (casos_documento, ficheros_documento) =
+        cableado::documento::construir_con_ficheros(std::sync::Arc::clone(&almacen_ficheros));
+    let api_documento = ApiDocumento {
+        crear_documento: casos_documento.crear_documento,
+        obtener_documento: casos_documento.obtener_documento,
+        listar_documentos: casos_documento.listar_documentos,
+        actualizar_documento: casos_documento.actualizar_documento,
+        borrar_documento: casos_documento.borrar_documento,
+    };
+    let api_ficheros_documento = ApiFicherosDocumento {
+        subir_portada_documento: ficheros_documento.subir_portada_documento,
+        descargar_portada_documento: ficheros_documento.descargar_portada_documento,
+        quitar_portada_documento: ficheros_documento.quitar_portada_documento,
+        subir_anexos_documento: ficheros_documento.subir_anexos_documento,
+        descargar_anexos_documento: ficheros_documento.descargar_anexos_documento,
+        quitar_anexos_documento: ficheros_documento.quitar_anexos_documento,
+        tamano_maximo: config_ficheros.tamano_maximo,
+    };
+
+    let disponible = puerto_web::health::siempre_disponible();
+
+    // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
+    Ok(crate::app::configurar(puerto_web::rutas(
+        servicio_openapi((api_documento, api_ficheros_documento)),
+        &config,
+        disponible,
+    )))
+}
+
+/// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
+/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
+    OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+}
+
+=== presentacion/cableado/Cargo.toml ===
+# GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+[package]
+name = "cableado"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_documento = { workspace = true }
+dominio_documento = { workspace = true }
+infra_documento = { workspace = true }
+puerto-nucleo = { workspace = true }
+
+
+=== presentacion/cableado/src/documento/casos.rs ===
+//! Cómo se construye cada caso de uso de `documento`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::documento::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_documento`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
+
+use std::sync::Arc;
+
+use aplicacion_documento as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_documento(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_documento::CrearDocumento> {
+    Arc::new(aplicacion::crear_documento::CrearDocumentoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_documento(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_documento::ObtenerDocumento> {
+    Arc::new(aplicacion::obtener_documento::ObtenerDocumentoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_documentos(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_documentos::ListarDocumentos> {
+    Arc::new(aplicacion::listar_documentos::ListarDocumentosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_documento(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_documento::ActualizarDocumento> {
+    Arc::new(aplicacion::actualizar_documento::ActualizarDocumentoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_documento(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_documento::BorrarDocumento> {
+    Arc::new(aplicacion::borrar_documento::BorrarDocumentoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn subir_portada_documento(
+    dependencias: &Dependencias,
+    almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>,
+) -> Arc<dyn aplicacion::subir_portada_documento::SubirPortadaDocumento> {
+    Arc::new(
+        aplicacion::subir_portada_documento::SubirPortadaDocumentoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+            almacen: Arc::clone(almacen),
+        },
+    )
+}
+
+pub fn descargar_portada_documento(
+    dependencias: &Dependencias,
+    almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>,
+) -> Arc<dyn aplicacion::descargar_portada_documento::DescargarPortadaDocumento> {
+    Arc::new(
+        aplicacion::descargar_portada_documento::DescargarPortadaDocumentoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+            almacen: Arc::clone(almacen),
+        },
+    )
+}
+
+pub fn quitar_portada_documento(
+    dependencias: &Dependencias,
+    almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>,
+) -> Arc<dyn aplicacion::quitar_portada_documento::QuitarPortadaDocumento> {
+    Arc::new(
+        aplicacion::quitar_portada_documento::QuitarPortadaDocumentoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+            almacen: Arc::clone(almacen),
+        },
+    )
+}
+
+pub fn subir_anexos_documento(
+    dependencias: &Dependencias,
+    almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>,
+) -> Arc<dyn aplicacion::subir_anexos_documento::SubirAnexosDocumento> {
+    Arc::new(
+        aplicacion::subir_anexos_documento::SubirAnexosDocumentoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+            almacen: Arc::clone(almacen),
+        },
+    )
+}
+
+pub fn descargar_anexos_documento(
+    dependencias: &Dependencias,
+    almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>,
+) -> Arc<dyn aplicacion::descargar_anexos_documento::DescargarAnexosDocumento> {
+    Arc::new(
+        aplicacion::descargar_anexos_documento::DescargarAnexosDocumentoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+            almacen: Arc::clone(almacen),
+        },
+    )
+}
+
+pub fn quitar_anexos_documento(
+    dependencias: &Dependencias,
+    almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>,
+) -> Arc<dyn aplicacion::quitar_anexos_documento::QuitarAnexosDocumento> {
+    Arc::new(
+        aplicacion::quitar_anexos_documento::QuitarAnexosDocumentoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+            almacen: Arc::clone(almacen),
+        },
+    )
+}
+
+=== presentacion/cableado/src/lib.rs ===
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//! Los repositorios, unidades de trabajo y casos de uso de cada contexto, construidos para los
+//! binarios (ADR-0023 § 7 de Puerto). Aquí no hay HTTP: `api` monta sus rutas sobre estos casos de
+//! uso. Cómo se construye cada caso de uso es tuyo: `src/<contexto>/casos.rs` (ADR-0029 de Puerto).
+
+pub mod documento {
+    use std::sync::Arc;
+
+    use aplicacion_documento::actualizar_documento::ActualizarDocumento;
+    use aplicacion_documento::borrar_documento::BorrarDocumento;
+    use aplicacion_documento::crear_documento::CrearDocumento;
+    use aplicacion_documento::descargar_anexos_documento::DescargarAnexosDocumento;
+    use aplicacion_documento::descargar_portada_documento::DescargarPortadaDocumento;
+    use aplicacion_documento::listar_documentos::ListarDocumentos;
+    use aplicacion_documento::obtener_documento::ObtenerDocumento;
+    use aplicacion_documento::quitar_anexos_documento::QuitarAnexosDocumento;
+    use aplicacion_documento::quitar_portada_documento::QuitarPortadaDocumento;
+    use aplicacion_documento::subir_anexos_documento::SubirAnexosDocumento;
+    use aplicacion_documento::subir_portada_documento::SubirPortadaDocumento;
+    use dominio_documento::repositorio::RepositorioDocumento;
+    use infra_documento::repositorio::RepositorioDocumentoEnMemoria;
+    use puerto_nucleo::ficheros::AlmacenFicheros;
+
+    /// Cómo se construye cada caso de uso de `documento`: tuyo, en `src/documento/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `documento`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioDocumento>,
+    }
+
+    /// Los casos de uso de `documento`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_documento: Arc<dyn CrearDocumento>,
+        pub obtener_documento: Arc<dyn ObtenerDocumento>,
+        pub listar_documentos: Arc<dyn ListarDocumentos>,
+        pub actualizar_documento: Arc<dyn ActualizarDocumento>,
+        pub borrar_documento: Arc<dyn BorrarDocumento>,
+    }
+
+    pub fn construir() -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioDocumentoEnMemoria::new()),
+        };
+        CasosDeUso {
+            crear_documento: casos::crear_documento(&dependencias),
+            obtener_documento: casos::obtener_documento(&dependencias),
+            listar_documentos: casos::listar_documentos(&dependencias),
+            actualizar_documento: casos::actualizar_documento(&dependencias),
+            borrar_documento: casos::borrar_documento(&dependencias),
+        }
+    }
+
+    /// Los casos de uso de los ficheros de `documento` (ADR-0034 de Puerto).
+    pub struct CasosFicheros {
+        pub subir_portada_documento: Arc<dyn SubirPortadaDocumento>,
+        pub descargar_portada_documento: Arc<dyn DescargarPortadaDocumento>,
+        pub quitar_portada_documento: Arc<dyn QuitarPortadaDocumento>,
+        pub subir_anexos_documento: Arc<dyn SubirAnexosDocumento>,
+        pub descargar_anexos_documento: Arc<dyn DescargarAnexosDocumento>,
+        pub quitar_anexos_documento: Arc<dyn QuitarAnexosDocumento>,
+    }
+
+    /// `construir` y, sobre las mismas dependencias (el mismo repositorio), los casos de uso de los
+    /// ficheros con `almacen` (`FICHEROS_URL`). Aparte, para que quien no sirve ficheros (el worker)
+    /// no necesite un almacén.
+    pub fn construir_con_ficheros(
+        almacen: Arc<dyn AlmacenFicheros>,
+    ) -> (CasosDeUso, CasosFicheros) {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioDocumentoEnMemoria::new()),
+        };
+        let casos_de_uso = CasosDeUso {
+            crear_documento: casos::crear_documento(&dependencias),
+            obtener_documento: casos::obtener_documento(&dependencias),
+            listar_documentos: casos::listar_documentos(&dependencias),
+            actualizar_documento: casos::actualizar_documento(&dependencias),
+            borrar_documento: casos::borrar_documento(&dependencias),
+        };
+        let ficheros = CasosFicheros {
+            subir_portada_documento: casos::subir_portada_documento(&dependencias, &almacen),
+            descargar_portada_documento: casos::descargar_portada_documento(
+                &dependencias,
+                &almacen,
+            ),
+            quitar_portada_documento: casos::quitar_portada_documento(&dependencias, &almacen),
+            subir_anexos_documento: casos::subir_anexos_documento(&dependencias, &almacen),
+            descargar_anexos_documento: casos::descargar_anexos_documento(&dependencias, &almacen),
+            quitar_anexos_documento: casos::quitar_anexos_documento(&dependencias, &almacen),
+        };
+        (casos_de_uso, ficheros)
+    }
+}
+
+=== presentacion/cableado/src/saludo/casos.rs ===
+(borrado)
+
+=== puerto.toml ===
+[proyecto]
+nombre = "snapshot"
+
+[[entidad]]
+nombre = "Documento"
+casos_de_uso = [
+    "crear_documento",
+    "obtener_documento",
+    "listar_documentos",
+    "actualizar_documento",
+    "borrar_documento",
+]
+
+[[entidad.campos]]
+nombre = "titulo"
+tipo = "String"
+
+[[entidad.campos]]
+nombre = "portada"
+tipo = "Option<Fichero>"
+
+[[entidad.campos]]
+nombre = "anexos"
+tipo = "Vec<Fichero>"
+
+=== web/.dependency-cruiser.cjs ===
+(borrado)
+
+=== web/.gitignore ===
+(borrado)
+
+=== web/AGENTS.md ===
+(borrado)
+
+=== web/biome.json ===
+(borrado)
+
+=== web/bunfig.toml ===
+(borrado)
+
+=== web/index.html ===
+(borrado)
+
+=== web/package.json ===
+(borrado)
+
+=== web/public/logo.svg ===
+(borrado)
+
+=== web/src/api/http.ts ===
+(borrado)
+
+=== web/src/compartido/formularios.test.ts ===
+(borrado)
+
+=== web/src/compartido/formularios.ts ===
+(borrado)
+
+=== web/src/compartido/ui/alerta-error.test.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/alerta-error.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/dialogo-confirmar.test.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/dialogo-confirmar.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/enlace-referencia.test.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/enlace-referencia.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/error-campo.test.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/error-campo.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/marco.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/paginacion.test.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/paginacion.tsx ===
+(borrado)
+
+=== web/src/compartido/ui/sin-elementos.tsx ===
+(borrado)
+
+=== web/src/compartido/use-carga.test.ts ===
+(borrado)
+
+=== web/src/compartido/use-carga.ts ===
+(borrado)
+
+=== web/src/dependencias.tsx ===
+(borrado)
+
+=== web/src/generado/dependencias.ts ===
+(borrado)
+
+=== web/src/generado/rutas.tsx ===
+(borrado)
+
+=== web/src/index.css ===
+(borrado)
+
+=== web/src/main.tsx ===
+(borrado)
+
+=== web/src/marca/marca.ts ===
+(borrado)
+
+=== web/src/marca/tema.css ===
+(borrado)
+
+=== web/src/paginas/no-encontrada.tsx ===
+(borrado)
+
+=== web/src/paginas/panel.test.tsx ===
+(borrado)
+
+=== web/src/paginas/panel.tsx ===
+(borrado)
+
+=== web/src/pruebas/happy-dom.ts ===
+(borrado)
+
+=== web/src/pruebas/renderizar.tsx ===
+(borrado)
+
+=== web/src/pruebas/testing-library.ts ===
+(borrado)
+
+=== web/src/rutas.tsx ===
+(borrado)
+
+=== web/tsconfig.json ===
+(borrado)
+
+=== web/vite.config.ts ===
+(borrado)

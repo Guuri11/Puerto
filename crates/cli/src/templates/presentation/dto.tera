@@ -1,6 +1,7 @@
 use dominio_{{ snake }}::modelo::{{ pascal }};
 use poem_openapi::Object;
 {% if is_crud %}use puerto_nucleo::Pagina;
+{% endif %}{% if files %}use puerto_web::ficheros::DtoFichero;
 {% endif %}use uuid::Uuid;{% for import in imports %}
 use {{ import }};{% endfor %}
 
@@ -12,7 +13,9 @@ use {{ import }};{% endfor %}
     #[oai(skip_serializing_if_is_none)]
     pub {{ f.name }}: {% if f.field_type is starting_with("Option<") %}{{ f.field_type }}{% else %}Option<{{ f.field_type }}>{% endif %},
 {% else %}    pub {{ f.name }}: {{ f.dto_type }},
-{% endif %}{% endfor %}{% for t in transitions %}    /// Si ahora se puede {{ t }} (`{{ pascal }}::puede_{{ t }}`): la web oculta su botón si no.
+{% endif %}{% endfor %}{% for f in files %}    /// {% if f.list %}Los ficheros{% else %}El fichero{% endif %} de `{{ f.name }}`: se {% if f.list %}añaden{% else %}sube{% endif %} y se descarga{% if f.list %}n{% endif %} por su ruta.
+    pub {{ f.name }}: {% if f.list %}Vec<DtoFichero>{% else %}Option<DtoFichero>{% endif %},
+{% endfor %}{% for t in transitions %}    /// Si ahora se puede {{ t }} (`{{ pascal }}::puede_{{ t }}`): la web oculta su botón si no.
     pub puede_{{ t }}: bool,
 {% endfor %}}
 
@@ -23,6 +26,7 @@ impl Dto{{ pascal }} {
 {% for f in fields %}            {{ f.name }}: {% if f.is_composite %}{{ f.dto_type }} {
 {% for c in f.columns %}                {{ c.part }}: {{ c.accessor }},
 {% endfor %}            }{% elif f.private and not f.field_type is starting_with("Option<") %}Some({{ f.accessor }}){% else %}{{ f.accessor }}{% endif %},
+{% endfor %}{% for f in files %}            {{ f.name }}: entidad.{{ f.name }}{% if f.list %}.iter().map(DtoFichero::from_dominio).collect(){% else %}.as_ref().map(DtoFichero::from_dominio){% endif %},
 {% endfor %}{% for t in transitions %}            puede_{{ t }}: entidad.puede_{{ t }}().is_ok(),
 {% endfor %}        }
     }

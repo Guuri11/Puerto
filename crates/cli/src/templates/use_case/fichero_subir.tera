@@ -1,0 +1,299 @@
+{% import "application/macros.tera" as macros %}use std::sync::Arc;
+
+use async_trait::async_trait;
+{% if actor %}use puerto_nucleo::auth::Principal;
+{% endif %}use puerto_nucleo::ficheros::{AlmacenFicheros, Fichero};
+
+use dominio_{{ snake }}::{
+    errores::Error{{ pascal }},
+    modelo::Id{{ pascal }},
+    repositorio::Repositorio{{ pascal }},
+{% if uow %}    unit_of_work::UnitOfWorkFactory{{ pascal }},
+{% endif %}};
+
+#[derive(Debug, Clone)]
+pub struct Params{{ uc_pascal }} {
+{% if actor %}    /// Quien lo pide (ADR-0021): sube con los permisos de `actualizar_{{ snake }}`.
+    pub actor: Principal,
+{% endif %}    pub id: Id{{ pascal }},
+    /// Cómo lo llama el cliente: solo se enseña (`Fichero::nuevo` lo limpia).
+    pub nombre: String,
+    /// Lo que el cliente dice que es (su `Content-Type`).
+    pub tipo_contenido: String,
+    pub contenido: Vec<u8>,
+}
+
+/// Sube {% if f.list %}un fichero más a{% else %}el fichero de{% endif %} `{{ f.name }}` de {{ pascal }} (ADR-0034 de Puerto){% if not f.list %}: sustituye al que
+/// tuviera, que se borra del almacén{% endif %}.
+#[async_trait]
+pub trait {{ uc_pascal }}: Send + Sync {
+    async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<Fichero, Error{{ pascal }}>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub {{ uc_pascal }} {}
+
+        #[async_trait]
+        impl {{ uc_pascal }} for {{ uc_pascal }} {
+            async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<Fichero, Error{{ pascal }}>;
+        }
+    }
+}
+
+pub struct {{ uc_pascal }}Impl {
+    pub repositorio: Arc<dyn Repositorio{{ pascal }}>,
+{% if uow %}    /// Las escrituras pasan por la unidad de trabajo: el método de la entidad emite el evento y
+    /// `uow_factory.guardar(&entidad, evento)` guarda los dos juntos. El repositorio solo lee.
+    pub uow_factory: Arc<dyn UnitOfWorkFactory{{ pascal }}>,
+{% endif %}    /// Donde viven los bytes (`FICHEROS_URL`); la fila solo guarda el `Fichero`.
+    pub almacen: Arc<dyn AlmacenFicheros>,
+}
+
+#[async_trait]
+impl {{ uc_pascal }} for {{ uc_pascal }}Impl {
+    #[tracing::instrument(name = "{{ uc }}", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<Fichero, Error{{ pascal }}> {
+        if params.contenido.is_empty() {
+            return Err(Error{{ pascal }}::Validacion("{{ f.name }}_vacio".into()));
+        }
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(Error{{ pascal }}::NoEncontrado)?;{% if owner %}{{ macros::owner_check(owner=owner, roles=owner_roles, pascal=pascal) }}{% endif %}
+        let tamano = params.contenido.len() as u64;
+        let fichero = Fichero::nuevo(&params.nombre, &params.tipo_contenido, tamano);
+{% if f.list %}        {% if uow %}let evento = {% endif %}entidad.anadir_{{ f.name }}(fichero.clone())?;
+{% else %}        let {% if uow %}(anterior, evento){% else %}anterior{% endif %} = entidad.cambiar_{{ f.name }}(Some(fichero.clone()));
+{% endif %}        let clave = fichero.clave("{{ snake }}", "{{ f.name }}");
+        self.almacen.guardar(&clave, params.contenido).await?;
+        // Sin la fila que lo nombra, el fichero nuevo no es de nadie: se borra.
+        if let Err(error) = {% if uow %}self.uow_factory.guardar(&entidad, evento){% else %}self.repositorio.guardar(&entidad){% endif %}.await {
+            borrar_o_avisar(self.almacen.as_ref(), &clave).await;
+            return Err(error.into());
+        }
+{% if not f.list %}        if let Some(anterior) = anterior {
+            borrar_o_avisar(self.almacen.as_ref(), &anterior.clave("{{ snake }}", "{{ f.name }}")).await;
+        }
+{% endif %}        Ok(fichero)
+    }
+}
+
+/// Borra `clave` del almacén; si no puede, lo deja en el log y sigue: el fichero queda huérfano,
+/// pero lo que se pidió ya está hecho.
+async fn borrar_o_avisar(almacen: &dyn AlmacenFicheros, clave: &str) {
+    if let Err(error) = almacen.borrar(clave).await {
+        tracing::warn!(clave, %error, "no se pudo borrar un fichero del almacén: queda huérfano");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+{% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
+{% endif %}{% if not uow %}    use puerto_nucleo::ErrorRepositorio;
+{% endif %}    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
+    use dominio_{{ snake }}::{
+        modelo::{{ pascal }},
+        pruebas::madres::Madre{{ pascal }},
+        repositorio::dobles::MockRepositorio{{ pascal }},
+{% if uow %}        unit_of_work::dobles::{FallarEn, UnitOfWorkFactoryGrabadora},
+{% endif %}    };
+{% if uow %}    use puerto_nucleo::{ErrorRepositorio, EventoDominio};
+{% endif %}
+    const CONTENIDO: [u8; 4] = [0x89, b'P', b'N', b'G'];
+
+    /// `{{ uc_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí. Encuentra
+    /// `encontrado`; si `falla_al_guardar`, guardarlo falla.
+    fn caso_de_uso(
+        encontrado: Option<{{ pascal }}>,
+{% if uow %}        uow_factory: &UnitOfWorkFactoryGrabadora,
+{% else %}        falla_al_guardar: bool,
+{% endif %}        almacen: &Arc<AlmacenFicherosEnMemoria>,
+    ) -> {{ uc_pascal }}Impl {
+        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+{% if not uow %}        repositorio_doble.expect_guardar().returning(move |_| {
+            if falla_al_guardar {
+                Err(ErrorRepositorio::NoDisponible)
+            } else {
+                Ok(())
+            }
+        });
+{% endif %}        {{ uc_pascal }}Impl {
+            repositorio: Arc::new(repositorio_doble),
+{% if uow %}            uow_factory: Arc::new(uow_factory.clone()),
+{% endif %}            almacen: almacen.clone(),
+        }
+    }
+{% if owner %}
+{{ macros::owner_caller() }}{% endif %}
+    fn params(id: Id{{ pascal }}, contenido: Vec<u8>) -> Params{{ uc_pascal }} {
+        Params{{ uc_pascal }} {
+{% if owner %}            actor: propietario(),
+{% elif actor %}            actor: MadrePrincipal::aleatorio(),
+{% endif %}            id,
+            nombre: "foto.png".into(),
+            tipo_contenido: "image/png".into(),
+            contenido,
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_el_fichero_en_{{ f.name }}_cuando_se_sube() {
+        // Preparar
+        let entidad = Madre{{ pascal }}::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(Some(entidad), {% if uow %}&uow_factory{% else %}false{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        let fichero = match resultado {
+            Ok(fichero) => fichero,
+            Err(e) => panic!("la subida falló: {e}"),
+        };
+        assert_eq!(fichero.nombre, "foto.png");
+        assert_eq!(fichero.tamano, 4);
+        let clave = fichero.clave("{{ snake }}", "{{ f.name }}");
+        assert_eq!(almacen.claves(), vec![clave.clone()]);
+        assert_eq!(almacen.leer(&clave).await, Ok(CONTENIDO.to_vec()));
+{% if uow %}        let grabado = uow_factory.grabado();
+        assert!(grabado.confirmado);
+        assert_eq!(grabado.eventos.len(), 1);
+        assert_eq!(grabado.eventos[0].tipo_evento(), "{{ snake }}_actualizado");
+{% endif %}    }
+{% if not f.list %}
+    #[tokio::test]
+    async fn deberia_borrar_{{ f.name }}_anterior_cuando_se_sustituye() {
+        // Preparar
+        let mut entidad = Madre{{ pascal }}::aleatorio();
+        let anterior = Fichero::nuevo("vieja.png", "image/png", 1);
+        entidad.{{ f.name }} = Some(anterior.clone());
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+        let clave_anterior = anterior.clave("{{ snake }}", "{{ f.name }}");
+        let _ = almacen.guardar(&clave_anterior, vec![1]).await;
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(Some(entidad), {% if uow %}&uow_factory{% else %}false{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        let nueva = resultado.map(|f| f.clave("{{ snake }}", "{{ f.name }}")).map_err(|e| e.to_string());
+        assert_eq!(nueva.map(|clave| vec![clave]), Ok(almacen.claves()));
+    }
+{% endif %}
+    #[tokio::test]
+    async fn deberia_rechazar_un_fichero_vacio_sin_guardar_nada() {
+        // Preparar
+        let entidad = Madre{{ pascal }}::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(Some(entidad), {% if uow %}&uow_factory{% else %}false{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, vec![])).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.validacion.{{ f.name }}_vacio"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_{{ snake }}_no_existe() {
+        // Preparar
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(None, {% if uow %}&uow_factory{% else %}false{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(Id{{ pascal }}::generar(), CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.no_encontrado"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_no_dejar_el_fichero_nuevo_cuando_no_se_puede_guardar_{{ snake }}() {
+        // Preparar
+        let entidad = Madre{{ pascal }}::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+{% if uow %}        let uow_factory =
+            UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::NoDisponible);
+{% endif %}        let caso_de_uso = caso_de_uso(Some(entidad), {% if uow %}&uow_factory{% else %}true{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert!(almacen.claves().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_almacen_no_disponible_cuando_el_almacen_no_responde() {
+        // Preparar
+        let entidad = Madre{{ pascal }}::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::no_disponible());
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(Some(entidad), {% if uow %}&uow_factory{% else %}false{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id, CONTENIDO.to_vec())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.almacen_no_disponible"
+        );
+{% if uow %}        assert!(uow_factory.grabado().eventos.is_empty());
+{% endif %}    }
+{% if owner %}
+    #[tokio::test]
+    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
+        // Preparar: la fila es de otro
+        let entidad = Madre{{ pascal }}::aleatorio();
+        let id = entidad.id;
+        let almacen = Arc::new(AlmacenFicherosEnMemoria::new());
+{% if uow %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% endif %}        let caso_de_uso = caso_de_uso(Some(entidad), {% if uow %}&uow_factory{% else %}false{% endif %}, &almacen);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(Params{{ uc_pascal }} {
+                actor: MadrePrincipal::aleatorio(),
+                ..params(id, CONTENIDO.to_vec())
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.prohibido"
+        );
+        assert!(almacen.claves().is_empty());
+    }
+{% endif %}}

@@ -55,7 +55,8 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
             db.borrado_en,
 {% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            db.{{ c.name }},
 {% endfor %}{% elif not f.is_vec_ref %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
-{% endif %}{% endfor %}        )
+{% endif %}{% endfor %}{% for f in files %}            db.{{ f.name }} as _,
+{% endfor %}        )
         .execute(self.tx.tx())
         .await
         .map_err(rechazado)?;{% for v in vec_refs %}

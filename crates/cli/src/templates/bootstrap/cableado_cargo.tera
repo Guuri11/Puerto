@@ -8,5 +8,6 @@ edition = "2024"
 {% for entity in entities %}aplicacion_{{ entity.snake }} = { workspace = true }
 dominio_{{ entity.snake }} = { workspace = true }
 infra_{{ entity.snake }} = { workspace = true }
-{% endfor %}{% if any_db %}sqlx = { workspace = true }
+{% endfor %}{% if any_files %}puerto-nucleo = { workspace = true }
+{% endif %}{% if any_db %}sqlx = { workspace = true }
 {% endif %}

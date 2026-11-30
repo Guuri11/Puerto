@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use sqlx::PgPool;
-{% if has_map %}use sqlx::types::Json;
-use std::collections::HashMap;
+{% if has_json %}use sqlx::types::Json;
+{% endif %}{% if has_map %}use std::collections::HashMap;
+{% endif %}{% if files %}use puerto_nucleo::ficheros::Fichero;
 {% endif %}
 {% set refs = fields | filter(attribute="is_ref", value=true) %}{% set filters = fields | filter(attribute="filters", value=true) %}use dominio_{{ snake }}::{
     modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}},
@@ -110,7 +111,8 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
             db.borrado_en,
 {% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            db.{{ c.name }},
 {% endfor %}{% elif not f.is_vec_ref %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
-{% endif %}{% endfor %}        )
+{% endif %}{% endfor %}{% for f in files %}            db.{{ f.name }} as _,
+{% endfor %}        )
         .execute({% if vec_refs %}&mut *tx{% else %}&self.pool{% endif %})
         .await
         .map_err(rechazado)?;{% for v in vec_refs %}
@@ -160,7 +162,22 @@ mod pruebas_integracion {
 {% endfor %}        assert!(!encontrado.borrado);
     }
 
-    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+{% if files %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_guardar_y_releer_sus_ficheros(pool: PgPool) {
+        // Preparar
+        let mut entidad = sembrar(&pool).await;
+{% for f in files %}{% if f.list %}        entidad.{{ f.name }}.push(Fichero::nuevo("anexo.pdf", "application/pdf", 3));
+{% else %}        entidad.{{ f.name }} = Some(Fichero::nuevo("foto.png", "image/png", 4));
+{% endif %}{% endfor %}
+        // Actuar
+        {% if events %}guardar(&pool, &entidad).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&entidad).await.unwrap();{% endif %}
+        let encontrado = repositorio_de_prueba(pool).buscar_por_id(entidad.id).await.unwrap().unwrap();
+
+        // Comprobar
+{% for f in files %}        assert_eq!(encontrado.{{ f.name }}, entidad.{{ f.name }});
+{% endfor %}    }
+
+{% endif %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_devolver_none_cuando_el_id_no_existe(pool: PgPool) {
         // Actuar
         let resultado = repositorio_de_prueba(pool).buscar_por_id(Id{{ pascal }}::generar()).await.unwrap();

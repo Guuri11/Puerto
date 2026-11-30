@@ -59,9 +59,14 @@ pub fn generate_model(
         .iter()
         .map(|f| field_ctx(f, pascal, shared_vos))
         .collect();
+    let files = crate::generators::types::file_ctxs(snake, fields);
+    if !files.is_empty() {
+        imports.push("puerto_nucleo::ficheros::Fichero".to_string());
+    }
     let mut ctx = entity_ctx(pascal, snake);
     ctx.insert("imports", &imports);
     ctx.insert("fields", &field_ctxs);
+    ctx.insert("files", &files);
     ctx.insert("events", &events);
     render("domain/model.tera", &ctx)
 }
@@ -385,6 +390,7 @@ pub fn write_domain_files(
     errors_ctx.insert("vo_fields", &vo_fields);
     errors_ctx.insert("auth", &access.is_auth());
     errors_ctx.insert("references", &eff.iter().any(is_reference));
+    errors_ctx.insert("files", &!crate::generators::file_fields(fields).is_empty());
     if let Some(first) = eff.iter().find(|f| is_reference(f)) {
         errors_ctx.insert("first_reference", &first.name);
     }

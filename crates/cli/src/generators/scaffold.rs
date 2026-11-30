@@ -331,7 +331,8 @@ impl EntityShape {
     }
 }
 
-/// `shape` checked against the entity's fields, before anything is written.
+/// `shape` checked against the entity's fields, before anything is written. Both callers
+/// (`scaffold`, `generar dominio`) write a CRUD entity.
 pub(crate) fn check_shape(
     pascal: &str,
     fields: &[Field],
@@ -339,6 +340,9 @@ pub(crate) fn check_shape(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let errors = crate::validation::validate_entity_shape(&crate::puerto_toml::Entity {
         name: pascal.to_string(),
+        use_cases: crate::generators::naming::crud_use_cases(
+            &crate::generators::naming::pascal_to_snake(pascal),
+        ),
         fields: fields.to_vec(),
         uniques: shape.uniques.clone(),
         order: shape.order.clone(),

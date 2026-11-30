@@ -19,13 +19,16 @@ use aplicacion_{{ entity.snake }} as aplicacion;
 use super::Dependencias;
 {% endif -%}
 {% for uc in use_cases %}
-pub fn {{ uc.action }}(dependencias: &Dependencias) -> Arc<dyn aplicacion::{{ uc.action }}::{{ uc.uc_pascal }}> {
+pub fn {{ uc.action }}(dependencias: &Dependencias{% if uc.almacen %}, almacen: &Arc<dyn puerto_nucleo::ficheros::AlmacenFicheros>{% endif %}) -> Arc<dyn aplicacion::{{ uc.action }}::{{ uc.uc_pascal }}> {
     Arc::new(aplicacion::{{ uc.action }}::{{ uc.uc_pascal }}Impl {
 {%- if uc.repository %}
         repositorio: Arc::clone(&dependencias.repositorio),
 {%- endif %}
 {%- if uc.uow %}
         uow_factory: Arc::clone(&dependencias.uow_factory),
+{%- endif %}
+{%- if uc.almacen %}
+        almacen: Arc::clone(almacen),
 {%- endif %}
     })
 }

@@ -46,6 +46,8 @@ pub struct {{ pascal }} {
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
 {% for f in fields %}    pub {{ f.name }}: {{ f.rust_type }},
+{% endfor %}{% for f in files %}    /// {% if f.list %}Los ficheros de `{{ f.name }}`: se añaden y se quitan uno a uno{% else %}El fichero de `{{ f.name }}`, si tiene{% endif %}, por su ruta (`{{ f.subir }}`).
+    pub {{ f.name }}: {% if f.list %}Vec<Fichero>{% else %}Option<Fichero>{% endif %},
 {% endfor %}}
 
 impl {{ pascal }} {
@@ -59,6 +61,7 @@ impl {{ pascal }} {
             borrado: false,
             borrado_en: None,
 {% for f in fields %}            {{ f.name }}: props.{{ f.name }},
+{% endfor %}{% for f in files %}            {{ f.name }}: {% if f.list %}Vec::new(){% else %}None{% endif %},
 {% endfor %}        })
     }
 {% if events %}
@@ -86,7 +89,39 @@ impl {{ pascal }} {
         self.actualizado_en = ahora;{% if events %}
         Evento{{ pascal }}::Borrado(Snapshot{{ pascal }}::from_entidad(self)){% endif %}
     }
+{% for f in files %}{% if f.list %}
+    /// Añade un fichero a `{{ f.name }}`: como mucho `LIMITE_PAGINA_MAXIMO`{% if events %}, y emite `Actualizado`{% endif %}.
+    pub fn anadir_{{ f.name }}(&mut self, fichero: Fichero) -> Result<{% if events %}Evento{{ pascal }}{% else %}(){% endif %}, Error{{ pascal }}> {
+        if self.{{ f.name }}.len() >= puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(Error{{ pascal }}::Validacion("{{ f.name }}_demasiados".into()));
+        }
+        self.{{ f.name }}.push(fichero);
+        self.actualizado_en = chrono::Utc::now();
+        {% if events %}Ok(Evento{{ pascal }}::Actualizado(Snapshot{{ pascal }}::from_entidad(self))){% else %}Ok(()){% endif %}
+    }
 
+    /// Quita de `{{ f.name }}` el fichero `id` y lo devuelve{% if events %}, con el evento `Actualizado`{% endif %}: su contenido
+    /// se borra del almacén después de guardar.
+    pub fn quitar_{{ f.name }}(&mut self, id: Uuid) -> Result<{% if events %}(Fichero, Evento{{ pascal }}){% else %}Fichero{% endif %}, Error{{ pascal }}> {
+        let posicion = self
+            .{{ f.name }}
+            .iter()
+            .position(|fichero| fichero.id == id)
+            .ok_or_else(|| Error{{ pascal }}::FicheroNoEncontrado("{{ f.name }}".into()))?;
+        let fichero = self.{{ f.name }}.remove(posicion);
+        self.actualizado_en = chrono::Utc::now();
+        {% if events %}let evento = Evento{{ pascal }}::Actualizado(Snapshot{{ pascal }}::from_entidad(self));
+        Ok((fichero, evento)){% else %}Ok(fichero){% endif %}
+    }
+{% else %}
+    /// Pone `{{ f.name }}` (`Some`) o la quita (`None`), y devuelve la que tenía{% if events %} con el evento
+    /// `Actualizado`{% endif %}: su contenido se borra del almacén después de guardar.
+    pub fn cambiar_{{ f.name }}(&mut self, {{ f.name }}: Option<Fichero>) -> {% if events %}(Option<Fichero>, Evento{{ pascal }}){% else %}Option<Fichero>{% endif %} {
+        self.actualizado_en = chrono::Utc::now();
+        {% if events %}let anterior = std::mem::replace(&mut self.{{ f.name }}, {{ f.name }});
+        (anterior, Evento{{ pascal }}::Actualizado(Snapshot{{ pascal }}::from_entidad(self))){% else %}std::mem::replace(&mut self.{{ f.name }}, {{ f.name }}){% endif %}
+    }
+{% endif %}{% endfor %}
     pub fn from_repositorio(datos: {{ pascal }}) -> Self {
         datos
     }
@@ -224,7 +259,70 @@ mod tests {
         };
         assert_eq!(evento.tipo_evento(), "{{ snake }}_actualizado");
         assert_eq!(evento.id_agregado(), entidad.id.valor());
-    }{% endif %}
+    }{% endif %}{% for f in files %}{% if f.list %}
+
+    #[test]
+    fn deberia_rechazar_anadir_a_{{ f.name }}_cuando_pasa_del_limite() {
+        // Preparar
+        let mut entidad = Madre{{ pascal }}::aleatorio();
+        for _ in 0..puerto_nucleo::LIMITE_PAGINA_MAXIMO {
+            let _ = entidad.anadir_{{ f.name }}(Fichero::nuevo("anexo.pdf", "application/pdf", 1));
+        }
+
+        // Actuar
+        let resultado = entidad.anadir_{{ f.name }}(Fichero::nuevo("otro.pdf", "application/pdf", 1));
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.validacion.{{ f.name }}_demasiados"
+        );
+    }
+
+    #[test]
+    fn deberia_quitar_de_{{ f.name }}_el_fichero_que_se_pide() {
+        // Preparar
+        let mut entidad = Madre{{ pascal }}::aleatorio();
+        let fichero = Fichero::nuevo("anexo.pdf", "application/pdf", 1);
+        let _ = entidad.anadir_{{ f.name }}(fichero.clone());
+
+        // Actuar
+        let resultado = entidad.quitar_{{ f.name }}(fichero.id);
+
+        // Comprobar
+        assert_eq!(resultado.map(|q| q{% if events %}.0{% endif %}.id).map_err(|e| e.to_string()), Ok(fichero.id));
+        assert!(entidad.{{ f.name }}.is_empty());
+    }
+
+    #[test]
+    fn deberia_devolver_no_encontrado_cuando_se_quita_de_{{ f.name }}_un_fichero_que_no_esta() {
+        // Preparar
+        let mut entidad = Madre{{ pascal }}::aleatorio();
+
+        // Actuar
+        let resultado = entidad.quitar_{{ f.name }}(Uuid::new_v4());
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "{{ snake }}.{{ f.name }}_no_encontrado"
+        );
+    }{% else %}
+
+    #[test]
+    fn deberia_devolver_{{ f.name }}_anterior_cuando_se_cambia() {
+        // Preparar
+        let mut entidad = Madre{{ pascal }}::aleatorio();
+        let primera = Fichero::nuevo("foto.png", "image/png", 4);
+        let _ = entidad.cambiar_{{ f.name }}(Some(primera.clone()));
+
+        // Actuar
+        let anterior = entidad.cambiar_{{ f.name }}(None){% if events %}.0{% endif %};
+
+        // Comprobar
+        assert_eq!(anterior, Some(primera));
+        assert!(entidad.{{ f.name }}.is_none());
+    }{% endif %}{% endfor %}
 
     #[test]
     fn deberia_marcar_{{ snake }}_como_borrado_cuando_se_borra() {

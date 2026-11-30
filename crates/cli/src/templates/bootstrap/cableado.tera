@@ -7,11 +7,12 @@ pub mod {{ entity.snake }} {
 {%- if entity.use_cases %}
     use std::sync::Arc;
 
-{% for uc in entity.use_cases %}    use aplicacion_{{ entity.snake }}::{{ uc.action }}::{{ uc.uc_pascal }};
+{% for uc in entity.use_cases | concat(with=entity.files) %}    use aplicacion_{{ entity.snake }}::{{ uc.action }}::{{ uc.uc_pascal }};
 {% endfor %}{% if entity.needs_repository %}    use dominio_{{ entity.snake }}::repositorio::Repositorio{{ entity.pascal }};
 {% endif %}{% if entity.needs_uow %}    use dominio_{{ entity.snake }}::unit_of_work::UnitOfWorkFactory{{ entity.pascal }};
 {% endif %}{% if entity.needs_repository %}    use infra_{{ entity.snake }}::repositorio::Repositorio{{ entity.pascal }}{% if entity.db %}Postgres{% else %}EnMemoria{% endif %};
 {% endif %}{% if entity.needs_uow %}    use infra_{{ entity.snake }}::unit_of_work::UnitOfWorkFactory{{ entity.pascal }}Postgres;
+{% endif %}{% if entity.files %}    use puerto_nucleo::ficheros::AlmacenFicheros;
 {% endif %}
     /// Cómo se construye cada caso de uso de `{{ entity.snake }}`: tuyo, en `src/{{ entity.snake }}/casos.rs`.
     pub mod casos;
@@ -54,5 +55,40 @@ pub mod {{ entity.snake }} {
 {%- endfor %}
         }
     }
+{%- if entity.files %}
+
+    /// Los casos de uso de los ficheros de `{{ entity.snake }}` (ADR-0034 de Puerto).
+    pub struct CasosFicheros {
+{% for uc in entity.files %}        pub {{ uc.action }}: Arc<dyn {{ uc.uc_pascal }}>,
+{% endfor %}    }
+
+    /// `construir` y, sobre las mismas dependencias (el mismo repositorio), los casos de uso de los
+    /// ficheros con `almacen` (`FICHEROS_URL`). Aparte, para que quien no sirve ficheros (el worker)
+    /// no necesite un almacén.
+    pub fn construir_con_ficheros({% if entity.db %}pool: &sqlx::PgPool, {% endif %}almacen: Arc<dyn AlmacenFicheros>) -> (CasosDeUso, CasosFicheros) {
+        let dependencias = Dependencias {
+{%- if entity.needs_repository %}
+            repositorio: Arc::new({% if entity.db %}Repositorio{{ entity.pascal }}Postgres::new(pool.clone()){% else %}Repositorio{{ entity.pascal }}EnMemoria::new(){% endif %}),
+{%- endif %}
+{%- if entity.needs_uow %}
+            uow_factory: Arc::new(UnitOfWorkFactory{{ entity.pascal }}Postgres::new(pool.clone())),
+{%- endif %}
+{%- if entity.db %}
+            pool: pool.clone(),
+{%- endif %}
+        };
+        let casos_de_uso = CasosDeUso {
+{%- for uc in entity.use_cases %}
+            {{ uc.action }}: casos::{{ uc.action }}(&dependencias),
+{%- endfor %}
+        };
+        let ficheros = CasosFicheros {
+{%- for uc in entity.files %}
+            {{ uc.action }}: casos::{{ uc.action }}(&dependencias, &almacen),
+{%- endfor %}
+        };
+        (casos_de_uso, ficheros)
+    }
+{%- endif %}
 }
 {% endfor -%}

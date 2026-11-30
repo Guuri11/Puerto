@@ -267,12 +267,67 @@ pub fn write_application_files(
             &render("application/list_mine.tera", &ctx)?,
         )?;
     }
+    write_file_use_cases(pascal, snake, base, fields, &access, events)?;
     crate::generators::crates::finish(
         base,
         snake,
         Layer::Application,
         &ContextDeps::read(base, fields),
     )
+}
+
+/// The three use cases of each `fichero` field (Fase 38): uploading and removing take the
+/// permissions of `actualizar_<entidad>`, downloading those of `obtener_<entidad>`.
+fn write_file_use_cases(
+    pascal: &str,
+    snake: &str,
+    base: &Path,
+    fields: &[Field],
+    access: &crate::generators::auth::Access,
+    events: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let owner_field = fields.iter().find(|f| f.owner).map(|f| f.name.clone());
+    for file in crate::generators::types::file_ctxs(snake, fields) {
+        for (uc, uc_pascal, template, like) in [
+            (
+                &file.subir,
+                &file.subir_pascal,
+                "use_case/fichero_subir.tera",
+                "update",
+            ),
+            (
+                &file.descargar,
+                &file.descargar_pascal,
+                "use_case/fichero_descargar.tera",
+                "get",
+            ),
+            (
+                &file.quitar,
+                &file.quitar_pascal,
+                "use_case/fichero_quitar.tera",
+                "update",
+            ),
+        ] {
+            let crud = crud_use_case(like, snake);
+            let owner = owner_field
+                .clone()
+                .filter(|_| access.checks_owner(&crud))
+                .unwrap_or_default();
+            let mut ctx = entity_ctx(pascal, snake);
+            ctx.insert("f", &file);
+            ctx.insert("uc", uc);
+            ctx.insert("uc_pascal", uc_pascal);
+            ctx.insert("actor", &access.is_protected(&crud));
+            ctx.insert("owner", &owner);
+            ctx.insert("owner_roles", &access.roles(&crud));
+            ctx.insert("uow", &(events && like == "update"));
+            write_file(
+                &base.join(layout::use_case(snake, uc)),
+                &render(template, &ctx)?,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// `puerto generar aplicacion <Name>`: refuses to overwrite a layer already on disk unless

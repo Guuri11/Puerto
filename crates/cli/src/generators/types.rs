@@ -195,6 +195,48 @@ pub fn is_file(field: &Field) -> bool {
     )
 }
 
+/// A `fichero` field (Fase 38), as the templates that write its methods, use cases and routes see
+/// it: `portada` → `cambiar_portada`, `subir_portada_documento` / `SubirPortadaDocumento`, …
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FileCtx {
+    pub name: String,
+    pub camel: String,
+    pub pascal: String,
+    /// `vec:fichero`: a list, with `anadir_` / `quitar_` and an id per file.
+    pub list: bool,
+    pub label: String,
+    pub subir: String,
+    pub subir_pascal: String,
+    pub descargar: String,
+    pub descargar_pascal: String,
+    pub quitar: String,
+    pub quitar_pascal: String,
+}
+
+/// The [`FileCtx`] of each `fichero` field of entity `snake`, in field order.
+pub fn file_ctxs(snake: &str, fields: &[Field]) -> Vec<FileCtx> {
+    use crate::generators::naming::{etiqueta, file_use_cases, snake_to_camel, to_pascal_case};
+    crate::generators::file_fields(fields)
+        .iter()
+        .map(|f| {
+            let [subir, descargar, quitar] = file_use_cases(&f.name, snake);
+            FileCtx {
+                camel: snake_to_camel(&f.name),
+                pascal: to_pascal_case(&f.name),
+                list: f.field_type == FILE_LIST.rust_type,
+                label: f.label.clone().unwrap_or_else(|| etiqueta(&f.name)),
+                subir_pascal: to_pascal_case(&subir),
+                descargar_pascal: to_pascal_case(&descargar),
+                quitar_pascal: to_pascal_case(&quitar),
+                subir,
+                descargar,
+                quitar,
+                name: f.name.clone(),
+            }
+        })
+        .collect()
+}
+
 pub fn resolve_type(field_type: &str) -> Result<&'static TypeMapping, String> {
     if field_type == VEC_REFERENCE.rust_type {
         return Ok(&VEC_REFERENCE);

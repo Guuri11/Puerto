@@ -879,6 +879,75 @@ pub(super) const MAIL: Scenario = Scenario {
 /// authenticator and its tests, `GET /me` in the spec the frontend is typed from, Keycloak in a
 /// `docker-compose.yml` of its own. The Saludo demo is `public`. Two scaffolds: protected routes
 /// (`BearerAuth`, `actor`, 401/403/503) and the route tests that prove them.
+/// Fase 38: files on an entity — one (`portada`) and a list (`anexos`) — with their use cases, their
+/// routes and the store from `FICHEROS_URL`.
+pub(super) const FILES: Scenario = Scenario {
+    name: "files",
+    db: false,
+    events: None,
+    auth: None,
+    access: &[],
+    no_demo: true,
+    no_web: true,
+    shared_vos: &[],
+    mails: &[],
+    use_cases: &[],
+    transitions: &[],
+    entity_events: &[],
+    internal_use_cases: &[],
+    consumers: &[],
+    entities: &[(
+        "Documento",
+        &["titulo:String", "portada:fichero", "anexos:vec:fichero"],
+    )],
+    shapes: &[],
+    role_only: &[],
+    portada: None,
+    blocks: &[],
+};
+
+/// [`FILES`] in an auth project: anyone downloads (`obtener_documento` is public), only `editor`
+/// uploads and removes (`actualizar_documento`'s role, on the file routes too).
+pub(super) const FILES_AUTH: Scenario = Scenario {
+    name: "files_auth",
+    auth: Some("oidc"),
+    access: &[(
+        "Documento",
+        &["listar_documentos", "obtener_documento"],
+        &["actualizar_documento=editor"],
+    )],
+    ..FILES
+};
+
+/// [`FILES`] on Postgres, owned: JSONB columns, and the owner (or `admin`) is who uploads, downloads
+/// and removes a Documento's files.
+pub(super) const FILES_OWNER_DB: Scenario = Scenario {
+    name: "files_owner_db",
+    db: true,
+    auth: Some("oidc"),
+    entities: &[(
+        "Documento",
+        &[
+            "titulo:String",
+            "autor_id:Uuid",
+            "portada:fichero",
+            "anexos:vec:fichero",
+        ],
+    )],
+    access: &[("Documento", &[], &["actualizar_documento=admin"])],
+    shapes: &[("Documento", &[], &[], &[], &[], &[], Some("autor_id"))],
+    ..FILES
+};
+
+/// [`FILES`] on Postgres with domain events: uploading and removing record `documento_actualizado`
+/// through the unit of work.
+pub(super) const FILES_EVENTS_DB: Scenario = Scenario {
+    name: "files_events_db",
+    db: true,
+    events: Some("db"),
+    ..FILES
+};
+
 pub(super) const AUTH_OIDC: Scenario = Scenario {
     name: "auth_oidc",
     db: false,
@@ -1603,6 +1672,18 @@ fn compiles_a_fresh_events_project_before_any_scaffold() {
     assert_scenario_compiles(&EVENTS_FRESH);
 }
 
+#[test]
+#[ignore = "slow: compiles and tests a generated project"]
+fn compiles_with_files_on_an_entity() {
+    assert_scenario_compiles(&FILES);
+}
+
+#[test]
+#[ignore = "slow: compiles and tests a generated project"]
+fn compiles_with_files_in_an_auth_project() {
+    assert_scenario_compiles(&FILES_AUTH);
+}
+
 /// `PUERTO_TEST_DATABASE_URL` — a Postgres server URL **without** a database name, e.g.
 /// `postgres://postgres:pg@localhost:55432`. `make test/db` starts one in Docker and sets it.
 pub(super) fn test_database_server() -> Option<String> {
@@ -1693,6 +1774,19 @@ fn postgres_events_project_with_mails_compiles_lints_and_passes_its_tests() {
 #[ignore = "slow: needs Postgres — run via `make test/kafka`"]
 fn kafka_events_project_with_mails_compiles_lints_and_passes_its_tests() {
     assert_postgres_scenario_is_clean(&EVENTS_MAIL_KAFKA, "puerto_matrix_events_mail_kafka");
+}
+
+#[test]
+#[ignore = "slow: needs Postgres — run via `make test/db`"]
+fn postgres_files_owner_project_compiles_lints_and_passes_integration_tests() {
+    // Fase 38: the JSONB columns round-trip, and the owner checks of the file use cases.
+    assert_postgres_scenario_is_clean(&FILES_OWNER_DB, "puerto_matrix_files_owner");
+}
+
+#[test]
+#[ignore = "slow: needs Postgres — run via `make test/db`"]
+fn postgres_files_events_project_compiles_lints_and_passes_integration_tests() {
+    assert_postgres_scenario_is_clean(&FILES_EVENTS_DB, "puerto_matrix_files_events");
 }
 
 /// A `--db` scenario against a real database: `query!` checks its SQL at compile time, so the

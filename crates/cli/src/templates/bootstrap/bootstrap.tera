@@ -34,6 +34,9 @@ use rest_usuario::rutas::ApiUsuario;
 {% for t in entity.transitions -%}
 use rest_{{ entity.snake }}::{{ t.action }}::Api{{ t.uc_pascal }};
 {% endfor -%}
+{% if entity.files -%}
+use rest_{{ entity.snake }}::ficheros::ApiFicheros{{ entity.pascal }};
+{% endif -%}
 use rest_{{ entity.snake }}::rutas::Api{{ entity.pascal }};
 {% endfor %}
 /// Las rutas, cableadas. Un error es lo que paró el arranque: `main` lo muestra y sale con 1.
@@ -95,14 +98,26 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         listar_usuarios: Arc::new(ListarUsuariosImpl { usuarios }),
     };
 {% endif %}
+{%- if any_files %}
+    // Los ficheros (ADR-0034 de Puerto): `FICHEROS_URL` dice dónde van sus bytes.
+    let config_ficheros = puerto_ficheros::ConfigFicheros::from_env().map_err(|e| e.to_string())?;
+    let almacen_ficheros: std::sync::Arc<dyn puerto_ficheros::AlmacenFicheros> = std::sync::Arc::new(
+        puerto_ficheros::AlmacenFicherosObjectStore::new(&config_ficheros).map_err(|e| e.to_string())?,
+    );
+{%- endif %}
 {%- for entity in entities %}
-{%- if entity.use_cases %}
+{%- if entity.files %}
+    let (casos_{{ entity.snake }}, ficheros_{{ entity.snake }}) = cableado::{{ entity.snake }}::construir_con_ficheros({% if entity.db %}&pool, {% endif %}std::sync::Arc::clone(&almacen_ficheros));
+{%- elif entity.use_cases %}
     let casos_{{ entity.snake }} = cableado::{{ entity.snake }}::construir({% if entity.db %}&pool{% endif %});
 {%- endif %}
     let api_{{ entity.snake }} = Api{{ entity.pascal }} {% if entity.api_use_cases %}{ {% for uc in entity.api_use_cases %}{{ uc.action }}: casos_{{ entity.snake }}.{{ uc.action }}{% if not loop.last %}, {% endif %}{% endfor %} }{% else %}{}{% endif %};
 {%- for t in entity.transitions %}
     let api_{{ t.action }} = Api{{ t.uc_pascal }} { {{ t.action }}: casos_{{ entity.snake }}.{{ t.action }} };
 {%- endfor %}
+{%- if entity.files %}
+    let api_ficheros_{{ entity.snake }} = ApiFicheros{{ entity.pascal }} { {% for uc in entity.files %}{{ uc.action }}: ficheros_{{ entity.snake }}.{{ uc.action }}, {% endfor %}tamano_maximo: config_ficheros.tamano_maximo };
+{%- endif %}
 {% endfor %}{%- if has_db %}
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
@@ -136,7 +151,7 @@ mod tests {
     use std::sync::Arc;
 {%- endif %}
 {% for entity in entities -%}
-{% for uc in entity.api_use_cases | concat(with=entity.transitions) %}
+{% for uc in entity.api_use_cases | concat(with=entity.transitions) | concat(with=entity.files) %}
     use aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
 {%- endfor %}
 {%- endfor %}
@@ -162,6 +177,9 @@ mod tests {
 {%- for t in entity.transitions %}
         let api_{{ t.action }} = Api{{ t.uc_pascal }} { {{ t.action }}: Arc::new(Mock{{ t.uc_pascal }}::new()) };
 {%- endfor %}
+{%- if entity.files %}
+        let api_ficheros_{{ entity.snake }} = ApiFicheros{{ entity.pascal }} { {% for uc in entity.files %}{{ uc.action }}: Arc::new(Mock{{ uc.uc_pascal }}::new()), {% endfor %}tamano_maximo: 0 };
+{%- endif %}
 {%- endfor %}
 {%- if auth %}
         let api_me = ApiMe;

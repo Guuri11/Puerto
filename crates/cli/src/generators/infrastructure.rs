@@ -11,9 +11,9 @@ use crate::generators::naming::{
 use crate::generators::render::{RenderError, render};
 use crate::generators::scaffold::EntityShape;
 use crate::generators::types::{
-    FieldCtx, columns, field_ctx, is_enum_vo, is_reference, is_value_object, is_vec_reference,
-    join_table, literal_names_vo, reference_id, resolve_type, seed_literal, unique_seed,
-    vo_import_path,
+    FieldCtx, columns, field_ctx, is_enum_vo, is_file, is_reference, is_value_object,
+    is_vec_reference, join_table, literal_names_vo, reference_id, resolve_type, seed_literal,
+    unique_seed, vo_import_path,
 };
 use crate::puerto_toml::{Field, ValueObjectDefinition};
 
@@ -30,6 +30,8 @@ pub(crate) fn sql_ddl_col(name: &str, field_type: &str) -> String {
     } else {
         let suffix = match mapping.sql_type {
             "TEXT[]" | "BIGINT[]" => " NOT NULL DEFAULT '{}'",
+            // Fase 38: a `vec:fichero` is a JSON array.
+            "JSONB" if field_type == "Vec<Fichero>" => " NOT NULL DEFAULT '[]'",
             "JSONB" => " NOT NULL DEFAULT '{}'",
             _ => " NOT NULL",
         };
@@ -51,9 +53,21 @@ fn sql_select_list(eff: &[Field]) -> String {
     let custom: String = eff
         .iter()
         .map(|f| {
+            // Emitted inside the query's string literal, hence the escaped quotes.
             if f.field_type == MAP_TYPE {
-                // Emitted inside the query's string literal, hence the escaped quotes.
                 format!(r#", {name} as \"{name}: Json<{MAP_TYPE}>\""#, name = f.name)
+            } else if is_file(f) {
+                // Fase 38: a nullable column of one file reads as `Option<Json<Fichero>>`.
+                let ty = f
+                    .field_type
+                    .trim_start_matches("Option<")
+                    .trim_end_matches('>');
+                let ty = if f.field_type.starts_with("Vec<") {
+                    f.field_type.as_str()
+                } else {
+                    ty
+                };
+                format!(r#", {name} as \"{name}: Json<{ty}>\""#, name = f.name)
             } else {
                 format!(", {}", f.name)
             }
@@ -111,11 +125,17 @@ pub fn generate_infra_entity(
     shared_vos: &[ValueObjectDefinition],
 ) -> Result<String, RenderError> {
     let eff = effective_fields(fields);
+    let files = crate::generators::types::file_ctxs(snake, fields);
 
     let mut imports: Vec<String> = vec![];
-    if eff.iter().any(|f| f.field_type == MAP_TYPE) {
+    if eff.iter().any(|f| f.field_type == MAP_TYPE) || !files.is_empty() {
         imports.push("sqlx::types::Json".to_string());
+    }
+    if eff.iter().any(|f| f.field_type == MAP_TYPE) {
         imports.push("std::collections::HashMap".to_string());
+    }
+    if !files.is_empty() {
+        imports.push("puerto_nucleo::ficheros::Fichero".to_string());
     }
     for f in eff.iter().filter(|f| is_value_object(f)) {
         let import = vo_import_path(f, snake, shared_vos, false);
@@ -128,6 +148,7 @@ pub fn generate_infra_entity(
     let mut ctx = entity_ctx(pascal, snake);
     ctx.insert("imports", &imports);
     ctx.insert("fields", &field_ctxs(&eff, pascal, shared_vos));
+    ctx.insert("files", &files);
     render("infrastructure/entity.tera", &ctx)
 }
 
@@ -241,11 +262,19 @@ fn pg_crud_ctx(
     ctx.insert("update_vo_import", &update_vo_import);
     // The SQL names columns: a composite value object (Fase 31) is one per part, a `vec:ref`
     // (Fase 32) none — it is read from its join table, and written to it after the row.
+    // Fase 38: each `fichero` is a JSONB column, after the props'.
     let cols: Vec<Field> = eff
         .iter()
         .flat_map(columns)
         .filter(|f| !is_vec_reference(f))
+        .chain(crate::generators::file_fields(fields))
         .collect();
+    let files = crate::generators::types::file_ctxs(snake, fields);
+    ctx.insert("files", &files);
+    ctx.insert(
+        "has_json",
+        &(cols.iter().any(|f| f.field_type == MAP_TYPE) || !files.is_empty()),
+    );
     let vec_refs: Vec<serde_json::Value> = eff
         .iter()
         .filter(|f| is_vec_reference(f))
@@ -535,6 +564,7 @@ pub fn create_table_sql_with(snake: &str, fields: &[Field], groups: &[Vec<String
         .iter()
         .flat_map(columns)
         .filter(|f| !is_vec_reference(f))
+        .chain(crate::generators::file_fields(fields))
         .map(|f| match f.references.as_deref() {
             // ADR-0022: the database checks the target exists, under a name the repository maps.
             Some(target) => format!(
