@@ -109,9 +109,11 @@ test/auth: ## Slow test: the OIDC adapter and a generated OIDC project against a
 
 test/mutation: ## Slow: mutation testing on Puerto's pure logic (see .cargo/mutants.toml)
 	@echo "${YELLOW}Running cargo-mutants...${NC}"
-	@mkdir -p target/mutants-tmp
-	# Each job copies the tree and builds it: on a tmpfs /tmp that runs out of space mid-link.
-	TMPDIR=$(CURDIR)/target/mutants-tmp $(CARGO) mutants --workspace --jobs 3
+	@mkdir -p $(HOME)/.cache/puerto-mutants
+	# Each job copies the tree and builds it: on a tmpfs /tmp that runs out of space mid-link. Not
+	# under the repository either: there `puerto nuevo` sits in another git repo and skips its
+	# `git init` (37.1), and the unmutated tree fails.
+	TMPDIR=$(HOME)/.cache/puerto-mutants $(CARGO) mutants --workspace --jobs 3
 
 lint: ## Run clippy with -D warnings
 	@echo "${CYAN}Linting code...${NC}"

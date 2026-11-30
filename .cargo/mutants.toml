@@ -21,6 +21,7 @@ examine_globs = [
     "crates/eventos/src/**/*.rs",
     "crates/kafka/src/**/*.rs",
     "crates/correo/src/**/*.rs",
+    "crates/ficheros/src/**/*.rs",
 ]
 # The process boundary of `puerto-web`: binding a port, waiting for SIGTERM, reading the real
 # environment. A mutant there only shows when a server runs — no unit test can catch it without
@@ -64,6 +65,9 @@ exclude_re = [
     # `enviar_una_vez` are pure.
     "ConfigCorreo::from_env",
     "for EnviadorCorreoSmtp>::enviar",
+    # `puerto-ficheros`: reading the real environment; S3 is `make test/ficheros`. The config,
+    # disk and memory are examined.
+    "ConfigFicheros::from_env",
 ]
 # The compile matrix is `#[ignore]`d; a mutant run uses the fast structural suite only.
 test_tool = "nextest"
