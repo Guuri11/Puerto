@@ -176,6 +176,7 @@ Los campos van después de `--`, un argumento cada uno, sin comillas:
 | `email:Email` | un objeto valor compartido declarado con `generar objeto-valor` (el tipo se infiere) |
 | `cliente_id:ref:Cliente` | una referencia: el `IdCliente` de un `Cliente` generado antes (`!`: uno a uno) |
 | `revisor_id:ref:opt:Cliente` | una referencia opcional |
+| `foto:fichero`, `anexos:vec:fichero` | un fichero o una lista de ficheros, con sus propias rutas (ver «Ficheros») |
 
 Mejor un objeto valor que un primitivo suelto cuando el campo tiene una regla: la regla vive
 entonces en un solo sitio, y un valor inválido es un código de error (`producto.nombre_invalido`,
@@ -188,6 +189,21 @@ una escritura que nombra un cliente que no existe responde `422`
 apuntándole. La lista filtra por cada referencia: `GET /pedidos?clienteId=…` (`ParamsListarPedidos
 { cliente_id }`, `FiltroPedido` en el puerto del repositorio). En la web la referencia es un
 `<select>` de clientes y un enlace en el detalle.
+
+### Ficheros
+
+Un campo `foto:fichero` (o `anexos:vec:fichero`) no se manda al crear ni al actualizar: tiene sus
+rutas. `PUT /api/<plural>/{id}/foto` (`POST` en una lista) sube el fichero tal cual en el cuerpo,
+con su tipo en `Content-Type` y su nombre en `?nombre=`; `GET` lo descarga y `DELETE` lo quita (en
+una lista, `/api/<plural>/{id}/anexos/{idFichero}`). Subir y quitar piden los permisos de
+`actualizar_<entidad>`; descargar, los de `obtener_<entidad>`. La fila guarda el `Fichero` (id,
+nombre, tipo, tamaño) en una columna `JSONB`, y los bytes van donde dice `FICHEROS_URL` en `.env`:
+`file://./ficheros` en desarrollo, `s3://<bucket>` con las variables `AWS_*` en producción
+(`AWS_ENDPOINT` para R2 o MinIO). `FICHEROS_TAMANO_MAXIMO` (bytes, 10 MiB por defecto) limita una
+subida: más es un `413`. Al descargar, solo las imágenes y los PDF se enseñan en el navegador; lo
+demás se descarga, para que un HTML subido no se ejecute en la app. Cada fichero es tres casos de uso
+en `aplicacion/` (`subir_`, `descargar_`, `quitar_<campo>_<entidad>`) que puedes cambiar como
+cualquier otro (por ejemplo, para aceptar solo imágenes).
 
 ### Lo generado y lo tuyo
 

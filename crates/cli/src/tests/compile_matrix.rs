@@ -2008,7 +2008,12 @@ fn compiles_after_generar_campo_over_hand_written_code() {
     apply_scenario(&ADDED_FIELDS, &output);
 
     give_crear_a_second_dependency(&output, "Articulo");
-    add_fields_over_hand_edits(&output, "Articulo", &["stock:i64", "nota:opt:String"]);
+    // Fase 38: a file too — its use cases, its routes and its screens, over the hand edits.
+    add_fields_over_hand_edits(
+        &output,
+        "Articulo",
+        &["stock:i64", "nota:opt:String", "foto:fichero"],
+    );
     let crear =
         fs::read_to_string(output.join("contextos/articulo/aplicacion/src/crear_articulo.rs"))
             .unwrap();
@@ -2039,6 +2044,9 @@ fn postgres_generar_campo_project_compiles_lints_and_passes_integration_tests() 
                     "nota:opt:String",
                     "almacen_id:ref:opt:Almacen",
                     "estado:Estado:enum:Abierto/Cerrado",
+                    // Fase 38: the `ALTER TABLE` of a file and of a list of files.
+                    "albaran:fichero",
+                    "anexos:vec:fichero",
                 ],
             );
         },

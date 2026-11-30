@@ -173,6 +173,8 @@ puerto generar scaffold Producto -- nombre:String precio:i64! sku:String
 | `Vec<String>` | `TEXT[]` | `array[string]` | `vec![]` |
 | `Vec<i64>` | `BIGINT[]` | `array[integer]` | `vec![]` |
 | `HashMap<String, String>` | `JSONB` | `object` | `HashMap::new()` |
+| `Option<Fichero>` | `JSONB` (nullable) | `DtoFichero?` | `None` — solo `foto:fichero` (Fase 38) |
+| `Vec<Fichero>` | `JSONB NOT NULL DEFAULT '[]'` | `array[DtoFichero]` | `vec![]` — solo `anexos:vec:fichero` |
 
 ### Campos de sistema (siempre presentes)
 

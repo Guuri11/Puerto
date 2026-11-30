@@ -160,7 +160,8 @@ puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia
 - **Campos**, tras `--`: `precio:i64`, `!` al final para único (`sku:String!`), `nota:opt:String`,
   `etiquetas:vec:String`, `ocurrido_en:DateTime`, `meta:map`; con objeto valor `nombre:Nombre:String`,
   `estado:Estado:enum:Activo/Inactivo`, `email:Email` (compartido), `precio:Precio:dinero`;
-  referencias `cliente_id:ref:Cliente`, `revisor_id:ref:opt:Cliente`, `etiquetas:vec:ref:Etiqueta`.
+  referencias `cliente_id:ref:Cliente`, `revisor_id:ref:opt:Cliente`, `etiquetas:vec:ref:Etiqueta`;
+  ficheros `foto:fichero`, `anexos:vec:fichero` (sus rutas, en `.claude/rules/contrato.md`).
   La tabla entera, en `.claude/rules/value_objects.md`
 - **Opciones de `scaffold`**: `--unico a,b`, `--orden=-puntos,nombre`, `--por-defecto campo=valor`,
   `--generado <campo>`, `--ejemplo campo=valor`, `--textos 'campo.Variante=texto'`; con auth,

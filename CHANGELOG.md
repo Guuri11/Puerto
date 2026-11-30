@@ -1,3 +1,25 @@
+## [Unreleased]
+
+Los ficheros (PLAN Fase 38, ADR-0034): una entidad con una foto, un PDF o unos anexos, inspirado en
+Active Storage (Rails), Storage (Laravel) y `storage` (loco.rs).
+
+### Added
+
+- **`foto:fichero` y `anexos:vec:fichero`** en `scaffold`, `dominio` y `campo` (solo en una entidad
+  CRUD): la entidad lleva el `Fichero` (`id`, `nombre`, `tipo_contenido`, `tamano`) fuera de sus
+  props, con `cambiar_<campo>` / `anadir_<campo>` / `quitar_<campo>`; tres casos de uso por campo
+  (`subir_`, `descargar_`, `quitar_<campo>_<entidad>`) con los permisos de actualizar y de obtener;
+  sus rutas en `rest/src/ficheros.rs` (`PUT`/`POST` con el fichero tal cual en el cuerpo, `GET`,
+  `DELETE`); una columna `JSONB` con `--db`; y en la web, `ContenedorFicheros<Entidad>` en el
+  detalle, sobre `CampoFichero` y `CampoFicheros`. Un fichero de más de `FICHEROS_TAMANO_MAXIMO`
+  (10 MiB por defecto) es un `413`; al descargar, solo las imágenes y los PDF se ven en el
+  navegador, lo demás se descarga con `nosniff`.
+- **El crate `puerto-ficheros`**: el almacén de ficheros sobre `object_store`, elegido por
+  `FICHEROS_URL` (`file://./ficheros`, `memory://` o, con la feature `s3`, `s3://<bucket>` con las
+  `AWS_*`, también R2 o MinIO). `puerto-nucleo` gana el puerto `AlmacenFicheros` y su doble en
+  memoria; `puerto-web`, `puerto_web::ficheros` (`DtoFichero`, `Descarga`, `leer_subida`).
+- `make test/ficheros`: el adaptador S3 contra un S3Mock desechable.
+
 ## [0.33.0] - 2026-11-30
 
 La CLI acompaña (PLAN Fase 37): un error de lo que se escribe se explica como los de rustc, un

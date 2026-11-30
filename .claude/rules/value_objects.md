@@ -57,6 +57,7 @@ puerto generar scaffold Persona -- nombre:Nombre:String edad:Edad:i64 activo:boo
 | `campo:NombreVo:email` | Objeto valor `email` (27.16): un `String` con la forma `usuario@dominio.tld` |
 | `campo:NombreVo:dinero` | Objeto valor `dinero` (27.16): un `i64` de céntimos, nunca negativo |
 | `campo:NombreVo` | Objeto valor compartido ya declarado: el tipo se deduce de `[[objeto_valor]]` |
+| `campo:fichero` / `campo:vec:fichero` | Un fichero (`Option<Fichero>`) o una lista (`Vec<Fichero>`): no es un objeto valor; ver `contrato.md` § Ficheros (Fase 38) |
 | `!` al final del argumento | `unico = true` (no vale en objetos valor Option/Vec) |
 
 ### Objetos valor compartidos

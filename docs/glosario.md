@@ -469,13 +469,16 @@ Sin palabras nuevas: el contexto `usuario` gana lo que deriva de la tabla para l
 | el tipo de campo | `foto:fichero`, `anexos:vec:fichero` (`Option<Fichero>`, `Vec<Fichero>` en `puerto.toml`) |
 | nucleo | `Fichero { id, nombre, tipo_contenido, tamano }`, `Fichero::nuevo`, `clave`, `tipo_en_linea`, `en_linea`, `TIPOS_EN_LINEA` |
 | nucleo | `AlmacenFicheros` (`guardar`, `leer`, `borrar`), `ErrorFicheros::{NoEncontrado, NoDisponible}` |
-| nucleo, tras `pruebas` | `AlmacenFicherosEnMemoria` (`claves`), `MockAlmacenFicheros`, `MadreFichero` |
+| nucleo, tras `pruebas` | `AlmacenFicherosEnMemoria` (`claves`, `no_disponible`), `MockAlmacenFicheros`, `MadreFichero` |
 | el crate del runtime | `puerto-ficheros`: `ConfigFicheros { motor, tamano_maximo }`, `Motor::{Disco, Memoria, S3}`, `ErrorConfigFicheros::{Falta, Invalido, SinS3, Motor}`, `TAMANO_MAXIMO_POR_DEFECTO`, `AlmacenFicherosObjectStore::new`, feature `s3` |
+| web (runtime) | `puerto_web::ficheros`: `DtoFichero`, `Descarga`, `leer_subida`, `ErrorSubida::{DemasiadoGrande, Ilegible}`, `tipo_de` |
 | variables de entorno | `FICHEROS_URL`, `FICHEROS_TAMANO_MAXIMO`; el directorio `ficheros/` |
-| casos de uso | `subir_<campo>_<entidad>`, `descargar_<campo>_<entidad>`, `quitar_<campo>_<entidad>`; el param `contenido` |
-| la entidad | `cambiar_<campo>`, `anadir_<campo>`, `quitar_<campo>`; `Dependencias.almacen_ficheros` |
-| códigos | `<entidad>.<campo>_no_encontrado`, `<entidad>.<campo>_demasiado_grande`, `<entidad>.validacion.<campo>_vacio` |
-| REST y web | `FicheroDto`, la parte `fichero` del multipart, `:id_fichero`; `CampoFichero`, `CampoFicheros` en `compartido/ui/fichero.tsx`; `subir<Campo>`, `descargar<Campo>`, `quitar<Campo>` |
+| casos de uso | `subir_<campo>_<entidad>`, `descargar_<campo>_<entidad>`, `quitar_<campo>_<entidad>`; el param `contenido`, el campo `almacen` |
+| la entidad | `cambiar_<campo>`, `anadir_<campo>`, `quitar_<campo>`; `Error<Entidad>::{FicheroNoEncontrado, AlmacenNoDisponible}` |
+| cableado | `construir_con_ficheros`, `CasosFicheros` |
+| códigos | `<entidad>.<campo>_no_encontrado`, `<entidad>.<campo>_demasiado_grande`, `<entidad>.<campo>_ilegible`, `<entidad>.validacion.<campo>_vacio`, `<entidad>.almacen_no_disponible` |
+| REST | `rest/src/ficheros.rs`, `ApiFicheros<Entidad>` (`tamano_maximo`), `Respuesta<Caso>`, `:id_fichero`, `?nombre=` |
+| web | `contenedores/ficheros-<k>.tsx` (`ContenedorFicheros<Entidad>`, `editable`, `alCambiar`, `RUTA_<CAMPO>`); `compartido/ui/fichero.tsx` (`CampoFichero`, `CampoFicheros`, `DatosFichero`, `tamanoLegible`); `api/ficheros.ts` (`subida`); `pruebas/api-que-apunta.ts` (`apiQueApunta`) |
 | make | `make test/ficheros` |
 
 ## Pendiente

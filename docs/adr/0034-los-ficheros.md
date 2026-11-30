@@ -1,6 +1,6 @@
 # 0034 — Los ficheros: un campo `fichero`, un almacén por URL y una ruta por campo
 
-**Estado:** Propuesta (2026-11-30). Especificación: `PLAN.md` § Fase 38. Se apoya en la ADR-0017
+**Estado:** Aceptada (2026-11-30). Especificación: `PLAN.md` § Fase 38. Se apoya en la ADR-0017
 (los puertos en `puerto-nucleo`, los adaptadores en su crate) y en la ADR-0020 (el mismo reparto
 para el correo).
 
@@ -68,6 +68,13 @@ necesita firmas, y su permiso es el de la entidad: subir y quitar, los de `actua
 descargar, los de `obtener_<entidad>` (roles, `--publico`, propietario). Es lo que Rails recomienda
 cuando los ficheros no deben ser públicos («Authenticated Controllers»).
 
+El fichero va tal cual en el cuerpo, no en un multipart: `Content-Type` es su tipo y `?nombre=` su
+nombre. Al implementarlo se vio que el `Upload` de poem-openapi vuelca el multipart a un fichero
+temporal antes de llegar al handler, así que un límite de tamaño ahí llega tarde; un `Binary<Body>`
+se lee perezoso, y `puerto_web::ficheros::leer_subida` corta en cuanto pasa del máximo, cuente o no
+la petición su `Content-Length`. Para el cliente es también lo más simple: el `File` del input es el
+cuerpo.
+
 ### 4. Lo que no se negocia
 
 - La clave la pone el servidor: `<contexto>/<campo>/<id>` con un `Uuid` v7. El nombre del cliente
@@ -82,6 +89,11 @@ cuando los ficheros no deben ser públicos («Authenticated Controllers»).
 
 ## Consecuencias
 
+- `cableado::<c>::construir` no cambia: el worker no necesita un almacén. Los casos de uso de los
+  ficheros salen de `construir_con_ficheros(…, almacen)`, sobre las mismas dependencias que los
+  CRUD (en memoria, el mismo repositorio).
+- El snapshot de los eventos no lleva los ficheros: es un contrato público, y un consumidor que los
+  necesite lee la entidad.
 - La web hace dos peticiones: crea la entidad y luego sube el fichero desde el detalle. Como la API
   pide un `Bearer`, un `<img src>` no basta: la web descarga el fichero con su token y lo enseña con
   `URL.createObjectURL`.

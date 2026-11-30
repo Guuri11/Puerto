@@ -234,6 +234,34 @@ paths:
   transacción de la fila; `<campo>_repetido` y `<campo>_demasiados` (más de
   `LIMITE_PAGINA_MAXIMO`) son 422, `?etiquetas=` filtra con un `EXISTS`, y la web lo edita con una
   casilla por opción
+- Ficheros (Fase 38, ADR-0034): `foto:fichero` (`tipo = "Option<Fichero>"`) y
+  `anexos:vec:fichero` (`Vec<Fichero>`), solo en una entidad CRUD. La entidad los lleva fuera de sus
+  props (crear y actualizar no los tocan) y gana `cambiar_<campo>` / `anadir_<campo>` (como mucho
+  `LIMITE_PAGINA_MAXIMO`) / `quitar_<campo>`, que con eventos emiten `Actualizado`; el snapshot no
+  los lleva. `Error<Entidad>` gana `FicheroNoEncontrado(campo)` (404) y `AlmacenNoDisponible` (503,
+  `From<ErrorFicheros>`). Por campo, tres casos de uso fuera de `casos_de_uso`
+  (`subir_`/`descargar_`/`quitar_<campo>_<entidad>`, con `almacen: Arc<dyn AlmacenFicheros>`): subir
+  guarda los bytes en `<contexto>/<campo>/<id>`, guarda la fila (si falla, borra el nuevo) y borra
+  el anterior (si no puede, `warn`: queda huérfano). Subir y quitar llevan los permisos de
+  `actualizar_<entidad>` y descargar los de `obtener_<entidad>` (roles, `--publico`, propietario).
+  `rest/src/ficheros.rs` (`ApiFicheros<Entidad>`, con `tamano_maximo`): `PUT` (`POST` en un
+  `vec:`) `/<plural>/:id/<campo>` con el fichero tal cual en el cuerpo (`Content-Type`, su tipo;
+  `?nombre=`, su nombre), leído con `puerto_web::ficheros::leer_subida` hasta
+  `FICHEROS_TAMANO_MAXIMO` (413 `<entidad>.<campo>_demasiado_grande`); `GET` y `DELETE`
+  (`…/:id_fichero` en un `vec:`), la descarga como `puerto_web::ficheros::Descarga` (en línea solo
+  PNG, JPEG, GIF, WebP y PDF, con su tipo; lo demás `octet-stream` y `attachment`; siempre `nosniff`).
+  `Dto<Entidad>` lleva `DtoFichero` (`puerto-web`). `--db`: una columna `JSONB` (nulable; `NOT NULL
+  DEFAULT '[]'` en un `vec:`), leída como `Option<Json<Fichero>>` / `Json<Vec<Fichero>>`, con un
+  `#[sqlx::test]` de ida y vuelta. `cableado::<c>::construir_con_ficheros(…, almacen)` devuelve
+  `(CasosDeUso, CasosFicheros)` sobre las mismas dependencias (`construir` sigue para el worker), y
+  las funciones de `casos.rs` reciben `almacen`. El primer fichero añade a `api`
+  `puerto-ficheros` (feature `s3`), a `.env` y `.env.example` `FICHEROS_URL=file://./ficheros` y a
+  `.gitignore` `/ficheros`; `bootstrap.rs` abre el almacén con `ConfigFicheros::from_env`. Web:
+  `contenedores/ficheros-<k>.tsx` (`ContenedorFicheros<Entidad>`, en el detalle, con subir y quitar
+  bajo el permiso de «Editar») y su test; con el primer fichero, una vez,
+  `compartido/ui/fichero.tsx` (`CampoFichero`, `CampoFicheros`: la imagen se descarga con la sesión
+  y se pinta con `URL.createObjectURL`), `api/ficheros.ts` (`subida`) y `pruebas/api-que-apunta.ts`;
+  la madre, `[]` en cada lista; `mensajes.ts`, sus códigos; la API falsa los conserva en un `PUT`
 - `puerto generar correo <nombre>` (cualquier proyecto, ADR-0020): el contexto `correo`
   (`contextos/correo/{dominio,infraestructura}`, sin aplicación): `dominio_correo::<nombre>`
   (`Correo<Nombre>` + el puerto `EnviadorCorreo<Nombre>` + su doble),

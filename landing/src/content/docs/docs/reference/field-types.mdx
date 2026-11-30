@@ -104,6 +104,32 @@ los dos son un `422` (`pedido.validacion.etiquetas_repetido`, `…_demasiados`).
 etiqueta, y la lista y el detalle, un enlace a cada una. Si el enlace lleva datos propios (una
 cantidad, una fecha), usa una entidad intermedia.
 
+## Ficheros
+
+Un campo puede guardar un fichero: una foto, un PDF, unos anexos
+([ADR-0034](/docs/decisions/adr/0034-los-ficheros/)).
+
+| CLI | Rust (dominio) | Postgres | En el JSON | En el detalle |
+|---|---|---|---|---|
+| `foto:fichero` | `Option<Fichero>` | `JSONB` (admite nulos) | `DtoFichero`, opcional | la imagen, o un enlace de descarga, y subir y quitar |
+| `anexos:vec:fichero` | `Vec<Fichero>` | `JSONB NOT NULL DEFAULT '[]'` | `DtoFichero[]` | uno por fichero, y añadir y quitar |
+
+- La fila guarda el `Fichero` (`id`, `nombre`, `tipoContenido`, `tamano`); los bytes van al almacén
+  que dice `FICHEROS_URL`: `file://./ficheros` en desarrollo, `s3://<bucket>` con las `AWS_*` en
+  producción (también R2 o MinIO, con `AWS_ENDPOINT`).
+- Crear y actualizar no los llevan: cada fichero tiene sus rutas. `PUT /documentos/{id}/portada`
+  (`POST` en una lista) sube el fichero tal cual en el cuerpo, con su tipo en `Content-Type` y su
+  nombre en `?nombre=`; `GET` lo descarga y `DELETE` lo quita (en una lista,
+  `/documentos/{id}/anexos/{idFichero}`). Subir y quitar piden los permisos de actualizar; descargar,
+  los de obtener.
+- Más de `FICHEROS_TAMANO_MAXIMO` (10 MiB por defecto) es un `413`, sin leer el resto. Un fichero
+  vacío es un `422`.
+- Solo las imágenes (PNG, JPEG, GIF, WebP) y los PDF se sirven para verse en el navegador; lo demás
+  se descarga, con `X-Content-Type-Options: nosniff`, para que un HTML o un SVG subidos no se
+  ejecuten en la app.
+- Un fichero siempre es opcional (la entidad existe antes que él): no admite `opt:`, `!`, un objeto
+  valor ni las opciones de `scaffold` que eligen un campo (`--unico`, `--orden`, `--privado`…).
+
 ## Únicos
 
 Añade `!` a cualquier campo: `sku:String!`, `email:Email:String!`. En Postgres se convierte en un
