@@ -29,6 +29,13 @@ pub mod worker;
 use crate::puerto_toml::Field;
 
 pub fn effective_fields(fields: &[Field]) -> Vec<Field> {
+    // A `fichero` (Fase 38) is not one of the props: no form, request or Params carries it. The
+    // generators that need it ask for [`file_fields`].
+    let fields: Vec<Field> = fields
+        .iter()
+        .filter(|f| !types::is_file(f))
+        .cloned()
+        .collect();
     if fields.is_empty() {
         vec![Field {
             name: "nombre".into(),
@@ -49,6 +56,15 @@ pub fn effective_fields(fields: &[Field]) -> Vec<Field> {
             parts: vec![],
         }]
     } else {
-        fields.to_vec()
+        fields
     }
+}
+
+/// The entity's `fichero` fields (Fase 38), in their order.
+pub fn file_fields(fields: &[Field]) -> Vec<Field> {
+    fields
+        .iter()
+        .filter(|f| types::is_file(f))
+        .cloned()
+        .collect()
 }

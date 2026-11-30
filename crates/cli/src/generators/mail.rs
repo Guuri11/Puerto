@@ -47,6 +47,11 @@ fn mail_field(field: &Field) -> Result<MailField, String> {
              {name}:<tipo>"
         ));
     }
+    if crate::generators::types::is_file(field) {
+        return Err(format!(
+            "campo '{name}': un fichero no es un valor que imprima una plantilla de correo"
+        ));
+    }
     if field.unique {
         return Err(format!(
             "campo '{name}': `!` (único) es una restricción de la base de datos, y en un correo no \
@@ -681,6 +686,15 @@ mod tests {
 
     fn field(arg: &str) -> Field {
         parse_field_arg(arg).unwrap()
+    }
+
+    #[test]
+    fn should_refuse_a_file_because_a_template_cannot_print_it() {
+        for arg in ["foto:fichero", "anexos:vec:fichero"] {
+            let error = mail_field(&field(arg)).unwrap_err();
+
+            assert!(error.contains("fichero"), "{arg}: {error}");
+        }
     }
 
     #[test]

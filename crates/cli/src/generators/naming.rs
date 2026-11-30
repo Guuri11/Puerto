@@ -225,6 +225,20 @@ pub fn transition_use_case(verb: &str, snake: &str) -> String {
     format!("{verb}_{snake}")
 }
 
+/// The three use cases a `fichero` field brings (Fase 38): `subir_`, `descargar_` and
+/// `quitar_<campo>_<entidad>`. Derived from the field, never listed in `casos_de_uso`.
+pub fn file_use_cases(field: &str, snake: &str) -> [String; 3] {
+    ["subir", "descargar", "quitar"].map(|verb| format!("{verb}_{field}_{snake}"))
+}
+
+/// Every use case the `fichero` fields of an entity bring (Fase 38), field by field.
+pub fn entity_file_use_cases(snake: &str, fields: &[crate::puerto_toml::Field]) -> Vec<String> {
+    crate::generators::file_fields(fields)
+        .iter()
+        .flat_map(|f| file_use_cases(&f.name, snake))
+        .collect()
+}
+
 /// The five use cases `scaffold` and `generate domain` create for an entity.
 pub fn crud_use_cases(snake: &str) -> Vec<String> {
     ["create", "get", "list", "update", "delete"]

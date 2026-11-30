@@ -165,9 +165,44 @@ const VEC_REFERENCE: TypeMapping = TypeMapping {
     needs_import: None,
 };
 
+/// A `fichero` field's types (Fase 38): only from `foto:fichero` / `anexos:vec:fichero`, so not in
+/// [`TYPE_REGISTRY`]'s list (nothing else takes them: no `opt:`, no value object). The row keeps the
+/// `Fichero` (id, name, type, size) as JSON; the bytes live in the file store.
+const FILE: TypeMapping = TypeMapping {
+    rust_type: "Option<Fichero>",
+    sql_type: "JSONB",
+    sql_nullable: true,
+    openapi_type: "object",
+    openapi_format: None,
+    default_expr: "None",
+    needs_import: Some("puerto_nucleo::ficheros::Fichero"),
+};
+const FILE_LIST: TypeMapping = TypeMapping {
+    rust_type: "Vec<Fichero>",
+    sql_type: "JSONB",
+    sql_nullable: false,
+    openapi_type: "array",
+    openapi_format: None,
+    default_expr: "vec![]",
+    needs_import: Some("puerto_nucleo::ficheros::Fichero"),
+};
+
+/// A `fichero` field (Fase 38): one file or a list of them.
+pub fn is_file(field: &Field) -> bool {
+    matches!(
+        field.field_type.as_str(),
+        "Option<Fichero>" | "Vec<Fichero>"
+    )
+}
+
 pub fn resolve_type(field_type: &str) -> Result<&'static TypeMapping, String> {
     if field_type == VEC_REFERENCE.rust_type {
         return Ok(&VEC_REFERENCE);
+    }
+    for file in [&FILE, &FILE_LIST] {
+        if field_type == file.rust_type {
+            return Ok(file);
+        }
     }
     TYPE_REGISTRY
         .iter()
@@ -189,7 +224,8 @@ pub fn resolve_type(field_type: &str) -> Result<&'static TypeMapping, String> {
 pub const CLI_TYPES_NOTE: &str =
     "los tipos: String, i64, bool, f64, Uuid, DateTime, map, y con opt: o vec:
 delante (nota:opt:String); un objeto valor: Nombre:String, Estado:enum:A/B,
-Precio:dinero; una referencia: ref:Cliente. Todos, en puerto generar scaffold --help";
+Precio:dinero; una referencia: ref:Cliente; un fichero: fichero, vec:fichero.
+Todos, en puerto generar scaffold --help";
 
 /// A registry type as the CLI spells it: `Option<DateTime<Utc>>` is `opt:DateTime`.
 pub fn cli_spelling(rust_type: &str) -> String {

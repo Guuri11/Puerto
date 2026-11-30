@@ -436,6 +436,36 @@ fn parse_field_shape(s: &str, name: String, parts: &[&str], unique: bool) -> Res
         ["ref", "opt", target] => return Ok(reference(name, target, "Option<Uuid>", unique)),
         // Fase 32: many to many, the ids of a set of rows, kept in a join table.
         ["vec", "ref", target] => return Ok(reference(name, target, "Vec<Uuid>", unique)),
+        // Fase 38: a file, or a list of them. Always optional: the entity exists before its file.
+        ["fichero"] | ["vec", "fichero"] => {
+            if unique {
+                let end = s.len();
+                return Err(Diagnostic::new(format!(
+                    "el campo `{name}` es un fichero: no puede ser único"
+                ))
+                .at(s, end - 1..end)
+                .help(format!("sin `!`: `{}`", s.trim_end_matches('!')))
+                .into());
+            }
+            let ty = if parts.len() == 2 {
+                "Option<Fichero>"
+            } else {
+                "Vec<Fichero>"
+            };
+            return Ok(Field {
+                name,
+                field_type: ty.to_string(),
+                ..Default::default()
+            });
+        }
+        ["opt", "fichero"] => {
+            return Err(Diagnostic::new(format!(
+                "el campo `{name}` es un fichero, y un fichero ya es opcional"
+            ))
+            .at(s, part(parts, 1))
+            .help(format!("sin `opt:`: `{name}:fichero`"))
+            .into());
+        }
         _ => {}
     }
     match parts.len() {

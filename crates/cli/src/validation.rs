@@ -742,6 +742,9 @@ pub fn validate_vo_coherence(
 /// Every per-field check that does not need the type registry, for one parsed field.
 pub fn validate_field(field: &Field) -> Result<(), String> {
     validate_field_name(&field.name)?;
+    if crate::generators::types::is_file(field) {
+        validate_file_shape(field)?;
+    }
     if let Some(vo_name) = field.value_object.as_deref() {
         validate_vo_name(vo_name)?;
     }
@@ -786,6 +789,29 @@ pub fn validate_field(field: &Field) -> Result<(), String> {
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// A `fichero` field on its own (Fase 38): set only through its own routes, so nothing the server
+/// or a form gives it, and not unique, private, a value object or a reference.
+fn validate_file_shape(field: &Field) -> Result<(), String> {
+    let refused = [
+        (field.unique, "único"),
+        (field.private, "privado"),
+        (field.default.is_some(), "por_defecto"),
+        (field.generated, "generado"),
+        (field.own_example.is_some(), "ejemplo"),
+        (field.texts.is_some(), "textos"),
+        (field.value_object.is_some(), "objeto_valor"),
+        (field.references.is_some(), "referencia"),
+    ];
+    if let Some((_, what)) = refused.iter().find(|(set, _)| *set) {
+        return Err(format!(
+            "el campo '{}' es un fichero: no lleva {what} (se sube, se descarga y se quita por su \
+             propia ruta)",
+            field.name
+        ));
     }
     Ok(())
 }
@@ -1149,13 +1175,45 @@ pub fn validate_role_name(role: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// An entity's `fichero` fields (Fase 38): only on a CRUD entity (their routes take the permissions
+/// of `obtener` and `actualizar`), and no use case of the entity is named like the three each brings.
+fn validate_entity_files(entity: &crate::puerto_toml::Entity) -> Vec<String> {
+    use crate::generators::naming::{file_use_cases, is_crud_entity, pascal_to_snake};
+
+    let snake = pascal_to_snake(&entity.name);
+    let mut errors = vec![];
+    for field in entity
+        .fields
+        .iter()
+        .filter(|f| crate::generators::types::is_file(f))
+    {
+        if !is_crud_entity(&snake, &entity.use_cases) {
+            errors.push(format!(
+                "el campo '{}' es un fichero, y {} no es una entidad CRUD: un fichero se sube con los \
+                 permisos de actualizar_{snake} y se descarga con los de obtener_{snake}",
+                field.name, entity.name
+            ));
+        }
+        for uc in file_use_cases(&field.name, &snake) {
+            if entity.use_cases.contains(&uc) {
+                errors.push(format!(
+                    "el caso de uso '{uc}' choca con uno de los que trae el fichero '{}': cámbiale \
+                     el nombre",
+                    field.name
+                ));
+            }
+        }
+    }
+    errors
+}
+
 /// An entity's `unicos`: each group names two or more of its own fields, once each, none of them
 /// an `Option`, a `Vec` or a map (a null never collides in a unique index; a list or a map is not
 /// what a row is told apart by), and no group is listed twice. Its `orden`: each key (`-` for
 /// descending) names one of its own plain, required fields, once.
 pub fn validate_entity_shape(entity: &crate::puerto_toml::Entity) -> Vec<String> {
     let fields = crate::generators::effective_fields(&entity.fields);
-    let mut errors = vec![];
+    let mut errors = validate_entity_files(entity);
     let mut seen: Vec<Vec<&String>> = vec![];
     for group in &entity.uniques {
         let shown = group.join(", ");

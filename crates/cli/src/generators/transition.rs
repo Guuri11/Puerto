@@ -50,6 +50,7 @@ pub fn run_generate_transition(
     let uc = transition_use_case(verb, &snake);
     if declared.transitions.iter().any(|t| t == verb)
         || declared.use_cases.contains(&uc)
+        || crate::generators::naming::entity_file_use_cases(&snake, &declared.fields).contains(&uc)
         || base.join(layout::domain_file(&snake, verb)).exists()
         || base.join(layout::use_case(&snake, &uc)).exists()
     {

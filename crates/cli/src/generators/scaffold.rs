@@ -536,7 +536,7 @@ pub fn run_scaffold_with_options(
         .chain(
             fields
                 .iter()
-                .filter(|f| f.texts.is_some())
+                .filter(|f| f.texts.is_some() || crate::generators::types::is_file(f))
                 .filter_map(|f| crate::validation::validate_field(f).err()),
         )
         .collect();

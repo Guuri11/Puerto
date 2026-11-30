@@ -40,7 +40,10 @@ pub fn run_use_case_with(
         .iter()
         .find(|e| e.name == pascal)
         .ok_or_else(|| format!("la entidad '{pascal}' no está en puerto.toml"))?;
-    if declared.use_cases.contains(&uc) || path.exists() {
+    if declared.use_cases.contains(&uc)
+        || path.exists()
+        || crate::generators::naming::entity_file_use_cases(&snake, &declared.fields).contains(&uc)
+    {
         return Err(format!(
             "el caso de uso '{uc}' ya existe en {pascal}. Elige otro nombre, o borra antes sus \
              ficheros y su entrada en puerto.toml"

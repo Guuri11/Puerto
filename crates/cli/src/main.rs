@@ -37,7 +37,8 @@ macro_rules! fields_help {
   precio:Precio:dinero                 céntimos, nunca negativos
   email:Email                          un objeto valor compartido (puerto generar objeto-valor)
   cliente_id:ref:Cliente               una referencia a otra entidad (ref:opt:Cliente, opcional)
-  etiquetas:vec:ref:Etiqueta           muchos a muchos"
+  etiquetas:vec:ref:Etiqueta           muchos a muchos
+  foto:fichero                         un fichero, con su ruta (vec:fichero, una lista)"
     };
 }
 

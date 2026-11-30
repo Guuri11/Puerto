@@ -105,6 +105,7 @@ mod diagnostics;
 mod domain_events;
 mod extension;
 mod field_args;
+mod files;
 mod generated_output;
 mod history;
 mod ide_snippets;

@@ -393,7 +393,11 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
                 }
             }
         }
-        for field in entity.fields.iter().filter(|f| f.references.is_some()) {
+        for field in entity
+            .fields
+            .iter()
+            .filter(|f| f.references.is_some() || crate::generators::types::is_file(f))
+        {
             if let Err(e) = crate::validation::validate_field(field) {
                 errors.push(format!("entidad '{}': {e}", entity.name));
             }
