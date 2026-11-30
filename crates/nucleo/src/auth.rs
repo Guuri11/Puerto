@@ -3,6 +3,8 @@
 //! [`Autenticador`]'s business. The adapters are `puerto-auth`'s and `puerto-sqlx`'s, the HTTP
 //! side (`BearerAuth`, `#[requiere_rol]`) `puerto-web`'s.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use thiserror::Error;
@@ -26,6 +28,10 @@ pub struct Principal {
     pub email: Option<String>,
     pub nombre: Option<String>,
     pub roles: Vec<String>,
+    /// Whether the account proved it owns `email` (ADR-0035 § 4): `Some` in a local account, `None`
+    /// when the authenticator does not know (OIDC, [`Principal::sistema`]). Nothing is refused on it;
+    /// a use case that requires it compares with `Some(true)`.
+    pub email_verificado: Option<bool>,
 }
 
 impl Principal {
@@ -36,6 +42,7 @@ impl Principal {
             email: None,
             nombre: None,
             roles: Vec::new(),
+            email_verificado: None,
         }
     }
 
@@ -67,6 +74,11 @@ impl Principal {
         S: Into<String>,
     {
         self.roles = roles.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn con_email_verificado(mut self, email_verificado: bool) -> Self {
+        self.email_verificado = Some(email_verificado);
         self
     }
 
@@ -129,6 +141,8 @@ pub trait AlmacenCredenciales: Send + Sync {
         id_usuario: Uuid,
         hash: &str,
     ) -> Result<(), ErrorRepositorio>;
+    /// The user proved they own their email (ADR-0035 § 4). Marking twice keeps the first date.
+    async fn marcar_email_verificado(&self, id_usuario: Uuid) -> Result<(), ErrorRepositorio>;
 }
 
 /// A session `login` opened: the opaque token the client sends back as a bearer token, and when
@@ -156,6 +170,30 @@ pub trait AlmacenSesiones: Send + Sync {
     async fn abrir(&self, id_usuario: Uuid) -> Result<Sesion, ErrorRepositorio>;
     /// Revokes the session `token` opened; an unknown token is already revoked.
     async fn revocar(&self, token: &str) -> Result<(), ErrorRepositorio>;
+    /// Revokes every session of the user: what changing or resetting a password does (ADR-0035 § 5).
+    async fn revocar_todas(&self, id_usuario: Uuid) -> Result<(), ErrorRepositorio>;
+}
+
+/// The `uso` of the token a password reset link carries.
+pub const USO_RESTABLECER: &str = "restablecer_contrasena";
+/// The `uso` of the token an email verification link carries.
+pub const USO_VERIFICAR: &str = "verificar_email";
+
+/// One-time tokens (ADR-0035 § 1): what a link in a mail carries. `puerto_sqlx::auth::TokensPostgres`
+/// keeps only their hash, like a session's.
+#[async_trait]
+pub trait AlmacenTokens: Send + Sync {
+    /// A new token for `uso`, valid for `vigencia`. It replaces the user's previous tokens for the same
+    /// `uso`: only the last link sent works.
+    async fn emitir(
+        &self,
+        id_usuario: Uuid,
+        uso: &str,
+        vigencia: Duration,
+    ) -> Result<String, ErrorRepositorio>;
+    /// Spends `token`: its user the first time, `None` after that — and for an unknown token, one
+    /// of another `uso` or an expired one.
+    async fn canjear(&self, token: &str, uso: &str) -> Result<Option<Uuid>, ErrorRepositorio>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -224,6 +262,7 @@ pub mod dobles {
         impl AlmacenCredenciales for AlmacenCredenciales {
             async fn hash_contrasena(&self, id_usuario: Uuid) -> Result<Option<String>, ErrorRepositorio>;
             async fn guardar_hash_contrasena(&self, id_usuario: Uuid, hash: &str) -> Result<(), ErrorRepositorio>;
+            async fn marcar_email_verificado(&self, id_usuario: Uuid) -> Result<(), ErrorRepositorio>;
         }
     }
 
@@ -234,6 +273,17 @@ pub mod dobles {
         impl AlmacenSesiones for AlmacenSesiones {
             async fn abrir(&self, id_usuario: Uuid) -> Result<Sesion, ErrorRepositorio>;
             async fn revocar(&self, token: &str) -> Result<(), ErrorRepositorio>;
+            async fn revocar_todas(&self, id_usuario: Uuid) -> Result<(), ErrorRepositorio>;
+        }
+    }
+
+    mock! {
+        pub AlmacenTokens {}
+
+        #[async_trait]
+        impl AlmacenTokens for AlmacenTokens {
+            async fn emitir(&self, id_usuario: Uuid, uso: &str, vigencia: Duration) -> Result<String, ErrorRepositorio>;
+            async fn canjear(&self, token: &str, uso: &str) -> Result<Option<Uuid>, ErrorRepositorio>;
         }
     }
 }
@@ -241,7 +291,8 @@ pub mod dobles {
 #[cfg(test)]
 mod tests {
     use super::dobles::{
-        MockAlmacenCredenciales, MockAlmacenSesiones, MockAutenticador, MockHasherContrasena,
+        MockAlmacenCredenciales, MockAlmacenSesiones, MockAlmacenTokens, MockAutenticador,
+        MockHasherContrasena,
     };
     use super::*;
 
@@ -273,6 +324,18 @@ mod tests {
         assert_eq!(principal.email, None);
         assert_eq!(principal.nombre, None);
         assert!(principal.roles.is_empty());
+        assert_eq!(principal.email_verificado, None);
+    }
+
+    #[test]
+    fn should_say_whether_the_email_is_verified_when_the_authenticator_knows() {
+        // Act
+        let verificado = Principal::new(Uuid::nil(), "ada").con_email_verificado(true);
+        let sin_verificar = Principal::new(Uuid::nil(), "ada").con_email_verificado(false);
+
+        // Assert
+        assert_eq!(verificado.email_verificado, Some(true));
+        assert_eq!(sin_verificar.email_verificado, Some(false));
     }
 
     #[test]
@@ -304,6 +367,7 @@ mod tests {
         assert_eq!(principal.sujeto, "sistema:control_aforo");
         assert!(principal.roles.is_empty());
         assert_eq!((principal.email, principal.nombre), (None, None));
+        assert_eq!(principal.email_verificado, None);
     }
 
     #[test]
@@ -372,6 +436,43 @@ mod tests {
         assert!(accepted);
         assert!(!unknown);
         assert_eq!(session.map(|s| s.token), Ok("t".to_string()));
+    }
+
+    #[tokio::test]
+    async fn should_spend_a_one_time_token_once_when_mocked() {
+        // Arrange
+        let id_usuario = Uuid::now_v7();
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_emitir()
+            .withf(|_, uso, vigencia| {
+                uso == USO_RESTABLECER && *vigencia == std::time::Duration::from_secs(3600)
+            })
+            .returning(|_, _, _| Ok("t".to_string()));
+        let mut canjeado = false;
+        tokens.expect_canjear().returning(move |token, uso| {
+            let valido = token == "t" && uso == USO_RESTABLECER && !canjeado;
+            canjeado = true;
+            Ok(valido.then_some(id_usuario))
+        });
+        let tokens: &dyn AlmacenTokens = &tokens;
+
+        // Act
+        let token = tokens
+            .emitir(
+                id_usuario,
+                USO_RESTABLECER,
+                std::time::Duration::from_secs(3600),
+            )
+            .await;
+        let primera = tokens.canjear("t", USO_RESTABLECER).await;
+        let segunda = tokens.canjear("t", USO_RESTABLECER).await;
+
+        // Assert
+        assert_eq!(token, Ok("t".to_string()));
+        assert_eq!(primera, Ok(Some(id_usuario)));
+        assert_eq!(segunda, Ok(None));
+        assert_ne!(USO_RESTABLECER, USO_VERIFICAR);
     }
 
     #[tokio::test]

@@ -3,8 +3,11 @@
 
 use std::time::Duration;
 
-use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenSesiones, Autenticador, ErrorAuth};
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres};
+use puerto_nucleo::auth::{
+    AlmacenCredenciales, AlmacenSesiones, AlmacenTokens, Autenticador, ErrorAuth, USO_RESTABLECER,
+    USO_VERIFICAR,
+};
+use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres, hash_token};
 use puerto_sqlx::{MIGRACION_AUTH, MIGRACION_USUARIOS};
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -12,6 +15,7 @@ use uuid::Uuid;
 
 const SKIP: &str = "PUERTO_TEST_DATABASE_URL not set — skipping (run `make test/db`)";
 const THIRTY_DAYS: Duration = Duration::from_secs(30 * 24 * 3600);
+const ONE_HOUR: Duration = Duration::from_secs(3600);
 
 async fn database() -> Option<PgPool> {
     let server = std::env::var("PUERTO_TEST_DATABASE_URL").ok()?;
@@ -38,13 +42,18 @@ async fn database() -> Option<PgPool> {
 
 /// A local user, as `register_user` writes one: issuer `local`, the email as subject.
 async fn ada(pool: &PgPool, roles: &[&str]) -> Uuid {
+    account(pool, "ada@example.com", roles).await
+}
+
+async fn account(pool: &PgPool, email: &str, roles: &[&str]) -> Uuid {
     let id = Uuid::now_v7();
     let roles: Vec<String> = roles.iter().map(|r| r.to_string()).collect();
     sqlx::query(
         "INSERT INTO usuarios (id, emisor, sujeto, email, nombre, roles, creado_en, actualizado_en) \
-         VALUES ($1, 'local', 'ada@example.com', 'ada@example.com', 'Ada', $2, now(), now())",
+         VALUES ($1, 'local', $2, $2, 'Ada', $3, now(), now())",
     )
     .bind(id)
+    .bind(email)
     .bind(roles)
     .execute(pool)
     .await
@@ -177,4 +186,178 @@ async fn postgres_credentials_are_set_replaced_and_read_by_user() {
         Ok(Some("second".to_string()))
     );
     assert_eq!(credentials.hash_contrasena(Uuid::now_v7()).await, Ok(None));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_revoking_all_sessions_of_a_user_leaves_other_users_signed_in() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = ada(&pool, &[]).await;
+    let grace = account(&pool, "grace@example.com", &[]).await;
+    let sessions = SesionesPostgres::new(pool, THIRTY_DAYS);
+    let first = sessions.abrir(ada).await.unwrap();
+    let second = sessions.abrir(ada).await.unwrap();
+    let other = sessions.abrir(grace).await.unwrap();
+
+    sessions.revocar_todas(ada).await.unwrap();
+
+    assert_eq!(
+        sessions.autenticar(&first.token).await,
+        Err(ErrorAuth::Invalido)
+    );
+    assert_eq!(
+        sessions.autenticar(&second.token).await,
+        Err(ErrorAuth::Invalido)
+    );
+    assert!(sessions.autenticar(&other.token).await.is_ok());
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_session_says_whether_its_email_is_verified() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let user_id = ada(&pool, &[]).await;
+    let sessions = SesionesPostgres::new(pool.clone(), THIRTY_DAYS);
+    let credentials = CredencialesPostgres::new(pool.clone());
+    credentials
+        .guardar_hash_contrasena(user_id, "hash")
+        .await
+        .unwrap();
+    let session = sessions.abrir(user_id).await.unwrap();
+    let before = sessions.autenticar(&session.token).await.unwrap();
+
+    credentials.marcar_email_verificado(user_id).await.unwrap();
+    let after = sessions.autenticar(&session.token).await.unwrap();
+
+    assert_eq!(before.email_verificado, Some(false));
+    assert_eq!(after.email_verificado, Some(true));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_marking_the_email_verified_twice_keeps_the_first_date() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let user_id = ada(&pool, &[]).await;
+    let credentials = CredencialesPostgres::new(pool.clone());
+    credentials
+        .guardar_hash_contrasena(user_id, "hash")
+        .await
+        .unwrap();
+    let verified_at = || async {
+        sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+            "SELECT email_verificado_en FROM credenciales",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    credentials.marcar_email_verificado(user_id).await.unwrap();
+    let first = verified_at().await;
+    credentials.marcar_email_verificado(user_id).await.unwrap();
+
+    assert!(first.is_some());
+    assert_eq!(verified_at().await, first);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_token_is_spent_once_by_its_user() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let user_id = ada(&pool, &[]).await;
+    let tokens = TokensPostgres::new(pool);
+    let token = tokens
+        .emitir(user_id, USO_RESTABLECER, ONE_HOUR)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        tokens.canjear(&token, USO_RESTABLECER).await,
+        Ok(Some(user_id))
+    );
+    assert_eq!(tokens.canjear(&token, USO_RESTABLECER).await, Ok(None));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_token_is_worthless_when_unknown_expired_or_for_another_use() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let user_id = ada(&pool, &[]).await;
+    let tokens = TokensPostgres::new(pool);
+    let expired = tokens
+        .emitir(user_id, USO_VERIFICAR, Duration::ZERO)
+        .await
+        .unwrap();
+    let reset = tokens
+        .emitir(user_id, USO_RESTABLECER, ONE_HOUR)
+        .await
+        .unwrap();
+
+    assert_eq!(tokens.canjear("made-up", USO_RESTABLECER).await, Ok(None));
+    assert_eq!(tokens.canjear(&expired, USO_VERIFICAR).await, Ok(None));
+    assert_eq!(tokens.canjear(&reset, USO_VERIFICAR).await, Ok(None));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_new_token_replaces_the_previous_one_of_the_same_use_only() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let user_id = ada(&pool, &[]).await;
+    let tokens = TokensPostgres::new(pool);
+    let old = tokens
+        .emitir(user_id, USO_RESTABLECER, ONE_HOUR)
+        .await
+        .unwrap();
+    let verify = tokens
+        .emitir(user_id, USO_VERIFICAR, ONE_HOUR)
+        .await
+        .unwrap();
+    let new = tokens
+        .emitir(user_id, USO_RESTABLECER, ONE_HOUR)
+        .await
+        .unwrap();
+
+    assert_eq!(tokens.canjear(&old, USO_RESTABLECER).await, Ok(None));
+    assert_eq!(
+        tokens.canjear(&new, USO_RESTABLECER).await,
+        Ok(Some(user_id))
+    );
+    assert_eq!(
+        tokens.canjear(&verify, USO_VERIFICAR).await,
+        Ok(Some(user_id))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_token_keeps_only_its_hash() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let user_id = ada(&pool, &[]).await;
+    let tokens = TokensPostgres::new(pool.clone());
+
+    let token = tokens
+        .emitir(user_id, USO_RESTABLECER, ONE_HOUR)
+        .await
+        .unwrap();
+
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT hash_token FROM tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, hash_token(&token));
+    assert_eq!(token.len(), 43);
 }

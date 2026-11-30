@@ -14,7 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, TimeDelta, Utc};
 use puerto_nucleo::ErrorRepositorio;
 use puerto_nucleo::auth::{
-    AlmacenCredenciales, AlmacenSesiones, Autenticador, ErrorAuth, Principal, Sesion,
+    AlmacenCredenciales, AlmacenSesiones, AlmacenTokens, Autenticador, ErrorAuth, Principal, Sesion,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -82,23 +82,30 @@ impl SesionesPostgres {
     }
 }
 
-/// A session's user: id, subject, email, name, roles, and the session's expiry.
+/// A session's user: id, subject, email, name, roles, whether the email is verified, and the
+/// session's expiry.
 type SessionUser = (
     Uuid,
     String,
     Option<String>,
     Option<String>,
     Vec<String>,
+    bool,
     DateTime<Utc>,
 );
+
+/// A new random token, or `NoDisponible` (logged) when the system has no randomness to give.
+fn token_nuevo(tabla: &str) -> Result<String, ErrorRepositorio> {
+    generar_token().map_err(|err| {
+        tracing::error!(error = %err, "{tabla}: no hay aleatoriedad para un token");
+        ErrorRepositorio::NoDisponible
+    })
+}
 
 #[async_trait]
 impl AlmacenSesiones for SesionesPostgres {
     async fn abrir(&self, user_id: Uuid) -> Result<Sesion, ErrorRepositorio> {
-        let token = generar_token().map_err(|err| {
-            tracing::error!(error = %err, "sesiones: no hay aleatoriedad para un token");
-            ErrorRepositorio::NoDisponible
-        })?;
+        let token = token_nuevo("sesiones")?;
         let expires_at = Utc::now() + self.ttl;
         sqlx::query("INSERT INTO sesiones (hash_token, id_usuario, expira_en) VALUES ($1, $2, $3)")
             .bind(&hash_token(&token)[..])
@@ -124,14 +131,28 @@ impl AlmacenSesiones for SesionesPostgres {
                 mapear_error_sqlx(&err)
             })
     }
+
+    async fn revocar_todas(&self, user_id: Uuid) -> Result<(), ErrorRepositorio> {
+        sqlx::query("DELETE FROM sesiones WHERE id_usuario = $1")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(|err| {
+                tracing::error!(error = %err, %user_id, "sesiones: no se pudieron revocar todas");
+                mapear_error_sqlx(&err)
+            })
+    }
 }
 
 #[async_trait]
 impl Autenticador for SesionesPostgres {
     async fn autenticar(&self, token: &str) -> Result<Principal, ErrorAuth> {
         let row = sqlx::query_as::<_, SessionUser>(
-            "SELECT u.id, u.sujeto, u.email, u.nombre, u.roles, s.expira_en \
-             FROM sesiones s JOIN usuarios u ON u.id = s.id_usuario WHERE s.hash_token = $1",
+            "SELECT u.id, u.sujeto, u.email, u.nombre, u.roles, \
+             c.email_verificado_en IS NOT NULL, s.expira_en \
+             FROM sesiones s JOIN usuarios u ON u.id = s.id_usuario \
+             LEFT JOIN credenciales c ON c.id_usuario = u.id WHERE s.hash_token = $1",
         )
         .bind(&hash_token(token)[..])
         .fetch_optional(&self.pool)
@@ -141,11 +162,13 @@ impl Autenticador for SesionesPostgres {
             ErrorAuth::NoDisponible
         })?
         .ok_or(ErrorAuth::Invalido)?;
-        let (id, subject, email, name, roles, expires_at) = row;
+        let (id, subject, email, name, roles, verified, expires_at) = row;
         if expires_at <= Utc::now() {
             return Err(ErrorAuth::Expirado);
         }
-        let mut principal = Principal::new(id, subject).con_roles(roles);
+        let mut principal = Principal::new(id, subject)
+            .con_roles(roles)
+            .con_email_verificado(verified);
         if let Some(email) = email {
             principal = principal.con_email(email);
         }
@@ -199,6 +222,79 @@ impl AlmacenCredenciales for CredencialesPostgres {
             tracing::error!(error = %err, %user_id, "credenciales: falló la escritura");
             mapear_error_sqlx(&err)
         })
+    }
+
+    async fn marcar_email_verificado(&self, user_id: Uuid) -> Result<(), ErrorRepositorio> {
+        sqlx::query(
+            "UPDATE credenciales SET email_verificado_en = now() \
+             WHERE id_usuario = $1 AND email_verificado_en IS NULL",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+        .map_err(|err| {
+            tracing::error!(error = %err, %user_id, "credenciales: no se pudo marcar el email");
+            mapear_error_sqlx(&err)
+        })
+    }
+}
+
+/// `tokens`: the one-time tokens of the links a mail carries (ADR-0035 § 1). Like a session, the
+/// row keeps only the token's SHA-256.
+pub struct TokensPostgres {
+    pool: PgPool,
+}
+
+impl TokensPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl AlmacenTokens for TokensPostgres {
+    async fn emitir(
+        &self,
+        user_id: Uuid,
+        uso: &str,
+        vigencia: Duration,
+    ) -> Result<String, ErrorRepositorio> {
+        let token = token_nuevo("tokens")?;
+        let expires_at = Utc::now() + TimeDelta::from_std(vigencia).unwrap_or(TimeDelta::MAX);
+        // One statement: the previous tokens of this use go with the same write that adds the new one.
+        sqlx::query(
+            "WITH anteriores AS (DELETE FROM tokens WHERE id_usuario = $2 AND uso = $3) \
+             INSERT INTO tokens (hash_token, id_usuario, uso, expira_en) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&hash_token(&token)[..])
+        .bind(user_id)
+        .bind(uso)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, %user_id, uso, "tokens: no se pudo emitir");
+            mapear_error_sqlx(&err)
+        })?;
+        Ok(token)
+    }
+
+    async fn canjear(&self, token: &str, uso: &str) -> Result<Option<Uuid>, ErrorRepositorio> {
+        let row: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "DELETE FROM tokens WHERE hash_token = $1 AND uso = $2 RETURNING id_usuario, expira_en",
+        )
+        .bind(&hash_token(token)[..])
+        .bind(uso)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, uso, "tokens: no se pudo canjear");
+            mapear_error_sqlx(&err)
+        })?;
+        Ok(row
+            .filter(|(_, expires_at)| *expires_at > Utc::now())
+            .map(|(user_id, _)| user_id))
     }
 }
 

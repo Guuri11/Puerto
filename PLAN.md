@@ -5264,7 +5264,7 @@ Sergio el 2026-11-30:
 Un proyecto sin `--auth local` se genera igual que hoy: ningún snapshot de OIDC ni sin auth cambia.
 Una pieza y un commit cada una.
 
-### 39.1 — El runtime: los tokens de un solo uso, revocar todas las sesiones, el email verificado
+### 39.1 — El runtime: los tokens de un solo uso, revocar todas las sesiones, el email verificado ✅
 
 - `puerto_nucleo::auth`:
   - `#[async_trait] trait AlmacenTokens { emitir(&self, id_usuario: Uuid, uso: &str, vigencia:
