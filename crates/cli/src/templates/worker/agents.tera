@@ -78,6 +78,9 @@ presentacion/worker/src/
   lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
   En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
   workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
+- **Para dejarle una notificación tras unos eventos, `puerto generar notificacion <nombre> --tras
+  <evento>,… --para <campo>`**: escribe el consumidor `notificar_<nombre>` entero (y la bandeja, la
+  primera vez). `--para` es el propietario de la entidad o un `ref:Usuario` obligatorio.
 - **Para dejarle una notificación que se quede** (la bandeja, `puerto generar notificaciones`): un
   campo `notificaciones: Arc<dyn Notificaciones>` (`puerto_nucleo::notificaciones`) con
   `Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone()))`, y

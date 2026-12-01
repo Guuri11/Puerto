@@ -154,9 +154,11 @@ puerto generar evento <Entidad> <nombre>                                        
 puerto generar consumidor <nombre> --tras <evento>,… [--usa <caso_de_uso>,…]    # con eventos
 puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>,…]  # con --db
 puerto generar notificaciones             # la bandeja de cada usuario (auth y eventos)
+puerto generar notificacion <nombre> --tras <evento>,… --para <campo>   # a la bandeja, tras unos eventos
 puerto generar correo <nombre> [--tras <evento>,… --para <campo>] [-- <campos>]
 puerto generar web-bloque [<hueco>/<variante> [<Entidad>]] [--forzar]          # sin argumento, el catálogo
 puerto generar migracion <nombre>                                               # con --db
+puerto generar ciclo-cuenta [--forzar]   # el ciclo de la cuenta local en un proyecto de antes de la 0.34
 puerto generar bootstrap [--permitir-faltantes]   # regenera cableado y bootstrap.rs; se niega si hay deriva
 puerto generar snippets [--ide zed|vscode]
 puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia del proyecto

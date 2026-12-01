@@ -17,7 +17,26 @@ enseña, el worker puede avisar a alguien mientras usa la app, y cada usuario ti
 notificaciones. Comparado con Action Cable y Turbo (Rails), el broadcasting de Laravel, loco.rs y el
 SSE de una app propia en producción.
 
+La CLI aprovecha lo anterior (PLAN Fase 42): una notificación tras un evento se genera como un
+correo, el ciclo de la cuenta llega a un proyecto de antes con un comando, y los snippets, `listar`
+y la TUI conocen lo nuevo.
+
 ### Added
+
+- **`puerto generar notificacion <nombre> --tras <evento>,… --para <campo>`** (proyectos con auth y
+  eventos): como `generar correo --tras --para`, pero a la bandeja. Escribe el consumidor
+  `notificar_<nombre>` (del usuario, con sus tests), que deja la notificación una vez por evento
+  (`procesar_una_vez`) con un enlace al detalle si hay web. `--para` es el propietario de la
+  entidad o un `ref:Usuario` obligatorio de su snapshot. La primera instala la bandeja si falta.
+- **`puerto generar ciclo-cuenta [--forzar]`**: el ciclo de la cuenta local en un proyecto
+  `--auth local` de la 0.33 (abajo, en la guía). Lo prepara sobre una copia del proyecto y lista los
+  ficheros tuyos que reescribe; sin `--forzar` pregunta, y `puerto deshacer` lo revierte.
+- **Snippets** (`puerto generar snippets`): `worker-notify`, `worker-live-notice`,
+  `scheduled-task` y, en la web, `web-live`.
+- **`puerto listar`** dice además el auth, la web, la portada, la bandeja y los ficheros de cada
+  entidad; **la TUI**, en Contextos, un recuadro «Proyecto» con lo mismo y las tareas programadas.
+  Su pestaña Generar ya no ofrece la bandeja sin auth ni eventos, ni el ciclo de la cuenta sin
+  `--auth local`.
 
 - **En vivo** (proyectos con eventos): cada evento sale también como un aviso
   (`{ tipo, agregado, id }`, sin datos) por `GET /api/en-vivo`, en Server-Sent Events. Viaja con
@@ -119,17 +138,13 @@ Un proyecto `--auth local` de la 0.33 (uno OIDC o sin auth solo sube los crates 
    Las cuentas que ya existen quedan sin verificar.
 2. Sube los crates del runtime. Sin más, el proyecto sigue igual: `puerto generar bootstrap` solo
    cablea el ciclo de la cuenta si existe `contextos/usuario/aplicacion/src/solicitar_restablecimiento.rs`.
-3. **Opcional, el ciclo de la cuenta.** Genera uno de usar y tirar con las mismas opciones
-   (`puerto nuevo --nombre x --db --auth local --destino /tmp`, `--sin-web` si no tienes web) y
-   trae de él, fusionando con lo que hayas cambiado: los seis casos de uso de
-   `contextos/usuario/aplicacion/src/` (con sus `pub mod` y `dominio_correo` en su `Cargo.toml`, en
-   dependencias y en dev-dependencias con `pruebas`), el campo `verificacion` de
-   `registrar_usuario.rs`, `ErrorUsuario::CorreoNoDisponible`, `Usuario::cambiar_nombre`, los
-   ficheros de `contextos/usuario/rest/src/auth/` y `me/`, los dos correos (`puerto generar correo
-   restablecer_contrasena -- enlace:String`, lo mismo con `verificar_email`, y copia sus plantillas),
-   `APP_URL` en `.env` y `.env.example`, `puerto-correo` e `infra_correo` en
-   `presentacion/api/Cargo.toml` y, con web, los ficheros de `web/src/auth/` y `web/src/paginas/`
-   del ciclo y las rutas de `main.tsx`. Después, `puerto generar bootstrap`.
+3. **Opcional, el ciclo de la cuenta.** Antes, haz commit de lo que tengas. `puerto generar
+   ciclo-cuenta` lista los ficheros tuyos que reescribiría (`registrar_usuario.rs`, el modelo y los
+   errores de `Usuario`, `rest/src/auth/` y `me/`, `web/src/auth/`, `main.tsx`…) y, con
+   `--forzar`, escribe el ciclo: los seis casos de uso, los dos correos, `APP_URL`, las
+   dependencias de `api` y, con web, las páginas del ciclo y `AjustesCuenta` (la migración del paso
+   1 ya la tienes: no la repite). Después, recupera de `git diff` lo que habías cambiado a mano en
+   esos ficheros, y `task web:sync`.
 
 Un proyecto `--eventos` de la 0.33 sigue compilando igual. **Opcional, `limpiar_registros`**: tras
 subir los crates del runtime, `puerto generar tarea-programada limpiar_registros --cron "0 3 * * *"`

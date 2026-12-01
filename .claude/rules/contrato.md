@@ -155,6 +155,22 @@ paths:
   `pruebas/api-notificaciones.ts`; regenerados: la ruta `/notificaciones` y `acciones={<Campana />}`
   en `MarcoApp` (las variantes del marco con auth tienen `acciones?: ReactNode`). Un consumidor
   notifica con `NotificacionesPostgres` (`NotificacionNueva`), que también avisa en vivo
+- `puerto generar notificacion <nombre> --tras <evento>,… --para <campo>` (Fase 42.1; auth y
+  eventos; la primera instala la bandeja si falta): un `[[consumidor]]` `notificar_<nombre>` normal
+  (`consumidores/notificar_<nombre>.rs`, del usuario: `Notificar<Nombre>` con `notificaciones` y
+  `procesados`, `NotificacionNueva::new(<e>.<para>, TIPO, "<Nombre en palabras>")`, con
+  `.con_enlace("/<plural>/<id>")` si hay web y la entidad tiene `obtener_<e>`, dentro de
+  `procesar_una_vez`; sus cuatro tests), la migración `eventos_procesados` la primera vez y
+  `puerto-nucleo` con `pruebas` en las dev-dependencies del worker. `--para` es un campo `Uuid` del
+  snapshot de cada evento: el `propietario` de su entidad o un `ref:Usuario` obligatorio
+- `puerto generar ciclo-cuenta [--forzar]` (Fase 42.2; `--auth local` sin
+  `solicitar_restablecimiento.rs`): el ciclo de la cuenta en un proyecto de antes de la 0.34 — la
+  migración `ciclo_cuenta` (`templates/auth/local/ciclo_cuenta.sql`: `email_verificado_en`,
+  `tokens`), los dos correos si faltan, el dominio, la aplicación y el REST de `usuario` como los
+  escribe un proyecto nuevo, `APP_URL` si falta, las dependencias de `api` y, con web, los ficheros
+  del ciclo y `main.tsx`; después, el cableado. Se ejecuta sobre una copia formateada; los
+  ficheros del usuario que reescribe (bajo `contextos/` y `web/src/`, salvo los `lib.rs` y
+  `generado/`) piden `--forzar` o una confirmación en un terminal
 - `--auth oidc` (ADR-0021): `[proyecto] auth`, escrito una vez: el contexto `usuario` con la
   entidad `Usuario` (`contextos/usuario/`, en memoria o en Postgres con consultas comprobadas en
   ejecución, la migración de `usuarios` con `UNIQUE (emisor, sujeto)`),

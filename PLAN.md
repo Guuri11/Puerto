@@ -5716,18 +5716,18 @@ un broker para repartir (Postgres basta hasta que `NOTIFY` sea el cuello de bote
 
 ---
 
-## Fase 42 — La CLI aprovecha las fases 38–41
+## Fase 42 — La CLI aprovecha las fases 38–41 ✅
 
-**Estado:** en curso (2026-12-02). Las fases 38–41 dieron al runtime los ficheros, el ciclo de la
-cuenta local, las tareas programadas, en vivo y la bandeja, pero la CLI no los conoce en todas
-partes: para notificar hay que escribir un consumidor a mano (un correo, en cambio, sale de
+**Estado:** ✅ hecha (2026-12-02); 42.5, la release. Las fases 38–41 dieron al runtime los ficheros,
+el ciclo de la cuenta local, las tareas programadas, en vivo y la bandeja, pero la CLI no los conoce
+en todas partes: para notificar hay que escribir un consumidor a mano (un correo, en cambio, sale de
 `generar correo --tras --para`); la guía de la 0.34 pide copiar unos veinte ficheros de un proyecto
 de usar y tirar para tener el ciclo de la cuenta; los snippets no tienen nada de lo nuevo; y
 `listar` y la TUI no enseñan el auth, la web, la bandeja ni las tareas programadas. Decidido con
 Sergio el 2026-12-02: los nombres `generar notificacion` y `generar ciclo-cuenta`. Una pieza y un
 commit cada una.
 
-### 42.1 — `puerto generar notificacion <nombre> --tras <evento>,… --para <campo>`
+### 42.1 — `puerto generar notificacion <nombre> --tras <evento>,… --para <campo>` ✅
 
 Como `generar correo --tras --para`, pero a la bandeja: el worker deja una notificación tras un
 evento. Es un `[[consumidor]]` normal, así que `puerto.toml`, el registro y `validar` no cambian.
@@ -5756,12 +5756,12 @@ evento. Es un `[[consumidor]]` normal, así que `puerto.toml`, el registro y `va
   con `pruebas` en las dev-dependencies del worker, el registro regenerado.
 
 Escenarios. Estructurales: escribe el bloque, el fichero y su línea en el registro; la primera
-instala la bandeja y la segunda no la vuelve a instalar; rechaza sin auth, sin eventos, un `--para`
-que no es un usuario (un `String`, una referencia a otra entidad, uno opcional), un evento no
-declarado y un nombre repetido. Compile matrix: el escenario `notification` (auth OIDC, `--db`,
+instala la bandeja y la segunda no la vuelve a instalar; sin web, sin enlace; rechaza sin auth, sin
+eventos, un `--para` que no es un usuario (un `String`, un `ref:opt:Usuario`, uno que no existe),
+un evento no declarado y un nombre repetido. Compile matrix: el escenario `notification` (auth OIDC, `--db`,
 eventos, web; `Encargo` con su propietario y un `ref:Usuario`; dos notificaciones).
 
-### 42.2 — `puerto generar ciclo-cuenta [--forzar]`
+### 42.2 — `puerto generar ciclo-cuenta [--forzar]` ✅
 
 Lleva el ciclo de la cuenta local (Fase 39) a un proyecto `--auth local` de antes de la 0.34: lo
 que hoy es el paso 3 de su guía, a mano.
@@ -5774,25 +5774,29 @@ que hoy es el paso 3 de su guía, a mano.
   `usuario` como los escribe un proyecto nuevo, `APP_URL` en `.env` y `.env.example` si falta, las
   dependencias de `api` y, con web, los ficheros del ciclo en `web/src/auth/` y `web/src/paginas/` y
   `main.tsx`; después, `generar bootstrap`.
-- Lo hace sobre una copia del proyecto (como `--simular`) y después trae los cambios. Los ficheros
-  que ya existen y cambiarían se listan; sin `--forzar`, pregunta en un terminal y se niega fuera
-  de él. `puerto deshacer` lo revierte entero.
+- Lo hace sobre una copia del proyecto (como `--simular`), formateada como el proyecto, y después
+  trae los cambios. Los ficheros del usuario que ya existen y cambiarían (bajo `contextos/` y
+  `web/src/`, salvo los `lib.rs` y `generado/`) se listan; sin `--forzar`, pregunta en un terminal y
+  se niega fuera de él. `puerto deshacer` lo revierte entero.
+- No escribe la migración si alguna ya crea `tokens`: el paso 1 de la guía la hace escribir a mano
+  antes de subir el runtime.
 - La guía de la 0.34 cambia su paso 3 por este comando.
 
 Escenarios. Estructurales: sobre un proyecto local al que le falta el ciclo, lo escribe (el caso de
-uso, la migración, el cableado en `bootstrap.rs`); se niega en un proyecto OIDC y en uno que ya lo
-tiene; sin `--forzar` y sin terminal, se niega nombrando el fichero tuyo que cambiaría. A mano,
-antes de la release: un proyecto `--auth local` de la 0.33 (crates.io) pasa clippy y sus tests tras
-el comando.
+uso, la migración, el cableado en `bootstrap.rs`, `APP_URL`); no repite la migración del paso 1; se
+niega en un proyecto OIDC y en uno que ya lo tiene; sin `--forzar` y sin terminal, se niega sin
+escribir nada. A mano (2026-12-02): un proyecto `--auth local` de la 0.33 (crates.io) pasa clippy,
+101 tests, los 84 de la web, tsc, biome, dependency-cruiser y `cargo fmt --check` tras
+`generar ciclo-cuenta --forzar`.
 
-### 42.3 — Los snippets de lo nuevo
+### 42.3 — Los snippets de lo nuevo ✅
 
 `puerto generar snippets`: `worker-notify` (una notificación dentro de `procesar_una_vez`),
 `worker-live-notice` (`AvisoEnVivo::para` con `avisar`), `scheduled-task` (`impl TareaProgramada`)
 y, en la web, `web-live` (`useEnVivo` con `refrescar`). Escenarios: los cuatro prefijos están en
 los ficheros, y cada snippet de Rust nombra los tipos por la ruta que exporta el runtime.
 
-### 42.4 — `listar` y la TUI enseñan el proyecto entero
+### 42.4 — `listar` y la TUI enseñan el proyecto entero ✅
 
 - `puerto listar` añade a la cabecera `Auth: <modo>`, `Web: sí`, `Portada: <ruta_app>` y
   `Notificaciones: sí` (cada línea, solo si aplica), y por entidad `ficheros: <campos>`.

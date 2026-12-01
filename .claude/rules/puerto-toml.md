@@ -337,6 +337,8 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | `generar tarea-programada` | Un `[[tarea_programada]]` (`nombre`, `cron`, `zona`; `--usa` no se guarda); sin worker, también `limpiar_registros` |
 | `nuevo --eventos` | Además, el `[[tarea_programada]]` `limpiar_registros` (`0 3 * * *`) |
 | `generar notificaciones` | `[proyecto] notificaciones = true` |
+| `generar notificacion` | Un `[[consumidor]]` `notificar_<nombre>` (sus `eventos`; `--para` no se guarda); sin la bandeja, también `[proyecto] notificaciones = true` |
+| `generar ciclo-cuenta` | Los `[[correo]]` `restablecer_contrasena` y `verificar_email`, si faltan |
 | `deshacer` | Lo que cambió el último `puerto generar …` (su ficha de `.puerto/historial/`), de vuelta |
 | `bootstrap`, `web`, `web-bloque`, `migracion`, `snippets`, `listar`, `validar`, `actualizar`, `generar --simular` | Nada: lo leen o no lo usan |
 
