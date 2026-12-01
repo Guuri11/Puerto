@@ -86,11 +86,53 @@ fn entity_list(app: &App, title: &str) -> (List<'static>, ListState) {
     (list, state)
 }
 
+/// 42.4: what the project has, and its scheduled tasks with their cron.
+fn project_box(app: &App) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line> = crate::commands::list::project_lines(&app.config.project)
+        .into_iter()
+        .map(Line::from)
+        .collect();
+    if !app.config.scheduled.is_empty() {
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        lines.push(heading("Tareas programadas"));
+        for task in &app.config.scheduled {
+            lines.push(Line::from(task.name.clone()));
+            lines.push(Line::from(
+                format!(
+                    "  {} ({})",
+                    task.cron,
+                    task.zone.as_deref().unwrap_or("UTC")
+                )
+                .dark_gray(),
+            ));
+        }
+    }
+    lines
+}
+
 fn contexts(frame: &mut Frame, app: &App, area: Rect) {
     let [left, right] =
         Layout::horizontal([Constraint::Length(28), Constraint::Min(0)]).areas(area);
+    let project = project_box(app);
+    let [entities, project_area] = Layout::vertical([
+        Constraint::Min(3),
+        Constraint::Length(if project.is_empty() {
+            0
+        } else {
+            project.len() as u16 + 2
+        }),
+    ])
+    .areas(left);
     let (list, mut state) = entity_list(app, &app.config.project.name);
-    frame.render_stateful_widget(list, left, &mut state);
+    frame.render_stateful_widget(list, entities, &mut state);
+    if !project.is_empty() {
+        frame.render_widget(
+            Paragraph::new(project).block(Block::bordered().title(" Proyecto ")),
+            project_area,
+        );
+    }
     let (title, lines) = match app.config.entity.get(app.entity) {
         Some(entity) => (format!(" {} ", entity.name), detail(app, entity)),
         None => (

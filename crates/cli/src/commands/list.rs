@@ -48,15 +48,41 @@ pub fn run_list(cwd: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// What the project has, a line each and only what it has: what `listar` prints under its name
+/// and the TUI's «Proyecto» box (42.4).
+pub fn project_lines(project: &crate::puerto_toml::Project) -> Vec<String> {
+    let mut lines = vec![];
+    if project.db {
+        lines.push("Base de datos: sí".to_string());
+    }
+    if let Some(transport) = &project.events {
+        lines.push(format!("Eventos: {transport}"));
+    }
+    if let Some(mode) = &project.auth {
+        lines.push(format!("Auth: {mode}"));
+    }
+    if project.web {
+        lines.push("Web: sí".to_string());
+    }
+    if project.portada {
+        let app = project
+            .app_path
+            .as_deref()
+            .unwrap_or(crate::puerto_toml::DEFAULT_APP_PATH);
+        lines.push(format!("Portada: {app}"));
+    }
+    if project.notificaciones {
+        lines.push("Notificaciones: sí".to_string());
+    }
+    lines
+}
+
 /// What `puerto listar` prints: the project, its entities with their use cases and custom events,
 /// the shared value objects, the worker's consumers and the mails. A section with nothing in it is left out.
 pub fn list_report(config: &crate::puerto_toml::PuertoConfig) -> String {
     let mut out = format!("Proyecto: {}\n", config.project.name);
-    if config.project.db {
-        out.push_str("Base de datos: sí\n");
-    }
-    if let Some(transport) = &config.project.events {
-        out.push_str(&format!("Eventos: {transport}\n"));
+    for line in project_lines(&config.project) {
+        out.push_str(&format!("{line}\n"));
     }
     out.push('\n');
     if config.entity.is_empty() {
@@ -70,6 +96,15 @@ pub fn list_report(config: &crate::puerto_toml::PuertoConfig) -> String {
         }
         if !entity.events.is_empty() {
             out.push_str(&format!("    eventos: {}\n", entity.events.join(", ")));
+        }
+        let files: Vec<&str> = entity
+            .fields
+            .iter()
+            .filter(|f| f.field_type.contains("Fichero"))
+            .map(|f| f.name.as_str())
+            .collect();
+        if !files.is_empty() {
+            out.push_str(&format!("    ficheros: {}\n", files.join(", ")));
         }
     }
     if !config.value_object.is_empty() {

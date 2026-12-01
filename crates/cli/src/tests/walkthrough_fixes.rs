@@ -93,6 +93,57 @@ fn list_of_a_plain_project_has_no_empty_sections() {
     assert!(!report.contains("Consumidores"), "{report}");
     assert!(!report.contains("Objetos valor compartidos"), "{report}");
     assert!(!report.contains("eventos:"), "{report}");
+    for line in ["Auth:", "Web:", "Portada:", "Notificaciones:", "ficheros:"] {
+        assert!(!report.contains(line), "{line}: {report}");
+    }
+}
+
+/// 42.4: the auth, the web, the portada, the inbox, and the files of each entity.
+#[test]
+fn list_shows_the_auth_the_web_the_inbox_and_the_files() {
+    let config: puerto_toml::PuertoConfig = toml::from_str(
+        r#"
+[proyecto]
+nombre = "shop"
+db = true
+web = true
+eventos = "db"
+auth = "local"
+portada = true
+ruta_app = "/panel"
+notificaciones = true
+
+[[entidad]]
+nombre = "Documento"
+casos_de_uso = ["crear_documento"]
+
+[[entidad.campos]]
+nombre = "titulo"
+tipo = "String"
+
+[[entidad.campos]]
+nombre = "portada"
+tipo = "Option<Fichero>"
+
+[[entidad.campos]]
+nombre = "anexos"
+tipo = "Vec<Fichero>"
+"#,
+    )
+    .unwrap();
+
+    let report = crate::commands::list::list_report(&config);
+
+    assert!(
+        report.contains(
+            "Base de datos: sí\nEventos: db\nAuth: local\nWeb: sí\nPortada: /panel\nNotificaciones: sí\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("    ficheros: portada, anexos\n"),
+        "{report}"
+    );
 }
 
 // ── `generate use-case` ─────────────────────────────────────────────────────

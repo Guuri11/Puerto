@@ -336,6 +336,34 @@ fn the_generators_on_offer_follow_the_project() {
     }
 }
 
+/// 42.4: what the project has, under the entities: its features and its scheduled tasks.
+#[test]
+fn the_contexts_tab_shows_what_the_project_has_and_its_scheduled_tasks() {
+    let mut config = shop();
+    config.project.db = true;
+    config.project.events = Some("db".into());
+    config.project.web = true;
+    config.project.notificaciones = true;
+    config.scheduled = vec![crate::puerto_toml::ScheduledTask {
+        name: "limpiar_registros".into(),
+        cron: "0 3 * * *".into(),
+        zone: None,
+    }];
+
+    let screen = rendered(&App::new(config));
+
+    for line in [
+        " Proyecto ",
+        "Eventos: db",
+        "Auth: oidc",
+        "Notificaciones: sí",
+        "limpiar_registros",
+        "0 3 * * * (UTC)",
+    ] {
+        assert!(screen.contains(line), "{line}: {screen}");
+    }
+}
+
 #[test]
 fn the_scaffold_form_has_every_option_of_the_command_each_with_what_it_does() {
     let scaffold = generator(&shop(), "scaffold");
