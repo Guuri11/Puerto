@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { ErrorAuth } from "../auth/sesion";
+import { cuentasFalsas } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaContrasenaNueva } from "./contrasena-nueva";
+
+function escribirYGuardar(contrasena: string) {
+  fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: contrasena } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+}
+
+describe("PaginaContrasenaNueva", () => {
+  test("debería guardar la contraseña nueva con el token del enlace", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    renderizarPantalla(<PaginaContrasenaNueva />, { cuentas }, "/contrasena/nueva?token=t0k3n", {
+      usuario: null,
+    });
+
+    await screen.findByLabelText("Contraseña nueva");
+
+    // Actuar
+    escribirYGuardar("caballo correcto bateria");
+
+    // Comprobar
+    expect((await screen.findByRole("status")).textContent).toContain("Contraseña cambiada");
+    expect(cuentas.llamadas).toEqual([
+      ["restablecerContrasena", "t0k3n", "caballo correcto bateria"],
+    ]);
+  });
+
+  test("debería decir que el enlace ya no vale y ofrecer otro", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      restablecerContrasena: () =>
+        Promise.reject(new ErrorAuth("usuario.validacion.token_invalido")),
+    };
+    renderizarPantalla(<PaginaContrasenaNueva />, { cuentas }, "/contrasena/nueva?token=viejo", {
+      usuario: null,
+    });
+
+    await screen.findByLabelText("Contraseña nueva");
+
+    // Actuar
+    escribirYGuardar("caballo correcto bateria");
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "El enlace ya no vale: ha caducado o ya se usó",
+    );
+    expect(screen.getByText("Pedir otro enlace")).toBeTruthy();
+  });
+
+  test("debería mostrar una contraseña corta junto a su campo", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      restablecerContrasena: () =>
+        Promise.reject(new ErrorAuth("usuario.validacion.contrasena_demasiado_corta")),
+    };
+    renderizarPantalla(<PaginaContrasenaNueva />, { cuentas }, "/contrasena/nueva?token=t0k3n", {
+      usuario: null,
+    });
+
+    await screen.findByLabelText("Contraseña nueva");
+
+    // Actuar
+    escribirYGuardar("caballo correcto bateria");
+
+    // Comprobar
+    expect(await screen.findByText("Usa al menos 12 caracteres")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

@@ -6,7 +6,18 @@ import { ROLES } from "../generado/roles";
 export const MadreUsuarioActual = {
   aleatorio(cambios: Partial<UsuarioActual> = {}): UsuarioActual {
     const id = crypto.randomUUID();
+{%- if local %}
+    return {
+      id,
+      email: `ana-${id.slice(0, 8)}@example.com`,
+      nombre: "Ana",
+      roles: [],
+      emailVerificado: true,
+      ...cambios,
+    };
+{%- else %}
     return { id, email: `ana-${id.slice(0, 8)}@example.com`, nombre: "Ana", roles: [], ...cambios };
+{%- endif %}
   },
 
   /** Tiene todos los roles que comprueba una pantalla generada: con él inicia sesión `renderizarPantalla`. */
@@ -31,15 +42,38 @@ export function pasarelaAuthFalsa({ usuario = null }: { usuario?: UsuarioActual 
 }
 {%- if local %}
 
-/** Unas `Cuentas` que aceptan cualquier registro e inicio de sesión. `inicios` guarda cada uno. */
+/**
+ * Unas `Cuentas` que aceptan todo. `inicios` guarda cada inicio de sesión, y `llamadas` el resto:
+ * el nombre del método y sus argumentos.
+ */
 export function cuentasFalsas() {
   const inicios: { email: string; contrasena: string }[] = [];
+  const llamadas: unknown[][] = [];
   const cuentas: Cuentas = {
     registrar: async ({ email, nombre }) => MadreUsuarioActual.aleatorio({ email, nombre }),
     iniciarSesion: async (email, contrasena) => {
       inicios.push({ email, contrasena });
     },
+    solicitarRestablecimiento: async (email) => {
+      llamadas.push(["solicitarRestablecimiento", email]);
+    },
+    restablecerContrasena: async (token, contrasena) => {
+      llamadas.push(["restablecerContrasena", token, contrasena]);
+    },
+    cambiarContrasena: async (actual, nueva) => {
+      llamadas.push(["cambiarContrasena", actual, nueva]);
+    },
+    enviarVerificacion: async () => {
+      llamadas.push(["enviarVerificacion"]);
+    },
+    verificarEmail: async (token) => {
+      llamadas.push(["verificarEmail", token]);
+    },
+    actualizarPerfil: async (nombre) => {
+      llamadas.push(["actualizarPerfil", nombre]);
+      return MadreUsuarioActual.aleatorio({ nombre });
+    },
   };
-  return { ...cuentas, inicios };
+  return { ...cuentas, inicios, llamadas };
 }
 {%- endif %}

@@ -580,16 +580,25 @@ const OIDC_WEB_FILES: [&str; 4] = [
     "src/paginas/auth-callback.test.tsx",
 ];
 
-/// A local project's: the `Accounts` port, the gateway over `/auth/*`, the sign-in and sign-up pages.
-const LOCAL_WEB_FILES: [&str; 8] = [
+/// A local project's: the `Accounts` port, the gateway over `/auth/*`, the sign-in and sign-up pages
+/// and the account cycle's (Fase 39): the links of its mails and the settings `/perfil` shows.
+const LOCAL_WEB_FILES: [&str; 16] = [
     "src/auth/cuentas.ts",
     "src/auth/mensajes.ts",
     "src/auth/pasarela-local.ts",
     "src/auth/pasarela-local.test.ts",
+    "src/auth/ajustes-cuenta.tsx",
+    "src/auth/ajustes-cuenta.test.tsx",
     "src/paginas/login.tsx",
     "src/paginas/login.test.tsx",
     "src/paginas/registro.tsx",
     "src/paginas/registro.test.tsx",
+    "src/paginas/contrasena-olvidada.tsx",
+    "src/paginas/contrasena-olvidada.test.tsx",
+    "src/paginas/contrasena-nueva.tsx",
+    "src/paginas/contrasena-nueva.test.tsx",
+    "src/paginas/verificar.tsx",
+    "src/paginas/verificar.test.tsx",
 ];
 
 /// The dependency-cruiser rule that keeps the provider's client behind `PasarelaAuth`.
@@ -801,7 +810,11 @@ pub const AGENTS_AUTH_LOCAL_WEB_SECTION: &str = r#"### Auth en `web/`
   al que se refieren. `main.tsx` las monta dentro de `MarcoAcceso` (la marca a un lado, el
   formulario en una tarjeta), sin el menú de la app. Estos ficheros son tuyos.
 - `/perfil` (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de
-  usuario.
+  usuario; debajo, `AjustesCuenta` (`auth/ajustes-cuenta.tsx`): el aviso «Verifica tu email» con
+  «Reenviar» mientras no lo esté, el nombre y «Cambiar contraseña».
+- Los enlaces de los correos llevan a `/verificar?token=` y `/contrasena/nueva?token=`, que
+  `main.tsx` monta en `MarcoAcceso` junto a `/contrasena/olvidada` (enlazada desde `/login`). Si
+  cambias esas rutas, cambia también el enlace en su caso de uso.
 - El token de sesión está en `localStorage` (`auth/pasarela-local.ts`): al recargar se sigue con la
   sesión iniciada; «Cerrar sesión» la revoca en la API.
 - Los tests de pantalla inician sesión con alguien que tiene todos los roles

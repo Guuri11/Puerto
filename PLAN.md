@@ -5351,7 +5351,7 @@ registro → login → el enlace de verificación (de Mailpit) → `/me` con `em
 `restablecimiento` → el enlace (de Mailpit) → contraseña nueva → la sesión vieja es 401 → login con
 la nueva.
 
-### 39.3 — La web
+### 39.3 — La web ✅
 
 - `Cuentas` gana `solicitarRestablecimiento(email)`, `restablecerContrasena(token, contrasena)`,
   `cambiarContrasena(actual, nueva)` (guarda la sesión nueva), `enviarVerificacion()`,
@@ -5359,7 +5359,8 @@ la nueva.
   proyecto local. `pasarelaLocal()` los implementa y `cuentasFalsas()` los dobla.
 - Las páginas de acceso nuevas, dentro de `MarcoAcceso`: `/contrasena/olvidada`
   (`PaginaContrasenaOlvidada`: el email y, enviado, el mismo aviso exista o no la cuenta),
-  `/contrasena/nueva?token=` (`PaginaContrasenaNueva`: la contraseña nueva; hecha, a `/login`) y
+  `/contrasena/nueva?token=` (`PaginaContrasenaNueva`: la contraseña nueva; hecha, lo dice y enlaza
+  a `/login`) y
   `/verificar?token=` (`PaginaVerificar`: verifica al abrirse y dice «Email verificado» o que el
   enlace no vale). `/login` enlaza «¿Has olvidado la contraseña?».
 - `/perfil`, en las dos variantes del hueco `perfil`, pinta `AjustesCuenta`

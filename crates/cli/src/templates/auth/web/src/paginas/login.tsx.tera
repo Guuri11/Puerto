@@ -81,9 +81,14 @@ export function PaginaLogin() {
           Iniciar sesión
         </button>
       </form>
-      <Link href={`/registro${busqueda === "" ? "" : `?${busqueda}`}`} className="link">
-        Crea una cuenta
-      </Link>
+      <div className="flex flex-wrap justify-between gap-2">
+        <Link href={`/registro${busqueda === "" ? "" : `?${busqueda}`}`} className="link">
+          Crea una cuenta
+        </Link>
+        <Link href="/contrasena/olvidada" className="link">
+          ¿Has olvidado la contraseña?
+        </Link>
+      </div>
     </section>
   );
 }

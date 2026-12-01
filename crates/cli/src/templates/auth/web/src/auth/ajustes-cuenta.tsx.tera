@@ -1,0 +1,167 @@
+import { useState } from "react";
+import { AlertaError, codigoError } from "../compartido/ui/alerta-error";
+import { ErrorCampo } from "../compartido/ui/error-campo";
+import { useDependencias } from "../dependencias";
+import { useAuth } from "./auth";
+import { aProblemaCuenta, type ProblemaCuenta } from "./mensajes";
+
+/** Lo que muestra un formulario de la cuenta tras enviarlo: nada, que salió bien, o su problema. */
+type Envio =
+  | { estado: "listo" | "enviando" | "hecho" }
+  | { estado: "fallido"; problema: ProblemaCuenta };
+
+/** Envía con `accion` y lleva la cuenta de cómo fue. */
+function useEnvio(accion: () => Promise<void>) {
+  const [envio, setEnvio] = useState<Envio>({ estado: "listo" });
+  const enviar = async () => {
+    setEnvio({ estado: "enviando" });
+    try {
+      await accion();
+      setEnvio({ estado: "hecho" });
+    } catch (error) {
+      setEnvio({ estado: "fallido", problema: aProblemaCuenta(codigoError(error)) });
+    }
+  };
+  const problema = envio.estado === "fallido" ? envio.problema : null;
+  return { envio, enviar, problema };
+}
+
+/** El aviso de un email sin verificar, con el botón que reenvía el enlace. */
+function AvisoVerificacion({ email }: { email: string | null }) {
+  const { cuentas } = useDependencias();
+  const { envio, enviar, problema } = useEnvio(() => cuentas.enviarVerificacion());
+  return (
+    <div role="alert" className="alert alert-warning">
+      <div className="space-y-1">
+        <p className="font-semibold">Verifica tu email</p>
+        <p>
+          {envio.estado === "hecho"
+            ? `Te hemos enviado otro enlace a ${email ?? "tu email"}.`
+            : `Abre el enlace que te enviamos a ${email ?? "tu email"} al crear la cuenta.`}
+        </p>
+        {problema !== null && <p>{problema.texto}</p>}
+      </div>
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={envio.estado === "enviando"}
+        onClick={() => void enviar()}
+      >
+        Reenviar
+      </button>
+    </div>
+  );
+}
+
+function FormularioNombre({ nombre: actual }: { nombre: string | null }) {
+  const { cuentas } = useDependencias();
+  const { refrescar } = useAuth();
+  const [nombre, setNombre] = useState(actual ?? "");
+  const { envio, enviar, problema } = useEnvio(async () => {
+    await cuentas.actualizarPerfil(nombre.trim() === "" ? null : nombre);
+    await refrescar();
+  });
+  return (
+    <form
+      className="card bg-base-100 shadow-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void enviar();
+      }}
+    >
+      <div className="card-body gap-2">
+        <h2 className="card-title">Nombre</h2>
+        {problema !== null && <AlertaError error={problema} mensaje={problema.texto} />}
+        <label className="fieldset">
+          <span className="fieldset-legend">Nombre</span>
+          <input
+            className="input w-full"
+            type="text"
+            autoComplete="name"
+            value={nombre}
+            onChange={(event) => setNombre(event.target.value)}
+          />
+        </label>
+        <div className="card-actions items-center justify-end">
+          {envio.estado === "hecho" && <span role="status">Guardado</span>}
+          <button type="submit" className="btn btn-primary" disabled={envio.estado === "enviando"}>
+            Guardar nombre
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function FormularioContrasena() {
+  const { cuentas } = useDependencias();
+  const [valores, setValores] = useState({ actual: "", nueva: "" });
+  const { envio, enviar, problema } = useEnvio(async () => {
+    await cuentas.cambiarContrasena(valores.actual, valores.nueva);
+    setValores({ actual: "", nueva: "" });
+  });
+  return (
+    <form
+      className="card bg-base-100 shadow-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void enviar();
+      }}
+    >
+      <div className="card-body gap-2">
+        <h2 className="card-title">Cambiar contraseña</h2>
+        {problema?.campo === null && <AlertaError error={problema} mensaje={problema.texto} />}
+        <label className="fieldset">
+          <span className="fieldset-legend">Contraseña actual</span>
+          <input
+            className="input w-full"
+            type="password"
+            autoComplete="current-password"
+            aria-invalid={problema?.campo === "actual"}
+            required
+            value={valores.actual}
+            onChange={(event) => setValores({ ...valores, actual: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="actual" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Contraseña nueva</span>
+          <input
+            className="input w-full"
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={problema?.campo === "contrasena"}
+            required
+            minLength={12}
+            value={valores.nueva}
+            onChange={(event) => setValores({ ...valores, nueva: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="contrasena" />
+        <div className="card-actions items-center justify-end">
+          {envio.estado === "hecho" && <span role="status">Contraseña cambiada</span>}
+          <button type="submit" className="btn btn-primary" disabled={envio.estado === "enviando"}>
+            Cambiar contraseña
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Lo que una cuenta local cambia de sí misma, en `/perfil`: verificar el email (mientras no lo
+ * esté), el nombre y la contraseña. Cambiar la contraseña cierra las demás sesiones de la cuenta.
+ */
+export function AjustesCuenta() {
+  const { usuario } = useAuth();
+  // `RequiereAuth` protege el perfil: sin sesión, nunca llega a pintarse.
+  if (usuario === null) return null;
+  return (
+    <div className="space-y-6">
+      {!usuario.emailVerificado && <AvisoVerificacion email={usuario.email} />}
+      <FormularioNombre nombre={usuario.nombre} />
+      <FormularioContrasena />
+    </div>
+  );
+}

@@ -1197,3 +1197,75 @@ fn me_says_whether_the_email_is_verified_only_in_a_local_project() {
     cleanup(&dir);
     cleanup(&oidc_dir);
 }
+
+#[test]
+fn new_with_local_auth_and_web_writes_the_account_cycle_pages() {
+    let (dir, output) = new_local_project(
+        "auth_local_web_cycle",
+        NewOptions {
+            db: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    for file in [
+        "web/src/paginas/contrasena-olvidada.tsx",
+        "web/src/paginas/contrasena-olvidada.test.tsx",
+        "web/src/paginas/contrasena-nueva.tsx",
+        "web/src/paginas/contrasena-nueva.test.tsx",
+        "web/src/paginas/verificar.tsx",
+        "web/src/paginas/verificar.test.tsx",
+        "web/src/auth/ajustes-cuenta.tsx",
+        "web/src/auth/ajustes-cuenta.test.tsx",
+    ] {
+        assert!(output.join(file).exists(), "{file} missing");
+    }
+    // Outside the app's frame, like signing in.
+    let main = read(&output, "web/src/main.tsx");
+    for (path, page) in [
+        ("contrasena/olvidada", "PaginaContrasenaOlvidada"),
+        ("contrasena/nueva", "PaginaContrasenaNueva"),
+        ("verificar", "PaginaVerificar"),
+    ] {
+        assert!(
+            main.contains(&format!(
+                "<Route path=\"/{path}\">\n            <MarcoAcceso>\n              <{page} />"
+            )),
+            "{path}: {main}"
+        );
+    }
+    assert!(read(&output, "web/src/paginas/login.tsx").contains("href=\"/contrasena/olvidada\""));
+    assert!(read(&output, "web/src/paginas/perfil.tsx").contains("<AjustesCuenta />"));
+    let cuentas = read(&output, "web/src/auth/cuentas.ts");
+    for method in [
+        "solicitarRestablecimiento(",
+        "restablecerContrasena(",
+        "cambiarContrasena(",
+        "enviarVerificacion(",
+        "verificarEmail(",
+        "actualizarPerfil(",
+    ] {
+        assert!(cuentas.contains(method), "{method}: {cuentas}");
+    }
+    assert!(read(&output, "web/src/auth/sesion.ts").contains("emailVerificado: boolean;"));
+    cleanup(&dir);
+}
+
+#[test]
+fn the_perfil_block_keeps_the_account_settings_of_a_local_project() {
+    let (dir, output) = new_local_project(
+        "auth_local_perfil_banda",
+        NewOptions {
+            db: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    crate::generators::blocks::run_install("perfil/banda", &output, OverwritePolicy::Force).unwrap();
+
+    let perfil = read(&output, "web/src/paginas/perfil.tsx");
+    assert!(perfil.contains("<AjustesCuenta />"), "{perfil}");
+    cleanup(&dir);
+}

@@ -1,0 +1,101 @@
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cuentasFalsas, MadreUsuarioActual } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { AjustesCuenta } from "./ajustes-cuenta";
+import { ErrorAuth } from "./sesion";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+describe("AjustesCuenta", () => {
+  test("debería pedir que verifique el email y reenviar el enlace", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    const usuario = MadreUsuarioActual.aleatorio({
+      email: "ana@example.com",
+      emailVerificado: false,
+    });
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", { usuario });
+
+    // Actuar
+    fireEvent.click(await screen.findByRole("button", { name: "Reenviar" }));
+
+    // Comprobar
+    expect(await screen.findByText("Te hemos enviado otro enlace a ana@example.com.")).toBeTruthy();
+    expect(cuentas.llamadas).toEqual([["enviarVerificacion"]]);
+  });
+
+  test("no debería pedir nada cuando el email ya está verificado", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ emailVerificado: true });
+
+    // Actuar
+    renderizarPantalla(<AjustesCuenta />, {}, "/perfil", { usuario });
+
+    // Comprobar
+    await screen.findByText("Guardar nombre");
+    expect(screen.queryByText("Verifica tu email")).toBeNull();
+  });
+
+  test("debería guardar el nombre nuevo", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    const usuario = MadreUsuarioActual.aleatorio({ nombre: "Ana" });
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", { usuario });
+    await screen.findByText("Guardar nombre");
+    escribir("Nombre", "Ana Lozano");
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Guardar nombre" }));
+
+    // Comprobar
+    expect(await screen.findByText("Guardado")).toBeTruthy();
+    expect(cuentas.llamadas).toEqual([["actualizarPerfil", "Ana Lozano"]]);
+  });
+
+  test("debería cambiar la contraseña sabiendo la actual", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", {
+      usuario: MadreUsuarioActual.aleatorio(),
+    });
+    await screen.findByText("Guardar nombre");
+    escribir("Contraseña actual", "caballo correcto bateria");
+    escribir("Contraseña nueva", "otra contraseña larga");
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+    // Comprobar
+    expect(await screen.findByText("Contraseña cambiada")).toBeTruthy();
+    expect(cuentas.llamadas).toEqual([
+      ["cambiarContrasena", "caballo correcto bateria", "otra contraseña larga"],
+    ]);
+  });
+
+  test("debería mostrar una contraseña actual equivocada junto a su campo", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      cambiarContrasena: () =>
+        Promise.reject(new ErrorAuth("usuario.validacion.contrasena_incorrecta")),
+    };
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", {
+      usuario: MadreUsuarioActual.aleatorio(),
+    });
+    await screen.findByText("Guardar nombre");
+    escribir("Contraseña actual", "no es la mia de verdad");
+    escribir("Contraseña nueva", "otra contraseña larga");
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+    // Comprobar
+    expect(await screen.findByText("No es tu contraseña actual")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Contraseña actual").getAttribute("aria-invalid")).toBe("true"),
+    );
+  });
+});

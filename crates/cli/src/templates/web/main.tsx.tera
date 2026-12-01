@@ -24,6 +24,8 @@ import { marca } from "./marca/marca";
 import { PaginaAuthCallback } from "./paginas/auth-callback";
 {% endif -%}
 {% if local -%}
+import { PaginaContrasenaNueva } from "./paginas/contrasena-nueva";
+import { PaginaContrasenaOlvidada } from "./paginas/contrasena-olvidada";
 import { PaginaLogin } from "./paginas/login";
 {% endif -%}
 {% if portada -%}
@@ -32,6 +34,7 @@ import { PaginaPortada } from "./paginas/portada";
 {% endif -%}
 {% if local -%}
 import { PaginaRegistro } from "./paginas/registro";
+import { PaginaVerificar } from "./paginas/verificar";
 {% endif %}
 const raiz = document.getElementById("root");
 if (raiz === null) {
@@ -59,6 +62,21 @@ createRoot(raiz).render(
           <Route path="/registro">
             <MarcoAcceso>
               <PaginaRegistro />
+            </MarcoAcceso>
+          </Route>
+          <Route path="/contrasena/olvidada">
+            <MarcoAcceso>
+              <PaginaContrasenaOlvidada />
+            </MarcoAcceso>
+          </Route>
+          <Route path="/contrasena/nueva">
+            <MarcoAcceso>
+              <PaginaContrasenaNueva />
+            </MarcoAcceso>
+          </Route>
+          <Route path="/verificar">
+            <MarcoAcceso>
+              <PaginaVerificar />
             </MarcoAcceso>
           </Route>
 {%- else %}

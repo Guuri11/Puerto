@@ -5,6 +5,10 @@ export interface UsuarioActual {
   nombre: string | null;
   /** Lo que la API comprueba con `#[requiere_rol]`. */
   roles: string[];
+{%- if local %}
+  /** Si demostró que el email es suyo, con el enlace que se le envió al registrarse. */
+  emailVerificado: boolean;
+{%- endif %}
 }
 
 /**

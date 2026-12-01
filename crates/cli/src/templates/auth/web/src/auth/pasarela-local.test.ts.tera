@@ -34,7 +34,18 @@ function api(respuestas: Record<string, [number, unknown]>) {
   return { fetch, peticiones };
 }
 
-const ANA = { id: crypto.randomUUID(), email: "ana@example.com", nombre: "Ana", roles: ["admin"] };
+const ANA = {
+  id: crypto.randomUUID(),
+  email: "ana@example.com",
+  nombre: "Ana",
+  roles: ["admin"],
+  emailVerificado: true,
+};
+
+/** El cuerpo JSON de la petición `indice`. */
+function cuerpo(peticiones: { init: RequestInit }[], indice = 0): unknown {
+  return JSON.parse(String(peticiones[indice]?.init.body));
+}
 
 describe("pasarelaLocal", () => {
   test("debería guardar el token y cargar el usuario al iniciar sesión", async () => {
@@ -148,5 +159,65 @@ describe("pasarelaLocal", () => {
       nombre: "Ana",
     });
     expect(usuario.email).toBe("ana@example.com");
+  });
+
+  test("debería pedir el enlace para restablecer la contraseña sin necesitar sesión", async () => {
+    // Preparar
+    const { fetch, peticiones } = api({ "/api/auth/restablecimiento": [204, null] });
+
+    // Actuar
+    await pasarelaLocal({ almacen: almacenEnMemoria(), fetch }).solicitarRestablecimiento(
+      "ana@example.com",
+    );
+
+    // Comprobar
+    expect(peticiones[0]?.init.method).toBe("POST");
+    expect(cuerpo(peticiones)).toEqual({ email: "ana@example.com" });
+  });
+
+  test("debería seguir con la sesión nueva cuando cambia la contraseña", async () => {
+    // Preparar
+    const almacen = almacenEnMemoria({ [CLAVE_TOKEN]: "vieja" });
+    const { fetch, peticiones } = api({
+      "/api/auth/contrasena": [200, { token: "nueva", expiraEn: "2030-01-01T00:00:00Z" }],
+    });
+
+    // Actuar
+    await pasarelaLocal({ almacen, fetch }).cambiarContrasena("actual secreta", "nueva secreta!");
+
+    // Comprobar
+    expect(peticiones[0]?.init.method).toBe("PUT");
+    expect(peticiones[0]?.init.headers).toMatchObject({ Authorization: "Bearer vieja" });
+    expect(cuerpo(peticiones)).toEqual({ actual: "actual secreta", nueva: "nueva secreta!" });
+    expect(almacen.getItem(CLAVE_TOKEN)).toBe("nueva");
+  });
+
+  test("debería rechazar con el código de la API cuando el enlace ya no vale", async () => {
+    // Preparar
+    const codigo = "usuario.validacion.token_invalido";
+    const { fetch } = api({
+      "/api/auth/verificacion/confirmar": [422, { codigo, mensaje: codigo }],
+    });
+
+    // Actuar
+    const resultado = pasarelaLocal({ almacen: almacenEnMemoria(), fetch }).verificarEmail("viejo");
+
+    // Comprobar
+    await expect(resultado).rejects.toMatchObject({ codigo });
+  });
+
+  test("debería responder el perfil nuevo cuando cambia el nombre", async () => {
+    // Preparar
+    const almacen = almacenEnMemoria({ [CLAVE_TOKEN]: "opaco" });
+    const { fetch, peticiones } = api({
+      "/api/auth/perfil": [200, { ...ANA, nombre: "Ana Lozano" }],
+    });
+
+    // Actuar
+    const usuario = await pasarelaLocal({ almacen, fetch }).actualizarPerfil("Ana Lozano");
+
+    // Comprobar
+    expect(cuerpo(peticiones)).toEqual({ nombre: "Ana Lozano" });
+    expect(usuario).toEqual({ ...ANA, nombre: "Ana Lozano" });
   });
 });

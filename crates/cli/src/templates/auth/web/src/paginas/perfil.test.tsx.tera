@@ -51,4 +51,17 @@ describe("PaginaPerfil", () => {
     // Comprobar
     await waitFor(() => expect(cerrada).toBe(true));
   });
+{%- if local %}
+
+  test("debería dejar cambiar el nombre y la contraseña de una cuenta local", async () => {
+    // Actuar
+    renderizarPantalla(<PaginaPerfil />, {}, "/perfil", {
+      usuario: MadreUsuarioActual.aleatorio(),
+    });
+
+    // Comprobar
+    expect(await screen.findByRole("button", { name: "Guardar nombre" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cambiar contraseña" })).toBeTruthy();
+  });
+{%- endif %}
 });

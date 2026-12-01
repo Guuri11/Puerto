@@ -497,6 +497,7 @@ por el camino (Sergio puede cambiarlos).
 | variables de entorno | `APP_URL` |
 | web | `/contrasena/olvidada`, `/contrasena/nueva?token=`, `/verificar?token=`; `PaginaContrasenaOlvidada`, `PaginaContrasenaNueva`, `PaginaVerificar`; `auth/ajustes-cuenta.tsx` (`AjustesCuenta`); `Cuentas`: `solicitarRestablecimiento`, `restablecerContrasena`, `cambiarContrasena`, `enviarVerificacion`, `verificarEmail`, `actualizarPerfil`; `UsuarioActual.emailVerificado` |
 | textos | «¿Has olvidado la contraseña?», «Restablecer contraseña», «Cambiar contraseña», «Verifica tu email», «Reenviar», «Email verificado» |
+| decididos por el camino | `cuentasFalsas().llamadas`; los textos «Enviar enlace», «Volver a iniciar sesión», «Contraseña nueva», «Guardar contraseña», «Pedir otro enlace», «Contraseña cambiada», «Contraseña actual», «Guardar nombre», «Guardado», «Verificar el email», «Ir a la app», y los mensajes de `token_invalido`, `contrasena_incorrecta`, `correo_no_disponible` y `no_encontrado` en `auth/mensajes.ts` |
 
 ## Pendiente
 

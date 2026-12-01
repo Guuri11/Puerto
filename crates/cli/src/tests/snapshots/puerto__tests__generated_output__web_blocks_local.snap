@@ -346,7 +346,11 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
   al que se refieren. `main.tsx` las monta dentro de `MarcoAcceso` (la marca a un lado, el
   formulario en una tarjeta), sin el menú de la app. Estos ficheros son tuyos.
 - `/perfil` (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de
-  usuario.
+  usuario; debajo, `AjustesCuenta` (`auth/ajustes-cuenta.tsx`): el aviso «Verifica tu email» con
+  «Reenviar» mientras no lo esté, el nombre y «Cambiar contraseña».
+- Los enlaces de los correos llevan a `/verificar?token=` y `/contrasena/nueva?token=`, que
+  `main.tsx` monta en `MarcoAcceso` junto a `/contrasena/olvidada` (enlazada desde `/login`). Si
+  cambias esas rutas, cambia también el enlace en su caso de uso.
 - El token de sesión está en `localStorage` (`auth/pasarela-local.ts`): al recargar se sigue con la
   sesión iniciada; «Cerrar sesión» la revoca en la API.
 - Los tests de pantalla inician sesión con alguien que tiene todos los roles
@@ -12898,6 +12902,278 @@ export function crearClienteApi(opciones: ClientOptions = {}): ClienteApi {
   return createClient<paths>({ baseUrl: "/api", ...opciones });
 }
 
+=== web/src/auth/ajustes-cuenta.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cuentasFalsas, MadreUsuarioActual } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { AjustesCuenta } from "./ajustes-cuenta";
+import { ErrorAuth } from "./sesion";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+describe("AjustesCuenta", () => {
+  test("debería pedir que verifique el email y reenviar el enlace", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    const usuario = MadreUsuarioActual.aleatorio({
+      email: "ana@example.com",
+      emailVerificado: false,
+    });
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", { usuario });
+
+    // Actuar
+    fireEvent.click(await screen.findByRole("button", { name: "Reenviar" }));
+
+    // Comprobar
+    expect(await screen.findByText("Te hemos enviado otro enlace a ana@example.com.")).toBeTruthy();
+    expect(cuentas.llamadas).toEqual([["enviarVerificacion"]]);
+  });
+
+  test("no debería pedir nada cuando el email ya está verificado", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio({ emailVerificado: true });
+
+    // Actuar
+    renderizarPantalla(<AjustesCuenta />, {}, "/perfil", { usuario });
+
+    // Comprobar
+    await screen.findByText("Guardar nombre");
+    expect(screen.queryByText("Verifica tu email")).toBeNull();
+  });
+
+  test("debería guardar el nombre nuevo", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    const usuario = MadreUsuarioActual.aleatorio({ nombre: "Ana" });
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", { usuario });
+    await screen.findByText("Guardar nombre");
+    escribir("Nombre", "Ana Lozano");
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Guardar nombre" }));
+
+    // Comprobar
+    expect(await screen.findByText("Guardado")).toBeTruthy();
+    expect(cuentas.llamadas).toEqual([["actualizarPerfil", "Ana Lozano"]]);
+  });
+
+  test("debería cambiar la contraseña sabiendo la actual", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", {
+      usuario: MadreUsuarioActual.aleatorio(),
+    });
+    await screen.findByText("Guardar nombre");
+    escribir("Contraseña actual", "caballo correcto bateria");
+    escribir("Contraseña nueva", "otra contraseña larga");
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+    // Comprobar
+    expect(await screen.findByText("Contraseña cambiada")).toBeTruthy();
+    expect(cuentas.llamadas).toEqual([
+      ["cambiarContrasena", "caballo correcto bateria", "otra contraseña larga"],
+    ]);
+  });
+
+  test("debería mostrar una contraseña actual equivocada junto a su campo", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      cambiarContrasena: () =>
+        Promise.reject(new ErrorAuth("usuario.validacion.contrasena_incorrecta")),
+    };
+    renderizarPantalla(<AjustesCuenta />, { cuentas }, "/perfil", {
+      usuario: MadreUsuarioActual.aleatorio(),
+    });
+    await screen.findByText("Guardar nombre");
+    escribir("Contraseña actual", "no es la mia de verdad");
+    escribir("Contraseña nueva", "otra contraseña larga");
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+    // Comprobar
+    expect(await screen.findByText("No es tu contraseña actual")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Contraseña actual").getAttribute("aria-invalid")).toBe("true"),
+    );
+  });
+});
+
+=== web/src/auth/ajustes-cuenta.tsx ===
+import { useState } from "react";
+import { AlertaError, codigoError } from "../compartido/ui/alerta-error";
+import { ErrorCampo } from "../compartido/ui/error-campo";
+import { useDependencias } from "../dependencias";
+import { useAuth } from "./auth";
+import { aProblemaCuenta, type ProblemaCuenta } from "./mensajes";
+
+/** Lo que muestra un formulario de la cuenta tras enviarlo: nada, que salió bien, o su problema. */
+type Envio =
+  | { estado: "listo" | "enviando" | "hecho" }
+  | { estado: "fallido"; problema: ProblemaCuenta };
+
+/** Envía con `accion` y lleva la cuenta de cómo fue. */
+function useEnvio(accion: () => Promise<void>) {
+  const [envio, setEnvio] = useState<Envio>({ estado: "listo" });
+  const enviar = async () => {
+    setEnvio({ estado: "enviando" });
+    try {
+      await accion();
+      setEnvio({ estado: "hecho" });
+    } catch (error) {
+      setEnvio({ estado: "fallido", problema: aProblemaCuenta(codigoError(error)) });
+    }
+  };
+  const problema = envio.estado === "fallido" ? envio.problema : null;
+  return { envio, enviar, problema };
+}
+
+/** El aviso de un email sin verificar, con el botón que reenvía el enlace. */
+function AvisoVerificacion({ email }: { email: string | null }) {
+  const { cuentas } = useDependencias();
+  const { envio, enviar, problema } = useEnvio(() => cuentas.enviarVerificacion());
+  return (
+    <div role="alert" className="alert alert-warning">
+      <div className="space-y-1">
+        <p className="font-semibold">Verifica tu email</p>
+        <p>
+          {envio.estado === "hecho"
+            ? `Te hemos enviado otro enlace a ${email ?? "tu email"}.`
+            : `Abre el enlace que te enviamos a ${email ?? "tu email"} al crear la cuenta.`}
+        </p>
+        {problema !== null && <p>{problema.texto}</p>}
+      </div>
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={envio.estado === "enviando"}
+        onClick={() => void enviar()}
+      >
+        Reenviar
+      </button>
+    </div>
+  );
+}
+
+function FormularioNombre({ nombre: actual }: { nombre: string | null }) {
+  const { cuentas } = useDependencias();
+  const { refrescar } = useAuth();
+  const [nombre, setNombre] = useState(actual ?? "");
+  const { envio, enviar, problema } = useEnvio(async () => {
+    await cuentas.actualizarPerfil(nombre.trim() === "" ? null : nombre);
+    await refrescar();
+  });
+  return (
+    <form
+      className="card bg-base-100 shadow-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void enviar();
+      }}
+    >
+      <div className="card-body gap-2">
+        <h2 className="card-title">Nombre</h2>
+        {problema !== null && <AlertaError error={problema} mensaje={problema.texto} />}
+        <label className="fieldset">
+          <span className="fieldset-legend">Nombre</span>
+          <input
+            className="input w-full"
+            type="text"
+            autoComplete="name"
+            value={nombre}
+            onChange={(event) => setNombre(event.target.value)}
+          />
+        </label>
+        <div className="card-actions items-center justify-end">
+          {envio.estado === "hecho" && <span role="status">Guardado</span>}
+          <button type="submit" className="btn btn-primary" disabled={envio.estado === "enviando"}>
+            Guardar nombre
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function FormularioContrasena() {
+  const { cuentas } = useDependencias();
+  const [valores, setValores] = useState({ actual: "", nueva: "" });
+  const { envio, enviar, problema } = useEnvio(async () => {
+    await cuentas.cambiarContrasena(valores.actual, valores.nueva);
+    setValores({ actual: "", nueva: "" });
+  });
+  return (
+    <form
+      className="card bg-base-100 shadow-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void enviar();
+      }}
+    >
+      <div className="card-body gap-2">
+        <h2 className="card-title">Cambiar contraseña</h2>
+        {problema?.campo === null && <AlertaError error={problema} mensaje={problema.texto} />}
+        <label className="fieldset">
+          <span className="fieldset-legend">Contraseña actual</span>
+          <input
+            className="input w-full"
+            type="password"
+            autoComplete="current-password"
+            aria-invalid={problema?.campo === "actual"}
+            required
+            value={valores.actual}
+            onChange={(event) => setValores({ ...valores, actual: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="actual" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Contraseña nueva</span>
+          <input
+            className="input w-full"
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={problema?.campo === "contrasena"}
+            required
+            minLength={12}
+            value={valores.nueva}
+            onChange={(event) => setValores({ ...valores, nueva: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="contrasena" />
+        <div className="card-actions items-center justify-end">
+          {envio.estado === "hecho" && <span role="status">Contraseña cambiada</span>}
+          <button type="submit" className="btn btn-primary" disabled={envio.estado === "enviando"}>
+            Cambiar contraseña
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Lo que una cuenta local cambia de sí misma, en `/perfil`: verificar el email (mientras no lo
+ * esté), el nombre y la contraseña. Cambiar la contraseña cierra las demás sesiones de la cuenta.
+ */
+export function AjustesCuenta() {
+  const { usuario } = useAuth();
+  // `RequiereAuth` protege el perfil: sin sesión, nunca llega a pintarse.
+  if (usuario === null) return null;
+  return (
+    <div className="space-y-6">
+      {!usuario.emailVerificado && <AvisoVerificacion email={usuario.email} />}
+      <FormularioNombre nombre={usuario.nombre} />
+      <FormularioContrasena />
+    </div>
+  );
+}
+
 === web/src/auth/auth.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { screen, waitFor } from "@testing-library/react";
@@ -13100,12 +13376,24 @@ export interface Cuentas {
   registrar(registro: Registro): Promise<UsuarioActual>;
   /** Abre una sesión: desde entonces `PasarelaAuth.usuarioActual()` responde esta cuenta. */
   iniciarSesion(email: string, contrasena: string): Promise<void>;
+  /** Envía el enlace para elegir una contraseña nueva; responde igual tenga cuenta el email o no. */
+  solicitarRestablecimiento(email: string): Promise<void>;
+  /** Guarda la contraseña nueva con el `token` del enlace; cierra todas las sesiones de la cuenta. */
+  restablecerContrasena(token: string, contrasena: string): Promise<void>;
+  /** Cambia la contraseña de quien tiene la sesión, que sigue con una nueva. */
+  cambiarContrasena(actual: string, nueva: string): Promise<void>;
+  /** Envía otra vez a quien tiene la sesión el enlace para verificar su email. */
+  enviarVerificacion(): Promise<void>;
+  /** Verifica el email con el `token` del enlace. */
+  verificarEmail(token: string): Promise<void>;
+  /** Cambia el nombre de quien tiene la sesión; vacío, se queda sin él. */
+  actualizarPerfil(nombre: string | null): Promise<UsuarioActual>;
 }
 
 === web/src/auth/mensajes.ts ===
-/** Lo que muestra el formulario de login o de registro de un error de la API: bajo su input, o en la alerta. */
+/** Lo que muestra un formulario de la cuenta de un error de la API: bajo su input, o en la alerta. */
 export interface ProblemaCuenta {
-  campo: "email" | "contrasena" | "nombre" | null;
+  campo: "email" | "contrasena" | "nombre" | "actual" | null;
   texto: string;
 }
 
@@ -13120,6 +13408,10 @@ const TEXTOS: Record<string, string> = {
   "auth.credenciales_invalidas": "Email o contraseña incorrectos",
   "usuario.repositorio": "No se ha podido guardar la cuenta; inténtalo más tarde",
   "usuario.desconocido": "Algo ha ido mal",
+  "usuario.validacion.token_invalido": "El enlace ya no vale: ha caducado o ya se usó",
+  "usuario.validacion.contrasena_incorrecta": "No es tu contraseña actual",
+  "usuario.correo_no_disponible": "No se ha podido enviar el correo; inténtalo más tarde",
+  "usuario.no_encontrado": "No se encuentra tu cuenta",
 };
 
 /** El input del que trata el código de cada campo. */
@@ -13127,6 +13419,7 @@ const CAMPOS: Record<string, ProblemaCuenta["campo"]> = {
   "usuario.validacion.email_invalido": "email",
   "usuario.validacion.contrasena_demasiado_corta": "contrasena",
   "usuario.duplicado": "email",
+  "usuario.validacion.contrasena_incorrecta": "actual",
 };
 
 export function aProblemaCuenta(codigo: string): ProblemaCuenta {
@@ -13256,7 +13549,18 @@ function api(respuestas: Record<string, [number, unknown]>) {
   return { fetch, peticiones };
 }
 
-const ANA = { id: crypto.randomUUID(), email: "ana@example.com", nombre: "Ana", roles: ["admin"] };
+const ANA = {
+  id: crypto.randomUUID(),
+  email: "ana@example.com",
+  nombre: "Ana",
+  roles: ["admin"],
+  emailVerificado: true,
+};
+
+/** El cuerpo JSON de la petición `indice`. */
+function cuerpo(peticiones: { init: RequestInit }[], indice = 0): unknown {
+  return JSON.parse(String(peticiones[indice]?.init.body));
+}
 
 describe("pasarelaLocal", () => {
   test("debería guardar el token y cargar el usuario al iniciar sesión", async () => {
@@ -13371,6 +13675,66 @@ describe("pasarelaLocal", () => {
     });
     expect(usuario.email).toBe("ana@example.com");
   });
+
+  test("debería pedir el enlace para restablecer la contraseña sin necesitar sesión", async () => {
+    // Preparar
+    const { fetch, peticiones } = api({ "/api/auth/restablecimiento": [204, null] });
+
+    // Actuar
+    await pasarelaLocal({ almacen: almacenEnMemoria(), fetch }).solicitarRestablecimiento(
+      "ana@example.com",
+    );
+
+    // Comprobar
+    expect(peticiones[0]?.init.method).toBe("POST");
+    expect(cuerpo(peticiones)).toEqual({ email: "ana@example.com" });
+  });
+
+  test("debería seguir con la sesión nueva cuando cambia la contraseña", async () => {
+    // Preparar
+    const almacen = almacenEnMemoria({ [CLAVE_TOKEN]: "vieja" });
+    const { fetch, peticiones } = api({
+      "/api/auth/contrasena": [200, { token: "nueva", expiraEn: "2030-01-01T00:00:00Z" }],
+    });
+
+    // Actuar
+    await pasarelaLocal({ almacen, fetch }).cambiarContrasena("actual secreta", "nueva secreta!");
+
+    // Comprobar
+    expect(peticiones[0]?.init.method).toBe("PUT");
+    expect(peticiones[0]?.init.headers).toMatchObject({ Authorization: "Bearer vieja" });
+    expect(cuerpo(peticiones)).toEqual({ actual: "actual secreta", nueva: "nueva secreta!" });
+    expect(almacen.getItem(CLAVE_TOKEN)).toBe("nueva");
+  });
+
+  test("debería rechazar con el código de la API cuando el enlace ya no vale", async () => {
+    // Preparar
+    const codigo = "usuario.validacion.token_invalido";
+    const { fetch } = api({
+      "/api/auth/verificacion/confirmar": [422, { codigo, mensaje: codigo }],
+    });
+
+    // Actuar
+    const resultado = pasarelaLocal({ almacen: almacenEnMemoria(), fetch }).verificarEmail("viejo");
+
+    // Comprobar
+    await expect(resultado).rejects.toMatchObject({ codigo });
+  });
+
+  test("debería responder el perfil nuevo cuando cambia el nombre", async () => {
+    // Preparar
+    const almacen = almacenEnMemoria({ [CLAVE_TOKEN]: "opaco" });
+    const { fetch, peticiones } = api({
+      "/api/auth/perfil": [200, { ...ANA, nombre: "Ana Lozano" }],
+    });
+
+    // Actuar
+    const usuario = await pasarelaLocal({ almacen, fetch }).actualizarPerfil("Ana Lozano");
+
+    // Comprobar
+    expect(cuerpo(peticiones)).toEqual({ nombre: "Ana Lozano" });
+    expect(usuario).toEqual({ ...ANA, nombre: "Ana Lozano" });
+  });
 });
 
 === web/src/auth/pasarela-local.ts ===
@@ -13397,10 +13761,17 @@ interface CuerpoMe {
   email?: string | null;
   nombre?: string | null;
   roles: string[];
+  emailVerificado?: boolean | null;
 }
 
 function aUsuarioActual(me: CuerpoMe): UsuarioActual {
-  return { id: me.id, email: me.email ?? null, nombre: me.nombre ?? null, roles: me.roles };
+  return {
+    id: me.id,
+    email: me.email ?? null,
+    nombre: me.nombre ?? null,
+    roles: me.roles,
+    emailVerificado: me.emailVerificado ?? false,
+  };
 }
 
 /** El `RespuestaError.codigo` de una llamada que falló, o `http.<estado>` si la respuesta no es uno. */
@@ -13423,6 +13794,18 @@ export function pasarelaLocal({
 }: OpcionesAuthLocal = {}): PasarelaAuth & Cuentas {
   const token = () => almacen.getItem(CLAVE_TOKEN);
   const bearer = (valor: string) => ({ Authorization: `Bearer ${valor}` });
+
+  /** Una llamada a `/api/auth/<ruta>` con cuerpo JSON y la sesión, si la hay; un rechazo, su `ErrorAuth`. */
+  const llamar = async (ruta: string, metodo: "POST" | "PUT", cuerpo: unknown = {}) => {
+    const actual = token();
+    const respuesta = await enviar(`/api/auth/${ruta}`, {
+      method: metodo,
+      headers: { ...CUERPO_JSON, ...(actual === null ? {} : bearer(actual)) },
+      body: JSON.stringify(cuerpo),
+    });
+    if (!respuesta.ok) throw new ErrorAuth(await codigoDeError(respuesta));
+    return respuesta;
+  };
 
   return {
     tokenAcceso: async () => token(),
@@ -13484,6 +13867,34 @@ export function pasarelaLocal({
       const sesion = (await respuesta.json()) as { token: string };
       almacen.setItem(CLAVE_TOKEN, sesion.token);
     },
+
+    async solicitarRestablecimiento(email) {
+      await llamar("restablecimiento", "POST", { email });
+    },
+
+    async restablecerContrasena(tokenEnlace, contrasena) {
+      await llamar("restablecimiento/confirmar", "POST", { token: tokenEnlace, contrasena });
+    },
+
+    async cambiarContrasena(actual, nueva) {
+      const respuesta = await llamar("contrasena", "PUT", { actual, nueva });
+      // La API cerró todas las sesiones de la cuenta, esta también: sigue con la nueva.
+      const sesion = (await respuesta.json()) as { token: string };
+      almacen.setItem(CLAVE_TOKEN, sesion.token);
+    },
+
+    async enviarVerificacion() {
+      await llamar("verificacion", "POST");
+    },
+
+    async verificarEmail(tokenEnlace) {
+      await llamar("verificacion/confirmar", "POST", { token: tokenEnlace });
+    },
+
+    async actualizarPerfil(nombre) {
+      const respuesta = await llamar("perfil", "PUT", { nombre });
+      return aUsuarioActual((await respuesta.json()) as CuerpoMe);
+    },
   };
 }
 
@@ -13495,6 +13906,8 @@ export interface UsuarioActual {
   nombre: string | null;
   /** Lo que la API comprueba con `#[requiere_rol]`. */
   roles: string[];
+  /** Si demostró que el email es suyo, con el enlace que se le envió al registrarse. */
+  emailVerificado: boolean;
 }
 
 /**
@@ -15875,10 +16288,13 @@ import { ProveedorDependencias } from "./dependencias";
 import { crearDependencias } from "./generado/dependencias";
 import { MarcoApp, RutasApp, rutaApp } from "./generado/rutas";
 import { marca } from "./marca/marca";
+import { PaginaContrasenaNueva } from "./paginas/contrasena-nueva";
+import { PaginaContrasenaOlvidada } from "./paginas/contrasena-olvidada";
 import { PaginaLogin } from "./paginas/login";
 import { PaginaNoEncontrada } from "./paginas/no-encontrada";
 import { PaginaPortada } from "./paginas/portada";
 import { PaginaRegistro } from "./paginas/registro";
+import { PaginaVerificar } from "./paginas/verificar";
 
 const raiz = document.getElementById("root");
 if (raiz === null) {
@@ -15904,6 +16320,21 @@ createRoot(raiz).render(
               <PaginaRegistro />
             </MarcoAcceso>
           </Route>
+          <Route path="/contrasena/olvidada">
+            <MarcoAcceso>
+              <PaginaContrasenaOlvidada />
+            </MarcoAcceso>
+          </Route>
+          <Route path="/contrasena/nueva">
+            <MarcoAcceso>
+              <PaginaContrasenaNueva />
+            </MarcoAcceso>
+          </Route>
+          <Route path="/verificar">
+            <MarcoAcceso>
+              <PaginaVerificar />
+            </MarcoAcceso>
+          </Route>
           <Route path={rutaApp} nest>
             <MarcoApp>
               <RutasApp />
@@ -15919,6 +16350,292 @@ createRoot(raiz).render(
     </ProveedorDependencias>
   </StrictMode>,
 );
+
+=== web/src/paginas/contrasena-nueva.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { ErrorAuth } from "../auth/sesion";
+import { cuentasFalsas } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaContrasenaNueva } from "./contrasena-nueva";
+
+function escribirYGuardar(contrasena: string) {
+  fireEvent.change(screen.getByLabelText("Contraseña nueva"), { target: { value: contrasena } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar contraseña" }));
+}
+
+describe("PaginaContrasenaNueva", () => {
+  test("debería guardar la contraseña nueva con el token del enlace", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    renderizarPantalla(<PaginaContrasenaNueva />, { cuentas }, "/contrasena/nueva?token=t0k3n", {
+      usuario: null,
+    });
+
+    await screen.findByLabelText("Contraseña nueva");
+
+    // Actuar
+    escribirYGuardar("caballo correcto bateria");
+
+    // Comprobar
+    expect((await screen.findByRole("status")).textContent).toContain("Contraseña cambiada");
+    expect(cuentas.llamadas).toEqual([
+      ["restablecerContrasena", "t0k3n", "caballo correcto bateria"],
+    ]);
+  });
+
+  test("debería decir que el enlace ya no vale y ofrecer otro", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      restablecerContrasena: () =>
+        Promise.reject(new ErrorAuth("usuario.validacion.token_invalido")),
+    };
+    renderizarPantalla(<PaginaContrasenaNueva />, { cuentas }, "/contrasena/nueva?token=viejo", {
+      usuario: null,
+    });
+
+    await screen.findByLabelText("Contraseña nueva");
+
+    // Actuar
+    escribirYGuardar("caballo correcto bateria");
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "El enlace ya no vale: ha caducado o ya se usó",
+    );
+    expect(screen.getByText("Pedir otro enlace")).toBeTruthy();
+  });
+
+  test("debería mostrar una contraseña corta junto a su campo", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      restablecerContrasena: () =>
+        Promise.reject(new ErrorAuth("usuario.validacion.contrasena_demasiado_corta")),
+    };
+    renderizarPantalla(<PaginaContrasenaNueva />, { cuentas }, "/contrasena/nueva?token=t0k3n", {
+      usuario: null,
+    });
+
+    await screen.findByLabelText("Contraseña nueva");
+
+    // Actuar
+    escribirYGuardar("caballo correcto bateria");
+
+    // Comprobar
+    expect(await screen.findByText("Usa al menos 12 caracteres")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+=== web/src/paginas/contrasena-nueva.tsx ===
+import { useState } from "react";
+import { Link, useSearch } from "wouter";
+import { aProblemaCuenta } from "../auth/mensajes";
+import { AlertaError, codigoError } from "../compartido/ui/alerta-error";
+import { ErrorCampo } from "../compartido/ui/error-campo";
+import { useDependencias } from "../dependencias";
+
+/** Adonde lleva el enlace del correo para restablecer la contraseña (`?token=`). */
+export function PaginaContrasenaNueva() {
+  const { cuentas } = useDependencias();
+  const token = new URLSearchParams(useSearch()).get("token") ?? "";
+  const [contrasena, setContrasena] = useState("");
+  const [estado, setEstado] = useState<"escribiendo" | "guardando" | "guardada">("escribiendo");
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblemaCuenta(codigoError(fallo));
+
+  const enviar = async () => {
+    setEstado("guardando");
+    setFallo(null);
+    try {
+      await cuentas.restablecerContrasena(token, contrasena);
+      setEstado("guardada");
+    } catch (error) {
+      setFallo(error);
+      setEstado("escribiendo");
+    }
+  };
+
+  if (estado === "guardada") {
+    return (
+      <section className="space-y-4">
+        <h1 className="text-2xl font-bold">Restablecer contraseña</h1>
+        <p role="status">Contraseña cambiada. Inicia sesión con la nueva.</p>
+        <Link href="/login" className="btn btn-primary w-full">
+          Iniciar sesión
+        </Link>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Restablecer contraseña</h1>
+      {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void enviar();
+        }}
+      >
+        <label className="fieldset">
+          <span className="fieldset-legend">Contraseña nueva</span>
+          <input
+            className="input w-full"
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={problema?.campo === "contrasena"}
+            required
+            minLength={12}
+            value={contrasena}
+            onChange={(event) => setContrasena(event.target.value)}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="contrasena" />
+        <button type="submit" className="btn btn-primary w-full" disabled={estado === "guardando"}>
+          Guardar contraseña
+        </button>
+      </form>
+      <Link href="/contrasena/olvidada" className="link">
+        Pedir otro enlace
+      </Link>
+    </section>
+  );
+}
+
+=== web/src/paginas/contrasena-olvidada.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { ErrorAuth } from "../auth/sesion";
+import { cuentasFalsas } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaContrasenaOlvidada } from "./contrasena-olvidada";
+
+describe("PaginaContrasenaOlvidada", () => {
+  test("debería pedir el enlace y decir lo mismo tenga cuenta el email o no", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    renderizarPantalla(<PaginaContrasenaOlvidada />, { cuentas }, "/contrasena/olvidada", {
+      usuario: null,
+    });
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ana@example.com" },
+    });
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+
+    // Comprobar
+    expect((await screen.findByRole("status")).textContent).toContain("Si hay una cuenta");
+    expect(cuentas.llamadas).toEqual([["solicitarRestablecimiento", "ana@example.com"]]);
+  });
+
+  test("debería decirlo cuando la API no puede atender la petición", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      solicitarRestablecimiento: () => Promise.reject(new ErrorAuth("usuario.repositorio")),
+    };
+    renderizarPantalla(<PaginaContrasenaOlvidada />, { cuentas }, "/contrasena/olvidada", {
+      usuario: null,
+    });
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ana@example.com" },
+    });
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "No se ha podido guardar la cuenta; inténtalo más tarde",
+    );
+  });
+});
+
+=== web/src/paginas/contrasena-olvidada.tsx ===
+import { useState } from "react";
+import { Link } from "wouter";
+import { aProblemaCuenta } from "../auth/mensajes";
+import { AlertaError, codigoError } from "../compartido/ui/alerta-error";
+import { useDependencias } from "../dependencias";
+
+/**
+ * Pide el enlace para elegir una contraseña nueva. Dice lo mismo tenga cuenta el email o no: la API
+ * tampoco lo cuenta.
+ */
+export function PaginaContrasenaOlvidada() {
+  const { cuentas } = useDependencias();
+  const [email, setEmail] = useState("");
+  const [estado, setEstado] = useState<"escribiendo" | "enviando" | "enviado">("escribiendo");
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const enviar = async () => {
+    setEstado("enviando");
+    setFallo(null);
+    try {
+      await cuentas.solicitarRestablecimiento(email);
+      setEstado("enviado");
+    } catch (error) {
+      setFallo(error);
+      setEstado("escribiendo");
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Restablecer contraseña</h1>
+      {estado === "enviado" ? (
+        <p role="status">
+          Si hay una cuenta con ese email, te hemos enviado un enlace para elegir una contraseña
+          nueva.
+        </p>
+      ) : (
+        <>
+          {fallo !== null && (
+            <AlertaError error={fallo} mensaje={aProblemaCuenta(codigoError(fallo)).texto} />
+          )}
+          <p className="text-base-content/70">
+            Escribe el email de tu cuenta y te enviaremos un enlace para elegir una contraseña
+            nueva.
+          </p>
+          <form
+            className="space-y-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void enviar();
+            }}
+          >
+            <label className="fieldset">
+              <span className="fieldset-legend">Email</span>
+              <input
+                className="input w-full"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <button
+              type="submit"
+              className="btn btn-primary w-full"
+              disabled={estado === "enviando"}
+            >
+              Enviar enlace
+            </button>
+          </form>
+        </>
+      )}
+      <Link href="/login" className="link">
+        Volver a iniciar sesión
+      </Link>
+    </section>
+  );
+}
 
 === web/src/paginas/login.test.tsx ===
 import { describe, expect, test } from "bun:test";
@@ -16069,9 +16786,14 @@ export function PaginaLogin() {
           Iniciar sesión
         </button>
       </form>
-      <Link href={`/registro${busqueda === "" ? "" : `?${busqueda}`}`} className="link">
-        Crea una cuenta
-      </Link>
+      <div className="flex flex-wrap justify-between gap-2">
+        <Link href={`/registro${busqueda === "" ? "" : `?${busqueda}`}`} className="link">
+          Crea una cuenta
+        </Link>
+        <Link href="/contrasena/olvidada" className="link">
+          ¿Has olvidado la contraseña?
+        </Link>
+      </div>
     </section>
   );
 }
@@ -16130,9 +16852,21 @@ describe("PaginaPerfil", () => {
     // Comprobar
     await waitFor(() => expect(cerrada).toBe(true));
   });
+
+  test("debería dejar cambiar el nombre y la contraseña de una cuenta local", async () => {
+    // Actuar
+    renderizarPantalla(<PaginaPerfil />, {}, "/perfil", {
+      usuario: MadreUsuarioActual.aleatorio(),
+    });
+
+    // Comprobar
+    expect(await screen.findByRole("button", { name: "Guardar nombre" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cambiar contraseña" })).toBeTruthy();
+  });
 });
 
 === web/src/paginas/perfil.tsx ===
+import { AjustesCuenta } from "../auth/ajustes-cuenta";
 import { useAuth } from "../auth/auth";
 import { Avatar } from "../compartido/ui/avatar";
 
@@ -16174,6 +16908,7 @@ export function PaginaPerfil() {
           </div>
         </div>
       </div>
+      <AjustesCuenta />
     </section>
   );
 }
@@ -16420,6 +17155,100 @@ export function PaginaRegistro() {
       </form>
       <Link href={`/login${busqueda === "" ? "" : `?${busqueda}`}`} className="link">
         Ya tengo una cuenta
+      </Link>
+    </section>
+  );
+}
+
+=== web/src/paginas/verificar.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { ErrorAuth } from "../auth/sesion";
+import { cuentasFalsas } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaVerificar } from "./verificar";
+
+describe("PaginaVerificar", () => {
+  test("debería verificar el email con el token del enlace al abrirse", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+
+    // Actuar
+    renderizarPantalla(<PaginaVerificar />, { cuentas }, "/verificar?token=t0k3n", {
+      usuario: null,
+    });
+
+    // Comprobar
+    expect((await screen.findByRole("status")).textContent).toBe("Email verificado.");
+    expect(cuentas.llamadas).toEqual([["verificarEmail", "t0k3n"]]);
+  });
+
+  test("debería decir que el enlace ya no vale", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      verificarEmail: () => Promise.reject(new ErrorAuth("usuario.validacion.token_invalido")),
+    };
+
+    // Actuar
+    renderizarPantalla(<PaginaVerificar />, { cuentas }, "/verificar?token=viejo", {
+      usuario: null,
+    });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "El enlace ya no vale: ha caducado o ya se usó",
+    );
+  });
+});
+
+=== web/src/paginas/verificar.tsx ===
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearch } from "wouter";
+import { useAuth } from "../auth/auth";
+import { aProblemaCuenta } from "../auth/mensajes";
+import { codigoError } from "../compartido/ui/alerta-error";
+import { useDependencias } from "../dependencias";
+import { rutaApp } from "../generado/rutas";
+
+/** Adonde lleva el enlace del correo para verificar el email (`?token=`): verifica al abrirse. */
+export function PaginaVerificar() {
+  const { cuentas } = useDependencias();
+  const { refrescar } = useAuth();
+  const token = new URLSearchParams(useSearch()).get("token") ?? "";
+  const [resultado, setResultado] = useState<
+    { estado: "verificando" } | { estado: "verificado" } | { estado: "fallido"; texto: string }
+  >({ estado: "verificando" });
+  // El enlace vale una vez: el doble montaje de `StrictMode` no debe gastarlo dos.
+  const empezado = useRef(false);
+
+  useEffect(() => {
+    if (empezado.current) return;
+    empezado.current = true;
+    cuentas
+      .verificarEmail(token)
+      .then(async () => {
+        setResultado({ estado: "verificado" });
+        // Con la sesión iniciada, el perfil deja de pedir que lo verifique.
+        await refrescar();
+      })
+      .catch((error: unknown) =>
+        setResultado({ estado: "fallido", texto: aProblemaCuenta(codigoError(error)).texto }),
+      );
+  }, [cuentas, token, refrescar]);
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Verificar el email</h1>
+      {resultado.estado === "verificando" && <span className="loading loading-spinner" />}
+      {resultado.estado === "verificado" && <p role="status">Email verificado.</p>}
+      {resultado.estado === "fallido" && (
+        <div role="alert" className="alert alert-error">
+          <span>{resultado.texto}</span>
+        </div>
+      )}
+      <Link href={rutaApp} className="link">
+        Ir a la app
       </Link>
     </section>
   );
@@ -16933,7 +17762,14 @@ import { ROLES } from "../generado/roles";
 export const MadreUsuarioActual = {
   aleatorio(cambios: Partial<UsuarioActual> = {}): UsuarioActual {
     const id = crypto.randomUUID();
-    return { id, email: `ana-${id.slice(0, 8)}@example.com`, nombre: "Ana", roles: [], ...cambios };
+    return {
+      id,
+      email: `ana-${id.slice(0, 8)}@example.com`,
+      nombre: "Ana",
+      roles: [],
+      emailVerificado: true,
+      ...cambios,
+    };
   },
 
   /** Tiene todos los roles que comprueba una pantalla generada: con él inicia sesión `renderizarPantalla`. */
@@ -16957,16 +17793,39 @@ export function pasarelaAuthFalsa({ usuario = null }: { usuario?: UsuarioActual 
   return { ...pasarela, logins };
 }
 
-/** Unas `Cuentas` que aceptan cualquier registro e inicio de sesión. `inicios` guarda cada uno. */
+/**
+ * Unas `Cuentas` que aceptan todo. `inicios` guarda cada inicio de sesión, y `llamadas` el resto:
+ * el nombre del método y sus argumentos.
+ */
 export function cuentasFalsas() {
   const inicios: { email: string; contrasena: string }[] = [];
+  const llamadas: unknown[][] = [];
   const cuentas: Cuentas = {
     registrar: async ({ email, nombre }) => MadreUsuarioActual.aleatorio({ email, nombre }),
     iniciarSesion: async (email, contrasena) => {
       inicios.push({ email, contrasena });
     },
+    solicitarRestablecimiento: async (email) => {
+      llamadas.push(["solicitarRestablecimiento", email]);
+    },
+    restablecerContrasena: async (token, contrasena) => {
+      llamadas.push(["restablecerContrasena", token, contrasena]);
+    },
+    cambiarContrasena: async (actual, nueva) => {
+      llamadas.push(["cambiarContrasena", actual, nueva]);
+    },
+    enviarVerificacion: async () => {
+      llamadas.push(["enviarVerificacion"]);
+    },
+    verificarEmail: async (token) => {
+      llamadas.push(["verificarEmail", token]);
+    },
+    actualizarPerfil: async (nombre) => {
+      llamadas.push(["actualizarPerfil", nombre]);
+      return MadreUsuarioActual.aleatorio({ nombre });
+    },
   };
-  return { ...cuentas, inicios };
+  return { ...cuentas, inicios, llamadas };
 }
 
 === web/src/pruebas/pedido.ts ===

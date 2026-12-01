@@ -21,10 +21,17 @@ interface CuerpoMe {
   email?: string | null;
   nombre?: string | null;
   roles: string[];
+  emailVerificado?: boolean | null;
 }
 
 function aUsuarioActual(me: CuerpoMe): UsuarioActual {
-  return { id: me.id, email: me.email ?? null, nombre: me.nombre ?? null, roles: me.roles };
+  return {
+    id: me.id,
+    email: me.email ?? null,
+    nombre: me.nombre ?? null,
+    roles: me.roles,
+    emailVerificado: me.emailVerificado ?? false,
+  };
 }
 
 /** El `RespuestaError.codigo` de una llamada que falló, o `http.<estado>` si la respuesta no es uno. */
@@ -47,6 +54,18 @@ export function pasarelaLocal({
 }: OpcionesAuthLocal = {}): PasarelaAuth & Cuentas {
   const token = () => almacen.getItem(CLAVE_TOKEN);
   const bearer = (valor: string) => ({ Authorization: `Bearer ${valor}` });
+
+  /** Una llamada a `/api/auth/<ruta>` con cuerpo JSON y la sesión, si la hay; un rechazo, su `ErrorAuth`. */
+  const llamar = async (ruta: string, metodo: "POST" | "PUT", cuerpo: unknown = {}) => {
+    const actual = token();
+    const respuesta = await enviar(`/api/auth/${ruta}`, {
+      method: metodo,
+      headers: { ...CUERPO_JSON, ...(actual === null ? {} : bearer(actual)) },
+      body: JSON.stringify(cuerpo),
+    });
+    if (!respuesta.ok) throw new ErrorAuth(await codigoDeError(respuesta));
+    return respuesta;
+  };
 
   return {
     tokenAcceso: async () => token(),
@@ -107,6 +126,34 @@ export function pasarelaLocal({
       if (!respuesta.ok) throw new ErrorAuth(await codigoDeError(respuesta));
       const sesion = (await respuesta.json()) as { token: string };
       almacen.setItem(CLAVE_TOKEN, sesion.token);
+    },
+
+    async solicitarRestablecimiento(email) {
+      await llamar("restablecimiento", "POST", { email });
+    },
+
+    async restablecerContrasena(tokenEnlace, contrasena) {
+      await llamar("restablecimiento/confirmar", "POST", { token: tokenEnlace, contrasena });
+    },
+
+    async cambiarContrasena(actual, nueva) {
+      const respuesta = await llamar("contrasena", "PUT", { actual, nueva });
+      // La API cerró todas las sesiones de la cuenta, esta también: sigue con la nueva.
+      const sesion = (await respuesta.json()) as { token: string };
+      almacen.setItem(CLAVE_TOKEN, sesion.token);
+    },
+
+    async enviarVerificacion() {
+      await llamar("verificacion", "POST");
+    },
+
+    async verificarEmail(tokenEnlace) {
+      await llamar("verificacion/confirmar", "POST", { token: tokenEnlace });
+    },
+
+    async actualizarPerfil(nombre) {
+      const respuesta = await llamar("perfil", "PUT", { nombre });
+      return aUsuarioActual((await respuesta.json()) as CuerpoMe);
     },
   };
 }
