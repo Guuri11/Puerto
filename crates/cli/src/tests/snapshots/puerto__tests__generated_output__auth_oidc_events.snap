@@ -670,6 +670,13 @@ tasks:
       docker compose exec -T postgres psql -U devuser -d snapshot -c
       "SELECT registrado_en, consumidor, tipo_evento, intentos, motivo, detalle FROM descartados ORDER BY registrado_en DESC LIMIT 20"
 
+  programadas:ejecuciones:
+    desc: Lista las 20 ejecuciones de tareas programadas más recientes
+    deps: [docker-compose:up]
+    cmd: >-
+      docker compose exec -T postgres psql -U devuser -d snapshot -c
+      "SELECT tarea, programada_para, terminada_en - empezada_en AS duracion, error FROM ejecuciones_programadas ORDER BY programada_para DESC LIMIT 20"
+
   auth:ui:
     desc: "La consola de Keycloak: usuarios, roles, sesiones"
     deps: [docker-compose:up]
@@ -6690,6 +6697,22 @@ CREATE TABLE usuarios (
     UNIQUE (emisor, sujeto)
 );
 
+=== migraciones/<version>_ejecuciones_programadas.sql ===
+-- Migración de Puerto: ejecuciones_programadas
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
+
+-- Tareas programadas (ADR-0036): lo escribe puerto. Una fila por tarea y disparo: la réplica del
+-- worker que la inserta lo ejecuta, y las demás no. `limpiar_registros` borra las de más de 30 días.
+
+CREATE TABLE ejecuciones_programadas (
+    tarea           TEXT        NOT NULL,
+    programada_para TIMESTAMPTZ NOT NULL,
+    empezada_en     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    terminada_en    TIMESTAMPTZ,                   -- vacía mientras corre, o si el apagado la cortó
+    error           TEXT,
+    PRIMARY KEY (tarea, programada_para)
+);
+
 === migraciones/<version>_eventos_procesados.sql ===
 -- Migración de Puerto: eventos_procesados
 -- Ejecuta `task sqlx:prepare` después de editar este fichero.
@@ -7392,6 +7415,7 @@ sqlx = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+chrono = { workspace = true }
 cableado = { workspace = true }
 aplicacion_producto = { workspace = true }
 dominio_producto = { workspace = true }
@@ -7608,15 +7632,18 @@ pub mod registro;
 use std::sync::Arc;
 
 use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED};
-use puerto_eventos::{Bucles, ConfigWorker};
+use puerto_eventos::{Bucles, ConfigWorker, Programacion};
 use puerto_sqlx::eventos::{
     DescartadosPostgres, EntregasPostgres, OutboxPostgres, SuscripcionPostgres,
 };
+use puerto_sqlx::programadas::EjecucionesProgramadasPostgres;
 
 use crate::consumidores::notify_new_producto::NotifyNewProducto;
+use crate::tareas_programadas::limpiar_registros::LimpiarRegistros;
 
 /// El relay y un consumidor por cada `[[consumidor]]`, sobre el transporte `db`: el relay pasa cada
-/// evento a `entregas_eventos`, una fila por cada consumidor suscrito a su tipo.
+/// evento a `entregas_eventos`, una fila por cada consumidor suscrito a su tipo. Y un bucle por
+/// cada `[[tarea_programada]]`.
 pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     let database_url = std::env::var("DATABASE_URL").map_err(|_| {
         "DATABASE_URL no está definida — defínela en .env (.env.example trae una)".to_string()
@@ -7627,6 +7654,9 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;
+    // Cada disparo de una tarea programada se reclama en `ejecuciones_programadas`: lo ejecuta una
+    // sola réplica del worker.
+    let ejecuciones = Arc::new(EjecucionesProgramadasPostgres::new(pool.clone()));
 
     let entregas = EntregasPostgres::new(pool.clone()).enrutar(
         "notify_new_producto",
@@ -7640,12 +7670,20 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
             SuscripcionPostgres::new(pool.clone(), "notify_new_producto"),
             NotifyNewProducto::construir(&pool),
             descartados,
+        )
+        .tarea_programada(
+            "limpiar_registros",
+            Programacion::new("0 3 * * *", None)
+                .map_err(|e| format!("la tarea programada limpiar_registros: {e}"))?,
+            LimpiarRegistros::construir(&pool),
+            ejecuciones,
         ))
 }
 
 === presentacion/worker/src/main.rs ===
 mod consumidores;
 mod generado;
+mod tareas_programadas;
 
 /// El segundo proceso de este proyecto (ADR-0018 de Puerto): hace de relay del outbox que escribe
 /// la API y ejecuta los consumidores. Los bucles, las sondas de salud y el apagado ordenado vienen
@@ -7657,6 +7695,71 @@ async fn main() -> Result<(), puerto_eventos::Error> {
     puerto_eventos::Worker::new(config)
         .intentar_ejecutar(generado::registro::construir_worker)
         .await
+}
+
+=== presentacion/worker/src/tareas_programadas.rs ===
+//! Un módulo por cada `[[tarea_programada]]` de puerto.toml: los añade `puerto generar tarea-programada`.
+pub mod limpiar_registros;
+
+=== presentacion/worker/src/tareas_programadas/limpiar_registros.rs ===
+//! `limpiar_registros`: se ejecuta `0 3 * * *` (UTC). Borra lo que ya no sirve de las tablas
+//! que Puerto llena solas (`puerto_sqlx::limpiar_registros`): las sesiones y los tokens caducados, y
+//! de antes de `RETENCION`, las ejecuciones programadas, los eventos procesados, los correos enviados
+//! y el outbox ya entregado. `descartados` se queda: es para personas.
+//!
+//! Lo escribe una vez `puerto`; desde entonces es tuyo. Cambia su hora en su `[[tarea_programada]]`
+//! de puerto.toml (y `puerto generar bootstrap`), su retención aquí, o quítala.
+
+use std::error::Error;
+
+use async_trait::async_trait;
+use chrono::{DateTime, TimeDelta, Utc};
+use puerto_nucleo::programadas::TareaProgramada;
+use sqlx::PgPool;
+
+/// Cuánto se guarda lo que ya no hace falta: lo de antes se borra.
+pub const RETENCION: TimeDelta = TimeDelta::days(30);
+
+pub struct LimpiarRegistros {
+    pool: PgPool,
+}
+
+impl LimpiarRegistros {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool.
+    pub fn construir(pool: &PgPool) -> Self {
+        Self { pool: pool.clone() }
+    }
+}
+
+#[async_trait]
+impl TareaProgramada for LimpiarRegistros {
+    async fn ejecutar(
+        &self,
+        programada_para: DateTime<Utc>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        let borradas =
+            puerto_sqlx::limpiar_registros(&self.pool, programada_para - RETENCION).await?;
+        tracing::info!(borradas, "limpiar_registros: hecho");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contra las tablas de este proyecto, tal como las dejan sus migraciones.
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_terminar_bien_cuando_limpia_las_tablas_del_proyecto(pool: PgPool) {
+        // Preparar
+        let tarea = LimpiarRegistros::construir(&pool);
+
+        // Actuar
+        let resultado = tarea.ejecutar(Utc::now()).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
 }
 
 === puerto.toml ===
@@ -7768,6 +7871,10 @@ eventos = [
     "producto_creado",
     "producto_published",
 ]
+
+[[tarea_programada]]
+nombre = "limpiar_registros"
+cron = "0 3 * * *"
 
 === web/.dependency-cruiser.cjs ===
 // El frontend es la capa de presentación (ADR-0025 de Puerto): los contenedores llaman a la API y

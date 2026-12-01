@@ -1,0 +1,59 @@
+//! `limpiar_registros`: se ejecuta `{{ cron }}` ({{ zone }}). Borra lo que ya no sirve de las tablas
+//! que Puerto llena solas (`puerto_sqlx::limpiar_registros`): las sesiones y los tokens caducados, y
+//! de antes de `RETENCION`, las ejecuciones programadas, los eventos procesados, los correos enviados
+//! y el outbox ya entregado. `descartados` se queda: es para personas.
+//!
+//! Lo escribe una vez `puerto`; desde entonces es tuyo. Cambia su hora en su `[[tarea_programada]]`
+//! de puerto.toml (y `puerto generar bootstrap`), su retención aquí, o quítala.
+
+use std::error::Error;
+
+use async_trait::async_trait;
+use chrono::{DateTime, TimeDelta, Utc};
+use puerto_nucleo::programadas::TareaProgramada;
+use sqlx::PgPool;
+
+/// Cuánto se guarda lo que ya no hace falta: lo de antes se borra.
+pub const RETENCION: TimeDelta = TimeDelta::days(30);
+
+pub struct LimpiarRegistros {
+    pool: PgPool,
+}
+
+impl LimpiarRegistros {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool.
+    pub fn construir(pool: &PgPool) -> Self {
+        Self { pool: pool.clone() }
+    }
+}
+
+#[async_trait]
+impl TareaProgramada for LimpiarRegistros {
+    async fn ejecutar(
+        &self,
+        programada_para: DateTime<Utc>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        let borradas =
+            puerto_sqlx::limpiar_registros(&self.pool, programada_para - RETENCION).await?;
+        tracing::info!(borradas, "limpiar_registros: hecho");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Contra las tablas de este proyecto, tal como las dejan sus migraciones.
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_terminar_bien_cuando_limpia_las_tablas_del_proyecto(pool: PgPool) {
+        // Preparar
+        let tarea = LimpiarRegistros::construir(&pool);
+
+        // Actuar
+        let resultado = tarea.ejecutar(Utc::now()).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+}

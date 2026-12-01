@@ -34,6 +34,8 @@ pub mod eventos;
 pub mod programadas;
 pub mod uow;
 
+pub use programadas::limpiar_registros;
+
 use puerto_nucleo::ErrorRepositorio;
 use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPoolOptions};

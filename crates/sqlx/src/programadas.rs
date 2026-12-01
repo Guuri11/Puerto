@@ -1,6 +1,7 @@
 //! The scheduled-runs log (ADR-0036): one row per task and run, so that one worker replica runs
 //! each. Its table is [`crate::MIGRACION_EJECUCIONES_PROGRAMADAS`], which the first worker writes
-//! into the project.
+//! into the project. And [`limpiar_registros`], what the `limpiar_registros` task every worker is
+//! born with runs.
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -9,6 +10,77 @@ use puerto_nucleo::programadas::EjecucionesProgramadas;
 use sqlx::PgPool;
 
 use crate::mapear_error_sqlx;
+
+/// What [`limpiar_registros`] deletes, table by table, in order: a table the project does not have
+/// is skipped. `$1` is `antes_de`.
+const LIMPIEZAS: &[(&str, &str)] = &[
+    // Expired: they no longer authenticate anyone, whatever their age.
+    ("sesiones", "DELETE FROM sesiones WHERE expira_en < now()"),
+    ("tokens", "DELETE FROM tokens WHERE expira_en < now()"),
+    (
+        "ejecuciones_programadas",
+        "DELETE FROM ejecuciones_programadas WHERE empezada_en < $1",
+    ),
+    (
+        "eventos_procesados",
+        "DELETE FROM eventos_procesados WHERE procesado_en < $1",
+    ),
+    (
+        "correos_enviados",
+        "DELETE FROM correos_enviados WHERE enviado_en < $1",
+    ),
+    // The deliveries of an event published before `antes_de` none of whose deliveries is pending,
+    // then every such event left without deliveries (on the `kafka` transport there are none).
+    (
+        "entregas_eventos",
+        "DELETE FROM entregas_eventos e USING outbox o \
+         WHERE e.id_evento = o.id AND o.publicado_en < $1 \
+         AND NOT EXISTS (SELECT 1 FROM entregas_eventos p WHERE p.id_evento = o.id AND p.estado = 'pendiente')",
+    ),
+    (
+        "outbox",
+        "DELETE FROM outbox o WHERE o.publicado_en < $1 \
+         AND NOT EXISTS (SELECT 1 FROM entregas_eventos e WHERE e.id_evento = o.id)",
+    ),
+];
+
+/// The `outbox` of the `kafka` transport, which has no `entregas_eventos`: the broker holds the
+/// deliveries.
+const LIMPIEZA_OUTBOX_KAFKA: &str = "DELETE FROM outbox WHERE publicado_en < $1";
+
+async fn existe(pool: &PgPool, tabla: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+        .bind(tabla)
+        .fetch_one(pool)
+        .await
+}
+
+/// Deletes what no longer serves from the tables Puerto fills on its own: the expired `sesiones`
+/// and `tokens`, and from before `antes_de` the `ejecuciones_programadas`, the `eventos_procesados`,
+/// the `correos_enviados` and the delivered `outbox`. `descartados` stays: it is for people. Each
+/// table in a statement of its own, one `info` each; the ones the project does not have are
+/// skipped. Returns how many rows it deleted.
+pub async fn limpiar_registros(pool: &PgPool, antes_de: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+    let mut total = 0;
+    for (tabla, sql) in LIMPIEZAS {
+        if !existe(pool, tabla).await? {
+            continue;
+        }
+        let sql = if *tabla == "outbox" && !existe(pool, "entregas_eventos").await? {
+            LIMPIEZA_OUTBOX_KAFKA
+        } else {
+            sql
+        };
+        let borradas = sqlx::query(sql)
+            .bind(antes_de)
+            .execute(pool)
+            .await?
+            .rows_affected();
+        tracing::info!(tabla, borradas, "limpiar_registros");
+        total += borradas;
+    }
+    Ok(total)
+}
 
 /// `ejecuciones_programadas`. Claiming is an insert that only the first replica wins, as Solid
 /// Queue's `recurring_executions`.

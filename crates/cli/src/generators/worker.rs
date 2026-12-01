@@ -634,11 +634,18 @@ const SCHEDULED_TASKS_TASK: &str = r#"
       "SELECT tarea, programada_para, terminada_en - empezada_en AS duracion, error FROM ejecuciones_programadas ORDER BY programada_para DESC LIMIT 20"
 "#;
 
-/// The `worker/` crate of a fresh `events` project: the member, its runtime dependencies, the
-/// files, `task worker` / `task eventos:descartados` and `WORKER_PORT` — and on the `kafka`
-/// transport `puerto-kafka`, Redpanda in `docker-compose.yml` and `KAFKA_BROKERS`. Without events
-/// (the first scheduled task of a `--db` project), the same worker without relay or consumers.
+/// The `worker/` crate of a fresh `events` project, born with the `limpiar_registros` scheduled
+/// task (ADR-0036): [`write_worker`], then that task.
 pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    write_worker(base)?;
+    crate::generators::scheduled::add_cleanup(base)
+}
+
+/// The `worker/` crate: the member, its runtime dependencies, the files, `task worker` /
+/// `task eventos:descartados` and `WORKER_PORT` — and on the `kafka` transport `puerto-kafka`,
+/// Redpanda in `docker-compose.yml` and `KAFKA_BROKERS`. Without events (the first scheduled task of
+/// a `--db` project), the same worker without relay or consumers.
+pub(crate) fn write_worker(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let events = config.project.has_events();
     let kafka = on_kafka(&config);

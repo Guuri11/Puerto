@@ -1,6 +1,7 @@
 //! `puerto generar tarea-programada` (Fase 40, ADR-0036): a `[[tarea_programada]]`, its file in
 //! `presentacion/worker/src/tareas_programadas/` and its line in the worker's registry. In a `--db`
-//! project without events, the first one writes the worker.
+//! project without events, the first one writes the worker. Every worker is born with
+//! `limpiar_registros`.
 
 use std::fs;
 use std::path::Path;
@@ -9,14 +10,19 @@ use crate::generators::layout;
 use crate::generators::naming::{to_pascal_case, write_file};
 use crate::generators::render::render;
 use crate::generators::worker::{
-    RESERVED_CONSUMER_TYPES, UsedUseCase, apply_worker_to_new_project, ensure_scheduled_tasks,
-    regenerate_registry, used_use_cases, with_module,
+    RESERVED_CONSUMER_TYPES, UsedUseCase, add_used_dependencies, ensure_scheduled_tasks,
+    regenerate_registry, used_use_cases, with_module, write_worker,
 };
 use crate::puerto_toml::ScheduledTask;
 use crate::validation::{validate_cron, validate_scheduled_task_name, validate_zone};
 
+/// The task every worker is born with: it calls `puerto_sqlx::limpiar_registros`.
+pub const CLEANUP: &str = "limpiar_registros";
+/// When it runs unless the user says otherwise: every night at 03:00 UTC.
+pub const CLEANUP_CRON: &str = "0 3 * * *";
+
 /// `presentacion/worker/src/tareas_programadas/<name>.rs`: a `TareaProgramada` that only logs, holding
-/// the `uses` use cases built from `cableado` — with its test.
+/// the `uses` use cases built from `cableado` — with its test. [`CLEANUP`] is its cleanup instead.
 pub fn generate_scheduled_task(
     task: &ScheduledTask,
     uses: &[UsedUseCase],
@@ -26,6 +32,9 @@ pub fn generate_scheduled_task(
     ctx.insert("pascal", &to_pascal_case(&task.name));
     ctx.insert("cron", &task.cron);
     ctx.insert("zone", task.zone.as_deref().unwrap_or("UTC"));
+    if task.name == CLEANUP {
+        return Ok(render("worker/limpiar_registros.tera", &ctx)?);
+    }
     ctx.insert("uses", uses);
     // `cableado::<c>::construir` once per context, in the order the use cases name them.
     let mut contexts: Vec<(&str, bool)> = vec![];
@@ -41,10 +50,7 @@ pub fn generate_scheduled_task(
 }
 
 /// `puerto generar tarea-programada <name> --cron <expr> [--zona <zone>] [--usa <use_case>[,…]]`:
-/// declares the task, writes its file (holding the `uses` use cases) and its module, and regenerates
-/// the registry — writing the worker first in a project that has none. Refuses a project without a
-/// database, a bad name, cron or zone, a name a task or a consumer already has, a use case no entity
-/// declares, and a file already on disk (it is never overwritten).
+/// [`add`], then what it did.
 pub fn run_generate_scheduled_task(
     name: &str,
     cron: &str,
@@ -52,6 +58,48 @@ pub fn run_generate_scheduled_task(
     uses: &[String],
     base: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let wrote_worker = add(name, cron, zone, uses, base)?;
+
+    let hour = zone.unwrap_or("UTC");
+    println!("✓ Tarea programada '{name}' añadida: `{cron}` ({hour})");
+    if wrote_worker {
+        println!(
+            "  El proyecto no tenía worker: presentacion/worker la ejecuta, junto a \
+             `{CLEANUP}` (cada noche, borra lo que ya no sirve). Arráncalo con `task worker`."
+        );
+    }
+    println!(
+        "  presentacion/worker/src/tareas_programadas/{name}.rs es tuyo: lo ejecuta una réplica en \
+         cada disparo, y no se reintenta si falla."
+    );
+    println!("  `task programadas:ejecuciones` lista las últimas.");
+    Ok(())
+}
+
+/// The worker's [`CLEANUP`] task at [`CLEANUP_CRON`], once: what a new worker is born with.
+pub(crate) fn add_cleanup(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    if crate::puerto_toml::read(base)?
+        .scheduled
+        .iter()
+        .any(|t| t.name == CLEANUP)
+    {
+        return Ok(());
+    }
+    add(CLEANUP, CLEANUP_CRON, None, &[], base).map(|_| ())
+}
+
+/// Declares the task, writes its file (holding the `uses` use cases) and its module, and
+/// regenerates the registry — writing the worker first, with [`CLEANUP`], in a project that has
+/// none. Refuses a project without a database, a bad name, cron or zone, a name a task or a consumer
+/// already has, a use case no entity declares, and a file already on disk (it is never
+/// overwritten). Returns whether it wrote the worker.
+fn add(
+    name: &str,
+    cron: &str,
+    zone: Option<&str>,
+    uses: &[String],
+    base: &Path,
+) -> Result<bool, Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     if !config.project.db {
         return Err(
@@ -88,6 +136,13 @@ pub fn run_generate_scheduled_task(
     if let Some(zone) = zone {
         validate_zone(zone)?;
     }
+    if name == CLEANUP && !uses.is_empty() {
+        return Err(format!(
+            "'{CLEANUP}' limpia las tablas de Puerto y no llama a casos de uso: quita --usa, o \
+             llama a la tarea de otra forma"
+        )
+        .into());
+    }
     let uses = used_use_cases(&config, uses)?;
     let path = base.join(layout::scheduled_task(name));
     if path.exists() {
@@ -105,28 +160,18 @@ pub fn run_generate_scheduled_task(
     let content = generate_scheduled_task(&task, &uses)?;
 
     let had_worker = base.join(layout::WORKER_DIR).is_dir();
+    if !had_worker {
+        write_worker(base)?;
+    }
     crate::puerto_toml::add_scheduled_task(base, task)?;
     write_file(&path, &content)?;
-    if !had_worker {
-        apply_worker_to_new_project(base)?;
-    }
     ensure_scheduled_tasks(base)?;
     let modules = base.join(layout::SCHEDULED_TASKS_RS);
     fs::write(&modules, with_module(&fs::read_to_string(&modules)?, name))?;
-    crate::generators::worker::add_used_dependencies(base, &uses)?;
+    add_used_dependencies(base, &uses)?;
     regenerate_registry(base, &crate::puerto_toml::read(base)?)?;
-
-    let hour = zone.unwrap_or("UTC");
-    println!("✓ Tarea programada '{name}' añadida: `{cron}` ({hour})");
     if !had_worker {
-        println!(
-            "  El proyecto no tenía worker: presentacion/worker lo ejecuta. Arráncalo con `task worker`."
-        );
+        add_cleanup(base)?;
     }
-    println!(
-        "  presentacion/worker/src/tareas_programadas/{name}.rs es tuyo: lo ejecuta una réplica en \
-         cada disparo, y no se reintenta si falla."
-    );
-    println!("  `task programadas:ejecuciones` lista las últimas.");
-    Ok(())
+    Ok(!had_worker)
 }

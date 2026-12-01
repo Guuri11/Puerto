@@ -269,7 +269,7 @@ fn second_scheduled_task_shares_the_runs_log_and_the_migration() {
     assert_eq!(migrations, 1);
     let modules = read(&output, "presentacion/worker/src/tareas_programadas.rs");
     assert!(
-        modules.ends_with("pub mod avisar;\npub mod resumen;\n"),
+        modules.ends_with("pub mod avisar;\npub mod limpiar_registros;\npub mod resumen;\n"),
         "{modules}"
     );
     cleanup(&dir);
@@ -325,10 +325,11 @@ fn scheduled_task_refuses_a_bad_name_cron_zone_or_use_case() {
         ));
         assert!(error.contains(expected), "{name} {cron}: {error}");
     }
-    assert!(puerto_toml::read(&output).unwrap().scheduled.is_empty());
+    let config = puerto_toml::read(&output).unwrap();
+    assert!(!config.scheduled.iter().any(|t| t.name == "resumen"));
     assert!(
         !output
-            .join("presentacion/worker/src/tareas_programadas")
+            .join("presentacion/worker/src/tareas_programadas/resumen.rs")
             .exists()
     );
 
@@ -411,9 +412,90 @@ fn list_shows_the_scheduled_tasks() {
 
     assert!(
         report.contains(
-            "\nTareas programadas:\n  resumen  0 7 * * 1 (UTC)\n  avisar  0 9 * * * (Europe/Madrid)\n"
+            "\nTareas programadas:\n  limpiar_registros  0 3 * * * (UTC)\n  resumen  0 7 * * 1 (UTC)\n  avisar  0 9 * * * (Europe/Madrid)\n"
         ),
         "{report}"
     );
+    cleanup(&dir);
+}
+
+// ── 40.3: `limpiar_registros`, the task every worker is born with ─────────────
+
+const CLEANUP_FILE: &str = "presentacion/worker/src/tareas_programadas/limpiar_registros.rs";
+
+#[test]
+fn new_with_events_is_born_with_limpiar_registros() {
+    let (dir, output) = project("prog_limpiar_nuevo", Some("db"));
+
+    let config = puerto_toml::read(&output).unwrap();
+    let limpiar = config
+        .scheduled
+        .iter()
+        .find(|t| t.name == "limpiar_registros")
+        .expect("the [[tarea_programada]] limpiar_registros");
+    assert_eq!(limpiar.cron, "0 3 * * *");
+    assert_eq!(limpiar.zone, None);
+    let file = read(&output, CLEANUP_FILE);
+    assert!(
+        file.contains("puerto_sqlx::limpiar_registros(&self.pool, programada_para - RETENCION)"),
+        "{file}"
+    );
+    assert!(file.contains("TimeDelta::days(30)"), "{file}");
+    assert!(
+        file.contains("#[sqlx::test(migrator = \"migrador::MIGRADOR\")]"),
+        "{file}"
+    );
+    let registry = read(&output, "presentacion/worker/src/generado/registro.rs");
+    assert!(
+        registry.contains("LimpiarRegistros::construir(&pool)"),
+        "{registry}"
+    );
+    assert!(
+        read(&output, "Taskfile.yml").contains("programadas:ejecuciones:"),
+        "the runs log is there from the start"
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn first_scheduled_task_without_events_brings_limpiar_registros_too() {
+    let (dir, output) = project("prog_limpiar_primera", None);
+
+    scaffold::run_generate_scheduled_task("resumen", "0 7 * * 1", None, &[], &output).unwrap();
+    scaffold::run_generate_scheduled_task("avisar", "0 8 * * 1", None, &[], &output).unwrap();
+
+    let names: Vec<String> = puerto_toml::read(&output)
+        .unwrap()
+        .scheduled
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names, ["resumen", "limpiar_registros", "avisar"]);
+    assert!(output.join(CLEANUP_FILE).exists());
+    cleanup(&dir);
+}
+
+#[test]
+fn generating_limpiar_registros_writes_its_cleanup_at_the_given_time() {
+    // How a project from before Fase 40, or a `--auth local` one without a worker, gets it.
+    let (dir, output) = project("prog_limpiar_a_mano", None);
+
+    let with_uses = error_of(scaffold::run_generate_scheduled_task(
+        "limpiar_registros",
+        "0 4 * * *",
+        None,
+        &uses(&["listar_productos"]),
+        &output,
+    ));
+    scaffold::run_generate_scheduled_task("limpiar_registros", "0 4 * * *", None, &[], &output)
+        .unwrap();
+
+    assert!(with_uses.contains("--usa"), "{with_uses}");
+    let config = puerto_toml::read(&output).unwrap();
+    assert_eq!(config.scheduled.len(), 1);
+    assert_eq!(config.scheduled[0].cron, "0 4 * * *");
+    let file = read(&output, CLEANUP_FILE);
+    assert!(file.contains("puerto_sqlx::limpiar_registros"), "{file}");
+    assert!(file.contains("`0 4 * * *` (UTC)"), "{file}");
     cleanup(&dir);
 }

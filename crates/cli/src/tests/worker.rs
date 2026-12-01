@@ -91,11 +91,16 @@ fn new_with_db_events_relays_to_nobody_until_a_consumer_is_added() {
     assert!(registry.starts_with("// GENERADO"), "{registry}");
     assert!(
         registry.contains(
-            "Bucles::new(&config).relay(OutboxPostgres::new(pool.clone()), EntregasPostgres::new(pool))"
+            "Bucles::new(&config).relay(OutboxPostgres::new(pool.clone()), EntregasPostgres::new(pool.clone()))"
         ),
         "{registry}"
     );
     assert!(!registry.contains(".consumer("), "{registry}");
+    // Fase 40.3: every worker is born with its cleanup.
+    assert!(
+        registry.contains("LimpiarRegistros::construir(&pool)"),
+        "{registry}"
+    );
     cleanup(&dir);
 }
 
@@ -159,7 +164,7 @@ fn new_with_kafka_events_writes_the_worker_on_the_kafka_transport() {
         "{registry}"
     );
     assert!(
-        registry.contains(".relay(OutboxPostgres::new(pool), publicador)"),
+        registry.contains(".relay(OutboxPostgres::new(pool.clone()), publicador)"),
         "{registry}"
     );
     assert!(!registry.contains("EntregasPostgres"), "{registry}");
