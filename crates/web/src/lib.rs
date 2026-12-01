@@ -23,6 +23,7 @@ pub mod config;
 pub mod en_vivo;
 pub mod ficheros;
 pub mod health;
+pub mod notificaciones;
 pub mod respuesta_error;
 
 pub use app::{App, rutas};

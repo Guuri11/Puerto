@@ -11,6 +11,7 @@ pub mod en_vivo;
 pub mod error_repositorio;
 pub mod eventos;
 pub mod ficheros;
+pub mod notificaciones;
 pub mod paginacion;
 pub mod programadas;
 

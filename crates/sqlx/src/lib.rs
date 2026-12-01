@@ -32,6 +32,7 @@ pub mod auth;
 pub mod correo;
 pub mod en_vivo;
 pub mod eventos;
+pub mod notificaciones;
 pub mod programadas;
 pub mod uow;
 
@@ -69,6 +70,11 @@ pub const MIGRACION_AUTH: &str = include_str!("../migrations/auth.sql");
 /// [`programadas::EjecucionesProgramadasPostgres`]. Puerto's CLI ships a byte-for-byte copy of it as
 /// a project migration.
 pub const MIGRACION_EJECUCIONES_PROGRAMADAS: &str = include_str!("../migrations/scheduled.sql");
+
+/// The notifications inbox (`migrations/notifications.sql`, ADR-0037), read by
+/// [`notificaciones::NotificacionesPostgres`]. Puerto's CLI ships a byte-for-byte copy of it as a
+/// project migration.
+pub const MIGRACION_NOTIFICACIONES: &str = include_str!("../migrations/notifications.sql");
 
 /// Why the database could not be used at startup — read by the person starting the process, so
 /// it says where and why, never the password.

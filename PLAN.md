@@ -5657,6 +5657,8 @@ enseña el mensaje y lo quita a los 5 s; un aviso sin mensaje no sale.
 
 ### 41.4 — La bandeja de notificaciones
 
+El runtime (nucleo, sqlx, web) ✅; el generador y la web, pendientes.
+
 Como la de digitalia (`docs/features/notificaciones`), pero genérica: el texto lo escribe quien
 notifica, así que la bandeja es del runtime y no un contexto generado. `puerto generar
 notificaciones` (pide auth y eventos) la añade a un proyecto.

@@ -15,10 +15,11 @@ categories = ["web-programming::http-server"]
 puerto-nucleo = { workspace = true }
 puerto-macros = { workspace = true }
 poem = "3"
-poem-openapi = { version = "5", features = ["swagger-ui", "uuid"] }
+poem-openapi = { version = "5", features = ["swagger-ui", "uuid", "chrono"] }
 tokio = { version = "1", features = ["macros", "signal", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dotenvy = "0.15"
 futures-util = "0.3"
 thiserror = "2"
