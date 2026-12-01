@@ -5296,7 +5296,7 @@ otro deja sin valor el anterior del mismo uso pero no el de otro uso; la fila no
 `email_verificado: Some(false)` y, tras `marcar_email_verificado`, `Some(true)`; marcar dos veces
 conserva la fecha.
 
-### 39.2 — Lo generado: los casos de uso, los correos y las rutas
+### 39.2 — Lo generado: los casos de uso, los correos y las rutas ✅
 
 `puerto nuevo --auth local` escribe además, una vez y del usuario desde entonces:
 

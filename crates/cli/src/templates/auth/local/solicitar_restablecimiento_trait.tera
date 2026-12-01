@@ -1,0 +1,30 @@
+use async_trait::async_trait;
+
+use dominio_usuario::errores::ErrorUsuario;
+
+pub struct ParamsSolicitarRestablecimiento {
+    pub email: String,
+}
+
+/// Envía a `email`, si es el de una cuenta, el enlace para elegir una contraseña nueva. Responde
+/// lo mismo exista o no la cuenta.
+#[async_trait]
+pub trait SolicitarRestablecimiento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsSolicitarRestablecimiento) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub SolicitarRestablecimiento {}
+
+        #[async_trait]
+        impl SolicitarRestablecimiento for SolicitarRestablecimiento {
+            async fn ejecutar(&self, params: ParamsSolicitarRestablecimiento) -> Result<(), ErrorUsuario>;
+        }
+    }
+}

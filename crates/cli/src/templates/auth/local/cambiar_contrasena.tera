@@ -1,0 +1,173 @@
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenSesiones, HasherContrasena, Sesion};
+
+use crate::registrar_usuario::LONGITUD_MINIMA_CONTRASENA;
+use dominio_usuario::errores::ErrorUsuario;
+
+pub struct CambiarContrasenaImpl {
+    pub credenciales: Arc<dyn AlmacenCredenciales>,
+    pub hasher: Arc<dyn HasherContrasena>,
+    pub sesiones: Arc<dyn AlmacenSesiones>,
+}
+
+#[async_trait]
+impl CambiarContrasena for CambiarContrasenaImpl {
+    #[tracing::instrument(name = "cambiar_contrasena", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCambiarContrasena) -> Result<Sesion, ErrorUsuario> {
+        if params.nueva.chars().count() < LONGITUD_MINIMA_CONTRASENA {
+            return Err(ErrorUsuario::Validacion("contrasena_demasiado_corta".into()));
+        }
+        let id_usuario = params.actor.id_usuario;
+        let hash_actual = self.credenciales.hash_contrasena(id_usuario).await?;
+        // Un 422 y no un 401: quien la escribe mal sigue con su sesión.
+        if !self.hasher.verificar(&params.actual, hash_actual).await {
+            return Err(ErrorUsuario::Validacion("contrasena_incorrecta".into()));
+        }
+        let hash = self.hasher.hash(&params.nueva).await?;
+        self.credenciales
+            .guardar_hash_contrasena(id_usuario, &hash)
+            .await?;
+        // Fuera todas las sesiones, la de quien llama incluida, y una nueva para él: si alguien
+        // entró en su cuenta, ya no está.
+        self.sesiones.revocar_todas(id_usuario).await?;
+        let sesion = self.sesiones.abrir(id_usuario).await?;
+        Ok(sesion)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use mockall::Sequence;
+    use puerto_nucleo::auth::Principal;
+    use puerto_nucleo::auth::dobles::{
+        MadrePrincipal, MockAlmacenCredenciales, MockAlmacenSesiones, MockHasherContrasena,
+    };
+
+    use super::*;
+
+    /// Acepta `correct horse battery` contra el hash `stored`; rechaza cualquier otra cosa.
+    fn hasher() -> MockHasherContrasena {
+        let mut hasher = MockHasherContrasena::new();
+        hasher.expect_verificar().returning(|contrasena, hash| {
+            hash.as_deref() == Some("stored") && contrasena == "correct horse battery"
+        });
+        hasher
+            .expect_hash()
+            .returning(|contrasena| Ok(format!("hashed:{contrasena}")));
+        hasher
+    }
+
+    fn credenciales() -> MockAlmacenCredenciales {
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_hash_contrasena()
+            .returning(|_| Ok(Some("stored".into())));
+        credenciales
+    }
+
+    /// `CambiarContrasenaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        credenciales: MockAlmacenCredenciales,
+        sesiones: MockAlmacenSesiones,
+    ) -> CambiarContrasenaImpl {
+        CambiarContrasenaImpl {
+            credenciales: Arc::new(credenciales),
+            hasher: Arc::new(hasher()),
+            sesiones: Arc::new(sesiones),
+        }
+    }
+
+    fn params(actor: Principal, actual: &str, nueva: &str) -> ParamsCambiarContrasena {
+        ParamsCambiarContrasena {
+            actor,
+            actual: actual.into(),
+            nueva: nueva.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_la_nueva_cerrar_las_sesiones_y_abrir_otra_cuando_sabe_la_actual() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let id = actor.id_usuario;
+        let mut credenciales = credenciales();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .withf(move |id_usuario, hash| *id_usuario == id && hash == "hashed:a brand new secret")
+            .times(1)
+            .returning(|_, _| Ok(()));
+        // Primero se cierran todas y después se abre la nueva: al revés, la nueva también caería.
+        let mut orden = Sequence::new();
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones
+            .expect_revocar_todas()
+            .withf(move |id_usuario| *id_usuario == id)
+            .times(1)
+            .in_sequence(&mut orden)
+            .returning(|_| Ok(()));
+        sesiones
+            .expect_abrir()
+            .times(1)
+            .in_sequence(&mut orden)
+            .returning(|_| Ok(Sesion::new("nueva", Utc::now())));
+
+        // Actuar
+        let resultado = caso_de_uso(credenciales, sesiones)
+            .ejecutar(params(actor, "correct horse battery", "a brand new secret"))
+            .await;
+
+        // Comprobar
+        assert_eq!(resultado.expect("contraseña cambiada").token, "nueva");
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_el_cambio_cuando_la_contrasena_actual_no_es_la_suya() {
+        // Preparar
+        let mut credenciales = credenciales();
+        credenciales.expect_guardar_hash_contrasena().never();
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones.expect_revocar_todas().never();
+
+        // Actuar
+        let resultado = caso_de_uso(credenciales, sesiones)
+            .ejecutar(params(
+                MadrePrincipal::aleatorio(),
+                "wrong horse battery",
+                "a brand new secret",
+            ))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.contrasena_incorrecta"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_una_contrasena_nueva_demasiado_corta() {
+        // Preparar: no se toca ningún almacén.
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales.expect_hash_contrasena().never();
+
+        // Actuar
+        let resultado = caso_de_uso(credenciales, MockAlmacenSesiones::new())
+            .ejecutar(params(
+                MadrePrincipal::aleatorio(),
+                "correct horse battery",
+                "elevenchars",
+            ))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.contrasena_demasiado_corta"
+        );
+    }
+}

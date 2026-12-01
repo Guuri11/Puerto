@@ -4,17 +4,30 @@ use std::sync::Arc;
 
 use dominio_usuario::modelo::Usuario;
 use aplicacion_usuario::{
+    actualizar_perfil::{ActualizarPerfil, ParamsActualizarPerfil},
+    cambiar_contrasena::{CambiarContrasena, ParamsCambiarContrasena},
+    enviar_verificacion::{EnviarVerificacion, ParamsEnviarVerificacion},
     login::{ParamsLogin, Login},
     logout::{ParamsLogout, Logout},
     registrar_usuario::{ParamsRegistrarUsuario, RegistrarUsuario},
+    restablecer_contrasena::{ParamsRestablecerContrasena, RestablecerContrasena},
+    solicitar_restablecimiento::{ParamsSolicitarRestablecimiento, SolicitarRestablecimiento},
+    verificar_email::{ParamsVerificarEmail, VerificarEmail},
 };
 use poem::Request;
 use poem_openapi::{OpenApi, Tags, payload::Json};
 use puerto_web::auth::{BearerAuth, bearer_token};
 
-use crate::auth::dto::{PeticionLogin, PeticionRegistro, DtoSesion};
+use crate::auth::dto::{
+    DtoSesion, PeticionCambiarContrasena, PeticionLogin, PeticionPerfil, PeticionRegistro,
+    PeticionRestablecer, PeticionRestablecimiento, PeticionVerificar,
+};
 use crate::auth::errores::a_respuesta_error;
-use crate::auth::respuestas::{RespuestaLogin, RespuestaLogout, RespuestaRegistro};
+use crate::auth::respuestas::{
+    RespuestaActualizarPerfil, RespuestaCambiarContrasena, RespuestaEnviarVerificacion,
+    RespuestaLogin, RespuestaLogout, RespuestaRegistro, RespuestaRestablecerContrasena,
+    RespuestaSolicitarRestablecimiento, RespuestaVerificarEmail,
+};
 use crate::me::dto::DtoMe;
 
 #[derive(Tags)]
@@ -28,14 +41,23 @@ pub struct ApiAuth {
     pub registrar_usuario: Arc<dyn RegistrarUsuario>,
     pub login: Arc<dyn Login>,
     pub logout: Arc<dyn Logout>,
+    pub solicitar_restablecimiento: Arc<dyn SolicitarRestablecimiento>,
+    pub restablecer_contrasena: Arc<dyn RestablecerContrasena>,
+    pub cambiar_contrasena: Arc<dyn CambiarContrasena>,
+    pub enviar_verificacion: Arc<dyn EnviarVerificacion>,
+    pub verificar_email: Arc<dyn VerificarEmail>,
+    pub actualizar_perfil: Arc<dyn ActualizarPerfil>,
 }
 
-fn me(usuario: &Usuario) -> DtoMe {
+/// La fila `Usuario` como la responde `GET /me`. Si el email está verificado no lo sabe la fila
+/// (está en `credenciales`): lo dice quien llama.
+fn me(usuario: &Usuario, email_verificado: Option<bool>) -> DtoMe {
     DtoMe {
         id: usuario.id.valor(),
         email: usuario.email.clone(),
         nombre: usuario.nombre.clone(),
         roles: usuario.roles.clone(),
+        email_verificado,
     }
 }
 
@@ -51,7 +73,7 @@ impl ApiAuth {
             nombre: cuerpo.nombre,
         };
         match self.registrar_usuario.ejecutar(params).await {
-            Ok(usuario) => RespuestaRegistro::Creado(Json(me(&usuario))),
+            Ok(usuario) => RespuestaRegistro::Creado(Json(me(&usuario, Some(false)))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
                 RespuestaRegistro::from_status(status, error)
@@ -89,14 +111,128 @@ impl ApiAuth {
             }
         }
     }
+    /// Envía al email, si tiene cuenta, el enlace para elegir una contraseña nueva. Responde 204
+    /// tenga cuenta o no
+    #[oai(path = "/auth/restablecimiento", method = "post", tag = "ApiTags::Auth")]
+    async fn solicitar_restablecimiento(
+        &self,
+        cuerpo: Json<PeticionRestablecimiento>,
+    ) -> RespuestaSolicitarRestablecimiento {
+        let params = ParamsSolicitarRestablecimiento {
+            email: cuerpo.0.email,
+        };
+        match self.solicitar_restablecimiento.ejecutar(params).await {
+            Ok(()) => RespuestaSolicitarRestablecimiento::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaSolicitarRestablecimiento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Guarda la contraseña nueva con el token del enlace, y cierra todas las sesiones de la cuenta
+    #[oai(path = "/auth/restablecimiento/confirmar", method = "post", tag = "ApiTags::Auth")]
+    async fn restablecer_contrasena(
+        &self,
+        cuerpo: Json<PeticionRestablecer>,
+    ) -> RespuestaRestablecerContrasena {
+        let Json(cuerpo) = cuerpo;
+        let params = ParamsRestablecerContrasena {
+            token: cuerpo.token,
+            contrasena: cuerpo.contrasena,
+        };
+        match self.restablecer_contrasena.ejecutar(params).await {
+            Ok(()) => RespuestaRestablecerContrasena::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaRestablecerContrasena::from_status(status, error)
+            }
+        }
+    }
+
+    /// Cambia la contraseña de quien llama: cierra todas sus sesiones y responde una nueva
+    #[oai(path = "/auth/contrasena", method = "put", tag = "ApiTags::Auth")]
+    async fn cambiar_contrasena(
+        &self,
+        auth: BearerAuth,
+        cuerpo: Json<PeticionCambiarContrasena>,
+    ) -> RespuestaCambiarContrasena {
+        let Json(cuerpo) = cuerpo;
+        let params = ParamsCambiarContrasena {
+            actor: auth.0,
+            actual: cuerpo.actual,
+            nueva: cuerpo.nueva,
+        };
+        match self.cambiar_contrasena.ejecutar(params).await {
+            Ok(sesion) => RespuestaCambiarContrasena::Ok(Json(DtoSesion::from_sesion(sesion))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaCambiarContrasena::from_status(status, error)
+            }
+        }
+    }
+
+    /// Envía otra vez a quien llama el enlace para verificar su email
+    #[oai(path = "/auth/verificacion", method = "post", tag = "ApiTags::Auth")]
+    async fn enviar_verificacion(&self, auth: BearerAuth) -> RespuestaEnviarVerificacion {
+        let params = ParamsEnviarVerificacion { actor: auth.0 };
+        match self.enviar_verificacion.ejecutar(params).await {
+            Ok(()) => RespuestaEnviarVerificacion::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaEnviarVerificacion::from_status(status, error)
+            }
+        }
+    }
+
+    /// Marca como verificado el email de la cuenta a la que se envió el enlace
+    #[oai(path = "/auth/verificacion/confirmar", method = "post", tag = "ApiTags::Auth")]
+    async fn verificar_email(&self, cuerpo: Json<PeticionVerificar>) -> RespuestaVerificarEmail {
+        let params = ParamsVerificarEmail {
+            token: cuerpo.0.token,
+        };
+        match self.verificar_email.ejecutar(params).await {
+            Ok(()) => RespuestaVerificarEmail::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaVerificarEmail::from_status(status, error)
+            }
+        }
+    }
+
+    /// Cambia el nombre de quien llama, y responde como `GET /me`
+    #[oai(path = "/auth/perfil", method = "put", tag = "ApiTags::Auth")]
+    async fn actualizar_perfil(
+        &self,
+        auth: BearerAuth,
+        cuerpo: Json<PeticionPerfil>,
+    ) -> RespuestaActualizarPerfil {
+        let email_verificado = auth.0.email_verificado;
+        let params = ParamsActualizarPerfil {
+            actor: auth.0,
+            nombre: cuerpo.0.nombre,
+        };
+        match self.actualizar_perfil.ejecutar(params).await {
+            Ok(usuario) => RespuestaActualizarPerfil::Ok(Json(me(&usuario, email_verificado))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaActualizarPerfil::from_status(status, error)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use dominio_usuario::errores::ErrorUsuario;
     use aplicacion_usuario::{
-        login::dobles::MockLogin, logout::dobles::MockLogout,
-        registrar_usuario::dobles::MockRegistrarUsuario,
+        actualizar_perfil::dobles::MockActualizarPerfil,
+        cambiar_contrasena::dobles::MockCambiarContrasena,
+        enviar_verificacion::dobles::MockEnviarVerificacion, login::dobles::MockLogin,
+        logout::dobles::MockLogout, registrar_usuario::dobles::MockRegistrarUsuario,
+        restablecer_contrasena::dobles::MockRestablecerContrasena,
+        solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento,
+        verificar_email::dobles::MockVerificarEmail,
     };
     use chrono::Utc;
     use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
@@ -109,24 +245,42 @@ mod tests {
 
     use super::*;
 
-    /// Un caso de uso programado y los demás sin llamar; el token `ada` es una sesión viva.
-    fn cliente(
+    /// Los casos de uso de `ApiAuth`: el que prueba cada test, programado; los demás, sin llamar.
+    #[derive(Default)]
+    struct Dobles {
         registrar_usuario: MockRegistrarUsuario,
         login: MockLogin,
         logout: MockLogout,
-    ) -> TestClient<impl poem::Endpoint> {
+        solicitar_restablecimiento: MockSolicitarRestablecimiento,
+        restablecer_contrasena: MockRestablecerContrasena,
+        cambiar_contrasena: MockCambiarContrasena,
+        enviar_verificacion: MockEnviarVerificacion,
+        verificar_email: MockVerificarEmail,
+        actualizar_perfil: MockActualizarPerfil,
+    }
+
+    /// El token `ada` es una sesión viva, la de `ada@example.com` con el email verificado.
+    fn cliente(dobles: Dobles) -> TestClient<impl poem::Endpoint> {
         let mut autenticador = MockAutenticador::new();
         autenticador
             .expect_autenticar()
             .returning(|token| match token {
-                "ada" => Ok(Principal::new(Uuid::new_v4(), "ada@example.com")),
+                "ada" => Ok(Principal::new(Uuid::new_v4(), "ada@example.com")
+                    .con_email("ada@example.com")
+                    .con_email_verificado(true)),
                 _ => Err(ErrorAuth::Invalido),
             });
         let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
         let api = ApiAuth {
-            registrar_usuario: Arc::new(registrar_usuario),
-            login: Arc::new(login),
-            logout: Arc::new(logout),
+            registrar_usuario: Arc::new(dobles.registrar_usuario),
+            login: Arc::new(dobles.login),
+            logout: Arc::new(dobles.logout),
+            solicitar_restablecimiento: Arc::new(dobles.solicitar_restablecimiento),
+            restablecer_contrasena: Arc::new(dobles.restablecer_contrasena),
+            cambiar_contrasena: Arc::new(dobles.cambiar_contrasena),
+            enviar_verificacion: Arc::new(dobles.enviar_verificacion),
+            verificar_email: Arc::new(dobles.verificar_email),
+            actualizar_perfil: Arc::new(dobles.actualizar_perfil),
         };
         TestClient::new(
             Route::new()
@@ -161,7 +315,10 @@ mod tests {
         registrar_usuario
             .expect_ejecutar()
             .returning(|params| Ok(Usuario::registrar(&params.email, params.nombre).expect("cuenta válida")));
-        let cliente = cliente(registrar_usuario, MockLogin::new(), MockLogout::new());
+        let cliente = cliente(Dobles {
+            registrar_usuario,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -185,7 +342,10 @@ mod tests {
         registrar_usuario
             .expect_ejecutar()
             .returning(|_| Err(ErrorUsuario::Duplicado));
-        let cliente = cliente(registrar_usuario, MockLogin::new(), MockLogout::new());
+        let cliente = cliente(Dobles {
+            registrar_usuario,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -206,7 +366,10 @@ mod tests {
         registrar_usuario
             .expect_ejecutar()
             .returning(|_| Err(ErrorUsuario::Validacion("contrasena_demasiado_corta".into())));
-        let cliente = cliente(registrar_usuario, MockLogin::new(), MockLogout::new());
+        let cliente = cliente(Dobles {
+            registrar_usuario,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -227,7 +390,10 @@ mod tests {
         login
             .expect_ejecutar()
             .returning(|_| Ok(Sesion::new("opaque", Utc::now())));
-        let cliente = cliente(MockRegistrarUsuario::new(), login, MockLogout::new());
+        let cliente = cliente(Dobles {
+            login,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -251,7 +417,10 @@ mod tests {
         login
             .expect_ejecutar()
             .returning(|_| Err(ErrorUsuario::CredencialesInvalidas));
-        let cliente = cliente(MockRegistrarUsuario::new(), login, MockLogout::new());
+        let cliente = cliente(Dobles {
+            login,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -274,7 +443,10 @@ mod tests {
             .withf(|params| params.token == "ada")
             .times(1)
             .returning(|_| Ok(()));
-        let cliente = cliente(MockRegistrarUsuario::new(), MockLogin::new(), logout);
+        let cliente = cliente(Dobles {
+            logout,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -292,10 +464,404 @@ mod tests {
         // Preparar
         let mut logout = MockLogout::new();
         logout.expect_ejecutar().never();
-        let cliente = cliente(MockRegistrarUsuario::new(), MockLogin::new(), logout);
+        let cliente = cliente(Dobles {
+            logout,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente.post("/auth/logout").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_pide_el_enlace_para_restablecer() {
+        // Preparar
+        let mut solicitar_restablecimiento = MockSolicitarRestablecimiento::new();
+        solicitar_restablecimiento
+            .expect_ejecutar()
+            .withf(|params| params.email == "ada@example.com")
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            solicitar_restablecimiento,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento")
+            .body_json(&BTreeMap::from([("email", "ada@example.com")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_no_se_puede_pedir_el_enlace() {
+        // Preparar
+        let mut solicitar_restablecimiento = MockSolicitarRestablecimiento::new();
+        solicitar_restablecimiento
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Repositorio));
+        let cliente = cliente(Dobles {
+            solicitar_restablecimiento,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento")
+            .body_json(&BTreeMap::from([("email", "ada@example.com")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+        comprobar_codigo(respuesta, "usuario.repositorio").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_restablece_con_un_enlace_que_vale() {
+        // Preparar
+        let mut restablecer_contrasena = MockRestablecerContrasena::new();
+        restablecer_contrasena
+            .expect_ejecutar()
+            .withf(|params| params.token == "t0k3n" && params.contrasena == "a brand new secret")
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            restablecer_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento/confirmar")
+            .body_json(&BTreeMap::from([
+                ("token", "t0k3n"),
+                ("contrasena", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_el_enlace_para_restablecer_no_vale() {
+        // Preparar
+        let mut restablecer_contrasena = MockRestablecerContrasena::new();
+        restablecer_contrasena
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Validacion("token_invalido".into())));
+        let cliente = cliente(Dobles {
+            restablecer_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento/confirmar")
+            .body_json(&BTreeMap::from([
+                ("token", "old"),
+                ("contrasena", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        comprobar_codigo(respuesta, "usuario.validacion.token_invalido").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_la_sesion_nueva_cuando_cambia_su_contrasena() {
+        // Preparar
+        let mut cambiar_contrasena = MockCambiarContrasena::new();
+        cambiar_contrasena
+            .expect_ejecutar()
+            .withf(|params| {
+                params.actor.sujeto == "ada@example.com"
+                    && params.actual == "correct horse battery"
+                    && params.nueva == "a brand new secret"
+            })
+            .times(1)
+            .returning(|_| Ok(Sesion::new("nueva", Utc::now())));
+        let cliente = cliente(Dobles {
+            cambiar_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/contrasena")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([
+                ("actual", "correct horse battery"),
+                ("nueva", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("token")
+            .assert_string("nueva");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_la_contrasena_actual_no_es_la_suya() {
+        // Preparar
+        let mut cambiar_contrasena = MockCambiarContrasena::new();
+        cambiar_contrasena
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Validacion("contrasena_incorrecta".into())));
+        let cliente = cliente(Dobles {
+            cambiar_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/contrasena")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([
+                ("actual", "wrong horse battery"),
+                ("nueva", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        comprobar_codigo(respuesta, "usuario.validacion.contrasena_incorrecta").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_a_un_cambio_de_contrasena_sin_sesion() {
+        // Preparar
+        let mut cambiar_contrasena = MockCambiarContrasena::new();
+        cambiar_contrasena.expect_ejecutar().never();
+        let cliente = cliente(Dobles {
+            cambiar_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/contrasena")
+            .body_json(&BTreeMap::from([
+                ("actual", "correct horse battery"),
+                ("nueva", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_reenvia_el_enlace_de_verificacion() {
+        // Preparar
+        let mut enviar_verificacion = MockEnviarVerificacion::new();
+        enviar_verificacion
+            .expect_ejecutar()
+            .withf(|params| params.actor.email.as_deref() == Some("ada@example.com"))
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            enviar_verificacion,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_503_cuando_no_sale_el_enlace_de_verificacion() {
+        // Preparar
+        let mut enviar_verificacion = MockEnviarVerificacion::new();
+        enviar_verificacion
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::CorreoNoDisponible));
+        let cliente = cliente(Dobles {
+            enviar_verificacion,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+        comprobar_codigo(respuesta, "usuario.correo_no_disponible").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_a_un_reenvio_de_verificacion_sin_sesion() {
+        // Preparar
+        let mut enviar_verificacion = MockEnviarVerificacion::new();
+        enviar_verificacion.expect_ejecutar().never();
+        let cliente = cliente(Dobles {
+            enviar_verificacion,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente.post("/auth/verificacion").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_verifica_con_un_enlace_que_vale() {
+        // Preparar
+        let mut verificar_email = MockVerificarEmail::new();
+        verificar_email
+            .expect_ejecutar()
+            .withf(|params| params.token == "t0k3n")
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            verificar_email,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion/confirmar")
+            .body_json(&BTreeMap::from([("token", "t0k3n")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_el_enlace_de_verificacion_no_vale() {
+        // Preparar
+        let mut verificar_email = MockVerificarEmail::new();
+        verificar_email
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Validacion("token_invalido".into())));
+        let cliente = cliente(Dobles {
+            verificar_email,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion/confirmar")
+            .body_json(&BTreeMap::from([("token", "old")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        comprobar_codigo(respuesta, "usuario.validacion.token_invalido").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_el_perfil_nuevo_como_me_cuando_cambia_su_nombre() {
+        // Preparar
+        let mut actualizar_perfil = MockActualizarPerfil::new();
+        actualizar_perfil
+            .expect_ejecutar()
+            .withf(|params| params.nombre.as_deref() == Some("Ada Lovelace"))
+            .times(1)
+            .returning(|params| {
+                let mut usuario = Usuario::registrar("ada@example.com", None).expect("cuenta válida");
+                usuario.cambiar_nombre(params.nombre);
+                Ok(usuario)
+            });
+        let cliente = cliente(Dobles {
+            actualizar_perfil,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/perfil")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([("nombre", "Ada Lovelace")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        let json = respuesta.json().await;
+        let perfil = json.value().object();
+        perfil.get("nombre").assert_string("Ada Lovelace");
+        perfil.get("emailVerificado").assert_bool(true);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_quien_cambia_el_perfil_no_tiene_fila() {
+        // Preparar
+        let mut actualizar_perfil = MockActualizarPerfil::new();
+        actualizar_perfil
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::NoEncontrado));
+        let cliente = cliente(Dobles {
+            actualizar_perfil,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/perfil")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([("nombre", "Ada")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+        comprobar_codigo(respuesta, "usuario.no_encontrado").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_a_un_cambio_de_perfil_sin_sesion() {
+        // Preparar
+        let mut actualizar_perfil = MockActualizarPerfil::new();
+        actualizar_perfil.expect_ejecutar().never();
+        let cliente = cliente(Dobles {
+            actualizar_perfil,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/perfil")
+            .body_json(&BTreeMap::from([("nombre", "Ada")]))
+            .send()
+            .await;
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);

@@ -1,0 +1,30 @@
+use async_trait::async_trait;
+use puerto_nucleo::auth::Principal;
+
+use dominio_usuario::errores::ErrorUsuario;
+
+pub struct ParamsEnviarVerificacion {
+    pub actor: Principal,
+}
+
+/// Envía a quien llama el enlace para verificar su email, salvo que ya lo esté.
+#[async_trait]
+pub trait EnviarVerificacion: Send + Sync {
+    async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub EnviarVerificacion {}
+
+        #[async_trait]
+        impl EnviarVerificacion for EnviarVerificacion {
+            async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario>;
+        }
+    }
+}

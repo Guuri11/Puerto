@@ -1,0 +1,31 @@
+use async_trait::async_trait;
+use puerto_nucleo::auth::Principal;
+
+use dominio_usuario::{errores::ErrorUsuario, modelo::Usuario};
+
+pub struct ParamsActualizarPerfil {
+    pub actor: Principal,
+    pub nombre: Option<String>,
+}
+
+/// Cambia el nombre de quien llama; vacío, se queda sin nombre.
+#[async_trait]
+pub trait ActualizarPerfil: Send + Sync {
+    async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarPerfil {}
+
+        #[async_trait]
+        impl ActualizarPerfil for ActualizarPerfil {
+            async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario>;
+        }
+    }
+}

@@ -1,0 +1,33 @@
+use async_trait::async_trait;
+use puerto_nucleo::auth::{Principal, Sesion};
+
+use dominio_usuario::errores::ErrorUsuario;
+
+pub struct ParamsCambiarContrasena {
+    pub actor: Principal,
+    pub actual: String,
+    pub nueva: String,
+}
+
+/// Cambia la contraseña de quien llama, si sabe la actual: cierra todas sus sesiones y le abre
+/// una nueva.
+#[async_trait]
+pub trait CambiarContrasena: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCambiarContrasena) -> Result<Sesion, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CambiarContrasena {}
+
+        #[async_trait]
+        impl CambiarContrasena for CambiarContrasena {
+            async fn ejecutar(&self, params: ParamsCambiarContrasena) -> Result<Sesion, ErrorUsuario>;
+        }
+    }
+}

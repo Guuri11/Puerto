@@ -1,0 +1,30 @@
+use async_trait::async_trait;
+
+use dominio_usuario::errores::ErrorUsuario;
+
+/// El token del enlace que llegó por correo.
+pub struct ParamsVerificarEmail {
+    pub token: String,
+}
+
+/// Marca como verificado el email de la cuenta a la que se envió el enlace.
+#[async_trait]
+pub trait VerificarEmail: Send + Sync {
+    async fn ejecutar(&self, params: ParamsVerificarEmail) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub VerificarEmail {}
+
+        #[async_trait]
+        impl VerificarEmail for VerificarEmail {
+            async fn ejecutar(&self, params: ParamsVerificarEmail) -> Result<(), ErrorUsuario>;
+        }
+    }
+}

@@ -7,13 +7,21 @@ use std::sync::Arc;
 use aplicacion_usuario::listar_usuarios::ListarUsuariosImpl;
 {% endif -%}
 {% if local -%}
+use aplicacion_usuario::actualizar_perfil::ActualizarPerfilImpl;
+use aplicacion_usuario::cambiar_contrasena::CambiarContrasenaImpl;
+use aplicacion_usuario::enviar_verificacion::EnviarVerificacionImpl;
 use aplicacion_usuario::login::LoginImpl;
 use aplicacion_usuario::logout::LogoutImpl;
 use aplicacion_usuario::registrar_usuario::RegistrarUsuarioImpl;
+use aplicacion_usuario::restablecer_contrasena::RestablecerContrasenaImpl;
+use aplicacion_usuario::solicitar_restablecimiento::SolicitarRestablecimientoImpl;
+use aplicacion_usuario::verificar_email::VerificarEmailImpl;
 use dominio_usuario::repositorio::RepositorioUsuario;
+use infra_correo::restablecer_contrasena::EnviadorCorreoRestablecerContrasenaPlantilla;
+use infra_correo::verificar_email::EnviadorCorreoVerificarEmailPlantilla;
 use infra_usuario::repositorio::RepositorioUsuarioPostgres;
 use poem::EndpointExt;
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres};
+use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres};
 {% elif auth -%}
 use dominio_usuario::repositorio::RepositorioUsuario;
 use infra_usuario::aprovisionamiento::AutenticadorAprovisionador;
@@ -22,7 +30,7 @@ use poem::EndpointExt;
 {% endif -%}
 use poem::Endpoint;
 use poem_openapi::OpenApiService;
-{% if local %}use puerto_nucleo::auth::{Autenticador, AlmacenCredenciales, HasherContrasena};
+{% if local %}use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, Autenticador, HasherContrasena};
 {% elif auth %}use puerto_nucleo::auth::Autenticador;
 {% endif -%}
 {% if local %}use rest_usuario::auth::rutas::ApiAuth;
@@ -62,19 +70,59 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         puerto_sqlx::auth::ttl_sesion_from_env()?,
     ));
     let autenticador: Arc<dyn Autenticador> = sesiones.clone();
+    // Los enlaces de los correos de la cuenta (ADR-0035): un token de un solo uso y la web a la que
+    // apuntan.
+    let tokens: Arc<dyn AlmacenTokens> = Arc::new(TokensPostgres::new(pool.clone()));
+    let url_app = std::env::var("APP_URL").map_err(|_| {
+        "APP_URL no está definida — es la web a la que apuntan los enlaces de los correos de la cuenta; defínela en .env (.env.example trae una)".to_string()
+    })?;
+    let enviador_correo = Arc::new(
+        puerto_correo::EnviadorCorreoSmtp::new(
+            &puerto_correo::ConfigCorreo::from_env().map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    let verificacion = Arc::new(EnviarVerificacionImpl {
+        tokens: Arc::clone(&tokens),
+        correo: Arc::new(EnviadorCorreoVerificarEmailPlantilla::new(enviador_correo.clone())),
+        url_app: url_app.clone(),
+    });
     let api_auth = ApiAuth {
         registrar_usuario: Arc::new(RegistrarUsuarioImpl {
             usuarios: Arc::clone(&usuarios),
             credenciales: Arc::clone(&credenciales),
             hasher: Arc::clone(&hasher),
+            verificacion: verificacion.clone(),
         }),
         login: Arc::new(LoginImpl {
             usuarios: Arc::clone(&usuarios),
-            credenciales,
-            hasher,
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
             sesiones: sesiones.clone(),
         }),
-        logout: Arc::new(LogoutImpl { sesiones }),
+        logout: Arc::new(LogoutImpl { sesiones: sesiones.clone() }),
+        solicitar_restablecimiento: Arc::new(SolicitarRestablecimientoImpl {
+            usuarios: Arc::clone(&usuarios),
+            tokens: Arc::clone(&tokens),
+            correo: Arc::new(EnviadorCorreoRestablecerContrasenaPlantilla::new(enviador_correo)),
+            url_app,
+        }),
+        restablecer_contrasena: Arc::new(RestablecerContrasenaImpl {
+            tokens: Arc::clone(&tokens),
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
+            sesiones: sesiones.clone(),
+        }),
+        cambiar_contrasena: Arc::new(CambiarContrasenaImpl {
+            credenciales: Arc::clone(&credenciales),
+            hasher,
+            sesiones,
+        }),
+        enviar_verificacion: verificacion,
+        verificar_email: Arc::new(VerificarEmailImpl { tokens, credenciales }),
+        actualizar_perfil: Arc::new(ActualizarPerfilImpl {
+            usuarios: Arc::clone(&usuarios),
+        }),
     };
     let api_me = ApiMe;
     let api_usuario = ApiUsuario {
@@ -159,9 +207,15 @@ mod tests {
     use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
 {%- endif %}
 {%- if local %}
+    use aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil;
+    use aplicacion_usuario::cambiar_contrasena::dobles::MockCambiarContrasena;
+    use aplicacion_usuario::enviar_verificacion::dobles::MockEnviarVerificacion;
     use aplicacion_usuario::login::dobles::MockLogin;
     use aplicacion_usuario::logout::dobles::MockLogout;
     use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
+    use aplicacion_usuario::restablecer_contrasena::dobles::MockRestablecerContrasena;
+    use aplicacion_usuario::solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento;
+    use aplicacion_usuario::verificar_email::dobles::MockVerificarEmail;
 {%- endif %}
 
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
@@ -190,6 +244,12 @@ mod tests {
             registrar_usuario: Arc::new(MockRegistrarUsuario::new()),
             login: Arc::new(MockLogin::new()),
             logout: Arc::new(MockLogout::new()),
+            solicitar_restablecimiento: Arc::new(MockSolicitarRestablecimiento::new()),
+            restablecer_contrasena: Arc::new(MockRestablecerContrasena::new()),
+            cambiar_contrasena: Arc::new(MockCambiarContrasena::new()),
+            enviar_verificacion: Arc::new(MockEnviarVerificacion::new()),
+            verificar_email: Arc::new(MockVerificarEmail::new()),
+            actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
         };
 {%- endif %}
         let spec = servicio_openapi({{ apis }}).spec();

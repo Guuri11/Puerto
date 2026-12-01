@@ -281,8 +281,9 @@ un proveedor.
 `presentacion/worker/src/consumidores/correo_<nombre>.rs` (tuyo) y lo cablea en el registro del
 worker: el worker construye el correo a partir del snapshot del evento y lo envía una vez por
 evento (`puerto_correo::enviar_una_vez` guarda una fila en `correos_enviados`; una caída entre el
-envío y esa fila lo envía dos veces, nunca ninguna). Puerto aún no cablea el envío desde un caso
-de uso.
+envío y esa fila lo envía dos veces, nunca ninguna). Fuera de los dos correos de la cuenta de un
+proyecto `--auth local`, que salen de sus casos de uso (ADR-0035), Puerto aún no cablea el envío
+desde un caso de uso.
 "#;
 
 fn add_agents_section(base: &Path) -> Result<(), Box<dyn std::error::Error>> {

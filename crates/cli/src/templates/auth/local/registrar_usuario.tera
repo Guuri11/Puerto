@@ -4,13 +4,15 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use puerto_nucleo::auth::{AlmacenCredenciales, HasherContrasena};
+use puerto_nucleo::auth::{AlmacenCredenciales, HasherContrasena, Principal};
 
 use dominio_usuario::{
     errores::ErrorUsuario,
     modelo::{EMISOR_LOCAL, Usuario},
     repositorio::RepositorioUsuario,
 };
+
+use crate::enviar_verificacion::{EnviarVerificacion, ParamsEnviarVerificacion};
 
 /// Las contraseñas más cortas se rechazan (`usuario.validacion.contrasena_demasiado_corta`); el mínimo del
 /// NIST es 8, y OWASP aconseja más para una contraseña sola.
@@ -20,6 +22,8 @@ pub struct RegistrarUsuarioImpl {
     pub usuarios: Arc<dyn RepositorioUsuario>,
     pub credenciales: Arc<dyn AlmacenCredenciales>,
     pub hasher: Arc<dyn HasherContrasena>,
+    /// El enlace para verificar el email, enviado a la cuenta nueva.
+    pub verificacion: Arc<dyn EnviarVerificacion>,
 }
 
 #[async_trait]
@@ -58,6 +62,17 @@ impl RegistrarUsuario for RegistrarUsuarioImpl {
         self.credenciales
             .guardar_hash_contrasena(usuario.id.valor(), &hash)
             .await?;
+        // La cuenta queda creada aunque el correo no salga: el enlace se puede reenviar.
+        let cuenta = Principal::new(usuario.id.valor(), usuario.sujeto.clone())
+            .con_email(usuario.sujeto.clone())
+            .con_email_verificado(false);
+        if let Err(err) = self
+            .verificacion
+            .ejecutar(ParamsEnviarVerificacion { actor: cuenta })
+            .await
+        {
+            tracing::warn!(error = %err, "no se pudo enviar el enlace para verificar el email");
+        }
         Ok(usuario)
     }
 }
@@ -69,6 +84,7 @@ mod tests {
     use puerto_nucleo::auth::dobles::{MockAlmacenCredenciales, MockHasherContrasena};
 
     use super::*;
+    use crate::enviar_verificacion::dobles::MockEnviarVerificacion;
     use dominio_usuario::repositorio::dobles::MockRepositorioUsuario;
 
     const CONTRASENA: &str = "correct horse battery";
@@ -81,15 +97,24 @@ mod tests {
         hasher
     }
 
+    /// Envía la verificación sin fallar.
+    fn verificacion() -> MockEnviarVerificacion {
+        let mut verificacion = MockEnviarVerificacion::new();
+        verificacion.expect_ejecutar().returning(|_| Ok(()));
+        verificacion
+    }
+
     fn caso_de_uso(
         usuarios: MockRepositorioUsuario,
         credenciales: MockAlmacenCredenciales,
         hasher: MockHasherContrasena,
+        verificacion: MockEnviarVerificacion,
     ) -> RegistrarUsuarioImpl {
         RegistrarUsuarioImpl {
             usuarios: Arc::new(usuarios),
             credenciales: Arc::new(credenciales),
             hasher: Arc::new(hasher),
+            verificacion: Arc::new(verificacion),
         }
     }
 
@@ -118,7 +143,7 @@ mod tests {
             .returning(|_, _| Ok(()));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales, hasher())
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion())
             .ejecutar(params("Ada@Example.com", CONTRASENA))
             .await;
 
@@ -135,6 +160,7 @@ mod tests {
             MockRepositorioUsuario::new(),
             MockAlmacenCredenciales::new(),
             MockHasherContrasena::new(),
+            verificacion(),
         );
 
         // Actuar
@@ -154,6 +180,7 @@ mod tests {
             MockRepositorioUsuario::new(),
             MockAlmacenCredenciales::new(),
             MockHasherContrasena::new(),
+            verificacion(),
         )
         .ejecutar(params("ada", CONTRASENA))
         .await;
@@ -180,7 +207,7 @@ mod tests {
         credenciales.expect_guardar_hash_contrasena().never();
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales, hasher())
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion())
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
@@ -207,7 +234,7 @@ mod tests {
             .returning(|_, _| Ok(()));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales, hasher())
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion())
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
@@ -224,7 +251,7 @@ mod tests {
         usuarios.expect_guardar().never();
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), hasher)
+        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), hasher, verificacion())
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
@@ -241,11 +268,65 @@ mod tests {
             .returning(|_, _| Err(ErrorRepositorio::NoDisponible));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), hasher())
+        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), hasher(), verificacion())
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
         // Comprobar
         assert_eq!(resultado.unwrap_err().to_string(), "usuario.repositorio");
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_enlace_de_verificacion_a_la_cuenta_nueva() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios.expect_buscar_por_sujeto().returning(|_, _| Ok(None));
+        usuarios.expect_guardar().returning(|_| Ok(()));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .returning(|_, _| Ok(()));
+        let mut verificacion = MockEnviarVerificacion::new();
+        verificacion
+            .expect_ejecutar()
+            .withf(|params| {
+                params.actor.email.as_deref() == Some("ada@example.com")
+                    && params.actor.email_verificado == Some(false)
+            })
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion)
+            .ejecutar(params("Ada@Example.com", CONTRASENA))
+            .await;
+
+        // Comprobar
+        let usuario = resultado.expect("cuenta registrada");
+        assert_eq!(usuario.sujeto, "ada@example.com");
+    }
+
+    #[tokio::test]
+    async fn deberia_registrar_la_cuenta_aunque_no_salga_el_correo_de_verificacion() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios.expect_buscar_por_sujeto().returning(|_, _| Ok(None));
+        usuarios.expect_guardar().returning(|_| Ok(()));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .returning(|_, _| Ok(()));
+        let mut verificacion = MockEnviarVerificacion::new();
+        verificacion
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::CorreoNoDisponible));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion)
+            .ejecutar(params("ada@example.com", CONTRASENA))
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
     }
 }

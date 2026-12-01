@@ -12,8 +12,17 @@ SQLX_OFFLINE = "true"
 DB_HOST_PORT=5432
 DATABASE_URL=postgres://devuser:password@localhost:5432/snapshot
 
+# Correo — Mailpit (docker-compose.yml) recoge cada correo en desarrollo: `task correo:ui`
+SMTP_HOST_PORT=1025
+MAILPIT_UI_PORT=8025
+SMTP_URL=smtp://localhost:1025
+MAIL_FROM=no-reply@snapshot.localhost
+
 # Auth — las cuentas, en esta base de datos (ADR-0021). Lo que dura una sesión: 30d, 12h, 90m.
 AUTH_SESSION_TTL=30d
+# La web a la que apuntan los enlaces de los correos de la cuenta (restablecer la contraseña,
+# verificar el email): la de Vite en desarrollo.
+APP_URL=http://localhost:5173
 
 === .env.example ===
 
@@ -21,8 +30,17 @@ AUTH_SESSION_TTL=30d
 DB_HOST_PORT=5432
 DATABASE_URL=postgres://devuser:password@localhost:5432/snapshot
 
+# Correo — Mailpit (docker-compose.yml) recoge cada correo en desarrollo: `task correo:ui`
+SMTP_HOST_PORT=1025
+MAILPIT_UI_PORT=8025
+SMTP_URL=smtp://localhost:1025
+MAIL_FROM=no-reply@snapshot.localhost
+
 # Auth — las cuentas, en esta base de datos (ADR-0021). Lo que dura una sesión: 30d, 12h, 90m.
 AUTH_SESSION_TTL=30d
+# La web a la que apuntan los enlaces de los correos de la cuenta (restablecer la contraseña,
+# verificar el email): la de Vite en desarrollo.
+APP_URL=http://localhost:5173
 
 === AGENTS.md ===
 # Instrucciones para agentes de IA
@@ -295,6 +313,18 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
 - `registrar_usuario`, `login`, `logout` (`contextos/usuario/aplicacion/`) y
   `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
   ahí.
+- El ciclo de la cuenta (ADR-0035 de Puerto), también tuyo: `POST /auth/restablecimiento` envía el
+  enlace para elegir una contraseña nueva (responde 204 haya cuenta o no) y
+  `/auth/restablecimiento/confirmar` la guarda; `PUT /auth/contrasena` la cambia sabiendo la actual
+  y responde una sesión nueva; `POST /auth/verificacion` reenvía el enlace para verificar el email
+  (el registro ya lo envía) y `/auth/verificacion/confirmar` lo marca; `PUT /auth/perfil` cambia el
+  nombre. Cambiar o restablecer la contraseña cierra todas las sesiones de la cuenta.
+- Los enlaces son tokens de un solo uso (`tokens`, solo su SHA-256) que apuntan a `APP_URL`
+  (`.env`). Sus correos son dos `[[correo]]` normales, `restablecer_contrasena` y
+  `verificar_email`: su texto, en `contextos/correo/infraestructura/plantillas/`. Salen del caso de
+  uso, en la misma petición. Los tokens caducados, como las sesiones, se podan a mano.
+- **Verificar el email no se exige en ningún sitio**: `actor.email_verificado` (y `GET /me`,
+  `emailVerificado`) lo dice. Para exigirlo en un caso de uso, compara con `Some(true)`.
 - `GET /me` responde quién llama, tal como lo resolvió la API.
 - `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
   cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
@@ -400,6 +430,34 @@ Un cambio que toca los dos niveles es de Nivel 1.
 está en el código, regístralo (una ADR en `docs/adr/` o un cambio en estos ficheros) para que la
 siguiente sesión herede el motivo en vez de volver a deducirlo o de deshacerlo.
 
+## Correo
+
+Un correo son tres piezas, que escribe una vez `puerto generar correo <nombre> [-- campo:Tipo …]`
+y que desde entonces son tuyas (ADR-0020 de Puerto):
+
+- `contextos/correo/dominio/src/<nombre>.rs`: `Correo<Nombre>` (el destinatario y los valores que
+  muestra su texto) y el puerto `EnviadorCorreo<Nombre>`. El código que lo envía depende del
+  puerto; los tests usan `dobles::MockEnviadorCorreo<Nombre>`.
+- `contextos/correo/infraestructura/src/<nombre>.rs`: `EnviadorCorreo<Nombre>Plantilla`, que
+  renderiza las plantillas y entrega el mensaje al `EnviadorCorreo` (SMTP). Sus tests renderizan
+  todas las plantillas, así que una errata en una hace fallar `task test`.
+- `contextos/correo/infraestructura/plantillas/<nombre>/`: `asunto.txt`, `cuerpo.html`,
+  `cuerpo.txt`; minijinja, estricto (una variable desconocida es un error). Envuelve un campo
+  opcional en `{% if x is not none %}`.
+
+`SMTP_URL` y `MAIL_FROM` están en `.env`. En desarrollo Mailpit (`task docker-compose:up`) recoge
+todos los correos (`task correo:ui`), y ninguno llega a un buzón real hasta que `SMTP_URL` apunta a
+un proveedor.
+
+**Quién lo envía.** En un proyecto con eventos de dominio, `puerto generar correo <nombre> --tras
+<tipo_evento> --para <campo>` también escribe
+`presentacion/worker/src/consumidores/correo_<nombre>.rs` (tuyo) y lo cablea en el registro del
+worker: el worker construye el correo a partir del snapshot del evento y lo envía una vez por
+evento (`puerto_correo::enviar_una_vez` guarda una fila en `correos_enviados`; una caída entre el
+envío y esa fila lo envía dos veces, nunca ninguna). Fuera de los dos correos de la cuenta de un
+proyecto `--auth local`, que salen de sus casos de uso (ADR-0035), Puerto aún no cablea el envío
+desde un caso de uso.
+
 === Cargo.toml ===
 [workspace]
 # Un crate por contexto y capa (ADR-0023 de Puerto): `contextos/*/*` incluye cada uno nuevo.
@@ -426,11 +484,14 @@ sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "macro
 puerto-web = "0.33"
 puerto-sqlx = "0.33"
 puerto-nucleo = "0.33"
+puerto-correo = "0.33"
 puerto-auth = "0.33"
 
 # Los crates de este proyecto: cada `Cargo.toml` los nombra con `{ workspace = true }`.
 cableado = { path = "presentacion/cableado" }
 migrador = { path = "migrador" }
+dominio_correo = { path = "contextos/correo/dominio" }
+infra_correo = { path = "contextos/correo/infraestructura" }
 dominio_usuario = { path = "contextos/usuario/dominio" }
 infra_usuario = { path = "contextos/usuario/infraestructura" }
 aplicacion_usuario = { path = "contextos/usuario/aplicacion" }
@@ -618,6 +679,13 @@ tasks:
       vars: [NOMBRE]
     cmd: puerto generar migracion {{.NOMBRE}}
 
+  correo:ui:
+    desc: Dónde llegan los correos enviados en desarrollo (Mailpit)
+    deps: [docker-compose:up]
+    dotenv: [".env"]
+    silent: true
+    cmd: 'echo "Mailpit: http://localhost:${MAILPIT_UI_PORT:-8025}"'
+
   auth:conceder:
     desc: "Concede un rol a una cuenta: task auth:conceder EMAIL=ada@example.com ROL=admin"
     deps: [docker-compose:up]
@@ -626,6 +694,411 @@ tasks:
     cmd: >-
       docker compose exec -T postgres psql -U devuser -d snapshot -v ON_ERROR_STOP=1 -c
       "UPDATE usuarios SET roles = array_append(roles, '{{.ROL}}'), actualizado_en = now() WHERE emisor = 'local' AND sujeto = lower(trim('{{.EMAIL}}')) AND NOT '{{.ROL}}' = ANY(roles)"
+
+=== contextos/correo/dominio/Cargo.toml ===
+[package]
+name = "dominio_correo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los enviadores (`mock!`), para los tests del código que envía los correos
+# (ADR-0023 § 5 de Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+
+=== contextos/correo/dominio/src/lib.rs ===
+pub mod restablecer_contrasena;
+pub mod verificar_email;
+
+=== contextos/correo/dominio/src/restablecer_contrasena.rs ===
+//! El correo `restablecer_contrasena`: lo que lleva y el puerto que lo envía. Lo escribe una vez
+//! `puerto generar correo`; desde entonces es tuyo: añade un campo, renombra otro, calcula el
+//! destinatario. Su texto está en `contextos/correo/infraestructura/plantillas/restablecer_contrasena/`, y lo
+//! renderiza `EnviadorCorreoRestablecerContrasenaPlantilla`.
+
+use async_trait::async_trait;
+use puerto_nucleo::correo::ErrorCorreo;
+
+/// Lo que dice el correo `restablecer_contrasena`: a quién va y los valores que muestran sus plantillas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CorreoRestablecerContrasena {
+    pub para: String,
+    pub enlace: String,
+}
+
+/// Envía el correo `restablecer_contrasena`. `EnviadorCorreoRestablecerContrasenaPlantilla` (infraestructura) lo
+/// renderiza y lo envía; los tests usan `dobles::MockEnviadorCorreoRestablecerContrasena`.
+#[async_trait]
+pub trait EnviadorCorreoRestablecerContrasena: Send + Sync {
+    async fn enviar(&self, correo: &CorreoRestablecerContrasena) -> Result<(), ErrorCorreo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use super::*;
+    use mockall::mock;
+
+    mock! {
+        pub EnviadorCorreoRestablecerContrasena {}
+
+        #[async_trait]
+        impl EnviadorCorreoRestablecerContrasena for EnviadorCorreoRestablecerContrasena {
+            async fn enviar(&self, correo: &CorreoRestablecerContrasena) -> Result<(), ErrorCorreo>;
+        }
+    }
+}
+
+=== contextos/correo/dominio/src/verificar_email.rs ===
+//! El correo `verificar_email`: lo que lleva y el puerto que lo envía. Lo escribe una vez
+//! `puerto generar correo`; desde entonces es tuyo: añade un campo, renombra otro, calcula el
+//! destinatario. Su texto está en `contextos/correo/infraestructura/plantillas/verificar_email/`, y lo
+//! renderiza `EnviadorCorreoVerificarEmailPlantilla`.
+
+use async_trait::async_trait;
+use puerto_nucleo::correo::ErrorCorreo;
+
+/// Lo que dice el correo `verificar_email`: a quién va y los valores que muestran sus plantillas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CorreoVerificarEmail {
+    pub para: String,
+    pub enlace: String,
+}
+
+/// Envía el correo `verificar_email`. `EnviadorCorreoVerificarEmailPlantilla` (infraestructura) lo
+/// renderiza y lo envía; los tests usan `dobles::MockEnviadorCorreoVerificarEmail`.
+#[async_trait]
+pub trait EnviadorCorreoVerificarEmail: Send + Sync {
+    async fn enviar(&self, correo: &CorreoVerificarEmail) -> Result<(), ErrorCorreo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use super::*;
+    use mockall::mock;
+
+    mock! {
+        pub EnviadorCorreoVerificarEmail {}
+
+        #[async_trait]
+        impl EnviadorCorreoVerificarEmail for EnviadorCorreoVerificarEmail {
+            async fn enviar(&self, correo: &CorreoVerificarEmail) -> Result<(), ErrorCorreo>;
+        }
+    }
+}
+
+=== contextos/correo/infraestructura/Cargo.toml ===
+[package]
+name = "infra_correo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_correo = { workspace = true }
+puerto-nucleo = { workspace = true }
+# Plantillas (minijinja) y el enviador SMTP (ADR-0020 de Puerto).
+puerto-correo = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+puerto-correo = { workspace = true, features = ["pruebas"] }
+tokio = { workspace = true }
+
+=== contextos/correo/infraestructura/plantillas/restablecer_contrasena/asunto.txt ===
+Restablecer contraseña
+
+=== contextos/correo/infraestructura/plantillas/restablecer_contrasena/cuerpo.html ===
+<!doctype html>
+<html>
+  <body>
+    <h1>Restablecer contraseña</h1>
+    <p>
+      Alguien ha pedido restablecer la contraseña de tu cuenta. Para elegir una nueva, abre este
+      enlace; vale durante una hora y una sola vez.
+    </p>
+    <p><a href="{{ enlace }}">Elegir una contraseña nueva</a></p>
+    <p>Si no lo has pedido tú, ignora este correo: tu contraseña sigue siendo la misma.</p>
+  </body>
+</html>
+
+=== contextos/correo/infraestructura/plantillas/restablecer_contrasena/cuerpo.txt ===
+Restablecer contraseña
+
+Alguien ha pedido restablecer la contraseña de tu cuenta. Para elegir una nueva, abre este enlace;
+vale durante una hora y una sola vez:
+
+{{ enlace }}
+
+Si no lo has pedido tú, ignora este correo: tu contraseña sigue siendo la misma.
+
+=== contextos/correo/infraestructura/plantillas/verificar_email/asunto.txt ===
+Verifica tu email
+
+=== contextos/correo/infraestructura/plantillas/verificar_email/cuerpo.html ===
+<!doctype html>
+<html>
+  <body>
+    <h1>Verifica tu email</h1>
+    <p>Para confirmar que este email es tuyo, abre este enlace; vale durante siete días.</p>
+    <p><a href="{{ enlace }}">Verificar mi email</a></p>
+    <p>Si no has creado una cuenta, ignora este correo.</p>
+  </body>
+</html>
+
+=== contextos/correo/infraestructura/plantillas/verificar_email/cuerpo.txt ===
+Verifica tu email
+
+Para confirmar que este email es tuyo, abre este enlace; vale durante siete días:
+
+{{ enlace }}
+
+Si no has creado una cuenta, ignora este correo.
+
+=== contextos/correo/infraestructura/src/lib.rs ===
+pub mod restablecer_contrasena;
+pub mod verificar_email;
+
+=== contextos/correo/infraestructura/src/restablecer_contrasena.rs ===
+//! Renderiza el correo `restablecer_contrasena` con sus plantillas y se lo pasa al enviador. Lo escribe una
+//! vez `puerto generar correo`; desde entonces es tuyo. El texto está en `plantillas/restablecer_contrasena/`:
+//! cámbialo allí; los tests de abajo lo vuelven a renderizar, así que una errata hace fallar
+//! `task test`.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use dominio_correo::restablecer_contrasena::{
+    CorreoRestablecerContrasena, EnviadorCorreoRestablecerContrasena,
+};
+use puerto_correo::{EnviadorCorreo, ErrorCorreo, Plantillas};
+use serde::Serialize;
+
+const PLANTILLAS: Plantillas = Plantillas::new(
+    include_str!("../plantillas/restablecer_contrasena/asunto.txt"),
+    include_str!("../plantillas/restablecer_contrasena/cuerpo.html"),
+)
+.con_texto(include_str!(
+    "../plantillas/restablecer_contrasena/cuerpo.txt"
+));
+
+/// Lo que ven las plantillas: los campos del correo salvo el destinatario, con sus propios nombres.
+#[derive(Serialize)]
+struct Contexto<'a> {
+    enlace: &'a String,
+}
+
+impl<'a> Contexto<'a> {
+    fn de(correo: &'a CorreoRestablecerContrasena) -> Self {
+        Self {
+            enlace: &correo.enlace,
+        }
+    }
+}
+
+/// El correo `restablecer_contrasena`, renderizado desde `plantillas/restablecer_contrasena/` y enviado por `enviador`
+/// (`puerto_correo::EnviadorCorreoSmtp` allí donde se ejecuta).
+pub struct EnviadorCorreoRestablecerContrasenaPlantilla {
+    enviador: Arc<dyn EnviadorCorreo>,
+}
+
+impl EnviadorCorreoRestablecerContrasenaPlantilla {
+    pub fn new(enviador: Arc<dyn EnviadorCorreo>) -> Self {
+        Self { enviador }
+    }
+}
+
+#[async_trait]
+impl EnviadorCorreoRestablecerContrasena for EnviadorCorreoRestablecerContrasenaPlantilla {
+    async fn enviar(&self, correo: &CorreoRestablecerContrasena) -> Result<(), ErrorCorreo> {
+        let renderizado = PLANTILLAS.renderizar(correo.para.clone(), Contexto::de(correo))?;
+        self.enviador.enviar(&renderizado).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use puerto_correo::pruebas::EnviadorCorreoGrabador;
+
+    fn restablecer_contrasena() -> CorreoRestablecerContrasena {
+        CorreoRestablecerContrasena {
+            para: "ada@example.com".to_string(),
+            enlace: "example".to_string(),
+        }
+    }
+
+    #[test]
+    fn deberia_renderizar_todas_las_plantillas_cuando_el_correo_tiene_sus_campos() {
+        // Actuar
+        let renderizado =
+            PLANTILLAS.renderizar("ada@example.com", Contexto::de(&restablecer_contrasena()));
+
+        // Comprobar
+        let renderizado = match renderizado {
+            Ok(renderizado) => renderizado,
+            Err(err) => panic!("plantillas/restablecer_contrasena/ no se renderiza: {err}"),
+        };
+        assert!(!renderizado.asunto.is_empty());
+        assert!(!renderizado.html.is_empty());
+        assert!(renderizado.texto.is_some());
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_correo_renderizado_a_su_destinatario() {
+        // Preparar
+        let grabador = Arc::new(EnviadorCorreoGrabador::new());
+        let enviador = EnviadorCorreoRestablecerContrasenaPlantilla::new(grabador.clone());
+
+        // Actuar
+        let resultado = enviador.enviar(&restablecer_contrasena()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Ok(()));
+        let enviados = grabador.enviados();
+        assert_eq!(enviados.len(), 1);
+        assert_eq!(enviados[0].para, "ada@example.com");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_error_del_enviador_cuando_el_envio_falla() {
+        // Preparar
+        let rechazado = ErrorCorreo::Permanente("550 no such user".to_string());
+        let enviador = EnviadorCorreoRestablecerContrasenaPlantilla::new(Arc::new(
+            EnviadorCorreoGrabador::fallando_con(rechazado.clone()),
+        ));
+
+        // Actuar
+        let resultado = enviador.enviar(&restablecer_contrasena()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Err(rechazado));
+    }
+}
+
+=== contextos/correo/infraestructura/src/verificar_email.rs ===
+//! Renderiza el correo `verificar_email` con sus plantillas y se lo pasa al enviador. Lo escribe una
+//! vez `puerto generar correo`; desde entonces es tuyo. El texto está en `plantillas/verificar_email/`:
+//! cámbialo allí; los tests de abajo lo vuelven a renderizar, así que una errata hace fallar
+//! `task test`.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use dominio_correo::verificar_email::{CorreoVerificarEmail, EnviadorCorreoVerificarEmail};
+use puerto_correo::{EnviadorCorreo, ErrorCorreo, Plantillas};
+use serde::Serialize;
+
+const PLANTILLAS: Plantillas = Plantillas::new(
+    include_str!("../plantillas/verificar_email/asunto.txt"),
+    include_str!("../plantillas/verificar_email/cuerpo.html"),
+)
+.con_texto(include_str!("../plantillas/verificar_email/cuerpo.txt"));
+
+/// Lo que ven las plantillas: los campos del correo salvo el destinatario, con sus propios nombres.
+#[derive(Serialize)]
+struct Contexto<'a> {
+    enlace: &'a String,
+}
+
+impl<'a> Contexto<'a> {
+    fn de(correo: &'a CorreoVerificarEmail) -> Self {
+        Self {
+            enlace: &correo.enlace,
+        }
+    }
+}
+
+/// El correo `verificar_email`, renderizado desde `plantillas/verificar_email/` y enviado por `enviador`
+/// (`puerto_correo::EnviadorCorreoSmtp` allí donde se ejecuta).
+pub struct EnviadorCorreoVerificarEmailPlantilla {
+    enviador: Arc<dyn EnviadorCorreo>,
+}
+
+impl EnviadorCorreoVerificarEmailPlantilla {
+    pub fn new(enviador: Arc<dyn EnviadorCorreo>) -> Self {
+        Self { enviador }
+    }
+}
+
+#[async_trait]
+impl EnviadorCorreoVerificarEmail for EnviadorCorreoVerificarEmailPlantilla {
+    async fn enviar(&self, correo: &CorreoVerificarEmail) -> Result<(), ErrorCorreo> {
+        let renderizado = PLANTILLAS.renderizar(correo.para.clone(), Contexto::de(correo))?;
+        self.enviador.enviar(&renderizado).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use puerto_correo::pruebas::EnviadorCorreoGrabador;
+
+    fn verificar_email() -> CorreoVerificarEmail {
+        CorreoVerificarEmail {
+            para: "ada@example.com".to_string(),
+            enlace: "example".to_string(),
+        }
+    }
+
+    #[test]
+    fn deberia_renderizar_todas_las_plantillas_cuando_el_correo_tiene_sus_campos() {
+        // Actuar
+        let renderizado =
+            PLANTILLAS.renderizar("ada@example.com", Contexto::de(&verificar_email()));
+
+        // Comprobar
+        let renderizado = match renderizado {
+            Ok(renderizado) => renderizado,
+            Err(err) => panic!("plantillas/verificar_email/ no se renderiza: {err}"),
+        };
+        assert!(!renderizado.asunto.is_empty());
+        assert!(!renderizado.html.is_empty());
+        assert!(renderizado.texto.is_some());
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_correo_renderizado_a_su_destinatario() {
+        // Preparar
+        let grabador = Arc::new(EnviadorCorreoGrabador::new());
+        let enviador = EnviadorCorreoVerificarEmailPlantilla::new(grabador.clone());
+
+        // Actuar
+        let resultado = enviador.enviar(&verificar_email()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Ok(()));
+        let enviados = grabador.enviados();
+        assert_eq!(enviados.len(), 1);
+        assert_eq!(enviados[0].para, "ada@example.com");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_error_del_enviador_cuando_el_envio_falla() {
+        // Preparar
+        let rechazado = ErrorCorreo::Permanente("550 no such user".to_string());
+        let enviador = EnviadorCorreoVerificarEmailPlantilla::new(Arc::new(
+            EnviadorCorreoGrabador::fallando_con(rechazado.clone()),
+        ));
+
+        // Actuar
+        let resultado = enviador.enviar(&verificar_email()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Err(rechazado));
+    }
+}
 
 === contextos/pedido/aplicacion/Cargo.toml ===
 [package]
@@ -7243,6 +7716,8 @@ edition = "2024"
 
 [dependencies]
 dominio_usuario = { workspace = true }
+# Los correos de la cuenta (restablecer la contraseña, verificar el email): sus puertos.
+dominio_correo = { workspace = true }
 puerto-nucleo = { workspace = true }
 async-trait = { workspace = true }
 tracing = { workspace = true }
@@ -7257,16 +7732,528 @@ pruebas = ["dep:mockall", "dominio_usuario/pruebas"]
 
 [dev-dependencies]
 dominio_usuario = { workspace = true, features = ["pruebas"] }
+dominio_correo = { workspace = true, features = ["pruebas"] }
 # `MadrePrincipal` y los dobles de los puertos de auth (`MockHasherContrasena`, …).
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 mockall = { workspace = true }
 tokio = { workspace = true }
 
+=== contextos/usuario/aplicacion/src/actualizar_perfil.rs ===
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use dominio_usuario::modelo::{IdUsuario, Usuario};
+use dominio_usuario::repositorio::RepositorioUsuario;
+use puerto_nucleo::auth::Principal;
+use std::sync::Arc;
+
+pub struct ParamsActualizarPerfil {
+    pub actor: Principal,
+    pub nombre: Option<String>,
+}
+
+/// Cambia el nombre de quien llama; vacío, se queda sin nombre.
+#[async_trait]
+pub trait ActualizarPerfil: Send + Sync {
+    async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarPerfil {}
+
+        #[async_trait]
+        impl ActualizarPerfil for ActualizarPerfil {
+            async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario>;
+        }
+    }
+}
+
+pub struct ActualizarPerfilImpl {
+    pub usuarios: Arc<dyn RepositorioUsuario>,
+}
+
+#[async_trait]
+impl ActualizarPerfil for ActualizarPerfilImpl {
+    #[tracing::instrument(name = "actualizar_perfil", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario> {
+        let id = IdUsuario::from_uuid(params.actor.id_usuario);
+        let Some(mut usuario) = self.usuarios.buscar_por_id(id).await? else {
+            return Err(ErrorUsuario::NoEncontrado);
+        };
+        usuario.cambiar_nombre(params.nombre);
+        self.usuarios.guardar(&usuario).await?;
+        Ok(usuario)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::Principal;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+    use dominio_usuario::repositorio::dobles::MockRepositorioUsuario;
+
+    /// `ActualizarPerfilImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(usuarios: MockRepositorioUsuario) -> ActualizarPerfilImpl {
+        ActualizarPerfilImpl {
+            usuarios: Arc::new(usuarios),
+        }
+    }
+
+    fn params(actor: Principal, nombre: Option<&str>) -> ParamsActualizarPerfil {
+        ParamsActualizarPerfil {
+            actor,
+            nombre: nombre.map(str::to_string),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_el_nombre_nuevo_de_quien_llama() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let id = IdUsuario::from_uuid(actor.id_usuario);
+        let mut ada = Usuario::registrar("ada@example.com", None).expect("cuenta válida");
+        ada.id = id;
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_id()
+            .withf(move |buscado| *buscado == id)
+            .returning(move |_| Ok(Some(ada.clone())));
+        usuarios
+            .expect_guardar()
+            .withf(|usuario| usuario.nombre.as_deref() == Some("Ada Lovelace"))
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios)
+            .ejecutar(params(actor, Some("  Ada Lovelace ")))
+            .await;
+
+        // Comprobar
+        let usuario = resultado.expect("perfil actualizado");
+        assert_eq!(usuario.id, id);
+        assert_eq!(usuario.nombre.as_deref(), Some("Ada Lovelace"));
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_no_encontrado_cuando_quien_llama_no_tiene_fila() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios.expect_buscar_por_id().returning(|_| Ok(None));
+        usuarios.expect_guardar().never();
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios)
+            .ejecutar(params(MadrePrincipal::aleatorio(), Some("Ada")))
+            .await;
+
+        // Comprobar
+        assert_eq!(resultado.unwrap_err().to_string(), "usuario.no_encontrado");
+    }
+}
+
+=== contextos/usuario/aplicacion/src/cambiar_contrasena.rs ===
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use crate::registrar_usuario::LONGITUD_MINIMA_CONTRASENA;
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use puerto_nucleo::auth::{
+    AlmacenCredenciales, AlmacenSesiones, HasherContrasena, Principal, Sesion,
+};
+use std::sync::Arc;
+
+pub struct ParamsCambiarContrasena {
+    pub actor: Principal,
+    pub actual: String,
+    pub nueva: String,
+}
+
+/// Cambia la contraseña de quien llama, si sabe la actual: cierra todas sus sesiones y le abre
+/// una nueva.
+#[async_trait]
+pub trait CambiarContrasena: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCambiarContrasena) -> Result<Sesion, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CambiarContrasena {}
+
+        #[async_trait]
+        impl CambiarContrasena for CambiarContrasena {
+            async fn ejecutar(&self, params: ParamsCambiarContrasena) -> Result<Sesion, ErrorUsuario>;
+        }
+    }
+}
+
+pub struct CambiarContrasenaImpl {
+    pub credenciales: Arc<dyn AlmacenCredenciales>,
+    pub hasher: Arc<dyn HasherContrasena>,
+    pub sesiones: Arc<dyn AlmacenSesiones>,
+}
+
+#[async_trait]
+impl CambiarContrasena for CambiarContrasenaImpl {
+    #[tracing::instrument(name = "cambiar_contrasena", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCambiarContrasena) -> Result<Sesion, ErrorUsuario> {
+        if params.nueva.chars().count() < LONGITUD_MINIMA_CONTRASENA {
+            return Err(ErrorUsuario::Validacion(
+                "contrasena_demasiado_corta".into(),
+            ));
+        }
+        let id_usuario = params.actor.id_usuario;
+        let hash_actual = self.credenciales.hash_contrasena(id_usuario).await?;
+        // Un 422 y no un 401: quien la escribe mal sigue con su sesión.
+        if !self.hasher.verificar(&params.actual, hash_actual).await {
+            return Err(ErrorUsuario::Validacion("contrasena_incorrecta".into()));
+        }
+        let hash = self.hasher.hash(&params.nueva).await?;
+        self.credenciales
+            .guardar_hash_contrasena(id_usuario, &hash)
+            .await?;
+        // Fuera todas las sesiones, la de quien llama incluida, y una nueva para él: si alguien
+        // entró en su cuenta, ya no está.
+        self.sesiones.revocar_todas(id_usuario).await?;
+        let sesion = self.sesiones.abrir(id_usuario).await?;
+        Ok(sesion)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use mockall::Sequence;
+    use puerto_nucleo::auth::Principal;
+    use puerto_nucleo::auth::dobles::{
+        MadrePrincipal, MockAlmacenCredenciales, MockAlmacenSesiones, MockHasherContrasena,
+    };
+
+    use super::*;
+
+    /// Acepta `correct horse battery` contra el hash `stored`; rechaza cualquier otra cosa.
+    fn hasher() -> MockHasherContrasena {
+        let mut hasher = MockHasherContrasena::new();
+        hasher.expect_verificar().returning(|contrasena, hash| {
+            hash.as_deref() == Some("stored") && contrasena == "correct horse battery"
+        });
+        hasher
+            .expect_hash()
+            .returning(|contrasena| Ok(format!("hashed:{contrasena}")));
+        hasher
+    }
+
+    fn credenciales() -> MockAlmacenCredenciales {
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_hash_contrasena()
+            .returning(|_| Ok(Some("stored".into())));
+        credenciales
+    }
+
+    /// `CambiarContrasenaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        credenciales: MockAlmacenCredenciales,
+        sesiones: MockAlmacenSesiones,
+    ) -> CambiarContrasenaImpl {
+        CambiarContrasenaImpl {
+            credenciales: Arc::new(credenciales),
+            hasher: Arc::new(hasher()),
+            sesiones: Arc::new(sesiones),
+        }
+    }
+
+    fn params(actor: Principal, actual: &str, nueva: &str) -> ParamsCambiarContrasena {
+        ParamsCambiarContrasena {
+            actor,
+            actual: actual.into(),
+            nueva: nueva.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_la_nueva_cerrar_las_sesiones_y_abrir_otra_cuando_sabe_la_actual() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let id = actor.id_usuario;
+        let mut credenciales = credenciales();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .withf(move |id_usuario, hash| *id_usuario == id && hash == "hashed:a brand new secret")
+            .times(1)
+            .returning(|_, _| Ok(()));
+        // Primero se cierran todas y después se abre la nueva: al revés, la nueva también caería.
+        let mut orden = Sequence::new();
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones
+            .expect_revocar_todas()
+            .withf(move |id_usuario| *id_usuario == id)
+            .times(1)
+            .in_sequence(&mut orden)
+            .returning(|_| Ok(()));
+        sesiones
+            .expect_abrir()
+            .times(1)
+            .in_sequence(&mut orden)
+            .returning(|_| Ok(Sesion::new("nueva", Utc::now())));
+
+        // Actuar
+        let resultado = caso_de_uso(credenciales, sesiones)
+            .ejecutar(params(actor, "correct horse battery", "a brand new secret"))
+            .await;
+
+        // Comprobar
+        assert_eq!(resultado.expect("contraseña cambiada").token, "nueva");
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_el_cambio_cuando_la_contrasena_actual_no_es_la_suya() {
+        // Preparar
+        let mut credenciales = credenciales();
+        credenciales.expect_guardar_hash_contrasena().never();
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones.expect_revocar_todas().never();
+
+        // Actuar
+        let resultado = caso_de_uso(credenciales, sesiones)
+            .ejecutar(params(
+                MadrePrincipal::aleatorio(),
+                "wrong horse battery",
+                "a brand new secret",
+            ))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.contrasena_incorrecta"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_una_contrasena_nueva_demasiado_corta() {
+        // Preparar: no se toca ningún almacén.
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales.expect_hash_contrasena().never();
+
+        // Actuar
+        let resultado = caso_de_uso(credenciales, MockAlmacenSesiones::new())
+            .ejecutar(params(
+                MadrePrincipal::aleatorio(),
+                "correct horse battery",
+                "elevenchars",
+            ))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.contrasena_demasiado_corta"
+        );
+    }
+}
+
+=== contextos/usuario/aplicacion/src/enviar_verificacion.rs ===
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_correo::verificar_email::{CorreoVerificarEmail, EnviadorCorreoVerificarEmail};
+use dominio_usuario::errores::ErrorUsuario;
+use puerto_nucleo::auth::{AlmacenTokens, Principal, USO_VERIFICAR};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub struct ParamsEnviarVerificacion {
+    pub actor: Principal,
+}
+
+/// Envía a quien llama el enlace para verificar su email, salvo que ya lo esté.
+#[async_trait]
+pub trait EnviarVerificacion: Send + Sync {
+    async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub EnviarVerificacion {}
+
+        #[async_trait]
+        impl EnviarVerificacion for EnviarVerificacion {
+            async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario>;
+        }
+    }
+}
+
+/// Lo que vale el enlace para verificar el email.
+pub const VIGENCIA_VERIFICACION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+pub struct EnviarVerificacionImpl {
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub correo: Arc<dyn EnviadorCorreoVerificarEmail>,
+    /// La web a la que apunta el enlace (`APP_URL`).
+    pub url_app: String,
+}
+
+#[async_trait]
+impl EnviarVerificacion for EnviarVerificacionImpl {
+    #[tracing::instrument(name = "enviar_verificacion", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario> {
+        let actor = params.actor;
+        if actor.email_verificado == Some(true) {
+            return Ok(());
+        }
+        // Una cuenta local siempre tiene email; sin él, no hay a quién enviarlo.
+        let Some(email) = actor.email else {
+            return Ok(());
+        };
+        let token = self
+            .tokens
+            .emitir(actor.id_usuario, USO_VERIFICAR, VIGENCIA_VERIFICACION)
+            .await?;
+        let correo = CorreoVerificarEmail {
+            para: email,
+            enlace: format!(
+                "{}/verificar?token={token}",
+                self.url_app.trim_end_matches('/')
+            ),
+        };
+        self.correo.enviar(&correo).await.map_err(|err| {
+            tracing::error!(error = %err, "no se pudo enviar el enlace para verificar el email");
+            ErrorUsuario::CorreoNoDisponible
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dominio_correo::verificar_email::dobles::MockEnviadorCorreoVerificarEmail;
+    use puerto_nucleo::auth::Principal;
+    use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAlmacenTokens};
+    use puerto_nucleo::correo::ErrorCorreo;
+
+    use super::*;
+
+    /// `EnviarVerificacionImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        tokens: MockAlmacenTokens,
+        correo: MockEnviadorCorreoVerificarEmail,
+    ) -> EnviarVerificacionImpl {
+        EnviarVerificacionImpl {
+            tokens: Arc::new(tokens),
+            correo: Arc::new(correo),
+            url_app: "https://app.example.com".into(),
+        }
+    }
+
+    fn tokens_que_emiten() -> MockAlmacenTokens {
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_emitir()
+            .withf(|_, uso, vigencia| uso == USO_VERIFICAR && *vigencia == VIGENCIA_VERIFICACION)
+            .returning(|_, _, _| Ok("t0k3n".into()));
+        tokens
+    }
+
+    fn sin_verificar() -> Principal {
+        MadrePrincipal::aleatorio().con_email_verificado(false)
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_enlace_a_su_email_cuando_no_esta_verificado() {
+        // Preparar
+        let actor = sin_verificar();
+        let email = actor.email.clone().expect("la madre tiene email");
+        let mut correo = MockEnviadorCorreoVerificarEmail::new();
+        correo
+            .expect_enviar()
+            .withf(move |correo| {
+                correo.para == email
+                    && correo.enlace == "https://app.example.com/verificar?token=t0k3n"
+            })
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens_que_emiten(), correo)
+            .ejecutar(ParamsEnviarVerificacion { actor })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn no_deberia_enviar_nada_cuando_el_email_ya_esta_verificado() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_emitir().never();
+        let mut correo = MockEnviadorCorreoVerificarEmail::new();
+        correo.expect_enviar().never();
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, correo)
+            .ejecutar(ParamsEnviarVerificacion {
+                actor: MadrePrincipal::aleatorio().con_email_verificado(true),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_el_correo_no_esta_disponible_cuando_el_envio_falla() {
+        // Preparar
+        let mut correo = MockEnviadorCorreoVerificarEmail::new();
+        correo
+            .expect_enviar()
+            .returning(|_| Err(ErrorCorreo::Transitorio("connection refused".into())));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens_que_emiten(), correo)
+            .ejecutar(ParamsEnviarVerificacion {
+                actor: sin_verificar(),
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.correo_no_disponible"
+        );
+    }
+}
+
 === contextos/usuario/aplicacion/src/lib.rs ===
+pub mod actualizar_perfil;
+pub mod cambiar_contrasena;
+pub mod enviar_verificacion;
 pub mod listar_usuarios;
 pub mod login;
 pub mod logout;
 pub mod registrar_usuario;
+pub mod restablecer_contrasena;
+pub mod solicitar_restablecimiento;
+pub mod verificar_email;
 
 === contextos/usuario/aplicacion/src/listar_usuarios.rs ===
 //! Lo escribe una vez `puerto nuevo --auth`; desde entonces es tuyo.
@@ -7694,11 +8681,12 @@ mod tests {
 //! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo. El registro está
 //! abierto: ciérralo, o añade tus reglas (una invitación, una lista de dominios permitidos), aquí.
 
+use crate::enviar_verificacion::{EnviarVerificacion, ParamsEnviarVerificacion};
 use async_trait::async_trait;
 use dominio_usuario::errores::ErrorUsuario;
 use dominio_usuario::modelo::{EMISOR_LOCAL, Usuario};
 use dominio_usuario::repositorio::RepositorioUsuario;
-use puerto_nucleo::auth::{AlmacenCredenciales, HasherContrasena};
+use puerto_nucleo::auth::{AlmacenCredenciales, HasherContrasena, Principal};
 use std::sync::Arc;
 
 /// Una cuenta nueva: un email que no tenga otra cuenta y una contraseña de al menos
@@ -7738,6 +8726,8 @@ pub struct RegistrarUsuarioImpl {
     pub usuarios: Arc<dyn RepositorioUsuario>,
     pub credenciales: Arc<dyn AlmacenCredenciales>,
     pub hasher: Arc<dyn HasherContrasena>,
+    /// El enlace para verificar el email, enviado a la cuenta nueva.
+    pub verificacion: Arc<dyn EnviarVerificacion>,
 }
 
 #[async_trait]
@@ -7778,6 +8768,17 @@ impl RegistrarUsuario for RegistrarUsuarioImpl {
         self.credenciales
             .guardar_hash_contrasena(usuario.id.valor(), &hash)
             .await?;
+        // La cuenta queda creada aunque el correo no salga: el enlace se puede reenviar.
+        let cuenta = Principal::new(usuario.id.valor(), usuario.sujeto.clone())
+            .con_email(usuario.sujeto.clone())
+            .con_email_verificado(false);
+        if let Err(err) = self
+            .verificacion
+            .ejecutar(ParamsEnviarVerificacion { actor: cuenta })
+            .await
+        {
+            tracing::warn!(error = %err, "no se pudo enviar el enlace para verificar el email");
+        }
         Ok(usuario)
     }
 }
@@ -7789,6 +8790,7 @@ mod tests {
     use puerto_nucleo::auth::dobles::{MockAlmacenCredenciales, MockHasherContrasena};
 
     use super::*;
+    use crate::enviar_verificacion::dobles::MockEnviarVerificacion;
     use dominio_usuario::repositorio::dobles::MockRepositorioUsuario;
 
     const CONTRASENA: &str = "correct horse battery";
@@ -7801,15 +8803,24 @@ mod tests {
         hasher
     }
 
+    /// Envía la verificación sin fallar.
+    fn verificacion() -> MockEnviarVerificacion {
+        let mut verificacion = MockEnviarVerificacion::new();
+        verificacion.expect_ejecutar().returning(|_| Ok(()));
+        verificacion
+    }
+
     fn caso_de_uso(
         usuarios: MockRepositorioUsuario,
         credenciales: MockAlmacenCredenciales,
         hasher: MockHasherContrasena,
+        verificacion: MockEnviarVerificacion,
     ) -> RegistrarUsuarioImpl {
         RegistrarUsuarioImpl {
             usuarios: Arc::new(usuarios),
             credenciales: Arc::new(credenciales),
             hasher: Arc::new(hasher),
+            verificacion: Arc::new(verificacion),
         }
     }
 
@@ -7838,7 +8849,7 @@ mod tests {
             .returning(|_, _| Ok(()));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales, hasher())
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion())
             .ejecutar(params("Ada@Example.com", CONTRASENA))
             .await;
 
@@ -7855,6 +8866,7 @@ mod tests {
             MockRepositorioUsuario::new(),
             MockAlmacenCredenciales::new(),
             MockHasherContrasena::new(),
+            verificacion(),
         );
 
         // Actuar
@@ -7876,6 +8888,7 @@ mod tests {
             MockRepositorioUsuario::new(),
             MockAlmacenCredenciales::new(),
             MockHasherContrasena::new(),
+            verificacion(),
         )
         .ejecutar(params("ada", CONTRASENA))
         .await;
@@ -7904,7 +8917,7 @@ mod tests {
         credenciales.expect_guardar_hash_contrasena().never();
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales, hasher())
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion())
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
@@ -7933,7 +8946,7 @@ mod tests {
             .returning(|_, _| Ok(()));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales, hasher())
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion())
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
@@ -7950,9 +8963,14 @@ mod tests {
         usuarios.expect_guardar().never();
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), hasher)
-            .ejecutar(params("ada@example.com", CONTRASENA))
-            .await;
+        let resultado = caso_de_uso(
+            usuarios,
+            MockAlmacenCredenciales::new(),
+            hasher,
+            verificacion(),
+        )
+        .ejecutar(params("ada@example.com", CONTRASENA))
+        .await;
 
         // Comprobar
         assert_eq!(resultado.unwrap_err().to_string(), "usuario.desconocido");
@@ -7967,12 +8985,605 @@ mod tests {
             .returning(|_, _| Err(ErrorRepositorio::NoDisponible));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), hasher())
+        let resultado = caso_de_uso(
+            usuarios,
+            MockAlmacenCredenciales::new(),
+            hasher(),
+            verificacion(),
+        )
+        .ejecutar(params("ada@example.com", CONTRASENA))
+        .await;
+
+        // Comprobar
+        assert_eq!(resultado.unwrap_err().to_string(), "usuario.repositorio");
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_enlace_de_verificacion_a_la_cuenta_nueva() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_sujeto()
+            .returning(|_, _| Ok(None));
+        usuarios.expect_guardar().returning(|_| Ok(()));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .returning(|_, _| Ok(()));
+        let mut verificacion = MockEnviarVerificacion::new();
+        verificacion
+            .expect_ejecutar()
+            .withf(|params| {
+                params.actor.email.as_deref() == Some("ada@example.com")
+                    && params.actor.email_verificado == Some(false)
+            })
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion)
+            .ejecutar(params("Ada@Example.com", CONTRASENA))
+            .await;
+
+        // Comprobar
+        let usuario = resultado.expect("cuenta registrada");
+        assert_eq!(usuario.sujeto, "ada@example.com");
+    }
+
+    #[tokio::test]
+    async fn deberia_registrar_la_cuenta_aunque_no_salga_el_correo_de_verificacion() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_sujeto()
+            .returning(|_, _| Ok(None));
+        usuarios.expect_guardar().returning(|_| Ok(()));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .returning(|_, _| Ok(()));
+        let mut verificacion = MockEnviarVerificacion::new();
+        verificacion
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::CorreoNoDisponible));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios, credenciales, hasher(), verificacion)
             .ejecutar(params("ada@example.com", CONTRASENA))
             .await;
 
         // Comprobar
+        assert!(resultado.is_ok());
+    }
+}
+
+=== contextos/usuario/aplicacion/src/restablecer_contrasena.rs ===
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use crate::registrar_usuario::LONGITUD_MINIMA_CONTRASENA;
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use puerto_nucleo::auth::{
+    AlmacenCredenciales, AlmacenSesiones, AlmacenTokens, HasherContrasena, USO_RESTABLECER,
+};
+use std::sync::Arc;
+
+/// El token del enlace que llegó por correo y la contraseña nueva.
+pub struct ParamsRestablecerContrasena {
+    pub token: String,
+    pub contrasena: String,
+}
+
+/// Guarda la contraseña nueva de quien abrió el enlace de `solicitar_restablecimiento`, y cierra
+/// todas sus sesiones.
+#[async_trait]
+pub trait RestablecerContrasena: Send + Sync {
+    async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RestablecerContrasena {}
+
+        #[async_trait]
+        impl RestablecerContrasena for RestablecerContrasena {
+            async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario>;
+        }
+    }
+}
+
+pub struct RestablecerContrasenaImpl {
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub credenciales: Arc<dyn AlmacenCredenciales>,
+    pub hasher: Arc<dyn HasherContrasena>,
+    pub sesiones: Arc<dyn AlmacenSesiones>,
+}
+
+#[async_trait]
+impl RestablecerContrasena for RestablecerContrasenaImpl {
+    #[tracing::instrument(name = "restablecer_contrasena", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario> {
+        // Antes que el token: una contraseña demasiado corta no gasta el enlace.
+        if params.contrasena.chars().count() < LONGITUD_MINIMA_CONTRASENA {
+            return Err(ErrorUsuario::Validacion(
+                "contrasena_demasiado_corta".into(),
+            ));
+        }
+        let Some(id_usuario) = self.tokens.canjear(&params.token, USO_RESTABLECER).await? else {
+            return Err(ErrorUsuario::Validacion("token_invalido".into()));
+        };
+        let hash = self.hasher.hash(&params.contrasena).await?;
+        self.credenciales
+            .guardar_hash_contrasena(id_usuario, &hash)
+            .await?;
+        // Quien la restablece puede haber perdido el control de su cuenta: fuera todas sus
+        // sesiones.
+        self.sesiones.revocar_todas(id_usuario).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::{
+        MockAlmacenCredenciales, MockAlmacenSesiones, MockAlmacenTokens, MockHasherContrasena,
+    };
+    use uuid::Uuid;
+
+    use super::*;
+
+    const CONTRASENA: &str = "correct horse battery";
+
+    /// `RestablecerContrasenaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        tokens: MockAlmacenTokens,
+        credenciales: MockAlmacenCredenciales,
+        sesiones: MockAlmacenSesiones,
+    ) -> RestablecerContrasenaImpl {
+        let mut hasher = MockHasherContrasena::new();
+        hasher
+            .expect_hash()
+            .returning(|contrasena| Ok(format!("hashed:{contrasena}")));
+        RestablecerContrasenaImpl {
+            tokens: Arc::new(tokens),
+            credenciales: Arc::new(credenciales),
+            hasher: Arc::new(hasher),
+            sesiones: Arc::new(sesiones),
+        }
+    }
+
+    fn params(contrasena: &str) -> ParamsRestablecerContrasena {
+        ParamsRestablecerContrasena {
+            token: "t0k3n".into(),
+            contrasena: contrasena.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_la_contrasena_nueva_y_cerrar_todas_las_sesiones_cuando_el_token_vale()
+    {
+        // Preparar
+        let id_ada = Uuid::now_v7();
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_canjear()
+            .withf(|token, uso| token == "t0k3n" && uso == USO_RESTABLECER)
+            .returning(move |_, _| Ok(Some(id_ada)));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .withf(move |id, hash| *id == id_ada && hash == "hashed:correct horse battery")
+            .times(1)
+            .returning(|_, _| Ok(()));
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones
+            .expect_revocar_todas()
+            .withf(move |id| *id == id_ada)
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales, sesiones)
+            .ejecutar(params(CONTRASENA))
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_un_enlace_que_no_vale_sin_tocar_las_credenciales() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_canjear().returning(|_, _| Ok(None));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales.expect_guardar_hash_contrasena().never();
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones.expect_revocar_todas().never();
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales, sesiones)
+            .ejecutar(params(CONTRASENA))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.token_invalido"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_una_contrasena_demasiado_corta_sin_gastar_el_enlace() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_canjear().never();
+
+        // Actuar
+        let resultado = caso_de_uso(
+            tokens,
+            MockAlmacenCredenciales::new(),
+            MockAlmacenSesiones::new(),
+        )
+        .ejecutar(params("elevenchars"))
+        .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.contrasena_demasiado_corta"
+        );
+    }
+}
+
+=== contextos/usuario/aplicacion/src/solicitar_restablecimiento.rs ===
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_correo::restablecer_contrasena::{
+    CorreoRestablecerContrasena, EnviadorCorreoRestablecerContrasena,
+};
+use dominio_usuario::errores::ErrorUsuario;
+use dominio_usuario::modelo::{EMISOR_LOCAL, Usuario};
+use dominio_usuario::repositorio::RepositorioUsuario;
+use puerto_nucleo::auth::{AlmacenTokens, USO_RESTABLECER};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub struct ParamsSolicitarRestablecimiento {
+    pub email: String,
+}
+
+/// Envía a `email`, si es el de una cuenta, el enlace para elegir una contraseña nueva. Responde
+/// lo mismo exista o no la cuenta.
+#[async_trait]
+pub trait SolicitarRestablecimiento: Send + Sync {
+    async fn ejecutar(&self, params: ParamsSolicitarRestablecimiento) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub SolicitarRestablecimiento {}
+
+        #[async_trait]
+        impl SolicitarRestablecimiento for SolicitarRestablecimiento {
+            async fn ejecutar(&self, params: ParamsSolicitarRestablecimiento) -> Result<(), ErrorUsuario>;
+        }
+    }
+}
+
+/// Lo que vale el enlace para elegir una contraseña nueva.
+pub const VIGENCIA_RESTABLECIMIENTO: Duration = Duration::from_secs(60 * 60);
+
+pub struct SolicitarRestablecimientoImpl {
+    pub usuarios: Arc<dyn RepositorioUsuario>,
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub correo: Arc<dyn EnviadorCorreoRestablecerContrasena>,
+    /// La web a la que apunta el enlace (`APP_URL`).
+    pub url_app: String,
+}
+
+#[async_trait]
+impl SolicitarRestablecimiento for SolicitarRestablecimientoImpl {
+    #[tracing::instrument(name = "solicitar_restablecimiento", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsSolicitarRestablecimiento) -> Result<(), ErrorUsuario> {
+        let sujeto = Usuario::sujeto_local(&params.email);
+        // Sin cuenta no se envía nada, y se responde lo mismo: la respuesta no dice qué emails
+        // tienen cuenta.
+        let Some(usuario) = self
+            .usuarios
+            .buscar_por_sujeto(EMISOR_LOCAL, &sujeto)
+            .await?
+        else {
+            return Ok(());
+        };
+        let token = self
+            .tokens
+            .emitir(
+                usuario.id.valor(),
+                USO_RESTABLECER,
+                VIGENCIA_RESTABLECIMIENTO,
+            )
+            .await?;
+        let correo = CorreoRestablecerContrasena {
+            para: usuario.email.unwrap_or(sujeto),
+            enlace: format!(
+                "{}/contrasena/nueva?token={token}",
+                self.url_app.trim_end_matches('/')
+            ),
+        };
+        // Por lo mismo, un envío fallido tampoco se le dice a quien llama: queda en el log.
+        if let Err(err) = self.correo.enviar(&correo).await {
+            tracing::error!(error = %err, "no se pudo enviar el enlace para restablecer la contraseña");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dominio_correo::restablecer_contrasena::dobles::MockEnviadorCorreoRestablecerContrasena;
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::auth::dobles::MockAlmacenTokens;
+    use puerto_nucleo::correo::ErrorCorreo;
+
+    use super::*;
+    use dominio_usuario::repositorio::dobles::MockRepositorioUsuario;
+
+    /// `SolicitarRestablecimientoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        usuarios: MockRepositorioUsuario,
+        tokens: MockAlmacenTokens,
+        correo: MockEnviadorCorreoRestablecerContrasena,
+    ) -> SolicitarRestablecimientoImpl {
+        SolicitarRestablecimientoImpl {
+            usuarios: Arc::new(usuarios),
+            tokens: Arc::new(tokens),
+            correo: Arc::new(correo),
+            url_app: "https://app.example.com/".into(),
+        }
+    }
+
+    fn usuarios_con_ada() -> MockRepositorioUsuario {
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_sujeto()
+            .withf(|emisor, sujeto| emisor == EMISOR_LOCAL && sujeto == "ada@example.com")
+            .returning(|_, _| {
+                Ok(Some(
+                    Usuario::registrar("ada@example.com", None).expect("cuenta válida"),
+                ))
+            });
+        usuarios
+    }
+
+    fn tokens_que_emiten() -> MockAlmacenTokens {
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_emitir()
+            .withf(|_, uso, vigencia| {
+                uso == USO_RESTABLECER && *vigencia == VIGENCIA_RESTABLECIMIENTO
+            })
+            .times(1)
+            .returning(|_, _, _| Ok("t0k3n".into()));
+        tokens
+    }
+
+    fn params(email: &str) -> ParamsSolicitarRestablecimiento {
+        ParamsSolicitarRestablecimiento {
+            email: email.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_enlace_con_un_token_nuevo_cuando_el_email_tiene_cuenta() {
+        // Preparar
+        let mut correo = MockEnviadorCorreoRestablecerContrasena::new();
+        correo
+            .expect_enviar()
+            .withf(|correo| {
+                correo.para == "ada@example.com"
+                    && correo.enlace == "https://app.example.com/contrasena/nueva?token=t0k3n"
+            })
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios_con_ada(), tokens_que_emiten(), correo)
+            .ejecutar(params(" Ada@Example.com "))
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_lo_mismo_sin_enviar_nada_cuando_el_email_no_tiene_cuenta() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_sujeto()
+            .returning(|_, _| Ok(None));
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_emitir().never();
+        let mut correo = MockEnviadorCorreoRestablecerContrasena::new();
+        correo.expect_enviar().never();
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios, tokens, correo)
+            .ejecutar(params("nadie@example.com"))
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_lo_mismo_cuando_el_envio_falla() {
+        // Preparar
+        let mut correo = MockEnviadorCorreoRestablecerContrasena::new();
+        correo
+            .expect_enviar()
+            .returning(|_| Err(ErrorCorreo::Transitorio("connection refused".into())));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios_con_ada(), tokens_que_emiten(), correo)
+            .ejecutar(params("ada@example.com"))
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_informar_de_un_error_de_repositorio_cuando_el_almacen_no_responde() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_sujeto()
+            .returning(|_, _| Err(ErrorRepositorio::NoDisponible));
+
+        // Actuar
+        let resultado = caso_de_uso(
+            usuarios,
+            MockAlmacenTokens::new(),
+            MockEnviadorCorreoRestablecerContrasena::new(),
+        )
+        .ejecutar(params("ada@example.com"))
+        .await;
+
+        // Comprobar
         assert_eq!(resultado.unwrap_err().to_string(), "usuario.repositorio");
+    }
+}
+
+=== contextos/usuario/aplicacion/src/verificar_email.rs ===
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, USO_VERIFICAR};
+use std::sync::Arc;
+
+/// El token del enlace que llegó por correo.
+pub struct ParamsVerificarEmail {
+    pub token: String,
+}
+
+/// Marca como verificado el email de la cuenta a la que se envió el enlace.
+#[async_trait]
+pub trait VerificarEmail: Send + Sync {
+    async fn ejecutar(&self, params: ParamsVerificarEmail) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub VerificarEmail {}
+
+        #[async_trait]
+        impl VerificarEmail for VerificarEmail {
+            async fn ejecutar(&self, params: ParamsVerificarEmail) -> Result<(), ErrorUsuario>;
+        }
+    }
+}
+
+pub struct VerificarEmailImpl {
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub credenciales: Arc<dyn AlmacenCredenciales>,
+}
+
+#[async_trait]
+impl VerificarEmail for VerificarEmailImpl {
+    #[tracing::instrument(name = "verificar_email", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsVerificarEmail) -> Result<(), ErrorUsuario> {
+        let Some(id_usuario) = self.tokens.canjear(&params.token, USO_VERIFICAR).await? else {
+            return Err(ErrorUsuario::Validacion("token_invalido".into()));
+        };
+        self.credenciales
+            .marcar_email_verificado(id_usuario)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::{MockAlmacenCredenciales, MockAlmacenTokens};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// `VerificarEmailImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        tokens: MockAlmacenTokens,
+        credenciales: MockAlmacenCredenciales,
+    ) -> VerificarEmailImpl {
+        VerificarEmailImpl {
+            tokens: Arc::new(tokens),
+            credenciales: Arc::new(credenciales),
+        }
+    }
+
+    fn params() -> ParamsVerificarEmail {
+        ParamsVerificarEmail {
+            token: "t0k3n".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_marcar_verificado_el_email_de_la_cuenta_del_enlace() {
+        // Preparar
+        let id_ada = Uuid::now_v7();
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_canjear()
+            .withf(|token, uso| token == "t0k3n" && uso == USO_VERIFICAR)
+            .returning(move |_, _| Ok(Some(id_ada)));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_marcar_email_verificado()
+            .withf(move |id| *id == id_ada)
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales).ejecutar(params()).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_un_enlace_que_no_vale_sin_marcar_nada() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_canjear().returning(|_, _| Ok(None));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales.expect_marcar_email_verificado().never();
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales).ejecutar(params()).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.token_invalido"
+        );
     }
 }
 
@@ -8019,6 +9630,9 @@ pub enum ErrorUsuario {
     /// No se pudo calcular el hash de la contraseña.
     #[error("usuario.desconocido")]
     Desconocido,
+    /// No se pudo enviar un correo de la cuenta (el enlace para verificar el email).
+    #[error("usuario.correo_no_disponible")]
+    CorreoNoDisponible,
 }
 
 impl From<ErrorRepositorio> for ErrorUsuario {
@@ -8161,15 +9775,19 @@ impl Usuario {
         if !es_email(&email) {
             return Err(ErrorUsuario::Validacion("email_invalido".into()));
         }
-        let nombre = nombre
-            .map(|n| n.trim().to_string())
-            .filter(|n| !n.is_empty());
         Ok(Self::aprovisionar(
             EMISOR_LOCAL,
             email.clone(),
             Some(email),
-            nombre,
+            limpiar_nombre(nombre),
         ))
+    }
+
+    /// El nombre que se ve en el perfil (`actualizar_perfil`): sin espacios alrededor, y en blanco
+    /// es sin nombre.
+    pub fn cambiar_nombre(&mut self, nombre: Option<String>) {
+        self.nombre = limpiar_nombre(nombre);
+        self.actualizado_en = Utc::now();
     }
 
     /// Cómo se compara el email de una cuenta local: sin espacios alrededor y en minúsculas.
@@ -8181,6 +9799,12 @@ impl Usuario {
     pub fn from_repositorio(datos: Usuario) -> Self {
         datos
     }
+}
+
+fn limpiar_nombre(nombre: Option<String>) -> Option<String> {
+    nombre
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
 }
 
 /// Una `@` entre un nombre no vacío y un dominio con punto, sin espacios. Si la dirección existe lo
@@ -8249,6 +9873,23 @@ mod tests {
         let usuario =
             Usuario::registrar("ada@example.com", Some("  ".into())).expect("cuenta válida");
         assert_eq!(usuario.nombre, None);
+    }
+
+    #[test]
+    fn deberia_cambiar_el_nombre_sin_espacios_alrededor_y_quitarlo_cuando_esta_en_blanco() {
+        // Preparar
+        let mut usuario = Usuario::registrar("ada@example.com", None).expect("cuenta válida");
+        let antes = usuario.actualizado_en;
+
+        // Actuar
+        usuario.cambiar_nombre(Some("  Ada Lovelace ".into()));
+        let con_nombre = usuario.nombre.clone();
+        usuario.cambiar_nombre(Some("   ".into()));
+
+        // Comprobar
+        assert_eq!(con_nombre.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(usuario.nombre, None);
+        assert!(usuario.actualizado_en >= antes);
     }
 
     #[test]
@@ -8668,6 +10309,47 @@ pub struct PeticionLogin {
     pub contrasena: String,
 }
 
+/// Pide el enlace para elegir una contraseña nueva.
+#[derive(Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionRestablecimiento {
+    pub email: String,
+}
+
+/// El token del enlace del correo y la contraseña nueva.
+#[derive(Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionRestablecer {
+    #[oai(write_only)]
+    pub token: String,
+    #[oai(write_only)]
+    pub contrasena: String,
+}
+
+#[derive(Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionCambiarContrasena {
+    #[oai(write_only)]
+    pub actual: String,
+    #[oai(write_only)]
+    pub nueva: String,
+}
+
+/// El token del enlace del correo.
+#[derive(Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionVerificar {
+    #[oai(write_only)]
+    pub token: String,
+}
+
+/// El nombre que se ve en el perfil; vacío o sin él, sin nombre.
+#[derive(Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionPerfil {
+    pub nombre: Option<String>,
+}
+
 /// Una sesión iniciada: envía `token` como `Authorization: Bearer <token>` hasta `expiraEn`.
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
@@ -8701,6 +10383,7 @@ pub fn a_respuesta_error(err: ErrorUsuario) -> (StatusCode, Json<RespuestaError>
         ErrorUsuario::Duplicado => StatusCode::CONFLICT,
         ErrorUsuario::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorUsuario::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorUsuario::CorreoNoDisponible => StatusCode::SERVICE_UNAVAILABLE,
     };
     (status, Json(RespuestaError::from_codigo(err.to_string())))
 }
@@ -8772,6 +10455,17 @@ mod tests {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "usuario.desconocido".into()
+            )
+        );
+    }
+
+    #[test]
+    fn deberia_mapear_correo_no_disponible_a_503_con_su_codigo() {
+        assert_eq!(
+            mapear(ErrorUsuario::CorreoNoDisponible),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "usuario.correo_no_disponible".into()
             )
         );
     }
@@ -8849,24 +10543,166 @@ impl RespuestaLogout {
     }
 }
 
+#[derive(ApiResponse)]
+pub enum RespuestaSolicitarRestablecimiento {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaSolicitarRestablecimiento {
+    /// Solo puede fallar el almacén: cualquier otro estado sería decir qué emails tienen cuenta.
+    pub fn from_status(_status: StatusCode, error: Json<RespuestaError>) -> Self {
+        Self::ErrorInterno(error)
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaRestablecerContrasena {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaRestablecerContrasena {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaCambiarContrasena {
+    #[oai(status = 200)]
+    Ok(Json<DtoSesion>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    /// No se pudo comprobar la sesión: la base de datos no responde (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaCambiarContrasena {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaEnviarVerificacion {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    /// No se pudo comprobar la sesión (`BearerAuth`), o no salió el correo
+    /// (`usuario.correo_no_disponible`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaEnviarVerificacion {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaVerificarEmail {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaVerificarEmail {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaActualizarPerfil {
+    #[oai(status = 200)]
+    Ok(Json<DtoMe>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// No se pudo comprobar la sesión: la base de datos no responde (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaActualizarPerfil {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
 === contextos/usuario/rest/src/auth/rutas.rs ===
 //! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
 
 use std::sync::Arc;
 
 use aplicacion_usuario::{
+    actualizar_perfil::{ActualizarPerfil, ParamsActualizarPerfil},
+    cambiar_contrasena::{CambiarContrasena, ParamsCambiarContrasena},
+    enviar_verificacion::{EnviarVerificacion, ParamsEnviarVerificacion},
     login::{Login, ParamsLogin},
     logout::{Logout, ParamsLogout},
     registrar_usuario::{ParamsRegistrarUsuario, RegistrarUsuario},
+    restablecer_contrasena::{ParamsRestablecerContrasena, RestablecerContrasena},
+    solicitar_restablecimiento::{ParamsSolicitarRestablecimiento, SolicitarRestablecimiento},
+    verificar_email::{ParamsVerificarEmail, VerificarEmail},
 };
 use dominio_usuario::modelo::Usuario;
 use poem::Request;
 use poem_openapi::{OpenApi, Tags, payload::Json};
 use puerto_web::auth::{BearerAuth, bearer_token};
 
-use crate::auth::dto::{DtoSesion, PeticionLogin, PeticionRegistro};
+use crate::auth::dto::{
+    DtoSesion, PeticionCambiarContrasena, PeticionLogin, PeticionPerfil, PeticionRegistro,
+    PeticionRestablecer, PeticionRestablecimiento, PeticionVerificar,
+};
 use crate::auth::errores::a_respuesta_error;
-use crate::auth::respuestas::{RespuestaLogin, RespuestaLogout, RespuestaRegistro};
+use crate::auth::respuestas::{
+    RespuestaActualizarPerfil, RespuestaCambiarContrasena, RespuestaEnviarVerificacion,
+    RespuestaLogin, RespuestaLogout, RespuestaRegistro, RespuestaRestablecerContrasena,
+    RespuestaSolicitarRestablecimiento, RespuestaVerificarEmail,
+};
 use crate::me::dto::DtoMe;
 
 #[derive(Tags)]
@@ -8880,14 +10716,23 @@ pub struct ApiAuth {
     pub registrar_usuario: Arc<dyn RegistrarUsuario>,
     pub login: Arc<dyn Login>,
     pub logout: Arc<dyn Logout>,
+    pub solicitar_restablecimiento: Arc<dyn SolicitarRestablecimiento>,
+    pub restablecer_contrasena: Arc<dyn RestablecerContrasena>,
+    pub cambiar_contrasena: Arc<dyn CambiarContrasena>,
+    pub enviar_verificacion: Arc<dyn EnviarVerificacion>,
+    pub verificar_email: Arc<dyn VerificarEmail>,
+    pub actualizar_perfil: Arc<dyn ActualizarPerfil>,
 }
 
-fn me(usuario: &Usuario) -> DtoMe {
+/// La fila `Usuario` como la responde `GET /me`. Si el email está verificado no lo sabe la fila
+/// (está en `credenciales`): lo dice quien llama.
+fn me(usuario: &Usuario, email_verificado: Option<bool>) -> DtoMe {
     DtoMe {
         id: usuario.id.valor(),
         email: usuario.email.clone(),
         nombre: usuario.nombre.clone(),
         roles: usuario.roles.clone(),
+        email_verificado,
     }
 }
 
@@ -8903,7 +10748,7 @@ impl ApiAuth {
             nombre: cuerpo.nombre,
         };
         match self.registrar_usuario.ejecutar(params).await {
-            Ok(usuario) => RespuestaRegistro::Creado(Json(me(&usuario))),
+            Ok(usuario) => RespuestaRegistro::Creado(Json(me(&usuario, Some(false)))),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
                 RespuestaRegistro::from_status(status, error)
@@ -8941,13 +10786,139 @@ impl ApiAuth {
             }
         }
     }
+    /// Envía al email, si tiene cuenta, el enlace para elegir una contraseña nueva. Responde 204
+    /// tenga cuenta o no
+    #[oai(
+        path = "/auth/restablecimiento",
+        method = "post",
+        tag = "ApiTags::Auth"
+    )]
+    async fn solicitar_restablecimiento(
+        &self,
+        cuerpo: Json<PeticionRestablecimiento>,
+    ) -> RespuestaSolicitarRestablecimiento {
+        let params = ParamsSolicitarRestablecimiento {
+            email: cuerpo.0.email,
+        };
+        match self.solicitar_restablecimiento.ejecutar(params).await {
+            Ok(()) => RespuestaSolicitarRestablecimiento::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaSolicitarRestablecimiento::from_status(status, error)
+            }
+        }
+    }
+
+    /// Guarda la contraseña nueva con el token del enlace, y cierra todas las sesiones de la cuenta
+    #[oai(
+        path = "/auth/restablecimiento/confirmar",
+        method = "post",
+        tag = "ApiTags::Auth"
+    )]
+    async fn restablecer_contrasena(
+        &self,
+        cuerpo: Json<PeticionRestablecer>,
+    ) -> RespuestaRestablecerContrasena {
+        let Json(cuerpo) = cuerpo;
+        let params = ParamsRestablecerContrasena {
+            token: cuerpo.token,
+            contrasena: cuerpo.contrasena,
+        };
+        match self.restablecer_contrasena.ejecutar(params).await {
+            Ok(()) => RespuestaRestablecerContrasena::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaRestablecerContrasena::from_status(status, error)
+            }
+        }
+    }
+
+    /// Cambia la contraseña de quien llama: cierra todas sus sesiones y responde una nueva
+    #[oai(path = "/auth/contrasena", method = "put", tag = "ApiTags::Auth")]
+    async fn cambiar_contrasena(
+        &self,
+        auth: BearerAuth,
+        cuerpo: Json<PeticionCambiarContrasena>,
+    ) -> RespuestaCambiarContrasena {
+        let Json(cuerpo) = cuerpo;
+        let params = ParamsCambiarContrasena {
+            actor: auth.0,
+            actual: cuerpo.actual,
+            nueva: cuerpo.nueva,
+        };
+        match self.cambiar_contrasena.ejecutar(params).await {
+            Ok(sesion) => RespuestaCambiarContrasena::Ok(Json(DtoSesion::from_sesion(sesion))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaCambiarContrasena::from_status(status, error)
+            }
+        }
+    }
+
+    /// Envía otra vez a quien llama el enlace para verificar su email
+    #[oai(path = "/auth/verificacion", method = "post", tag = "ApiTags::Auth")]
+    async fn enviar_verificacion(&self, auth: BearerAuth) -> RespuestaEnviarVerificacion {
+        let params = ParamsEnviarVerificacion { actor: auth.0 };
+        match self.enviar_verificacion.ejecutar(params).await {
+            Ok(()) => RespuestaEnviarVerificacion::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaEnviarVerificacion::from_status(status, error)
+            }
+        }
+    }
+
+    /// Marca como verificado el email de la cuenta a la que se envió el enlace
+    #[oai(
+        path = "/auth/verificacion/confirmar",
+        method = "post",
+        tag = "ApiTags::Auth"
+    )]
+    async fn verificar_email(&self, cuerpo: Json<PeticionVerificar>) -> RespuestaVerificarEmail {
+        let params = ParamsVerificarEmail {
+            token: cuerpo.0.token,
+        };
+        match self.verificar_email.ejecutar(params).await {
+            Ok(()) => RespuestaVerificarEmail::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaVerificarEmail::from_status(status, error)
+            }
+        }
+    }
+
+    /// Cambia el nombre de quien llama, y responde como `GET /me`
+    #[oai(path = "/auth/perfil", method = "put", tag = "ApiTags::Auth")]
+    async fn actualizar_perfil(
+        &self,
+        auth: BearerAuth,
+        cuerpo: Json<PeticionPerfil>,
+    ) -> RespuestaActualizarPerfil {
+        let email_verificado = auth.0.email_verificado;
+        let params = ParamsActualizarPerfil {
+            actor: auth.0,
+            nombre: cuerpo.0.nombre,
+        };
+        match self.actualizar_perfil.ejecutar(params).await {
+            Ok(usuario) => RespuestaActualizarPerfil::Ok(Json(me(&usuario, email_verificado))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaActualizarPerfil::from_status(status, error)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use aplicacion_usuario::{
-        login::dobles::MockLogin, logout::dobles::MockLogout,
-        registrar_usuario::dobles::MockRegistrarUsuario,
+        actualizar_perfil::dobles::MockActualizarPerfil,
+        cambiar_contrasena::dobles::MockCambiarContrasena,
+        enviar_verificacion::dobles::MockEnviarVerificacion, login::dobles::MockLogin,
+        logout::dobles::MockLogout, registrar_usuario::dobles::MockRegistrarUsuario,
+        restablecer_contrasena::dobles::MockRestablecerContrasena,
+        solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento,
+        verificar_email::dobles::MockVerificarEmail,
     };
     use chrono::Utc;
     use dominio_usuario::errores::ErrorUsuario;
@@ -8961,24 +10932,42 @@ mod tests {
 
     use super::*;
 
-    /// Un caso de uso programado y los demás sin llamar; el token `ada` es una sesión viva.
-    fn cliente(
+    /// Los casos de uso de `ApiAuth`: el que prueba cada test, programado; los demás, sin llamar.
+    #[derive(Default)]
+    struct Dobles {
         registrar_usuario: MockRegistrarUsuario,
         login: MockLogin,
         logout: MockLogout,
-    ) -> TestClient<impl poem::Endpoint> {
+        solicitar_restablecimiento: MockSolicitarRestablecimiento,
+        restablecer_contrasena: MockRestablecerContrasena,
+        cambiar_contrasena: MockCambiarContrasena,
+        enviar_verificacion: MockEnviarVerificacion,
+        verificar_email: MockVerificarEmail,
+        actualizar_perfil: MockActualizarPerfil,
+    }
+
+    /// El token `ada` es una sesión viva, la de `ada@example.com` con el email verificado.
+    fn cliente(dobles: Dobles) -> TestClient<impl poem::Endpoint> {
         let mut autenticador = MockAutenticador::new();
         autenticador
             .expect_autenticar()
             .returning(|token| match token {
-                "ada" => Ok(Principal::new(Uuid::new_v4(), "ada@example.com")),
+                "ada" => Ok(Principal::new(Uuid::new_v4(), "ada@example.com")
+                    .con_email("ada@example.com")
+                    .con_email_verificado(true)),
                 _ => Err(ErrorAuth::Invalido),
             });
         let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
         let api = ApiAuth {
-            registrar_usuario: Arc::new(registrar_usuario),
-            login: Arc::new(login),
-            logout: Arc::new(logout),
+            registrar_usuario: Arc::new(dobles.registrar_usuario),
+            login: Arc::new(dobles.login),
+            logout: Arc::new(dobles.logout),
+            solicitar_restablecimiento: Arc::new(dobles.solicitar_restablecimiento),
+            restablecer_contrasena: Arc::new(dobles.restablecer_contrasena),
+            cambiar_contrasena: Arc::new(dobles.cambiar_contrasena),
+            enviar_verificacion: Arc::new(dobles.enviar_verificacion),
+            verificar_email: Arc::new(dobles.verificar_email),
+            actualizar_perfil: Arc::new(dobles.actualizar_perfil),
         };
         TestClient::new(
             Route::new()
@@ -9013,7 +11002,10 @@ mod tests {
         registrar_usuario.expect_ejecutar().returning(|params| {
             Ok(Usuario::registrar(&params.email, params.nombre).expect("cuenta válida"))
         });
-        let cliente = cliente(registrar_usuario, MockLogin::new(), MockLogout::new());
+        let cliente = cliente(Dobles {
+            registrar_usuario,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -9037,7 +11029,10 @@ mod tests {
         registrar_usuario
             .expect_ejecutar()
             .returning(|_| Err(ErrorUsuario::Duplicado));
-        let cliente = cliente(registrar_usuario, MockLogin::new(), MockLogout::new());
+        let cliente = cliente(Dobles {
+            registrar_usuario,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -9060,7 +11055,10 @@ mod tests {
                 "contrasena_demasiado_corta".into(),
             ))
         });
-        let cliente = cliente(registrar_usuario, MockLogin::new(), MockLogout::new());
+        let cliente = cliente(Dobles {
+            registrar_usuario,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -9081,7 +11079,10 @@ mod tests {
         login
             .expect_ejecutar()
             .returning(|_| Ok(Sesion::new("opaque", Utc::now())));
-        let cliente = cliente(MockRegistrarUsuario::new(), login, MockLogout::new());
+        let cliente = cliente(Dobles {
+            login,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -9105,7 +11106,10 @@ mod tests {
         login
             .expect_ejecutar()
             .returning(|_| Err(ErrorUsuario::CredencialesInvalidas));
-        let cliente = cliente(MockRegistrarUsuario::new(), login, MockLogout::new());
+        let cliente = cliente(Dobles {
+            login,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -9128,7 +11132,10 @@ mod tests {
             .withf(|params| params.token == "ada")
             .times(1)
             .returning(|_| Ok(()));
-        let cliente = cliente(MockRegistrarUsuario::new(), MockLogin::new(), logout);
+        let cliente = cliente(Dobles {
+            logout,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente
@@ -9146,10 +11153,405 @@ mod tests {
         // Preparar
         let mut logout = MockLogout::new();
         logout.expect_ejecutar().never();
-        let cliente = cliente(MockRegistrarUsuario::new(), MockLogin::new(), logout);
+        let cliente = cliente(Dobles {
+            logout,
+            ..Default::default()
+        });
 
         // Actuar
         let respuesta = cliente.post("/auth/logout").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_pide_el_enlace_para_restablecer() {
+        // Preparar
+        let mut solicitar_restablecimiento = MockSolicitarRestablecimiento::new();
+        solicitar_restablecimiento
+            .expect_ejecutar()
+            .withf(|params| params.email == "ada@example.com")
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            solicitar_restablecimiento,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento")
+            .body_json(&BTreeMap::from([("email", "ada@example.com")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_no_se_puede_pedir_el_enlace() {
+        // Preparar
+        let mut solicitar_restablecimiento = MockSolicitarRestablecimiento::new();
+        solicitar_restablecimiento
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Repositorio));
+        let cliente = cliente(Dobles {
+            solicitar_restablecimiento,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento")
+            .body_json(&BTreeMap::from([("email", "ada@example.com")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+        comprobar_codigo(respuesta, "usuario.repositorio").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_restablece_con_un_enlace_que_vale() {
+        // Preparar
+        let mut restablecer_contrasena = MockRestablecerContrasena::new();
+        restablecer_contrasena
+            .expect_ejecutar()
+            .withf(|params| params.token == "t0k3n" && params.contrasena == "a brand new secret")
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            restablecer_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento/confirmar")
+            .body_json(&BTreeMap::from([
+                ("token", "t0k3n"),
+                ("contrasena", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_el_enlace_para_restablecer_no_vale() {
+        // Preparar
+        let mut restablecer_contrasena = MockRestablecerContrasena::new();
+        restablecer_contrasena
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Validacion("token_invalido".into())));
+        let cliente = cliente(Dobles {
+            restablecer_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/restablecimiento/confirmar")
+            .body_json(&BTreeMap::from([
+                ("token", "old"),
+                ("contrasena", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        comprobar_codigo(respuesta, "usuario.validacion.token_invalido").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_la_sesion_nueva_cuando_cambia_su_contrasena() {
+        // Preparar
+        let mut cambiar_contrasena = MockCambiarContrasena::new();
+        cambiar_contrasena
+            .expect_ejecutar()
+            .withf(|params| {
+                params.actor.sujeto == "ada@example.com"
+                    && params.actual == "correct horse battery"
+                    && params.nueva == "a brand new secret"
+            })
+            .times(1)
+            .returning(|_| Ok(Sesion::new("nueva", Utc::now())));
+        let cliente = cliente(Dobles {
+            cambiar_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/contrasena")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([
+                ("actual", "correct horse battery"),
+                ("nueva", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("token")
+            .assert_string("nueva");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_la_contrasena_actual_no_es_la_suya() {
+        // Preparar
+        let mut cambiar_contrasena = MockCambiarContrasena::new();
+        cambiar_contrasena
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Validacion("contrasena_incorrecta".into())));
+        let cliente = cliente(Dobles {
+            cambiar_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/contrasena")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([
+                ("actual", "wrong horse battery"),
+                ("nueva", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        comprobar_codigo(respuesta, "usuario.validacion.contrasena_incorrecta").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_a_un_cambio_de_contrasena_sin_sesion() {
+        // Preparar
+        let mut cambiar_contrasena = MockCambiarContrasena::new();
+        cambiar_contrasena.expect_ejecutar().never();
+        let cliente = cliente(Dobles {
+            cambiar_contrasena,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/contrasena")
+            .body_json(&BTreeMap::from([
+                ("actual", "correct horse battery"),
+                ("nueva", "a brand new secret"),
+            ]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_reenvia_el_enlace_de_verificacion() {
+        // Preparar
+        let mut enviar_verificacion = MockEnviarVerificacion::new();
+        enviar_verificacion
+            .expect_ejecutar()
+            .withf(|params| params.actor.email.as_deref() == Some("ada@example.com"))
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            enviar_verificacion,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_503_cuando_no_sale_el_enlace_de_verificacion() {
+        // Preparar
+        let mut enviar_verificacion = MockEnviarVerificacion::new();
+        enviar_verificacion
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::CorreoNoDisponible));
+        let cliente = cliente(Dobles {
+            enviar_verificacion,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion")
+            .header("Authorization", "Bearer ada")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+        comprobar_codigo(respuesta, "usuario.correo_no_disponible").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_a_un_reenvio_de_verificacion_sin_sesion() {
+        // Preparar
+        let mut enviar_verificacion = MockEnviarVerificacion::new();
+        enviar_verificacion.expect_ejecutar().never();
+        let cliente = cliente(Dobles {
+            enviar_verificacion,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente.post("/auth/verificacion").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_verifica_con_un_enlace_que_vale() {
+        // Preparar
+        let mut verificar_email = MockVerificarEmail::new();
+        verificar_email
+            .expect_ejecutar()
+            .withf(|params| params.token == "t0k3n")
+            .times(1)
+            .returning(|_| Ok(()));
+        let cliente = cliente(Dobles {
+            verificar_email,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion/confirmar")
+            .body_json(&BTreeMap::from([("token", "t0k3n")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_el_enlace_de_verificacion_no_vale() {
+        // Preparar
+        let mut verificar_email = MockVerificarEmail::new();
+        verificar_email
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::Validacion("token_invalido".into())));
+        let cliente = cliente(Dobles {
+            verificar_email,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/verificacion/confirmar")
+            .body_json(&BTreeMap::from([("token", "old")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        comprobar_codigo(respuesta, "usuario.validacion.token_invalido").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_el_perfil_nuevo_como_me_cuando_cambia_su_nombre() {
+        // Preparar
+        let mut actualizar_perfil = MockActualizarPerfil::new();
+        actualizar_perfil
+            .expect_ejecutar()
+            .withf(|params| params.nombre.as_deref() == Some("Ada Lovelace"))
+            .times(1)
+            .returning(|params| {
+                let mut usuario =
+                    Usuario::registrar("ada@example.com", None).expect("cuenta válida");
+                usuario.cambiar_nombre(params.nombre);
+                Ok(usuario)
+            });
+        let cliente = cliente(Dobles {
+            actualizar_perfil,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/perfil")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([("nombre", "Ada Lovelace")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+        let json = respuesta.json().await;
+        let perfil = json.value().object();
+        perfil.get("nombre").assert_string("Ada Lovelace");
+        perfil.get("emailVerificado").assert_bool(true);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_quien_cambia_el_perfil_no_tiene_fila() {
+        // Preparar
+        let mut actualizar_perfil = MockActualizarPerfil::new();
+        actualizar_perfil
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::NoEncontrado));
+        let cliente = cliente(Dobles {
+            actualizar_perfil,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/perfil")
+            .header("Authorization", "Bearer ada")
+            .body_json(&BTreeMap::from([("nombre", "Ada")]))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+        comprobar_codigo(respuesta, "usuario.no_encontrado").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_a_un_cambio_de_perfil_sin_sesion() {
+        // Preparar
+        let mut actualizar_perfil = MockActualizarPerfil::new();
+        actualizar_perfil.expect_ejecutar().never();
+        let cliente = cliente(Dobles {
+            actualizar_perfil,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .put("/auth/perfil")
+            .body_json(&BTreeMap::from([("nombre", "Ada")]))
+            .send()
+            .await;
 
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);
@@ -9230,6 +11632,9 @@ pub struct DtoMe {
     pub email: Option<String>,
     pub nombre: Option<String>,
     pub roles: Vec<String>,
+    /// Si demostró que el email es suyo (ADR-0035 § 4 de Puerto). Nada se le niega por no
+    /// haberlo hecho: lo decide cada caso de uso.
+    pub email_verificado: Option<bool>,
 }
 
 impl DtoMe {
@@ -9239,6 +11644,7 @@ impl DtoMe {
             email: principal.email.clone(),
             nombre: principal.nombre.clone(),
             roles: principal.roles.clone(),
+            email_verificado: principal.email_verificado,
         }
     }
 }
@@ -9293,7 +11699,8 @@ mod tests {
                 "ada" => Ok(Principal::new(ID_USUARIO, "ada-subject")
                     .con_email("ada@example.com")
                     .con_nombre("Ada Lovelace")
-                    .con_roles(["admin"])),
+                    .con_roles(["admin"])
+                    .con_email_verificado(true)),
                 _ => Err(ErrorAuth::Invalido),
             });
         let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
@@ -9321,6 +11728,7 @@ mod tests {
         me.get("email").assert_string("ada@example.com");
         me.get("nombre").assert_string("Ada Lovelace");
         me.get("roles").assert_string_array(&["admin"]);
+        me.get("emailVerificado").assert_bool(true);
     }
 
     #[tokio::test]
@@ -9571,6 +11979,14 @@ services:
       timeout: 5s
       retries: 5
 
+  mailpit:
+    image: axllent/mailpit:v1.31.1
+    container_name: snapshot-mailpit
+    ports:
+      - "${SMTP_HOST_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    restart: unless-stopped
+
 volumes:
   postgres-data:
 
@@ -9709,6 +12125,8 @@ dominio_usuario = { workspace = true }
 infra_usuario = { workspace = true }
 rest_usuario = { workspace = true }
 aplicacion_usuario = { workspace = true }
+puerto-correo = { workspace = true }
+infra_correo = { workspace = true }
 rest_producto = { workspace = true }
 rest_pedido = { workspace = true }
 
@@ -9722,17 +12140,25 @@ aplicacion_pedido = { workspace = true, features = ["pruebas"] }
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 use std::sync::Arc;
 
+use aplicacion_usuario::actualizar_perfil::ActualizarPerfilImpl;
+use aplicacion_usuario::cambiar_contrasena::CambiarContrasenaImpl;
+use aplicacion_usuario::enviar_verificacion::EnviarVerificacionImpl;
 use aplicacion_usuario::listar_usuarios::ListarUsuariosImpl;
 use aplicacion_usuario::login::LoginImpl;
 use aplicacion_usuario::logout::LogoutImpl;
 use aplicacion_usuario::registrar_usuario::RegistrarUsuarioImpl;
+use aplicacion_usuario::restablecer_contrasena::RestablecerContrasenaImpl;
+use aplicacion_usuario::solicitar_restablecimiento::SolicitarRestablecimientoImpl;
+use aplicacion_usuario::verificar_email::VerificarEmailImpl;
 use dominio_usuario::repositorio::RepositorioUsuario;
+use infra_correo::restablecer_contrasena::EnviadorCorreoRestablecerContrasenaPlantilla;
+use infra_correo::verificar_email::EnviadorCorreoVerificarEmailPlantilla;
 use infra_usuario::repositorio::RepositorioUsuarioPostgres;
 use poem::Endpoint;
 use poem::EndpointExt;
 use poem_openapi::OpenApiService;
-use puerto_nucleo::auth::{AlmacenCredenciales, Autenticador, HasherContrasena};
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres};
+use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, Autenticador, HasherContrasena};
+use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres};
 use rest_pedido::pagar_pedido::ApiPagarPedido;
 use rest_pedido::reembolsar_pedido::ApiReembolsarPedido;
 use rest_pedido::rutas::ApiPedido;
@@ -9766,19 +12192,68 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         puerto_sqlx::auth::ttl_sesion_from_env()?,
     ));
     let autenticador: Arc<dyn Autenticador> = sesiones.clone();
+    // Los enlaces de los correos de la cuenta (ADR-0035): un token de un solo uso y la web a la que
+    // apuntan.
+    let tokens: Arc<dyn AlmacenTokens> = Arc::new(TokensPostgres::new(pool.clone()));
+    let url_app = std::env::var("APP_URL").map_err(|_| {
+        "APP_URL no está definida — es la web a la que apuntan los enlaces de los correos de la cuenta; defínela en .env (.env.example trae una)".to_string()
+    })?;
+    let enviador_correo = Arc::new(
+        puerto_correo::EnviadorCorreoSmtp::new(
+            &puerto_correo::ConfigCorreo::from_env().map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    let verificacion = Arc::new(EnviarVerificacionImpl {
+        tokens: Arc::clone(&tokens),
+        correo: Arc::new(EnviadorCorreoVerificarEmailPlantilla::new(
+            enviador_correo.clone(),
+        )),
+        url_app: url_app.clone(),
+    });
     let api_auth = ApiAuth {
         registrar_usuario: Arc::new(RegistrarUsuarioImpl {
             usuarios: Arc::clone(&usuarios),
             credenciales: Arc::clone(&credenciales),
             hasher: Arc::clone(&hasher),
+            verificacion: verificacion.clone(),
         }),
         login: Arc::new(LoginImpl {
             usuarios: Arc::clone(&usuarios),
-            credenciales,
-            hasher,
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
             sesiones: sesiones.clone(),
         }),
-        logout: Arc::new(LogoutImpl { sesiones }),
+        logout: Arc::new(LogoutImpl {
+            sesiones: sesiones.clone(),
+        }),
+        solicitar_restablecimiento: Arc::new(SolicitarRestablecimientoImpl {
+            usuarios: Arc::clone(&usuarios),
+            tokens: Arc::clone(&tokens),
+            correo: Arc::new(EnviadorCorreoRestablecerContrasenaPlantilla::new(
+                enviador_correo,
+            )),
+            url_app,
+        }),
+        restablecer_contrasena: Arc::new(RestablecerContrasenaImpl {
+            tokens: Arc::clone(&tokens),
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
+            sesiones: sesiones.clone(),
+        }),
+        cambiar_contrasena: Arc::new(CambiarContrasenaImpl {
+            credenciales: Arc::clone(&credenciales),
+            hasher,
+            sesiones,
+        }),
+        enviar_verificacion: verificacion,
+        verificar_email: Arc::new(VerificarEmailImpl {
+            tokens,
+            credenciales,
+        }),
+        actualizar_perfil: Arc::new(ActualizarPerfilImpl {
+            usuarios: Arc::clone(&usuarios),
+        }),
     };
     let api_me = ApiMe;
     let api_usuario = ApiUsuario {
@@ -9860,10 +12335,16 @@ mod tests {
     use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
     use aplicacion_producto::publish_producto::dobles::MockPublishProducto;
     use aplicacion_producto::retirar_producto::dobles::MockRetirarProducto;
+    use aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil;
+    use aplicacion_usuario::cambiar_contrasena::dobles::MockCambiarContrasena;
+    use aplicacion_usuario::enviar_verificacion::dobles::MockEnviarVerificacion;
     use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
     use aplicacion_usuario::login::dobles::MockLogin;
     use aplicacion_usuario::logout::dobles::MockLogout;
     use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
+    use aplicacion_usuario::restablecer_contrasena::dobles::MockRestablecerContrasena;
+    use aplicacion_usuario::solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento;
+    use aplicacion_usuario::verificar_email::dobles::MockVerificarEmail;
 
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
@@ -9906,6 +12387,12 @@ mod tests {
             registrar_usuario: Arc::new(MockRegistrarUsuario::new()),
             login: Arc::new(MockLogin::new()),
             logout: Arc::new(MockLogout::new()),
+            solicitar_restablecimiento: Arc::new(MockSolicitarRestablecimiento::new()),
+            restablecer_contrasena: Arc::new(MockRestablecerContrasena::new()),
+            cambiar_contrasena: Arc::new(MockCambiarContrasena::new()),
+            enviar_verificacion: Arc::new(MockEnviarVerificacion::new()),
+            verificar_email: Arc::new(MockVerificarEmail::new()),
+            actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
         };
         let spec = servicio_openapi((
             (api_producto, api_retirar_producto),
@@ -10321,6 +12808,12 @@ tipo = "i64"
 [[entidad.campos]]
 nombre = "comprador_id"
 tipo = "Uuid"
+
+[[correo]]
+nombre = "restablecer_contrasena"
+
+[[correo]]
+nombre = "verificar_email"
 
 === web/src/api/cliente.ts ===
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";

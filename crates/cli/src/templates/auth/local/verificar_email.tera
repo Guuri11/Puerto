@@ -1,0 +1,91 @@
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, USO_VERIFICAR};
+
+use dominio_usuario::errores::ErrorUsuario;
+
+pub struct VerificarEmailImpl {
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub credenciales: Arc<dyn AlmacenCredenciales>,
+}
+
+#[async_trait]
+impl VerificarEmail for VerificarEmailImpl {
+    #[tracing::instrument(name = "verificar_email", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsVerificarEmail) -> Result<(), ErrorUsuario> {
+        let Some(id_usuario) = self.tokens.canjear(&params.token, USO_VERIFICAR).await? else {
+            return Err(ErrorUsuario::Validacion("token_invalido".into()));
+        };
+        self.credenciales.marcar_email_verificado(id_usuario).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::{MockAlmacenCredenciales, MockAlmacenTokens};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// `VerificarEmailImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        tokens: MockAlmacenTokens,
+        credenciales: MockAlmacenCredenciales,
+    ) -> VerificarEmailImpl {
+        VerificarEmailImpl {
+            tokens: Arc::new(tokens),
+            credenciales: Arc::new(credenciales),
+        }
+    }
+
+    fn params() -> ParamsVerificarEmail {
+        ParamsVerificarEmail {
+            token: "t0k3n".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_marcar_verificado_el_email_de_la_cuenta_del_enlace() {
+        // Preparar
+        let id_ada = Uuid::now_v7();
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_canjear()
+            .withf(|token, uso| token == "t0k3n" && uso == USO_VERIFICAR)
+            .returning(move |_, _| Ok(Some(id_ada)));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_marcar_email_verificado()
+            .withf(move |id| *id == id_ada)
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales).ejecutar(params()).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_un_enlace_que_no_vale_sin_marcar_nada() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_canjear().returning(|_, _| Ok(None));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales.expect_marcar_email_verificado().never();
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales).ejecutar(params()).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.token_invalido"
+        );
+    }
+}

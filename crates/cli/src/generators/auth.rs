@@ -239,15 +239,50 @@ fn write_user_infrastructure(
     Ok(())
 }
 
-/// The local use cases: one file each, contract and implementation (ADR-0023 § 4).
-const LOCAL_USE_CASES: [&str; 3] = ["login", "logout", "registrar_usuario"];
+/// The local use cases: one file each, contract and implementation (ADR-0023 § 4). The account
+/// cycle (Fase 39, ADR-0035) follows the three of Fase 16.
+const LOCAL_USE_CASES: [&str; 9] = [
+    "login",
+    "logout",
+    "registrar_usuario",
+    "solicitar_restablecimiento",
+    "restablecer_contrasena",
+    "cambiar_contrasena",
+    "enviar_verificacion",
+    "verificar_email",
+    "actualizar_perfil",
+];
+
+/// The two mails of a local account (ADR-0035 § 2): ordinary `[[correo]]`s, the user's like any
+/// other, with the link they carry and their text already written.
+const LOCAL_MAILS: [&str; 2] = ["restablecer_contrasena", "verificar_email"];
+
+fn write_local_mails(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    for mail in LOCAL_MAILS {
+        crate::generators::mail::run_generate_mail_on(
+            mail,
+            &["enlace:String".to_string()],
+            &[],
+            None,
+            base,
+        )?;
+        let dir = base.join(layout::mail_templates_dir(mail));
+        for file in ["asunto.txt", "cuerpo.html", "cuerpo.txt"] {
+            write_file(
+                &dir.join(file),
+                &render_static(&format!("auth/local/correos/{mail}/{file}.tera"))?,
+            )?;
+        }
+    }
+    Ok(())
+}
 
 /// The `usuario` REST crate: `GET /me` and, with local accounts, `POST /auth/*`.
 fn write_user_rest(base: &Path, db: bool, local: bool) -> Result<(), Box<dyn std::error::Error>> {
     let mut files = vec![
         ("me.rs", render_static("auth/me.tera")?),
-        ("me/dto.rs", render_static("auth/me_dto.tera")?),
-        ("me/rutas.rs", render_static("auth/me_routes.tera")?),
+        ("me/dto.rs", render_for("auth/me_dto.tera", local)?),
+        ("me/rutas.rs", render_for("auth/me_routes.tera", local)?),
         // `GET /usuarios`, what a `ref:Usuario`'s select lists (Fase 30).
         ("dto.rs", render_static("auth/usuarios_dto.tera")?),
         ("rutas.rs", render_static("auth/usuarios_routes.tera")?),
@@ -340,6 +375,19 @@ fn add_dependencies(base: &Path, local: bool) -> Result<(), Box<dyn std::error::
             "{ workspace = true }",
         )?;
     }
+    if local {
+        // `bootstrap.rs` builds the account mails' SMTP sender and template mailers (ADR-0035).
+        let infra_correo = layout::crate_name(layout::MAIL_CONTEXT, Layer::Infrastructure);
+        for name in ["puerto-correo", infra_correo.as_str()] {
+            add_crate_dependency(
+                base,
+                layout::API_MANIFEST,
+                "dependencies",
+                name,
+                "{ workspace = true }",
+            )?;
+        }
+    }
     // The spec export test builds `ApiUsuario` (and `ApiAuth`) from the use cases' doubles.
     add_crate_dependency(
         base,
@@ -422,10 +470,14 @@ fn add_env(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
-/// `AUTH_SESSION_TTL`, read by `puerto_sqlx::auth::ttl_sesion_from_env`.
+/// `AUTH_SESSION_TTL`, read by `puerto_sqlx::auth::ttl_sesion_from_env`, and `APP_URL`, where the
+/// links of the account mails point (ADR-0035).
 fn add_local_env(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let vars = "\n# Auth — las cuentas, en esta base de datos (ADR-0021). Lo que dura una sesión: 30d, 12h, 90m.\n\
-                AUTH_SESSION_TTL=30d\n";
+                AUTH_SESSION_TTL=30d\n\
+                # La web a la que apuntan los enlaces de los correos de la cuenta (restablecer la contraseña,\n\
+                # verificar el email): la de Vite en desarrollo.\n\
+                APP_URL=http://localhost:5173\n";
     for file in [".env", ".env.example"] {
         let path = base.join(file);
         let mut content = fs::read_to_string(&path).unwrap_or_default();
@@ -694,6 +746,18 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
 - `registrar_usuario`, `login`, `logout` (`contextos/usuario/aplicacion/`) y
   `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
   ahí.
+- El ciclo de la cuenta (ADR-0035 de Puerto), también tuyo: `POST /auth/restablecimiento` envía el
+  enlace para elegir una contraseña nueva (responde 204 haya cuenta o no) y
+  `/auth/restablecimiento/confirmar` la guarda; `PUT /auth/contrasena` la cambia sabiendo la actual
+  y responde una sesión nueva; `POST /auth/verificacion` reenvía el enlace para verificar el email
+  (el registro ya lo envía) y `/auth/verificacion/confirmar` lo marca; `PUT /auth/perfil` cambia el
+  nombre. Cambiar o restablecer la contraseña cierra todas las sesiones de la cuenta.
+- Los enlaces son tokens de un solo uso (`tokens`, solo su SHA-256) que apuntan a `APP_URL`
+  (`.env`). Sus correos son dos `[[correo]]` normales, `restablecer_contrasena` y
+  `verificar_email`: su texto, en `contextos/correo/infraestructura/plantillas/`. Salen del caso de
+  uso, en la misma petición. Los tokens caducados, como las sesiones, se podan a mano.
+- **Verificar el email no se exige en ningún sitio**: `actor.email_verificado` (y `GET /me`,
+  `emailVerificado`) lo dice. Para exigirlo en un caso de uso, compara con `Some(true)`.
 - `GET /me` responde quién llama, tal como lo resolvió la API.
 - `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
   cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
@@ -796,6 +860,10 @@ pub fn apply_auth_to_new_project(
 
     let local = mode == "local";
 
+    if local {
+        // Before the `usuario` crates: `aplicacion_usuario` depends on `dominio_correo`.
+        write_local_mails(base)?;
+    }
     write_user_domain(base, config.project.db, local)?;
     write_user_infrastructure(base, config.project.db, local)?;
     write_user_application(base, config.project.db, local)?;

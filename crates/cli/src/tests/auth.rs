@@ -1066,3 +1066,134 @@ fn scaffold_in_a_local_auth_project_protects_routes_as_in_an_oidc_one() {
     assert!(validate::run_validate(&output).is_ok());
     cleanup(&dir);
 }
+
+// ── Fase 39: el ciclo de la cuenta local ───────────────────────────────────────
+
+/// The use cases Fase 39 adds to a local project, with their routes.
+const ACCOUNT_CYCLE: [(&str, &str, &str); 6] = [
+    (
+        "solicitar_restablecimiento",
+        "/auth/restablecimiento",
+        "post",
+    ),
+    (
+        "restablecer_contrasena",
+        "/auth/restablecimiento/confirmar",
+        "post",
+    ),
+    ("cambiar_contrasena", "/auth/contrasena", "put"),
+    ("enviar_verificacion", "/auth/verificacion", "post"),
+    ("verificar_email", "/auth/verificacion/confirmar", "post"),
+    ("actualizar_perfil", "/auth/perfil", "put"),
+];
+
+#[test]
+fn new_with_local_auth_writes_the_account_cycle_use_cases_and_their_routes() {
+    let (dir, output) = local_project("auth_local_cycle");
+
+    let lib = read(&output, "contextos/usuario/aplicacion/src/lib.rs");
+    let routes = read(&output, "contextos/usuario/rest/src/auth/rutas.rs");
+    for (use_case, path, method) in ACCOUNT_CYCLE {
+        let file = format!("contextos/usuario/aplicacion/src/{use_case}.rs");
+        assert!(output.join(&file).exists(), "{file} missing");
+        assert!(lib.contains(&format!("pub mod {use_case};")), "{lib}");
+        assert!(
+            routes.contains(&format!("path = \"{path}\", method = \"{method}\"")),
+            "{path}: {routes}"
+        );
+    }
+    // Registering sends the verification mail through its use case.
+    let register = read(
+        &output,
+        "contextos/usuario/aplicacion/src/registrar_usuario.rs",
+    );
+    assert!(
+        register.contains("pub verificacion: Arc<dyn EnviarVerificacion>"),
+        "{register}"
+    );
+    let bootstrap = wiring(&output);
+    for wired in [
+        "TokensPostgres::new",
+        "APP_URL",
+        "puerto_correo::ConfigCorreo::from_env",
+        "EnviadorCorreoRestablecerContrasenaPlantilla::new",
+        "EnviadorCorreoVerificarEmailPlantilla::new",
+        "SolicitarRestablecimientoImpl",
+        "RestablecerContrasenaImpl",
+        "CambiarContrasenaImpl",
+        "EnviarVerificacionImpl",
+        "VerificarEmailImpl",
+        "ActualizarPerfilImpl",
+    ] {
+        assert!(bootstrap.contains(wired), "{wired}: {bootstrap}");
+    }
+    let manifest = read(&output, "contextos/usuario/aplicacion/Cargo.toml");
+    assert!(manifest.contains("dominio_correo"), "{manifest}");
+    let api = read(&output, "presentacion/api/Cargo.toml");
+    assert!(
+        api.contains("infra_correo") && api.contains("puerto-correo"),
+        "{api}"
+    );
+    assert!(validate::run_validate(&output).is_ok());
+    cleanup(&dir);
+}
+
+#[test]
+fn new_with_local_auth_writes_its_two_mails_with_the_link_they_carry() {
+    let (dir, output) = local_project("auth_local_mails");
+
+    let config = puerto_toml::read(&output).unwrap();
+    let mails: Vec<&str> = config.mail.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(mails, ["restablecer_contrasena", "verificar_email"]);
+    for mail in mails {
+        let port = read(&output, &format!("contextos/correo/dominio/src/{mail}.rs"));
+        assert!(port.contains("pub enlace: String"), "{port}");
+        for template in ["cuerpo.html", "cuerpo.txt"] {
+            let body = read(
+                &output,
+                &format!("contextos/correo/infraestructura/plantillas/{mail}/{template}"),
+            );
+            assert!(body.contains("{{ enlace }}"), "{mail}/{template}: {body}");
+        }
+    }
+    let env = read(&output, ".env.example");
+    for var in ["APP_URL=http://localhost:5173", "SMTP_URL=", "MAIL_FROM="] {
+        assert!(env.contains(var), "{var}: {env}");
+    }
+    assert!(read(&output, "docker-compose.yml").contains("mailpit"));
+    let agents = read(&output, "AGENTS.md");
+    assert!(agents.contains("APP_URL"), "{agents}");
+    assert!(agents.contains("email_verificado"), "{agents}");
+    cleanup(&dir);
+}
+
+#[test]
+fn me_says_whether_the_email_is_verified_only_in_a_local_project() {
+    let (dir, output) = local_project("auth_local_me");
+    let (oidc_dir, oidc) = new_auth_project(
+        "auth_oidc_me",
+        NewOptions {
+            db: true,
+            no_web: true,
+            ..Default::default()
+        },
+    );
+
+    let local_me = read(&output, "contextos/usuario/rest/src/me/dto.rs");
+    assert!(
+        local_me.contains("pub email_verificado: Option<bool>"),
+        "{local_me}"
+    );
+    let oidc_me = read(&oidc, "contextos/usuario/rest/src/me/dto.rs");
+    assert!(!oidc_me.contains("email_verificado"), "{oidc_me}");
+    // Nothing of the account cycle reaches an OIDC project.
+    assert!(puerto_toml::read(&oidc).unwrap().mail.is_empty());
+    assert!(!read(&oidc, ".env.example").contains("APP_URL"));
+    assert!(
+        !oidc
+            .join("contextos/usuario/aplicacion/src/cambiar_contrasena.rs")
+            .exists()
+    );
+    cleanup(&dir);
+    cleanup(&oidc_dir);
+}

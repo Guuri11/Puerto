@@ -1,0 +1,9 @@
+{% raw %}<!doctype html>
+<html>
+  <body>
+    <h1>Verifica tu email</h1>
+    <p>Para confirmar que este email es tuyo, abre este enlace; vale durante siete días.</p>
+    <p><a href="{{ enlace }}">Verificar mi email</a></p>
+    <p>Si no has creado una cuenta, ignora este correo.</p>
+  </body>
+</html>{% endraw %}

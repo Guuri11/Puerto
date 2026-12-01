@@ -47,7 +47,8 @@ mod tests {
                 "ada" => Ok(Principal::new(ID_USUARIO, "ada-subject")
                     .con_email("ada@example.com")
                     .con_nombre("Ada Lovelace")
-                    .con_roles(["admin"])),
+                    .con_roles(["admin"]){% if local %}
+                    .con_email_verificado(true){% endif %}),
                 _ => Err(ErrorAuth::Invalido),
             });
         let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
@@ -75,6 +76,9 @@ mod tests {
         me.get("email").assert_string("ada@example.com");
         me.get("nombre").assert_string("Ada Lovelace");
         me.get("roles").assert_string_array(&["admin"]);
+{%- if local %}
+        me.get("emailVerificado").assert_bool(true);
+{%- endif %}
     }
 
     #[tokio::test]

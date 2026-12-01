@@ -76,7 +76,7 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 }
 
 /// Where the test reaches Mailpit: its SMTP `host:port` and its API port.
-fn mailpit() -> Option<(String, u16)> {
+pub(super) fn mailpit() -> Option<(String, u16)> {
     let smtp = std::env::var("PUERTO_TEST_SMTP_URL").ok()?;
     let api = std::env::var("PUERTO_TEST_MAILPIT_API").ok()?;
     let smtp = smtp.trim_start_matches("smtp://").to_string();
@@ -85,7 +85,7 @@ fn mailpit() -> Option<(String, u16)> {
 }
 
 /// Every message Mailpit holds, over HTTP/1.0 so the body is never chunked.
-fn mailpit_messages(api_port: u16) -> Vec<serde_json::Value> {
+pub(super) fn mailpit_messages(api_port: u16) -> Vec<serde_json::Value> {
     let mut stream = TcpStream::connect(("127.0.0.1", api_port)).expect("Mailpit is not up");
     stream
         .write_all(b"GET /api/v1/messages?limit=1000 HTTP/1.0\r\nHost: localhost\r\n\r\n")
@@ -111,7 +111,7 @@ fn sent_to(api_port: u16, to: &str) -> Vec<String> {
 }
 
 /// An address no earlier run used: Mailpit keeps what it received while it runs.
-fn address(tag: &str) -> String {
+pub(super) fn address(tag: &str) -> String {
     format!("{tag}-{}@e2e.test", std::process::id())
 }
 

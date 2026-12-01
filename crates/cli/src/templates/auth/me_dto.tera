@@ -11,6 +11,11 @@ pub struct DtoMe {
     pub email: Option<String>,
     pub nombre: Option<String>,
     pub roles: Vec<String>,
+{%- if local %}
+    /// Si demostró que el email es suyo (ADR-0035 § 4 de Puerto). Nada se le niega por no
+    /// haberlo hecho: lo decide cada caso de uso.
+    pub email_verificado: Option<bool>,
+{%- endif %}
 }
 
 impl DtoMe {
@@ -20,6 +25,9 @@ impl DtoMe {
             email: principal.email.clone(),
             nombre: principal.nombre.clone(),
             roles: principal.roles.clone(),
+{%- if local %}
+            email_verificado: principal.email_verificado,
+{%- endif %}
         }
     }
 }

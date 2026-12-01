@@ -83,10 +83,14 @@ impl Usuario {
         if !es_email(&email) {
             return Err(ErrorUsuario::Validacion("email_invalido".into()));
         }
-        let nombre = nombre
-            .map(|n| n.trim().to_string())
-            .filter(|n| !n.is_empty());
-        Ok(Self::aprovisionar(EMISOR_LOCAL, email.clone(), Some(email), nombre))
+        Ok(Self::aprovisionar(EMISOR_LOCAL, email.clone(), Some(email), limpiar_nombre(nombre)))
+    }
+
+    /// El nombre que se ve en el perfil (`actualizar_perfil`): sin espacios alrededor, y en blanco
+    /// es sin nombre.
+    pub fn cambiar_nombre(&mut self, nombre: Option<String>) {
+        self.nombre = limpiar_nombre(nombre);
+        self.actualizado_en = Utc::now();
     }
 
     /// Cómo se compara el email de una cuenta local: sin espacios alrededor y en minúsculas.
@@ -100,7 +104,13 @@ impl Usuario {
     }
 }
 
-{% if local %}/// Una `@` entre un nombre no vacío y un dominio con punto, sin espacios. Si la dirección existe lo
+{% if local %}fn limpiar_nombre(nombre: Option<String>) -> Option<String> {
+    nombre
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+}
+
+/// Una `@` entre un nombre no vacío y un dominio con punto, sin espacios. Si la dirección existe lo
 /// averiguará un correo de confirmación, no esta comprobación.
 fn es_email(email: &str) -> bool {
     let Some((nombre, domain)) = email.split_once('@') else {
@@ -165,6 +175,23 @@ mod tests {
     fn no_deberia_guardar_nombre_cuando_esta_en_blanco() {
         let usuario = Usuario::registrar("ada@example.com", Some("  ".into())).expect("cuenta válida");
         assert_eq!(usuario.nombre, None);
+    }
+
+    #[test]
+    fn deberia_cambiar_el_nombre_sin_espacios_alrededor_y_quitarlo_cuando_esta_en_blanco() {
+        // Preparar
+        let mut usuario = Usuario::registrar("ada@example.com", None).expect("cuenta válida");
+        let antes = usuario.actualizado_en;
+
+        // Actuar
+        usuario.cambiar_nombre(Some("  Ada Lovelace ".into()));
+        let con_nombre = usuario.nombre.clone();
+        usuario.cambiar_nombre(Some("   ".into()));
+
+        // Comprobar
+        assert_eq!(con_nombre.as_deref(), Some("Ada Lovelace"));
+        assert_eq!(usuario.nombre, None);
+        assert!(usuario.actualizado_en >= antes);
     }
 
     #[test]

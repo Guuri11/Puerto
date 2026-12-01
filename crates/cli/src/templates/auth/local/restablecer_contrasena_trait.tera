@@ -1,0 +1,32 @@
+use async_trait::async_trait;
+
+use dominio_usuario::errores::ErrorUsuario;
+
+/// El token del enlace que llegó por correo y la contraseña nueva.
+pub struct ParamsRestablecerContrasena {
+    pub token: String,
+    pub contrasena: String,
+}
+
+/// Guarda la contraseña nueva de quien abrió el enlace de `solicitar_restablecimiento`, y cierra
+/// todas sus sesiones.
+#[async_trait]
+pub trait RestablecerContrasena: Send + Sync {
+    async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RestablecerContrasena {}
+
+        #[async_trait]
+        impl RestablecerContrasena for RestablecerContrasena {
+            async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario>;
+        }
+    }
+}

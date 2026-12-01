@@ -5,6 +5,10 @@ edition = "2024"
 
 [dependencies]
 dominio_usuario = { workspace = true }
+{%- if local %}
+# Los correos de la cuenta (restablecer la contraseña, verificar el email): sus puertos.
+dominio_correo = { workspace = true }
+{%- endif %}
 puerto-nucleo = { workspace = true }
 async-trait = { workspace = true }
 tracing = { workspace = true }
@@ -19,6 +23,9 @@ pruebas = ["dep:mockall", "dominio_usuario/pruebas"]
 
 [dev-dependencies]
 dominio_usuario = { workspace = true, features = ["pruebas"] }
+{%- if local %}
+dominio_correo = { workspace = true, features = ["pruebas"] }
+{%- endif %}
 # `MadrePrincipal`{% if local %} y los dobles de los puertos de auth (`MockHasherContrasena`, …){% endif %}.
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 mockall = { workspace = true }

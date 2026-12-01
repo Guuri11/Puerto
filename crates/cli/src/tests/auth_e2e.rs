@@ -2,12 +2,14 @@
 // the project's own realm imported into a throwaway Keycloak, tokens from `task auth:token` (its
 // `dev-cli` client), `admin@` the caller with the role and `user@` the one without; the first call
 // provisions one `users` row, later ones (a restart included) add none. Local (`make test/db`):
-// register → login → `/me` → logout, and the revoked token is refused.
+// register → login → `/me` → the account cycle (Fase 39: the links read from Mailpit) → logout, and
+// the revoked token is refused.
 use super::*;
 
 use std::process::Command;
 
 use super::compile_matrix::{AUTH_LOCAL, AUTH_OIDC_DB};
+use super::mail_e2e::{address, mailpit, mailpit_messages};
 use super::worker_e2e::{Project, build_scenario_project, free_port, http, http_as, wait_until};
 
 const PRODUCT: &str = r#"{"name":"Desk lamp","sku":"LAMP-1","price":2500,"status":"Draft"}"#;
@@ -252,9 +254,57 @@ fn field(body: &str, name: &str) -> String {
         .to_string()
 }
 
+/// The text of the message `id` Mailpit holds, over HTTP/1.0 so the body is never chunked.
+fn mailpit_text(api_port: u16, id: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream =
+        std::net::TcpStream::connect(("127.0.0.1", api_port)).expect("Mailpit is not up");
+    write!(
+        stream,
+        "GET /api/v1/message/{id} HTTP/1.0\r\nHost: localhost\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    let json: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    json["Text"].as_str().unwrap_or_default().to_string()
+}
+
+/// The token of the newest link to `path` (`/verificar`, `/contrasena/nueva`) mailed to `to`.
+fn mailed_token(api_port: u16, to: &str, path: &str) -> String {
+    let marker = format!("{path}?token=");
+    let mut token = String::new();
+    wait_until(&format!("a link to {path} for {to}"), || {
+        // Newest first: the first one that carries the link is the last one sent.
+        let found = mailpit_messages(api_port)
+            .iter()
+            .filter(|m| {
+                m["To"]
+                    .as_array()
+                    .is_some_and(|tos| tos.iter().any(|t| t["Address"] == to))
+            })
+            .map(|m| mailpit_text(api_port, m["ID"].as_str().unwrap_or_default()))
+            .find_map(|text| {
+                let (_, rest) = text.split_once(&marker)?;
+                Some(rest.split_whitespace().next()?.to_string())
+            });
+        found.map(|t| token = t).is_some()
+    });
+    token
+}
+
 #[test]
 #[ignore = "slow: needs Postgres — run via `make test/db`"]
 fn postgres_local_auth_project_registers_signs_in_and_revokes_on_logout() {
+    let (Some(smtp_url), Some((_, mailpit_api))) =
+        (std::env::var("PUERTO_TEST_SMTP_URL").ok(), mailpit())
+    else {
+        eprintln!(
+            "PUERTO_TEST_SMTP_URL / PUERTO_TEST_MAILPIT_API not set — skipping (run `make test/db`)"
+        );
+        return;
+    };
     let Some(project) = build_scenario_project(
         &AUTH_LOCAL,
         LOCAL_PROJECT,
@@ -265,7 +315,14 @@ fn postgres_local_auth_project_registers_signs_in_and_revokes_on_logout() {
         eprintln!("PUERTO_TEST_DATABASE_URL not set — skipping (run `make test/db`)");
         return;
     };
-    let (api, port) = start_api(&project, LOCAL_PROJECT, "api.log", &[]);
+    let (api, port) = start_api(
+        &project,
+        LOCAL_PROJECT,
+        "api.log",
+        &[("SMTP_URL", smtp_url)],
+    );
+    // Mailpit keeps what earlier runs sent: an address of this run's own.
+    let email = address("ada");
 
     // No token: a public route answers, a protected one is 401.
     let (status, _) = http(port, "GET", "/api/productos", "").unwrap();
@@ -275,30 +332,97 @@ fn postgres_local_auth_project_registers_signs_in_and_revokes_on_logout() {
     assert!(is_error(&body, "auth.no_autenticado"), "{body}");
 
     // Register, then sign in.
-    let account =
-        r#"{"email":"Ada@Example.com","contrasena":"correct horse battery","nombre":"Ada"}"#;
-    let (status, body) = http(port, "POST", "/api/auth/registro", account).unwrap();
+    let account = format!(
+        r#"{{"email":"{}","contrasena":"correct horse battery","nombre":"Ada"}}"#,
+        email.to_uppercase()
+    );
+    let (status, body) = http(port, "POST", "/api/auth/registro", &account).unwrap();
     assert_eq!(status, 201, "{body}");
-    let (status, body) = http(port, "POST", "/api/auth/registro", account).unwrap();
+    let (status, body) = http(port, "POST", "/api/auth/registro", &account).unwrap();
     assert_eq!(status, 409, "the email is taken: {body}");
-    let wrong = r#"{"email":"ada@example.com","contrasena":"not the password"}"#;
-    let (status, body) = http(port, "POST", "/api/auth/login", wrong).unwrap();
+    let login = |password: &str| {
+        let body = format!(r#"{{"email":"{email}","contrasena":"{password}"}}"#);
+        http(port, "POST", "/api/auth/login", &body).unwrap()
+    };
+    let (status, body) = login("not the password");
     assert_eq!(status, 401, "{body}");
     assert!(is_error(&body, "auth.credenciales_invalidas"), "{body}");
-    let login = r#"{"email":"ada@example.com","contrasena":"correct horse battery"}"#;
-    let (status, body) = http(port, "POST", "/api/auth/login", login).unwrap();
+    let (status, body) = login("correct horse battery");
     assert_eq!(status, 200, "{body}");
     let token = field(&body, "token");
 
     // The session: `/me`, a protected route, and no role for a role-guarded one.
     let (status, body) = http_as(port, "GET", "/api/me", "", Some(&token)).unwrap();
     assert_eq!(status, 200, "{body}");
-    assert_eq!(field(&body, "email"), "ada@example.com");
+    assert_eq!(field(&body, "email"), email);
+    assert!(body.contains(r#""emailVerificado":false"#), "{body}");
     assert_own_orders(port, &token);
     let (status, body) = http_as(port, "POST", "/api/productos", PRODUCT, Some(&token)).unwrap();
     assert_eq!(status, 403, "{body}");
     assert!(is_error(&body, "auth.prohibido"), "{body}");
     assert_eq!(users(&project), 1);
+
+    // Fase 39. Registering mailed the link that verifies the email; it works once.
+    let verify = format!(
+        r#"{{"token":"{}"}}"#,
+        mailed_token(mailpit_api, &email, "/verificar")
+    );
+    let (status, body) = http(port, "POST", "/api/auth/verificacion/confirmar", &verify).unwrap();
+    assert_eq!(status, 204, "{body}");
+    let (status, body) = http(port, "POST", "/api/auth/verificacion/confirmar", &verify).unwrap();
+    assert_eq!(status, 422, "a spent link: {body}");
+    assert!(
+        is_error(&body, "usuario.validacion.token_invalido"),
+        "{body}"
+    );
+    let (_, body) = http_as(port, "GET", "/api/me", "", Some(&token)).unwrap();
+    assert!(body.contains(r#""emailVerificado":true"#), "{body}");
+
+    // A forgotten password: the same 204 with or without an account; the link resets it and
+    // closes every session.
+    for who in [email.as_str(), "nobody@e2e.test"] {
+        let request = format!(r#"{{"email":"{who}"}}"#);
+        let (status, body) = http(port, "POST", "/api/auth/restablecimiento", &request).unwrap();
+        assert_eq!(status, 204, "{who}: {body}");
+    }
+    let reset = format!(
+        r#"{{"token":"{}","contrasena":"a brand new secret"}}"#,
+        mailed_token(mailpit_api, &email, "/contrasena/nueva")
+    );
+    let (status, body) =
+        http(port, "POST", "/api/auth/restablecimiento/confirmar", &reset).unwrap();
+    assert_eq!(status, 204, "{body}");
+    let (status, body) = http_as(port, "GET", "/api/me", "", Some(&token)).unwrap();
+    assert_eq!(status, 401, "reset closes every session: {body}");
+    assert_eq!(login("correct horse battery").0, 401);
+    let (status, body) = login("a brand new secret");
+    assert_eq!(status, 200, "{body}");
+    let token = field(&body, "token");
+
+    // Changing it knowing the current one answers a new session, and the old one is gone.
+    let change = r#"{"actual":"a brand new secret","nueva":"another new secret"}"#;
+    let (status, body) =
+        http_as(port, "PUT", "/api/auth/contrasena", change, Some(&token)).unwrap();
+    assert_eq!(status, 200, "{body}");
+    let old = token;
+    let token = field(&body, "token");
+    assert_eq!(
+        http_as(port, "GET", "/api/me", "", Some(&old)).unwrap().0,
+        401
+    );
+    let wrong = r#"{"actual":"not the password","nueva":"another new secret"}"#;
+    let (status, body) = http_as(port, "PUT", "/api/auth/contrasena", wrong, Some(&token)).unwrap();
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        is_error(&body, "usuario.validacion.contrasena_incorrecta"),
+        "{body}"
+    );
+
+    // The profile: the name.
+    let profile = r#"{"nombre":"  Ada Lovelace "}"#;
+    let (status, body) = http_as(port, "PUT", "/api/auth/perfil", profile, Some(&token)).unwrap();
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(field(&body, "nombre"), "Ada Lovelace");
 
     // Logout revokes the token it was called with.
     let (status, body) = http_as(port, "POST", "/api/auth/logout", "", Some(&token)).unwrap();
