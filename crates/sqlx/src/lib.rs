@@ -24,10 +24,14 @@
 //! A project with local accounts (ADR-0021 § 2) keeps their passwords and sessions in
 //! [`auth::CredencialesPostgres`] and [`auth::SesionesPostgres`], over [`MIGRACION_USUARIOS`] and
 //! [`MIGRACION_AUTH`].
+//!
+//! A worker with scheduled tasks (ADR-0036) claims each run in
+//! [`programadas::EjecucionesProgramadasPostgres`], over [`MIGRACION_EJECUCIONES_PROGRAMADAS`].
 
 pub mod auth;
 pub mod correo;
 pub mod eventos;
+pub mod programadas;
 pub mod uow;
 
 use puerto_nucleo::ErrorRepositorio;
@@ -57,6 +61,11 @@ pub const MIGRACION_USUARIOS: &str = include_str!("../migrations/users.sql");
 /// The credentials and sessions of local accounts (`migrations/auth.sql`), after
 /// [`MIGRACION_USUARIOS`]. Puerto's CLI ships a byte-for-byte copy of it as a project migration.
 pub const MIGRACION_AUTH: &str = include_str!("../migrations/auth.sql");
+
+/// One row per scheduled task and run (`migrations/scheduled.sql`, ADR-0036), read by
+/// [`programadas::EjecucionesProgramadasPostgres`]. Puerto's CLI ships a byte-for-byte copy of it as
+/// a project migration.
+pub const MIGRACION_EJECUCIONES_PROGRAMADAS: &str = include_str!("../migrations/scheduled.sql");
 
 /// Why the database could not be used at startup — read by the person starting the process, so
 /// it says where and why, never the password.

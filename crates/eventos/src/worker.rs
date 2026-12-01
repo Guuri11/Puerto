@@ -12,6 +12,7 @@ use puerto_nucleo::eventos::ManejadorEvento;
 use puerto_nucleo::eventos::transporte::{
     DestinoDescartados, Outbox, PublicadorEventos, SuscripcionEventos,
 };
+use puerto_nucleo::programadas::{EjecucionesProgramadas, TareaProgramada};
 use puerto_web::app::{PLAZO_APAGADO, iniciar_tracing, senal_apagado};
 use puerto_web::{Error, health};
 use tokio::sync::watch;
@@ -20,10 +21,12 @@ use tokio::time::Instant;
 use crate::ConfigWorker;
 use crate::conductor::{Latido, Pasada, conducir};
 use crate::consumidor::Consumidor;
+use crate::programadas::{BucleProgramado, Programacion, SONDEO_PROGRAMADAS};
 use crate::relay::Relay;
 
-/// What the worker runs, built by the project's `generado/registro.rs`: the relay and one
-/// consumer per `[[consumidor]]`, each set up from the [`ConfigWorker`].
+/// What the worker runs, built by the project's `generado/registro.rs`: with events, the relay and
+/// one consumer per `[[consumidor]]`, each set up from the [`ConfigWorker`]; and one loop per
+/// `[[tarea_programada]]`. Without events there is no relay.
 pub struct Bucles {
     config: ConfigWorker,
     loops: Vec<(Box<dyn Pasada>, Duration)>,
@@ -69,7 +72,29 @@ impl Bucles {
         self
     }
 
-    /// The loops' names, in the order they were added: `relay`, `consumidor <name>`, …
+    /// One scheduled task (ADR-0036), looking at the clock every [`SONDEO_PROGRAMADAS`]. Each run
+    /// is claimed in `ejecuciones`, shared by every task and replica: one replica runs it.
+    pub fn tarea_programada(
+        mut self,
+        nombre: &str,
+        programacion: Programacion,
+        tarea: impl TareaProgramada + 'static,
+        ejecuciones: Arc<dyn EjecucionesProgramadas>,
+    ) -> Self {
+        self.loops.push((
+            Box::new(BucleProgramado::new(
+                nombre,
+                programacion,
+                tarea,
+                ejecuciones,
+            )),
+            SONDEO_PROGRAMADAS,
+        ));
+        self
+    }
+
+    /// The loops' names, in the order they were added: `relay`, `consumidor <name>`,
+    /// `programada <name>`, …
     pub fn nombres(&self) -> Vec<String> {
         self.loops.iter().map(|(work, _)| work.name()).collect()
     }
@@ -135,8 +160,9 @@ impl Worker {
         let stop = Arc::new(stop);
         let mut heartbeats = Vec::new();
         let mut tasks = Vec::new();
-        for (work, interval) in loops.loops {
+        for (mut work, interval) in loops.loops {
             let heartbeat = Arc::new(Latido::new(work.name(), interval));
+            work.con_latido(Arc::clone(&heartbeat));
             heartbeats.push(Arc::clone(&heartbeat));
             tasks.push(tokio::spawn(conducir(
                 work,
@@ -231,6 +257,38 @@ mod tests {
 
         // Assert
         assert_eq!(loops.nombres(), ["relay", "consumidor notify_new_product"]);
+    }
+
+    struct Nothing;
+
+    #[async_trait::async_trait]
+    impl TareaProgramada for Nothing {
+        async fn ejecutar(
+            &self,
+            _: chrono::DateTime<chrono::Utc>,
+        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn should_build_a_loop_per_scheduled_task_without_a_relay_when_there_are_no_events() {
+        // Arrange
+        let config = ConfigWorker::default();
+        let ejecuciones: Arc<dyn EjecucionesProgramadas> =
+            Arc::new(puerto_nucleo::programadas::dobles::EjecucionesProgramadasEnMemoria::new());
+
+        // Act
+        let loops = Bucles::new(&config).tarea_programada(
+            "limpiar_registros",
+            Programacion::new("0 3 * * *", None).unwrap(),
+            Nothing,
+            ejecuciones,
+        );
+
+        // Assert
+        assert_eq!(loops.nombres(), ["programada limpiar_registros"]);
+        assert_eq!(loops.loops[0].1, SONDEO_PROGRAMADAS);
     }
 
     #[test]

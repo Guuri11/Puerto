@@ -586,6 +586,18 @@ fn processed_events_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_
     assert!(runtime_lib.contains(r#"include_str!("../migrations/processed_events.sql")"#));
 }
 
+// Fase 40 (ADR-0036): the scheduled-runs log the first worker writes is the table `puerto-sqlx`'s
+// own tests run against (`MIGRACION_EJECUCIONES_PROGRAMADAS` embeds that file).
+#[test]
+fn scheduled_runs_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_with() {
+    let template = include_str!("../templates/infrastructure/scheduled.sql");
+    let runtime = include_str!("../../../sqlx/migrations/scheduled.sql");
+    let runtime_lib = include_str!("../../../sqlx/src/lib.rs");
+
+    assert_eq!(template, runtime);
+    assert!(runtime_lib.contains(r#"include_str!("../migrations/scheduled.sql")"#));
+}
+
 // Phase 16.6 (ADR-0021): `puerto-sqlx`'s `SesionesPostgres` joins the `users` table `puerto nuevo --auth`
 // writes, so the two must be one schema (`MIGRACION_USUARIOS` embeds that file).
 #[test]

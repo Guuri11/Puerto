@@ -22,10 +22,14 @@ pub enum Progreso {
     Idle,
 }
 
-/// One unit of work a loop repeats: a relay batch or a consumer batch.
+/// One unit of work a loop repeats: a relay batch, a consumer batch or a look at a scheduled task's
+/// clock.
 #[async_trait]
 pub trait Pasada: Send {
     fn name(&self) -> String;
+    /// The loop's heartbeat, handed over before the first pass: a scheduled task beats it while a
+    /// long run lasts. The relay and the consumers do not need it.
+    fn con_latido(&mut self, _latido: Arc<Latido>) {}
     async fn pass(&mut self) -> Result<Progreso, ErrorTransporte>;
 }
 

@@ -3,18 +3,23 @@ name = "puerto-eventos"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Runtime de Puerto: el worker de todo proyecto Puerto con eventos de dominio: el relay del outbox, los bucles de consumo y su política de entrega, las sondas de salud y el apagado ordenado."
+description = "Runtime de Puerto: el worker de un proyecto Puerto: el relay del outbox, los bucles de consumo y su política de entrega, las tareas programadas, las sondas de salud y el apagado ordenado."
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-keywords = ["ddd", "clean-architecture", "puerto", "events", "outbox"]
+keywords = ["ddd", "clean-architecture", "puerto", "outbox", "cron"]
 categories = ["asynchronous"]
 
 [dependencies]
 puerto-nucleo = { workspace = true }
 puerto-web = { workspace = true }
 async-trait = "0.1"
+# Scheduled tasks (ADR-0036): the cron and its time zone.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono-tz = "0.10"
+croner = "5"
 poem = "3"
+thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "signal", "sync", "time"] }
 tracing = "0.1"
 uuid = "1"

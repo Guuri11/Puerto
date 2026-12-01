@@ -11,8 +11,8 @@ keywords = ["ddd", "clean-architecture", "puerto", "events", "files"]
 categories = ["rust-patterns"]
 
 [features]
-# `auth::dobles::MockAutenticador` and `eventos::procesados::dobles::EventosProcesadosEnMemoria`,
-# for a project's tests.
+# `auth::dobles::MockAutenticador`, `eventos::procesados::dobles::EventosProcesadosEnMemoria` and
+# `programadas::dobles::EjecucionesProgramadasEnMemoria`, for a project's tests.
 pruebas = ["dep:mockall"]
 
 [dependencies]

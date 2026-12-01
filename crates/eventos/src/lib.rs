@@ -1,6 +1,6 @@
-//! The worker every Puerto project with domain events runs (ADR-0018 § 5): the relay that moves
-//! the outbox onto the transport, one consume loop per consumer, the health probes and graceful
-//! shutdown.
+//! The worker a Puerto project runs (ADR-0018 § 5, ADR-0036): with domain events, the relay that
+//! moves the outbox onto the transport and one consume loop per consumer; one loop per scheduled
+//! task; the health probes and graceful shutdown.
 //!
 //! It only sees the transport ports of `puerto_nucleo::eventos::transporte`: the project's
 //! `presentacion/worker/src/generado/registro.rs` hands it the adapters (`puerto_sqlx::eventos`
@@ -22,6 +22,7 @@ pub mod conductor;
 pub mod config;
 pub mod consumidor;
 pub mod procesar_una_vez;
+pub mod programadas;
 pub mod relay;
 pub mod worker;
 
@@ -32,6 +33,7 @@ pub use conductor::Progreso;
 pub use config::ConfigWorker;
 pub use consumidor::Consumidor;
 pub use procesar_una_vez::procesar_una_vez;
+pub use programadas::{ErrorProgramacion, Programacion};
 pub use puerto_web::{Error, ErrorConfig};
 pub use relay::Relay;
 pub use worker::{Bucles, Worker};
