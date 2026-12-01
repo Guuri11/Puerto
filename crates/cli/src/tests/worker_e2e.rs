@@ -111,6 +111,31 @@ pub(super) fn logged(path: &Path, needles: &[&str]) -> bool {
         .any(|line| needles.iter().all(|n| line.contains(n)))
 }
 
+/// `GET path` left open, as a browser keeps the live stream (Fase 41): read it with [`read_until`].
+fn open_stream(port: u16, path: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the API did not answer");
+    stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nAccept: text/event-stream\r\n\r\n"
+    )
+    .unwrap();
+    stream
+}
+
+/// Reads `stream` into `received` until it holds every needle, within [`WAIT`].
+fn read_until(stream: &mut TcpStream, received: &mut String, needles: &[&str]) {
+    wait_until(&format!("the stream to send {needles:?}"), || {
+        let mut chunk = [0u8; 4096];
+        if let Ok(read) = stream.read(&mut chunk) {
+            received.push_str(&String::from_utf8_lossy(&chunk[..read]));
+        }
+        needles.iter().all(|needle| received.contains(needle))
+    });
+}
+
 fn producto_body(sku: &str) -> String {
     format!(
         r#"{{"name":"Desk lamp","sku":"{sku}","price":2500,"status":"Draft","tags":[],"meta":{{}},"origin":{{"calle":"Mayor 1","ciudad":"Madrid","numero":3}}}}"#
@@ -264,8 +289,22 @@ fn postgres_events_worker_delivers_dead_letters_and_survives_a_restart() {
         http(worker_port, "GET", "/health/ready", "").is_some_and(|(s, _)| s == 200)
     });
 
-    // A POST reaches the generated consumer.
+    // A browser on the live stream (Fase 41): its headers mean the API already listens for it.
+    let mut en_vivo = open_stream(api_port, "/api/en-vivo");
+    let mut received = String::new();
+    read_until(
+        &mut en_vivo,
+        &mut received,
+        &["200 OK", "text/event-stream"],
+    );
+
+    // A POST reaches the generated consumer, and the browser hears of it.
     let first = create_producto(api_port, "E2E-1");
+    read_until(
+        &mut en_vivo,
+        &mut received,
+        &[r#""tipo":"producto_creado""#, &first],
+    );
     wait_until("notify_new_producto to see producto_creado", || {
         logged(
             &worker_log,

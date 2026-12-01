@@ -190,7 +190,16 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 {%- if entity.files %}
     let api_ficheros_{{ entity.snake }} = ApiFicheros{{ entity.pascal }} { {% for uc in entity.files %}{{ uc.action }}: ficheros_{{ entity.snake }}.{{ uc.action }}, {% endfor %}tamano_maximo: config_ficheros.tamano_maximo };
 {%- endif %}
-{% endfor %}{%- if has_db %}
+{% endfor %}
+{%- if en_vivo %}
+    // En vivo (ADR-0037 de Puerto): lo que cambia, a los navegadores conectados a este proceso.
+    let en_vivo = puerto_web::en_vivo::canal();
+    puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())
+        .await
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
+    let api_en_vivo = puerto_web::en_vivo::ApiEnVivo{% if auth %}ConSesion{% endif %}::new(en_vivo);
+{% endif %}
+{%- if has_db %}
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
         async move { puerto_sqlx::ping(&pool).await }
@@ -281,6 +290,9 @@ mod tests {
             actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
 {%- endif %}
         };
+{%- endif %}
+{%- if en_vivo %}
+        let api_en_vivo = puerto_web::en_vivo::ApiEnVivo{% if auth %}ConSesion{% endif %}::new(puerto_web::en_vivo::canal());
 {%- endif %}
         let spec = servicio_openapi({{ apis }}).spec();
 

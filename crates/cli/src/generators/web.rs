@@ -90,6 +90,21 @@ const FILE_ONCE_FILES: [(&str, &str); 5] = [
     ),
 ];
 
+/// Written with the first entity of a project with events (Fase 41), never overwritten: the one
+/// live connection of the app and the hook the screens reload with.
+const EN_VIVO_ONCE_FILES: [(&str, &str); 4] = [
+    ("web/src/api/en-vivo.ts", "web/en_vivo/en-vivo.ts"),
+    ("web/src/api/en-vivo.test.ts", "web/en_vivo/en-vivo.test.ts"),
+    (
+        "web/src/compartido/en-vivo.ts",
+        "web/en_vivo/use-en-vivo.ts",
+    ),
+    (
+        "web/src/compartido/en-vivo.test.tsx",
+        "web/en_vivo/use-en-vivo.test.tsx",
+    ),
+];
+
 /// Whether `entity` gets a frontend slice: it has the five CRUD use cases, the endpoints the
 /// screens call. The Saludo demo and custom-only entities have none.
 pub fn has_web_slice(entity: &Entity) -> bool {
@@ -647,6 +662,8 @@ fn entity_template_ctx(
         .map(|f| snake_to_camel(&f.name))
         .unwrap_or_default();
     ctx.insert("owner_camel", &owner_camel);
+    // Fase 41 (ADR-0037): with events, the list and the detail reload when what they show changes.
+    ctx.insert("en_vivo", &config.is_some_and(|c| c.project.has_events()));
     // The transitions with a route: an internal one (27.13) has no button.
     let verbs: Vec<String> = declared
         .map(|e| {
@@ -1734,10 +1751,12 @@ pub fn write_web_files(
         && fields.iter().any(|f| f.references.as_deref() == Some(user));
     // The user has no slice: its test support comes with the first screen that references one.
     let user_support = [(USER_TEST_SUPPORT, "web/test_support_user.tera")];
+    let events = config.as_ref().is_some_and(|c| c.project.has_events());
     let once = ONCE_FILES
         .iter()
         .chain(user_support.iter().filter(|_| refs_user))
-        .chain(FILE_ONCE_FILES.iter().filter(|_| has_files));
+        .chain(FILE_ONCE_FILES.iter().filter(|_| has_files))
+        .chain(EN_VIVO_ONCE_FILES.iter().filter(|_| events));
     for (path, template) in once {
         let path = base.join(path);
         if !path.exists() {
@@ -2095,6 +2114,11 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
             .collect::<Vec<_>>(),
     );
     ctx.insert("saved_notice", &sliced.iter().any(|e| e.saved_notice));
+    // Fase 41: the live connection, built here with the client it goes through.
+    ctx.insert(
+        "en_vivo",
+        &(config.project.has_events() && !sliced.is_empty()),
+    );
     ctx.insert("entities", &sliced);
     ctx.insert("roles", &roles);
     ctx.insert("ruta_app", config.project.app_path());

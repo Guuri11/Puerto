@@ -5178,6 +5178,13 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         publish_producto: casos_producto.publish_producto,
     };
 
+    // En vivo (ADR-0037 de Puerto): lo que cambia, a los navegadores conectados a este proceso.
+    let en_vivo = puerto_web::en_vivo::canal();
+    puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())
+        .await
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
+    let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(en_vivo);
+
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
         async move { puerto_sqlx::ping(&pool).await }
@@ -5185,7 +5192,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 
     // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
     Ok(crate::app::configurar(puerto_web::rutas(
-        servicio_openapi((api_saludo, api_producto)),
+        servicio_openapi((api_saludo, api_producto, api_en_vivo)),
         &config,
         disponible,
     )))
@@ -5229,7 +5236,8 @@ mod tests {
             borrar_producto: Arc::new(MockBorrarProducto::new()),
             publish_producto: Arc::new(MockPublishProducto::new()),
         };
-        let spec = servicio_openapi((api_saludo, api_producto)).spec();
+        let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
+        let spec = servicio_openapi((api_saludo, api_producto, api_en_vivo)).spec();
 
         let ruta = std::path::Path::new(OPENAPI_JSON);
         if std::env::var_os("UPDATE_OPENAPI").is_some() || !ruta.exists() {
@@ -6484,6 +6492,318 @@ export function crearClienteApi(opciones: ClientOptions = {}): ClienteApi {
   return createClient<paths>({ baseUrl: "/api", ...opciones });
 }
 
+=== web/src/api/en-vivo.test.ts ===
+import { describe, expect, test } from "bun:test";
+import { waitFor } from "@testing-library/react";
+import createClient from "openapi-fetch";
+import { type AvisoEnVivo, fuenteEnVivo } from "./en-vivo";
+import type { paths } from "./esquema";
+
+/** Una API cuyo `GET /en-vivo` es un flujo que escribe el test, uno por conexión. */
+function apiEnVivo() {
+  const flujos: ReadableStreamDefaultController<Uint8Array>[] = [];
+  // Sin `crearClienteApi`: solo `generado/dependencias.ts` y `pruebas/` lo construyen.
+  const api = createClient<paths>({
+    baseUrl: "http://localhost/api",
+    fetch: async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: (flujo) => {
+            flujos.push(flujo);
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  });
+  const codificador = new TextEncoder();
+  const escribir = (texto: string) => flujos[flujos.length - 1]?.enqueue(codificador.encode(texto));
+  return { api, flujos, escribir };
+}
+
+const PRODUCTO_CREADO = { tipo: "producto_creado", agregado: "producto", id: "p1" };
+const SSE_PRODUCTO_CREADO = `data: ${JSON.stringify(PRODUCTO_CREADO)}\n\n`;
+
+describe("fuenteEnVivo", () => {
+  test("debería dar cada aviso a su oyente, aunque llegue en dos trozos", async () => {
+    // Preparar
+    const { api, flujos, escribir } = apiEnVivo();
+    const recibidos: AvisoEnVivo[] = [];
+    fuenteEnVivo(api).suscribir((aviso) => recibidos.push(aviso));
+    await waitFor(() => expect(flujos).toHaveLength(1));
+
+    // Actuar
+    escribir(SSE_PRODUCTO_CREADO.slice(0, 20));
+    escribir(SSE_PRODUCTO_CREADO.slice(20));
+
+    // Comprobar
+    await waitFor(() => expect(recibidos).toEqual([PRODUCTO_CREADO]));
+  });
+
+  test("debería abrir una sola conexión para dos oyentes", async () => {
+    // Preparar
+    const { api, flujos, escribir } = apiEnVivo();
+    const fuente = fuenteEnVivo(api);
+    const primero: AvisoEnVivo[] = [];
+    const segundo: AvisoEnVivo[] = [];
+    fuente.suscribir((aviso) => primero.push(aviso));
+    fuente.suscribir((aviso) => segundo.push(aviso));
+    await waitFor(() => expect(flujos).toHaveLength(1));
+
+    // Actuar
+    escribir(SSE_PRODUCTO_CREADO);
+
+    // Comprobar
+    await waitFor(() => expect(segundo).toEqual([PRODUCTO_CREADO]));
+    expect(primero).toEqual([PRODUCTO_CREADO]);
+    expect(flujos).toHaveLength(1);
+  });
+
+  test("debería dejar de avisar a un oyente que se fue", async () => {
+    // Preparar
+    const { api, flujos, escribir } = apiEnVivo();
+    const fuente = fuenteEnVivo(api);
+    const ido: AvisoEnVivo[] = [];
+    const queda: AvisoEnVivo[] = [];
+    const irse = fuente.suscribir((aviso) => ido.push(aviso));
+    fuente.suscribir((aviso) => queda.push(aviso));
+    await waitFor(() => expect(flujos).toHaveLength(1));
+
+    // Actuar
+    irse();
+    escribir(SSE_PRODUCTO_CREADO);
+
+    // Comprobar
+    await waitFor(() => expect(queda).toEqual([PRODUCTO_CREADO]));
+    expect(ido).toEqual([]);
+  });
+
+  test("debería volver a conectar cuando se corta, y avisar de que volvió", async () => {
+    // Preparar
+    const { api, flujos } = apiEnVivo();
+    const recibidos: AvisoEnVivo[] = [];
+    fuenteEnVivo(api, async () => {}).suscribir((aviso) => recibidos.push(aviso));
+    await waitFor(() => expect(flujos).toHaveLength(1));
+
+    // Actuar
+    flujos[0]?.close();
+
+    // Comprobar
+    await waitFor(() => expect(recibidos).toEqual([{ tipo: "reconectado" }]));
+    expect(flujos).toHaveLength(2);
+  });
+});
+
+=== web/src/api/en-vivo.ts ===
+import type { ClienteApi, Esquemas } from "./cliente";
+
+/**
+ * Lo que llega por `GET /en-vivo`: que algo cambió (`producto_actualizado`), no cómo quedó. La
+ * fuente añade `reconectado` cuando la conexión vuelve tras cortarse.
+ */
+export type AvisoEnVivo = Esquemas["AvisoEnVivo"];
+
+export interface FuenteEnVivo {
+  /** `oyente` recibe cada aviso hasta que se llama a la función que devuelve. */
+  suscribir(oyente: (aviso: AvisoEnVivo) => void): () => void;
+}
+
+/** Cuánto esperar antes de cada intento de volver a conectar; el último se repite. */
+const ESPERAS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+
+const dormir = (ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms));
+
+/**
+ * Los avisos en vivo (ADR-0037 de Puerto): una sola conexión a `GET /en-vivo` para toda la app, que
+ * se abre con el primer oyente y dura lo que la app. Va por el cliente tipado, así que lleva la
+ * sesión del middleware bearer (`EventSource` no deja poner la cabecera). Si el flujo termina o
+ * falla, vuelve a conectar y avisa `reconectado`: lo que cambió entre medias, se recarga.
+ */
+export function fuenteEnVivo(api: ClienteApi, esperar = dormir): FuenteEnVivo {
+  const oyentes = new Set<(aviso: AvisoEnVivo) => void>();
+  let abierta = false;
+  const repartir = (aviso: AvisoEnVivo) => {
+    for (const oyente of oyentes) oyente(aviso);
+  };
+
+  async function escuchar() {
+    let conectada = false;
+    let fallos = 0;
+    for (;;) {
+      try {
+        const { data } = await api.GET("/en-vivo", { parseAs: "stream" });
+        if (data) {
+          if (conectada) repartir({ tipo: "reconectado" });
+          conectada = true;
+          fallos = 0;
+          await leerAvisos(data, repartir);
+        }
+      } catch {
+        // La red o la API fallaron, o el flujo se cortó: se vuelve a intentar.
+      }
+      await esperar(ESPERAS_MS[Math.min(fallos, ESPERAS_MS.length - 1)] ?? 30_000);
+      fallos++;
+    }
+  }
+
+  return {
+    suscribir(oyente) {
+      oyentes.add(oyente);
+      if (!abierta) {
+        abierta = true;
+        void escuchar();
+      }
+      return () => {
+        oyentes.delete(oyente);
+      };
+    },
+  };
+}
+
+/** Reparte cada `data:` de un flujo SSE hasta que termina; un aviso puede llegar en varios trozos. */
+async function leerAvisos(
+  flujo: ReadableStream<Uint8Array>,
+  repartir: (aviso: AvisoEnVivo) => void,
+): Promise<void> {
+  const lector = flujo.getReader();
+  const decodificador = new TextDecoder();
+  let pendiente = "";
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) return;
+    // `stream`: un carácter partido entre dos trozos se completa con el siguiente.
+    pendiente += decodificador.decode(value, { stream: true });
+    const eventos = pendiente.split("\n\n");
+    pendiente = eventos.pop() ?? "";
+    for (const evento of eventos) {
+      const datos = evento
+        .split("\n")
+        .filter((linea) => linea.startsWith("data:"))
+        .map((linea) => linea.slice("data:".length).trimStart())
+        .join("\n");
+      if (datos !== "") repartir(JSON.parse(datos) as AvisoEnVivo);
+    }
+  }
+}
+
+=== web/src/compartido/en-vivo.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { act, renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import type { AvisoEnVivo, FuenteEnVivo } from "../api/en-vivo";
+import { ProveedorDependencias } from "../dependencias";
+import type { Dependencias } from "../generado/dependencias";
+import { useEnVivo } from "./en-vivo";
+
+/** `useEnVivo(agregado, …, id)` sobre una fuente que el test hace avisar; cuenta las recargas. */
+function escuchar(agregado: string, id?: string, conFuente = true) {
+  const oyentes = new Set<(aviso: AvisoEnVivo) => void>();
+  const enVivo: FuenteEnVivo = {
+    suscribir(oyente) {
+      oyentes.add(oyente);
+      return () => {
+        oyentes.delete(oyente);
+      };
+    },
+  };
+  const dependencias: Partial<Dependencias> = conFuente ? { enVivo } : {};
+  const envoltorio = ({ children }: { children: ReactNode }) => (
+    <ProveedorDependencias valor={dependencias as Dependencias}>{children}</ProveedorDependencias>
+  );
+  let recargas = 0;
+  const recargar = () => {
+    recargas++;
+  };
+  renderHook(() => useEnVivo(agregado, recargar, id), { wrapper: envoltorio });
+  const avisar = (aviso: AvisoEnVivo) =>
+    act(() => {
+      for (const oyente of oyentes) oyente(aviso);
+    });
+  return { avisar, recargas: () => recargas };
+}
+
+const actualizado = (id: string): AvisoEnVivo => ({
+  tipo: "producto_actualizado",
+  agregado: "producto",
+  id,
+});
+
+describe("useEnVivo", () => {
+  test("debería recargar con un aviso de su agregado", () => {
+    // Preparar
+    const { avisar, recargas } = escuchar("producto");
+
+    // Actuar
+    avisar(actualizado("p1"));
+
+    // Comprobar
+    expect(recargas()).toBe(1);
+  });
+
+  test("no debería recargar con el aviso de otro agregado", () => {
+    // Preparar
+    const { avisar, recargas } = escuchar("cliente");
+
+    // Actuar
+    avisar(actualizado("p1"));
+
+    // Comprobar
+    expect(recargas()).toBe(0);
+  });
+
+  test("debería recargar solo con los avisos de su id cuando tiene uno", () => {
+    // Preparar
+    const { avisar, recargas } = escuchar("producto", "p1");
+
+    // Actuar
+    avisar(actualizado("p2"));
+    avisar(actualizado("p1"));
+
+    // Comprobar
+    expect(recargas()).toBe(1);
+  });
+
+  test("debería recargar cuando la conexión en vivo vuelve", () => {
+    // Preparar
+    const { avisar, recargas } = escuchar("producto", "p1");
+
+    // Actuar
+    avisar({ tipo: "reconectado" });
+
+    // Comprobar
+    expect(recargas()).toBe(1);
+  });
+
+  test("no debería hacer nada sin fuente en vivo", () => {
+    // Actuar
+    const { recargas } = escuchar("producto", undefined, false);
+
+    // Comprobar
+    expect(recargas()).toBe(0);
+  });
+});
+
+=== web/src/compartido/en-vivo.ts ===
+import { useEffect } from "react";
+import { useDependencias } from "../dependencias";
+
+/**
+ * Vuelve a cargar lo que enseña una pantalla cuando cambia (ADR-0037 de Puerto): llama a
+ * `recargar` con cada aviso de `agregado` (con `id`, solo con los de ese) y cuando la conexión en
+ * vivo vuelve tras cortarse: `useEnVivo("producto", productos.refrescar)`. Sin `enVivo` en las
+ * dependencias (los tests de las pantallas no lo dan) no hace nada.
+ */
+export function useEnVivo(agregado: string, recargar: () => void, id?: string): void {
+  const { enVivo } = useDependencias();
+  useEffect(
+    () =>
+      enVivo?.suscribir((aviso) => {
+        const suyo = aviso.agregado === agregado && (id === undefined || aviso.id === id);
+        if (suyo || aviso.tipo === "reconectado") recargar();
+      }),
+    [enVivo, agregado, id, recargar],
+  );
+}
+
 === web/src/contextos/producto/contenedores/detalle-producto.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -6542,6 +6862,7 @@ describe("ContenedorDetalleProducto", () => {
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { desenvolver } from "../../../api/http";
+import { useEnVivo } from "../../../compartido/en-vivo";
 import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
@@ -6554,6 +6875,7 @@ export function ContenedorDetalleProducto({ id }: { id: string }) {
     () => desenvolver(api.GET("/productos/{id}", { params: { path: { id } } })),
     [api, id],
   );
+  useEnVivo("producto", producto.refrescar, id);
   const [, navegar] = useLocation();
   const [confirmando, setConfirmando] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
@@ -6896,6 +7218,7 @@ describe("ContenedorListaProducto", () => {
 === web/src/contextos/producto/contenedores/lista-producto.tsx ===
 import { Link, useLocation, useSearch } from "wouter";
 import { desenvolver, TAMANO_PAGINA } from "../../../api/http";
+import { useEnVivo } from "../../../compartido/en-vivo";
 import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
 import { SinElementos } from "../../../compartido/ui/sin-elementos";
@@ -6914,6 +7237,7 @@ export function ContenedorListaProducto() {
     () => desenvolver(api.GET("/productos", { params: { query: consulta } })),
     [api, desplazamiento],
   );
+  useEnVivo("producto", productos.refrescar);
 
   return (
     <section className="space-y-4">
@@ -7315,14 +7639,17 @@ export function VistaListaProducto({ productos }: { productos: Producto[] }) {
 // a él con `useDependencias()`, así un test les da un falso.
 
 import { type ClienteApi, crearClienteApi } from "../api/cliente";
+import { type FuenteEnVivo, fuenteEnVivo } from "../api/en-vivo";
 
 export interface Dependencias {
   api: ClienteApi;
+  /** Opcional: una pantalla funciona sin él (solo no se recarga sola), y sus tests no lo dan. */
+  enVivo?: FuenteEnVivo;
 }
 
 export function crearDependencias(): Dependencias {
   const api = crearClienteApi();
-  return { api };
+  return { api, enVivo: fuenteEnVivo(api) };
 }
 
 === web/src/generado/rutas.tsx ===

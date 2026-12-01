@@ -3,6 +3,9 @@ import { desenvolver{% if targets %}, LIMITE_PAGINA_MAXIMO{% endif %}, TAMANO_PA
 {% if access.create_roles -%}
 import { useAuth } from "../../../auth/auth";
 {% endif -%}
+{% if en_vivo -%}
+import { useEnVivo } from "../../../compartido/en-vivo";
+{% endif -%}
 {% if targets -%}
 import { etiquetasReferencia } from "../../../compartido/formularios";
 {% endif -%}
@@ -50,6 +53,9 @@ export function ContenedorLista{{ pascal }}() {
     () => desenvolver(api.GET("/{{ plural }}", { params: { query: consulta } })),
     [api, desplazamiento],
   );
+{%- endif %}
+{%- if en_vivo %}
+  useEnVivo("{{ snake }}", {{ plural_ident }}.refrescar);
 {%- endif %}
 {%- for t in targets %}
 {%- if t.load_inline %}

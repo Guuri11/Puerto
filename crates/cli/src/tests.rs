@@ -103,6 +103,7 @@ mod composite_value_objects;
 mod conventions;
 mod diagnostics;
 mod domain_events;
+mod en_vivo;
 mod extension;
 mod field_args;
 mod files;

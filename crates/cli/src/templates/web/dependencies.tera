@@ -6,6 +6,9 @@
 {% if entities -%}
 import { type ClienteApi, crearClienteApi } from "../api/cliente";
 {% endif -%}
+{% if en_vivo -%}
+import { type FuenteEnVivo, fuenteEnVivo } from "../api/en-vivo";
+{% endif -%}
 {% if auth -%}
 {% if local -%}
 import type { Cuentas } from "../auth/cuentas";
@@ -30,6 +33,10 @@ export interface Dependencias {
 {%- if local %}
   cuentas: Cuentas;
 {%- endif %}
+{%- if en_vivo %}
+  /** Opcional: una pantalla funciona sin él (solo no se recarga sola), y sus tests no lo dan. */
+  enVivo?: FuenteEnVivo;
+{%- endif %}
 }
 
 export function crearDependencias(): Dependencias {
@@ -45,13 +52,13 @@ export function crearDependencias(): Dependencias {
 {%- if local and not entities %}
   return { auth, cuentas: auth };
 {%- elif local %}
-  return { api, auth, cuentas: auth };
+  return { api, auth, cuentas: auth{% if en_vivo %}, enVivo: fuenteEnVivo(api){% endif %} };
 {%- elif auth and entities %}
-  return { api, auth };
+  return { api, auth{% if en_vivo %}, enVivo: fuenteEnVivo(api){% endif %} };
 {%- elif auth %}
   return { auth };
 {%- else %}
-  return { api };
+  return { api{% if en_vivo %}, enVivo: fuenteEnVivo(api){% endif %} };
 {%- endif %}
 }
 {%- else %}

@@ -5599,7 +5599,7 @@ su flujo; la spec lista `/en-vivo` con `text/event-stream`. Contra Postgres (`ma
 `registrar` con commit llega a un `PgListener` de `puerto_en_vivo` con su aviso, y uno sin commit
 no; `escuchar` pasa al `emisor` lo que se notifica y salta lo que no es un aviso.
 
-### 41.2 — Las pantallas en vivo
+### 41.2 — Las pantallas en vivo ✅
 
 - `bootstrap.rs` de un proyecto con eventos: `let en_vivo = puerto_web::en_vivo::canal();`,
   `puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())` (con la pista de la base de datos si
@@ -5609,7 +5609,9 @@ no; `escuchar` pasa al `emisor` lo que se notifica y salta lo que no es un aviso
   - `web/src/api/en-vivo.ts`: `fuenteEnVivo(api): FuenteEnVivo` (`suscribir(oyente) => () =>
     void`). Abre `GET /en-vivo` con el cliente tipado (`parseAs: "stream"`: pasa por el middleware
     bearer, que `EventSource` no deja poner) **una vez para toda la app**, al llegar el primer
-    oyente, y la cierra al irse el último. Lee los `data:`, y si el flujo termina o falla vuelve a
+    oyente, y la deja abierta mientras dure la app (cerrarla con el último oyente la cortaría en
+    cada navegación: la pantalla que se va suelta antes de que suscriba la que llega). Lee los
+    `data:`, y si el flujo termina o falla vuelve a
     conectar (1 s, 2 s, 5 s, 10 s y después cada 30 s); al volver, avisa a cada oyente con
     `{ tipo: "reconectado" }`.
   - `web/src/compartido/en-vivo.ts`: `useEnVivo(agregado, recargar, id?)`: llama a `recargar` con
@@ -5622,7 +5624,8 @@ no; `escuchar` pasa al `emisor` lo que se notifica y salta lo que no es un aviso
   parpadea con cada aviso); `recargar()` sigue igual.
 
 Escenarios. `fuenteEnVivo` (con un `fetch` falso): reparte cada `data:` a los oyentes, aunque
-llegue partido en dos trozos; una sola petición para dos oyentes; se cierra con el último; vuelve
+llegue partido en dos trozos; una sola petición para dos oyentes; un oyente que se va deja de
+recibir; vuelve
 a conectar si el flujo termina y avisa `reconectado`. `useEnVivo`: recarga con un aviso de su
 agregado, no con el de otro, con el `id` solo el suyo, y con `reconectado`. `useCarga`: `refrescar`
 mantiene los datos mientras carga. Estructurales: un proyecto con eventos y web escribe los dos

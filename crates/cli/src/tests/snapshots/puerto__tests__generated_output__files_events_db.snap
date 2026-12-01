@@ -5706,6 +5706,13 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         tamano_maximo: config_ficheros.tamano_maximo,
     };
 
+    // En vivo (ADR-0037 de Puerto): lo que cambia, a los navegadores conectados a este proceso.
+    let en_vivo = puerto_web::en_vivo::canal();
+    puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())
+        .await
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
+    let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(en_vivo);
+
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
         async move { puerto_sqlx::ping(&pool).await }
@@ -5713,7 +5720,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 
     // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
     Ok(crate::app::configurar(puerto_web::rutas(
-        servicio_openapi((api_documento, api_ficheros_documento)),
+        servicio_openapi(((api_documento, api_ficheros_documento), api_en_vivo)),
         &config,
         disponible,
     )))

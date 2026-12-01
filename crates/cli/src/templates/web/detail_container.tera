@@ -5,6 +5,9 @@ import { desenvolver{% if user_targets %}, LIMITE_PAGINA_MAXIMO{% endif %} } fro
 {% if access.update_guard or access.delete_guard -%}
 import { useAuth } from "../../../auth/auth";
 {% endif -%}
+{% if en_vivo -%}
+import { useEnVivo } from "../../../compartido/en-vivo";
+{% endif -%}
 import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
@@ -36,6 +39,9 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
     () => desenvolver(api.GET("/{{ plural }}/{id}", { params: { path: { id } } })),
     [api, id],
   );
+{%- endif %}
+{%- if en_vivo %}
+  useEnVivo("{{ snake }}", {{ ident }}.refrescar, id);
 {%- endif %}
 {%- if uses_propio %}
   // 27.18: su propietario lo {% if access.update_owner and access.delete_owner %}edita y lo borra{% elif access.update_owner %}edita{% else %}borra{% endif %} aunque no tenga los roles.

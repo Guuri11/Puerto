@@ -42,4 +42,26 @@ describe("useCarga", () => {
     // Comprobar
     await waitFor(() => expect(result.current).toMatchObject({ datos: 2 }));
   });
+
+  test("debería mantener los datos mientras refresca, sin pasar por cargando", async () => {
+    // Preparar
+    let llamadas = 0;
+    let soltar = () => {};
+    const cargar = () =>
+      ++llamadas === 1
+        ? Promise.resolve(1)
+        : new Promise<number>((resolver) => {
+            soltar = () => resolver(llamadas);
+          });
+    const { result } = renderHook(() => useCarga(cargar, []));
+    await waitFor(() => expect(result.current).toMatchObject({ datos: 1 }));
+
+    // Actuar
+    act(() => result.current.refrescar());
+
+    // Comprobar
+    expect(result.current).toMatchObject({ estado: "listo", datos: 1 });
+    act(() => soltar());
+    await waitFor(() => expect(result.current).toMatchObject({ datos: 2 }));
+  });
 });
