@@ -1,6 +1,6 @@
 # 0035 — El ciclo de la cuenta local: tokens de un solo uso y correos desde el caso de uso
 
-**Estado:** Propuesta (2026-11-30). Especificación: `PLAN.md` § Fase 39. Completa la ADR-0021 § 2
+**Estado:** Aceptada (2026-12-01). Especificación: `PLAN.md` § Fase 39. Completa la ADR-0021 § 2
 (las cuentas locales) y resuelve, para estos dos correos, el envío desde un caso de uso que la
 ADR-0020 § 3 dejó pendiente.
 
@@ -91,6 +91,7 @@ pide verificar el nuevo antes de usarlo, y queda para otra fase.
   seguridad silencioso.
 - Un proyecto local de antes gana la columna y la tabla con una migración que le prepara la guía de
   `puerto actualizar`; los casos de uso, las rutas y la web nuevas no le llegan solos, porque esos
-  ficheros son suyos.
+  ficheros son suyos. Mientras no los tenga, `bootstrap.rs` no los cablea (lo decide la existencia
+  de `solicitar_restablecimiento.rs`), así que regenerarlo no le rompe la compilación.
 - Los tokens caducados se quedan en `tokens` hasta que el proyecto los poda, como las sesiones.
 - Sin límite de intentos, `POST /auth/restablecimiento` envía tantos correos como se le pidan.

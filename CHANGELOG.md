@@ -3,6 +3,11 @@
 Los ficheros (PLAN Fase 38, ADR-0034): una entidad con una foto, un PDF o unos anexos, inspirado en
 Active Storage (Rails), Storage (Laravel) y `storage` (loco.rs).
 
+El ciclo de la cuenta local (PLAN Fase 39, ADR-0035): con `--auth local`, quien olvida la
+contraseña puede volver, el email se verifica con un enlace, y desde `/perfil` se cambian el nombre
+y la contraseña. Inspirado en `mix phx.gen.auth` (Phoenix), el generador de auth de Rails 8 y
+Fortify (Laravel).
+
 ### Added
 
 - **`foto:fichero` y `anexos:vec:fichero`** en `scaffold`, `dominio` y `campo` (solo en una entidad
@@ -19,6 +24,65 @@ Active Storage (Rails), Storage (Laravel) y `storage` (loco.rs).
   `AWS_*`, también R2 o MinIO). `puerto-nucleo` gana el puerto `AlmacenFicheros` y su doble en
   memoria; `puerto-web`, `puerto_web::ficheros` (`DtoFichero`, `Descarga`, `leer_subida`).
 - `make test/ficheros`: el adaptador S3 contra un S3Mock desechable.
+- **El ciclo de la cuenta local** (`puerto nuevo --auth local`, Fase 39): seis casos de uso en
+  `contextos/usuario/aplicacion/` con sus rutas en `ApiAuth` — `POST /auth/restablecimiento` envía
+  el enlace para elegir una contraseña nueva (204 haya cuenta o no) y `/confirmar` la guarda;
+  `PUT /auth/contrasena` la cambia sabiendo la actual y responde una sesión nueva;
+  `POST /auth/verificacion` reenvía el enlace para verificar el email (el registro ya lo envía) y
+  `/confirmar` lo marca; `PUT /auth/perfil` cambia el nombre. Cambiar o restablecer la contraseña
+  cierra todas las sesiones. Los dos correos son `[[correo]]` normales (`restablecer_contrasena`,
+  `verificar_email`) que salen del caso de uso, con enlaces a `APP_URL`. La verificación solo se
+  marca: `actor.email_verificado` y `GET /me` (`emailVerificado`) lo dicen.
+- En la web local: `/contrasena/olvidada` (desde `/login`), `/contrasena/nueva?token=`,
+  `/verificar?token=` y, bajo `/perfil`, `AjustesCuenta`: el aviso «Verifica tu email» con
+  «Reenviar», el nombre y «Cambiar contraseña».
+- En el runtime: `puerto_nucleo::auth::AlmacenTokens` (`emitir`, `canjear`; `USO_RESTABLECER`,
+  `USO_VERIFICAR`) y `puerto_sqlx::auth::TokensPostgres`, tokens de un solo uso de los que la base
+  de datos solo guarda el SHA-256; `Principal.email_verificado` (`None` en OIDC).
+
+### Breaking
+
+- `AlmacenSesiones` gana `revocar_todas` y `AlmacenCredenciales`, `marcar_email_verificado`: un
+  adaptador propio tiene que implementarlos.
+- `SesionesPostgres::autenticar` lee `credenciales.email_verificado_en`: un proyecto `--auth local`
+  necesita la migración de abajo antes de subir `puerto-sqlx`, o cada petición autenticada responde
+  503.
+
+### Migration Guide
+
+Un proyecto `--auth local` de la 0.33 (uno OIDC o sin auth solo sube los crates del runtime):
+
+1. **Antes de subir los crates del runtime**, una migración (`puerto generar migracion ciclo_cuenta`)
+   con:
+
+   ```sql
+   ALTER TABLE credenciales ADD COLUMN email_verificado_en TIMESTAMPTZ;
+
+   CREATE TABLE tokens (
+       hash_token BYTEA       PRIMARY KEY,
+       id_usuario UUID        NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+       uso        TEXT        NOT NULL,
+       creado_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+       expira_en  TIMESTAMPTZ NOT NULL
+   );
+
+   CREATE INDEX tokens_id_usuario_uso_idx ON tokens (id_usuario, uso);
+   ```
+
+   Las cuentas que ya existen quedan sin verificar.
+2. Sube los crates del runtime. Sin más, el proyecto sigue igual: `puerto generar bootstrap` solo
+   cablea el ciclo de la cuenta si existe `contextos/usuario/aplicacion/src/solicitar_restablecimiento.rs`.
+3. **Opcional, el ciclo de la cuenta.** Genera uno de usar y tirar con las mismas opciones
+   (`puerto nuevo --nombre x --db --auth local --destino /tmp`, `--sin-web` si no tienes web) y
+   trae de él, fusionando con lo que hayas cambiado: los seis casos de uso de
+   `contextos/usuario/aplicacion/src/` (con sus `pub mod` y `dominio_correo` en su `Cargo.toml`, en
+   dependencias y en dev-dependencias con `pruebas`), el campo `verificacion` de
+   `registrar_usuario.rs`, `ErrorUsuario::CorreoNoDisponible`, `Usuario::cambiar_nombre`, los
+   ficheros de `contextos/usuario/rest/src/auth/` y `me/`, los dos correos (`puerto generar correo
+   restablecer_contrasena -- enlace:String`, lo mismo con `verificar_email`, y copia sus plantillas),
+   `APP_URL` en `.env` y `.env.example`, `puerto-correo` e `infra_correo` en
+   `presentacion/api/Cargo.toml` y, con web, los ficheros de `web/src/auth/` y `web/src/paginas/`
+   del ciclo y las rutas de `main.tsx`. Después, `puerto generar bootstrap`.
 
 ## [0.33.0] - 2026-11-30
 

@@ -139,13 +139,32 @@ paths:
   de rutas). `bootstrap.rs` construye `HasherArgon2`, `CredencialesPostgres` y `SesionesPostgres` —
   el autenticador. Las migraciones de `usuarios` y de `auth`, `AUTH_SESSION_TTL=30d` en `.env`,
   `task auth:conceder EMAIL= ROL=`, su propia sección Auth en el `AGENTS.md` raíz
+- El ciclo de la cuenta local (Fase 39, ADR-0035), escrito una vez: `solicitar_restablecimiento`,
+  `restablecer_contrasena`, `cambiar_contrasena`, `enviar_verificacion` (también tras
+  `registrar_usuario`, que no falla si el correo no sale), `verificar_email` y `actualizar_perfil`
+  (el nombre) en `contextos/usuario/aplicacion/`, sobre `AlmacenTokens` (`TokensPostgres`: tokens de
+  un solo uso, solo su SHA-256, en `tokens`), `AlmacenSesiones::revocar_todas` y
+  `AlmacenCredenciales::marcar_email_verificado` (`credenciales.email_verificado_en`). Sus rutas en
+  `ApiAuth`: `POST /auth/restablecimiento` (204 haya cuenta o no) y `/confirmar`,
+  `PUT /auth/contrasena` (una sesión nueva; la actual equivocada es 422), `POST /auth/verificacion`
+  y `/confirmar`, `PUT /auth/perfil`. Restablecer o cambiar la contraseña revoca todas las sesiones.
+  Los dos correos (`restablecer_contrasena`, `verificar_email`, con `enlace`) son `[[correo]]`
+  normales que salen del caso de uso; sus enlaces apuntan a `APP_URL` (`.env`). La verificación solo
+  se marca: `Principal.email_verificado` (`Some` en local, `None` en OIDC) y
+  `DtoMe.email_verificado`, solo en local. `bootstrap.rs` cablea el ciclo cuando el proyecto tiene
+  `solicitar_restablecimiento.rs`: uno local de antes sigue compilando sin él
 - `--auth local` con `web/`: los mismos ficheros compartidos que OIDC (`sesion.ts`, el middleware
   bearer, `auth.tsx`, el menú de usuario, `renderizarPantalla`), más `auth/{cuentas,mensajes}.ts`
   (el puerto `Cuentas`, los códigos de la API como mensajes de formulario),
   `auth/pasarela-local.ts` (el token en `localStorage`; `login(volverA)` lo borra y va a
   `/login?siguiente=`) y las páginas `/login` y `/registro`. `dependencias.ts` construye una sola
   `pasarelaLocal()` como `auth` y `cuentas`; `main.tsx` monta `/login` y `/registro` en vez de
-  `/auth/callback`. Sin `oidc-client-ts`, sin `web/.env`
+  `/auth/callback`. Sin `oidc-client-ts`, sin `web/.env`. El ciclo de la cuenta (Fase 39): `Cuentas`
+  gana `solicitarRestablecimiento`, `restablecerContrasena`, `cambiarContrasena` (guarda la sesión
+  nueva), `enviarVerificacion`, `verificarEmail` y `actualizarPerfil`; `UsuarioActual.emailVerificado`;
+  las páginas `/contrasena/olvidada` (enlazada desde `/login`), `/contrasena/nueva?token=` y
+  `/verificar?token=` en `MarcoAcceso`; y `AjustesCuenta` (`auth/ajustes-cuenta.tsx`) bajo `/perfil`,
+  en las dos variantes del hueco `perfil`
 - Con auth y `web/` (los dos modos): `main.tsx` monta las páginas de acceso (`/login` y
   `/registro`, o `/auth/callback`) en `MarcoAcceso` (`compartido/ui/marco-acceso.tsx`, la marca a
   un lado y el formulario en una tarjeta) y el resto en `MarcoApp` (`generado/rutas.tsx`: el

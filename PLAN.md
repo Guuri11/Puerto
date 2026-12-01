@@ -5246,9 +5246,9 @@ streaming (hoy el contenido pasa por memoria, acotado por `FICHEROS_TAMANO_MAXIM
 
 ---
 
-## Fase 39 — El ciclo de la cuenta local: restablecer, verificar, cambiar la contraseña y el perfil (ADR-0035)
+## Fase 39 — El ciclo de la cuenta local: restablecer, verificar, cambiar la contraseña y el perfil (ADR-0035) ✅
 
-**Estado:** en curso. Lo que la Fase 16 dejó fuera de las cuentas locales (`--auth local`): quien
+**Estado:** ✅ hecha (2026-12-01). Lo que la Fase 16 dejó fuera de las cuentas locales (`--auth local`): quien
 olvida la contraseña no puede volver, nadie sabe si un email es de quien lo registró y `/perfil` es
 de solo lectura. Inspirada en `mix phx.gen.auth` (Phoenix: una tabla de tokens con su contexto),
 el generador de auth de Rails 8 y Fortify (Laravel); la comparación, en la ADR-0035. Decidido con
@@ -5372,7 +5372,7 @@ Escenarios (Vitest, en el proyecto generado): cada página y `AjustesCuenta` pid
 deben y muestran sus errores bajo el campo; `pasarelaLocal()` llama a cada ruta con su cuerpo y
 guarda el token de `cambiarContrasena`; el aviso no se pinta con el email verificado.
 
-### 39.4 — Docs y compile matrix
+### 39.4 — Docs y compile matrix ✅
 
 `.claude/rules/contrato.md` (las entradas de `--auth local`), el CHANGELOG, la guía de
 `puerto actualizar` para un proyecto local de antes (la migración: la columna y la tabla), los
