@@ -534,6 +534,18 @@ datos; el resto de la tabla con la especificación.
 | la bandeja en REST | `DtoNotificacion`, `DtoPaginaNotificacion`, `DtoNotificacionesNuevas`, `PeticionNotificacionesVistas`, `RespuestaBandeja`; `notificacion.repositorio`; la migración `crear_notificaciones` |
 | textos | «Notificaciones», «Notificaciones: N nuevas», «Nueva», «Borrar todas», «¿Borrar todas las notificaciones?», «No tienes notificaciones.», «Borrar «<mensaje>»» |
 
+## Fase 42 — la CLI aprovecha las fases 38–41
+
+Decidido el 2026-12-02 con Sergio.
+
+| Dónde | Nombre |
+|---|---|
+| la CLI | `puerto generar notificacion <nombre> --tras <evento>,… --para <campo>`; `puerto generar ciclo-cuenta [--forzar]` |
+| el worker | `consumidores/notificar_<nombre>.rs` (`Notificar<Nombre>`, `TIPO`) |
+| migraciones | `ciclo_cuenta` |
+| snippets | `worker-notify`, `worker-live-notice`, `scheduled-task`, `web-live` |
+| la TUI | el recuadro «Proyecto» de Contextos |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

@@ -5713,3 +5713,103 @@ datos (el snapshot) en lugar del aviso; filtrar los avisos de una entidad con `-
 que solo le lleguen a su dueño (hoy llegan a toda sesión: un id que cambió, sin datos); en vivo sin
 eventos; notificaciones por push o por correo (canales de la bandeja); leída una a una; un Redis o
 un broker para repartir (Postgres basta hasta que `NOTIFY` sea el cuello de botella, ver la ADR).
+
+---
+
+## Fase 42 — La CLI aprovecha las fases 38–41
+
+**Estado:** en curso (2026-12-02). Las fases 38–41 dieron al runtime los ficheros, el ciclo de la
+cuenta local, las tareas programadas, en vivo y la bandeja, pero la CLI no los conoce en todas
+partes: para notificar hay que escribir un consumidor a mano (un correo, en cambio, sale de
+`generar correo --tras --para`); la guía de la 0.34 pide copiar unos veinte ficheros de un proyecto
+de usar y tirar para tener el ciclo de la cuenta; los snippets no tienen nada de lo nuevo; y
+`listar` y la TUI no enseñan el auth, la web, la bandeja ni las tareas programadas. Decidido con
+Sergio el 2026-12-02: los nombres `generar notificacion` y `generar ciclo-cuenta`. Una pieza y un
+commit cada una.
+
+### 42.1 — `puerto generar notificacion <nombre> --tras <evento>,… --para <campo>`
+
+Como `generar correo --tras --para`, pero a la bandeja: el worker deja una notificación tras un
+evento. Es un `[[consumidor]]` normal, así que `puerto.toml`, el registro y `validar` no cambian.
+
+- Pide un proyecto con auth y eventos (el worker); cada evento de `--tras`, declarado. `--para` es
+  un campo `Uuid` (obligatorio) del snapshot de **cada** evento que es el `propietario` de su
+  entidad o un `ref:Usuario`: el `usuario_id` de la notificación. Cualquier otro se rechaza
+  nombrando los que valdrían. Un `ref:opt:Usuario` queda fuera (no siempre hay a quién).
+- `<nombre>`, snake_case, es el `tipo` de la notificación; el consumidor es `notificar_<nombre>`
+  (`Notificar<Nombre>`), y se rechaza si ya existe (como `generar consumidor`).
+- Si el proyecto no tiene la bandeja (`[proyecto] notificaciones`), la instala primero: lo mismo que
+  `puerto generar notificaciones`. Todo lo demás se comprueba antes de escribir nada.
+- Escribe `[[consumidor]] nombre = "notificar_<nombre>", eventos = [...]`, su `pub mod` y
+  `presentacion/worker/src/consumidores/notificar_<nombre>.rs` (del usuario):
+  `Notificar<Nombre> { notificaciones: Arc<dyn Notificaciones>, procesados: Arc<dyn
+  EventosProcesados> }`; `construir(pool)` con `NotificacionesPostgres` y
+  `EventosProcesadosPostgres`; `manejar` decodifica el snapshot de cada evento y, dentro de
+  `procesar_una_vez(…, "notificar_<nombre>", evento.id, …)`, llama a
+  `notificar(NotificacionNueva::new(<e>.<para>, TIPO, "<Nombre en palabras>"))`, con
+  `.con_enlace(format!("/<plural>/{}", <e>.id))` si el proyecto tiene web y la entidad
+  `obtener_<e>`. Un fallo de `notificar` es `warn` + `Reintentar`; un payload que no decodifica,
+  `descartar(MOTIVO_PAYLOAD_INVALIDO, …)`.
+- Sus tests: notifica a `<para>` con el primer evento; una sola vez si el evento llega dos veces;
+  descarta un payload mal formado; reintenta si la bandeja no está disponible.
+- Como un consumidor con `--usa`: la migración `eventos_procesados` la primera vez, `puerto-nucleo`
+  con `pruebas` en las dev-dependencies del worker, el registro regenerado.
+
+Escenarios. Estructurales: escribe el bloque, el fichero y su línea en el registro; la primera
+instala la bandeja y la segunda no la vuelve a instalar; rechaza sin auth, sin eventos, un `--para`
+que no es un usuario (un `String`, una referencia a otra entidad, uno opcional), un evento no
+declarado y un nombre repetido. Compile matrix: el escenario `notification` (auth OIDC, `--db`,
+eventos, web; `Encargo` con su propietario y un `ref:Usuario`; dos notificaciones).
+
+### 42.2 — `puerto generar ciclo-cuenta [--forzar]`
+
+Lleva el ciclo de la cuenta local (Fase 39) a un proyecto `--auth local` de antes de la 0.34: lo
+que hoy es el paso 3 de su guía, a mano.
+
+- Pide `[proyecto] auth = "local"` y se niega si el proyecto ya tiene el ciclo
+  (`contextos/usuario/aplicacion/src/solicitar_restablecimiento.rs`).
+- Escribe la migración `ciclo_cuenta` (`ALTER TABLE credenciales ADD COLUMN email_verificado_en`,
+  la tabla `tokens` y su índice: el SQL de la guía), los dos correos con sus textos si no están
+  (`restablecer_contrasena`, `verificar_email`), el dominio, la aplicación y el REST del contexto
+  `usuario` como los escribe un proyecto nuevo, `APP_URL` en `.env` y `.env.example` si falta, las
+  dependencias de `api` y, con web, los ficheros del ciclo en `web/src/auth/` y `web/src/paginas/` y
+  `main.tsx`; después, `generar bootstrap`.
+- Lo hace sobre una copia del proyecto (como `--simular`) y después trae los cambios. Los ficheros
+  que ya existen y cambiarían se listan; sin `--forzar`, pregunta en un terminal y se niega fuera
+  de él. `puerto deshacer` lo revierte entero.
+- La guía de la 0.34 cambia su paso 3 por este comando.
+
+Escenarios. Estructurales: sobre un proyecto local al que le falta el ciclo, lo escribe (el caso de
+uso, la migración, el cableado en `bootstrap.rs`); se niega en un proyecto OIDC y en uno que ya lo
+tiene; sin `--forzar` y sin terminal, se niega nombrando el fichero tuyo que cambiaría. A mano,
+antes de la release: un proyecto `--auth local` de la 0.33 (crates.io) pasa clippy y sus tests tras
+el comando.
+
+### 42.3 — Los snippets de lo nuevo
+
+`puerto generar snippets`: `worker-notify` (una notificación dentro de `procesar_una_vez`),
+`worker-live-notice` (`AvisoEnVivo::para` con `avisar`), `scheduled-task` (`impl TareaProgramada`)
+y, en la web, `web-live` (`useEnVivo` con `refrescar`). Escenarios: los cuatro prefijos están en
+los ficheros, y cada snippet de Rust nombra los tipos por la ruta que exporta el runtime.
+
+### 42.4 — `listar` y la TUI enseñan el proyecto entero
+
+- `puerto listar` añade a la cabecera `Auth: <modo>`, `Web: sí`, `Portada: <ruta_app>` y
+  `Notificaciones: sí` (cada línea, solo si aplica), y por entidad `ficheros: <campos>`.
+- La TUI, en Contextos, añade bajo la lista de entidades un recuadro «Proyecto» con lo mismo
+  (base de datos, eventos, auth, web, portada, bandeja) y las tareas programadas con su cron.
+
+Escenarios: el informe de `listar` de un proyecto con todo eso y el de uno sin nada (ninguna línea
+de más); en la TUI, el recuadro con una tarea programada.
+
+### 42.5 — Docs y release
+
+`contrato.md`, `puerto-toml.md` (la tabla de lo que escribe cada comando), `AGENTS.md` (una línea
+por comando), el `AGENTS.md` del worker (`generar notificacion`), el CHANGELOG, el glosario, los
+snapshots y la landing. Después, la 0.34.0 con el crate nuevo `puerto-ficheros`.
+
+### Fuera de alcance (Fase 42)
+
+Una notificación a un `ref:opt:Usuario` o a varios (`vec:ref:Usuario`); el mensaje con datos del
+snapshot (es del usuario: edita su fichero); `ciclo-cuenta` con una fusión a tres bandas (no hay
+base de la 0.33 con la que fusionar: lo cambiado a mano se recupera del `git diff`).
