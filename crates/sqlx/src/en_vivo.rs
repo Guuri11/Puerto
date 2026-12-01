@@ -1,13 +1,47 @@
 //! En vivo (ADR-0037): the Postgres side. Every event recorded in the outbox is also a `NOTIFY` on
 //! [`CANAL_EN_VIVO`] (`TransaccionPostgres::registrar_sobre`), which Postgres delivers on commit;
-//! [`escuchar`] hands each one out to the browsers of this process.
+//! [`escuchar`] hands each one out to the browsers of this process. [`AvisosEnVivoPostgres`] is how
+//! the worker tells someone something.
 
 use std::time::Duration;
 
-use puerto_nucleo::en_vivo::{AvisoEnVivo, CANAL_EN_VIVO};
+use async_trait::async_trait;
+use puerto_nucleo::ErrorRepositorio;
+use puerto_nucleo::en_vivo::{AvisoEnVivo, AvisosEnVivo, CANAL_EN_VIVO};
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
+use sqlx::types::Json;
 use tokio::sync::broadcast;
+
+use crate::mapear_error_sqlx;
+
+/// [`AvisosEnVivo`] by `NOTIFY` on [`CANAL_EN_VIVO`]: every API replica hears it. Outside any
+/// transaction, so it goes out at once; Postgres refuses one over 8000 bytes.
+pub struct AvisosEnVivoPostgres {
+    pool: PgPool,
+}
+
+impl AvisosEnVivoPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl AvisosEnVivo for AvisosEnVivoPostgres {
+    async fn avisar(&self, aviso: AvisoEnVivo) -> Result<(), ErrorRepositorio> {
+        sqlx::query("SELECT pg_notify($1, $2::text)")
+            .bind(CANAL_EN_VIVO)
+            .bind(Json(&aviso))
+            .execute(&self.pool)
+            .await
+            .map_err(|err| {
+                tracing::error!(error = %err, tipo = %aviso.tipo, "en vivo: falló el aviso");
+                mapear_error_sqlx(&err)
+            })?;
+        Ok(())
+    }
+}
 
 /// Listens on [`CANAL_EN_VIVO`] with a connection of its own and sends every notice to `emisor`,
 /// from a task that lives as long as the process. A failed `LISTEN` is a startup error. When the

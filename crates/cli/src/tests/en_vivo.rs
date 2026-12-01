@@ -133,10 +133,32 @@ fn should_leave_live_screens_out_of_a_project_without_events() {
     assert!(!output.join(FUENTE).exists());
     assert!(!output.join(HOOK).exists());
     assert!(!read(&output, "web/src/generado/dependencias.ts").contains("enVivo"));
+    assert!(!read(&output, "web/src/generado/rutas.tsx").contains("Avisos"));
+    assert!(!output.join("web/src/compartido/ui/avisos.tsx").exists());
     let lista = read(
         &output,
         "web/src/contextos/producto/contenedores/lista-producto.tsx",
     );
     assert!(!lista.contains("useEnVivo"), "{lista}");
+    cleanup(&dir);
+}
+
+#[test]
+fn should_show_the_notices_with_a_message_over_the_app_of_a_project_with_events() {
+    let (dir, output) = project_with_producto("en_vivo_avisos", events());
+
+    let avisos = read(&output, "web/src/compartido/ui/avisos.tsx");
+    assert!(avisos.contains("export function Avisos("), "{avisos}");
+    assert!(
+        output
+            .join("web/src/compartido/ui/avisos.test.tsx")
+            .exists()
+    );
+    let rutas = read(&output, "web/src/generado/rutas.tsx");
+    assert!(
+        rutas.contains("      <Rutas />\n      <Avisos />"),
+        "{rutas}"
+    );
+    assert!(rutas.contains("function Rutas() {"), "{rutas}");
     cleanup(&dir);
 }

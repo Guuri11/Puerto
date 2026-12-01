@@ -6042,6 +6042,13 @@ presentacion/worker/src/
   Un caso de uso que solo llama el worker es `--interno`: sin ruta ni `actor`.
 - **Lo que comparten varios consumidores va en `consumidores/comun.rs`** (`use super::comun::…`),
   no dentro de uno de ellos.
+- **Para decirle algo a alguien mientras usa la app** («Tu exportación está lista»; ADR-0037 de
+  Puerto): un campo `avisos: Arc<dyn AvisosEnVivo>` (`puerto_nucleo::en_vivo`) que `construir`
+  llena con `Arc::new(puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool.clone()))`, y
+  `self.avisos.avisar(AvisoEnVivo::para(id_usuario, "exportacion_lista", "Tu exportación está
+  lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
+  En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
+  workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
 - **Decodifica el snapshot, nunca el modelo de dominio**:
   `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
 - **Añade una tarea programada con `puerto generar tarea-programada <nombre> --cron "<expr>"

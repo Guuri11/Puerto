@@ -10,6 +10,9 @@ import { contarTotal, PAGINA_DE_UNO } from "../api/http";
 {% if guarded or auth -%}
 import { RequiereAuth{% if auth %}, useAuth{% endif %} } from "../auth/auth";
 {% endif -%}
+{% if en_vivo -%}
+import { Avisos } from "../compartido/ui/avisos";
+{% endif -%}
 {% if auth -%}
 import { type EntradaMenu, Marco } from "../compartido/ui/marco";
 {% else -%}
@@ -79,8 +82,23 @@ export function MarcoApp({ children }: { children: ReactNode }) {
   return <Marco menu={entradas}>{children}</Marco>;
 }
 {%- endif %}
+{%- if en_vivo %}
+
+/** Las rutas de la app y, encima, los avisos en vivo que traen un mensaje (ADR-0037 de Puerto). */
+export function RutasApp() {
+  return (
+    <>
+      <Rutas />
+      <Avisos />
+    </>
+  );
+}
+
+function Rutas() {
+{%- else %}
 
 export function RutasApp() {
+{%- endif %}
 {%- if auth %}
   const entradas = useEntradasMenu();
 {%- endif %}

@@ -91,8 +91,8 @@ const FILE_ONCE_FILES: [(&str, &str); 5] = [
 ];
 
 /// Written with the first entity of a project with events (Fase 41), never overwritten: the one
-/// live connection of the app and the hook the screens reload with.
-const EN_VIVO_ONCE_FILES: [(&str, &str); 4] = [
+/// live connection of the app, the hook the screens reload with and the notices with a message.
+const EN_VIVO_ONCE_FILES: [(&str, &str); 6] = [
     ("web/src/api/en-vivo.ts", "web/en_vivo/en-vivo.ts"),
     ("web/src/api/en-vivo.test.ts", "web/en_vivo/en-vivo.test.ts"),
     (
@@ -102,6 +102,11 @@ const EN_VIVO_ONCE_FILES: [(&str, &str); 4] = [
     (
         "web/src/compartido/en-vivo.test.tsx",
         "web/en_vivo/use-en-vivo.test.tsx",
+    ),
+    ("web/src/compartido/ui/avisos.tsx", "web/en_vivo/avisos.tsx"),
+    (
+        "web/src/compartido/ui/avisos.test.tsx",
+        "web/en_vivo/avisos.test.tsx",
     ),
 ];
 

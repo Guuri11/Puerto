@@ -4,12 +4,13 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use puerto_nucleo::en_vivo::{AvisoEnVivo, CANAL_EN_VIVO};
+use puerto_nucleo::en_vivo::{AvisoEnVivo, AvisosEnVivo, CANAL_EN_VIVO};
 use puerto_nucleo::eventos::entrega::Entrega;
 use puerto_nucleo::eventos::transporte::{
     DestinoDescartados, Outbox, PublicadorEventos, RegistroDescartado, SuscripcionEventos,
 };
 use puerto_nucleo::{ErrorRepositorio, EventoDominio, SobreEvento};
+use puerto_sqlx::en_vivo::AvisosEnVivoPostgres;
 use puerto_sqlx::eventos::{
     DescartadosPostgres, EntregasPostgres, OutboxPostgres, SuscripcionPostgres,
 };
@@ -611,6 +612,8 @@ async fn postgres_committed_event_reaches_a_listener_as_a_live_notice() {
             tipo: "product_created".into(),
             agregado: Some("product".into()),
             id: Some(id),
+            mensaje: None,
+            para: None,
         })
     );
 }
@@ -656,6 +659,38 @@ async fn postgres_listening_hands_out_each_notice_and_skips_what_is_not_one() {
             .unwrap();
         if aviso.id == Some(id) {
             assert_eq!(aviso.tipo, "product_created");
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_notice_for_one_person_reaches_the_listening_api() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let emisor = broadcast::channel(16).0;
+    let mut avisos = emisor.subscribe();
+    puerto_sqlx::en_vivo::escuchar(&pool, emisor).await.unwrap();
+    let ana = Uuid::now_v7();
+
+    AvisosEnVivoPostgres::new(pool.clone())
+        .avisar(AvisoEnVivo::para(
+            ana,
+            "exportacion_lista",
+            "Tu exportación está lista",
+        ))
+        .await
+        .unwrap();
+
+    loop {
+        let aviso = tokio::time::timeout(Duration::from_secs(5), avisos.recv())
+            .await
+            .expect("no notice within 5 s")
+            .unwrap();
+        if aviso.para == Some(ana) {
+            assert_eq!(aviso.mensaje.as_deref(), Some("Tu exportación está lista"));
             break;
         }
     }

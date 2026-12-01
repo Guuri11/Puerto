@@ -31,14 +31,18 @@ pub struct DtoAvisoEnVivo {
     pub tipo: String,
     pub agregado: Option<String>,
     pub id: Option<Uuid>,
+    /// What the web shows: «Tu exportación está lista».
+    pub mensaje: Option<String>,
 }
 
+/// Who the notice is for stays on the server: the stream only sends it to that person.
 impl From<AvisoEnVivo> for DtoAvisoEnVivo {
     fn from(aviso: AvisoEnVivo) -> Self {
         Self {
             tipo: aviso.tipo,
             agregado: aviso.agregado,
             id: aviso.id,
+            mensaje: aviso.mensaje,
         }
     }
 }
@@ -59,7 +63,7 @@ impl ApiEnVivo {
     /// What changes, as it changes: one notice per event, while the connection lasts.
     #[oai(path = "/en-vivo", method = "get")]
     async fn en_vivo(&self) -> EventStream<BoxStream<'static, DtoAvisoEnVivo>> {
-        flujo(&self.emisor)
+        flujo(&self.emisor, None)
     }
 }
 
@@ -78,20 +82,26 @@ impl ApiEnVivoConSesion {
 impl ApiEnVivoConSesion {
     /// What changes, as it changes: one notice per event, while the connection lasts.
     #[oai(path = "/en-vivo", method = "get")]
-    async fn en_vivo(&self, _auth: BearerAuth) -> EventStream<BoxStream<'static, DtoAvisoEnVivo>> {
-        flujo(&self.emisor)
+    async fn en_vivo(&self, auth: BearerAuth) -> EventStream<BoxStream<'static, DtoAvisoEnVivo>> {
+        flujo(&self.emisor, Some(auth.0.id_usuario))
     }
 }
 
-/// Subscribes now, so a notice sent once the handler returns is not lost. The stream ends when the
-/// browser falls behind (`Lagged`): it connects again and reloads what it shows. It also ends on
-/// shutdown, so graceful shutdown does not wait out `PLAZO_APAGADO` for every open browser.
+/// The notices for everyone, and those `para` the caller (`quien`, their `id_usuario`). Subscribes
+/// now, so a notice sent once the handler returns is not lost. The stream ends when the browser
+/// falls behind (`Lagged`): it connects again and reloads what it shows. It also ends on shutdown,
+/// so graceful shutdown does not wait out `PLAZO_APAGADO` for every open browser.
 fn flujo(
     emisor: &broadcast::Sender<AvisoEnVivo>,
+    quien: Option<Uuid>,
 ) -> EventStream<BoxStream<'static, DtoAvisoEnVivo>> {
-    let avisos = futures_util::stream::unfold(emisor.subscribe(), |mut avisos| async move {
-        let aviso = avisos.recv().await.ok()?;
-        Some((DtoAvisoEnVivo::from(aviso), avisos))
+    let avisos = futures_util::stream::unfold(emisor.subscribe(), move |mut avisos| async move {
+        loop {
+            let aviso = avisos.recv().await.ok()?;
+            if aviso.para.is_none() || aviso.para == quien {
+                return Some((DtoAvisoEnVivo::from(aviso), avisos));
+            }
+        }
     });
     EventStream::new(avisos.take_until(senal_apagado()).boxed()).keep_alive(LATIDO)
 }
@@ -99,15 +109,42 @@ fn flujo(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    use poem::EndpointExt;
     use poem::test::{TestClient, TestResponse};
     use poem_openapi::OpenApiService;
+    use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};
+    use puerto_nucleo::{Autenticador, Principal};
 
     fn aviso(tipo: &str) -> AvisoEnVivo {
         AvisoEnVivo {
             tipo: tipo.into(),
             agregado: Some("producto".into()),
             id: Some(Uuid::now_v7()),
+            mensaje: None,
+            para: None,
         }
+    }
+
+    /// Routes whose `BearerAuth` lets `quien` in, whatever the token.
+    fn con_sesion(
+        emisor: broadcast::Sender<AvisoEnVivo>,
+        quien: Principal,
+    ) -> TestClient<impl poem::Endpoint> {
+        let mut autenticador = MockAutenticador::new();
+        autenticador
+            .expect_autenticar()
+            .returning(move |_| Ok(quien.clone()));
+        let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
+        TestClient::new(
+            poem::Route::new()
+                .nest(
+                    "/",
+                    OpenApiService::new(ApiEnVivoConSesion::new(emisor), "app", "1.0"),
+                )
+                .data(autenticador),
+        )
     }
 
     fn cliente<T: OpenApi + 'static>(api: T) -> TestClient<poem::Route> {
@@ -162,6 +199,65 @@ mod tests {
                 "mensaje": "auth.no_autenticado"
             }))
             .await;
+    }
+
+    #[tokio::test]
+    async fn should_send_a_notice_for_one_person_only_to_them() {
+        // Arrange
+        let ana = MadrePrincipal::aleatorio();
+        let emisor = canal();
+        let cliente = con_sesion(emisor.clone(), ana.clone());
+        let respuesta = cliente
+            .get("/en-vivo")
+            .header("Authorization", "Bearer token-de-ana")
+            .send()
+            .await;
+        respuesta.assert_status_is_ok();
+
+        // Act
+        emisor
+            .send(AvisoEnVivo::para(
+                Uuid::now_v7(),
+                "exportacion_lista",
+                "Para Luis",
+            ))
+            .unwrap();
+        emisor
+            .send(AvisoEnVivo::para(
+                ana.id_usuario,
+                "exportacion_lista",
+                "Para Ana",
+            ))
+            .unwrap();
+
+        // Assert
+        let trozo = siguiente(respuesta).await;
+        assert!(trozo.contains(r#""mensaje":"Para Ana""#), "{trozo}");
+        assert!(!trozo.contains("Para Luis"), "{trozo}");
+        assert!(!trozo.contains("para"), "the person never travels: {trozo}");
+    }
+
+    #[tokio::test]
+    async fn should_send_a_stream_without_session_only_the_notices_for_everyone() {
+        // Arrange
+        let emisor = canal();
+        let cliente = cliente(ApiEnVivo::new(emisor.clone()));
+        let respuesta = cliente.get("/en-vivo").send().await;
+
+        // Act
+        emisor
+            .send(AvisoEnVivo::para(
+                Uuid::now_v7(),
+                "exportacion_lista",
+                "Para Luis",
+            ))
+            .unwrap();
+        emisor.send(aviso("producto_creado")).unwrap();
+
+        // Assert
+        let trozo = siguiente(respuesta).await;
+        assert!(trozo.contains("producto_creado"), "{trozo}");
+        assert!(!trozo.contains("Para Luis"), "{trozo}");
     }
 
     #[tokio::test]

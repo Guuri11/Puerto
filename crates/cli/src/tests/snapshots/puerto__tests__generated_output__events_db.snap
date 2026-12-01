@@ -4822,6 +4822,13 @@ presentacion/worker/src/
   Un caso de uso que solo llama el worker es `--interno`: sin ruta ni `actor`.
 - **Lo que comparten varios consumidores va en `consumidores/comun.rs`** (`use super::comun::…`),
   no dentro de uno de ellos.
+- **Para decirle algo a alguien mientras usa la app** («Tu exportación está lista»; ADR-0037 de
+  Puerto): un campo `avisos: Arc<dyn AvisosEnVivo>` (`puerto_nucleo::en_vivo`) que `construir`
+  llena con `Arc::new(puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool.clone()))`, y
+  `self.avisos.avisar(AvisoEnVivo::para(id_usuario, "exportacion_lista", "Tu exportación está
+  lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
+  En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
+  workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
 - **Decodifica el snapshot, nunca el modelo de dominio**:
   `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
 - **Añade una tarea programada con `puerto generar tarea-programada <nombre> --cron "<expr>"
@@ -5642,6 +5649,117 @@ export function useEnVivo(agregado: string, recargar: () => void, id?: string): 
         if (suyo || aviso.tipo === "reconectado") recargar();
       }),
     [enVivo, agregado, id, recargar],
+  );
+}
+
+=== web/src/compartido/ui/avisos.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import type { AvisoEnVivo, FuenteEnVivo } from "../../api/en-vivo";
+import { ProveedorDependencias } from "../../dependencias";
+import type { Dependencias } from "../../generado/dependencias";
+import { Avisos } from "./avisos";
+
+/** `<Avisos>` sobre una fuente en vivo que el test hace avisar. */
+function pintarAvisos(duracionMs = 5_000) {
+  const oyentes = new Set<(aviso: AvisoEnVivo) => void>();
+  const enVivo: FuenteEnVivo = {
+    suscribir(oyente) {
+      oyentes.add(oyente);
+      return () => {
+        oyentes.delete(oyente);
+      };
+    },
+  };
+  const dependencias: Partial<Dependencias> = { enVivo };
+  render(
+    <ProveedorDependencias valor={dependencias as Dependencias}>
+      <Avisos duracionMs={duracionMs} />
+    </ProveedorDependencias>,
+  );
+  return (aviso: AvisoEnVivo) =>
+    act(() => {
+      for (const oyente of oyentes) oyente(aviso);
+    });
+}
+
+describe("Avisos", () => {
+  test("debería enseñar el mensaje de un aviso", () => {
+    // Preparar
+    const avisar = pintarAvisos();
+
+    // Actuar
+    avisar({ tipo: "exportacion_lista", mensaje: "Tu exportación está lista" });
+
+    // Comprobar
+    expect(screen.getByRole("status").textContent).toBe("Tu exportación está lista");
+  });
+
+  test("debería quitar el aviso cuando pasa su tiempo", async () => {
+    // Preparar
+    const avisar = pintarAvisos(10);
+
+    // Actuar
+    avisar({ tipo: "exportacion_lista", mensaje: "Tu exportación está lista" });
+
+    // Comprobar
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  test("no debería enseñar un aviso sin mensaje", () => {
+    // Preparar
+    const avisar = pintarAvisos();
+
+    // Actuar
+    avisar({ tipo: "producto_actualizado", agregado: "producto", id: "p1" });
+
+    // Comprobar
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+=== web/src/compartido/ui/avisos.tsx ===
+import { useEffect, useState } from "react";
+import { useDependencias } from "../../dependencias";
+
+/** Cuánto se queda a la vista un aviso. */
+const DURACION_MS = 5_000;
+
+interface AvisoVisible {
+  clave: number;
+  mensaje: string;
+}
+
+/**
+ * Los avisos en vivo que traen un mensaje (ADR-0037 de Puerto): «Tu exportación está lista». Cada
+ * uno sale abajo a la derecha durante `duracionMs` y se va solo; un aviso sin mensaje (el de una
+ * entidad que cambió) no sale.
+ */
+export function Avisos({ duracionMs = DURACION_MS }: { duracionMs?: number }) {
+  const { enVivo } = useDependencias();
+  const [avisos, setAvisos] = useState<AvisoVisible[]>([]);
+
+  useEffect(() => {
+    let siguiente = 0;
+    return enVivo?.suscribir(({ mensaje }) => {
+      if (!mensaje) return;
+      const clave = siguiente++;
+      setAvisos((actuales) => [...actuales, { clave, mensaje }]);
+      setTimeout(() => {
+        setAvisos((actuales) => actuales.filter((aviso) => aviso.clave !== clave));
+      }, duracionMs);
+    });
+  }, [enVivo, duracionMs]);
+
+  if (avisos.length === 0) return null;
+  return (
+    <div className="toast toast-end">
+      {avisos.map(({ clave, mensaje }) => (
+        <div key={clave} role="status" className="alert alert-info">
+          <span>{mensaje}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -6498,6 +6616,7 @@ export function crearDependencias(): Dependencias {
 
 import { Route, Switch } from "wouter";
 import { contarTotal, PAGINA_DE_UNO } from "../api/http";
+import { Avisos } from "../compartido/ui/avisos";
 import type { EntradaMenu } from "../compartido/ui/marco";
 import { ContenedorDetalleProducto } from "../contextos/producto/contenedores/detalle-producto";
 import { ContenedorFormularioProducto } from "../contextos/producto/contenedores/formulario-producto";
@@ -6517,7 +6636,17 @@ export const entradasMenu: EntradaMenu[] = [
   },
 ];
 
+/** Las rutas de la app y, encima, los avisos en vivo que traen un mensaje (ADR-0037 de Puerto). */
 export function RutasApp() {
+  return (
+    <>
+      <Rutas />
+      <Avisos />
+    </>
+  );
+}
+
+function Rutas() {
   return (
     <Switch>
       <Route path="/">

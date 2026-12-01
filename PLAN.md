@@ -5634,7 +5634,7 @@ de esto. Compile matrix: los escenarios con eventos pasan clippy, sus tests y lo
 `make test/db`: el e2e de un proyecto `--eventos` abre `/api/en-vivo`, crea un producto por REST y
 recibe `producto_creado` con su id.
 
-### 41.3 — Avisos a un usuario
+### 41.3 — Avisos a un usuario ✅
 
 - `AvisoEnVivo` gana `mensaje: Option<String>` (lo que la web enseña) y `para: Option<Uuid>` (el
   `id_usuario`; nunca viaja al navegador). `AvisoEnVivo::para(usuario, tipo, mensaje)`.
@@ -5644,8 +5644,10 @@ recibe `producto_creado` con su id.
   propia. Es lo que usa un consumidor del worker («tu exportación está lista»).
 - `ApiEnVivoConSesion` reparte un aviso con `para` solo a esa persona; `ApiEnVivo` (sin auth), solo
   los que no tienen `para`.
-- Web: `compartido/ui/avisos.tsx` (`Avisos`), montado en `main.tsx` de un proyecto con eventos:
-  cada aviso con `mensaje` sale en un `toast` de daisyUI durante 5 s, con `role="status"`.
+- Web: `compartido/ui/avisos.tsx` (`Avisos`), escrito con la primera entidad de un proyecto con
+  eventos: cada aviso con `mensaje` sale en un `toast` de daisyUI durante 5 s, con `role="status"`.
+  Lo monta `generado/rutas.tsx`: `RutasApp` pinta `<Rutas />` (el `Switch` de siempre) y
+  `<Avisos />` (dentro del `Switch`, un hijo sin `path` sería la ruta comodín).
 - `presentacion/worker/AGENTS.md` dice cómo: `AvisosEnVivoPostgres::new(pool.clone())` en
   `construir`, y el doble en el test.
 
@@ -5669,17 +5671,22 @@ notificaciones` (pide auth y eventos) la añade a un proyecto.
   visto_hasta`: una marca de agua por usuario, que mueve la web al pintar la bandeja (nunca un
   `GET`). La migración `notificaciones (id, usuario_id, tipo, mensaje, enlace, creada_en)` con
   índice `(usuario_id, creada_en DESC)` y `bandejas (usuario_id PRIMARY KEY, visto_hasta)`, en
-  `crates/sqlx/migrations/notifications.sql` y su copia en `templates/infrastructure/`. Sin
-  `REFERENCES usuarios`: el runtime no sabe cómo se llama esa tabla en el proyecto. Borrado físico;
-  `limpiar_registros` no las toca.
+  `crates/sqlx/migrations/notifications.sql` y su copia en `templates/infrastructure/`. `usuario_id`
+  `REFERENCES usuarios (id) ON DELETE CASCADE`, como `auth.sql`: la bandeja pide auth, así que la
+  tabla existe. Borrado físico; `limpiar_registros` no las toca. El aviso lleva `agregado:
+  "notificacion"`, así que la web lo escucha con `useEnVivo("notificacion", …)`.
 - `puerto_web::notificaciones::ApiNotificaciones` (todas con `BearerAuth`; la bandeja es la del
   `id_usuario` de quien llama): `GET /notificaciones` (paginada), `GET /notificaciones/nuevas` →
   `{ total }`, `POST /notificaciones/vistas { hasta }` → 204, `DELETE /notificaciones/{id}` → 204 o
   404 `notificacion.no_encontrada`, `DELETE /notificaciones` → 204.
 - `puerto generar notificaciones`: `[proyecto] notificaciones = true`, la migración, la línea de
-  `bootstrap.rs`; con web, `web/src/notificaciones/` (la campana con el número de nuevas, «99+»,
-  que se refresca con el aviso `notificacion`; la página `/notificaciones` con las nuevas en otro
-  color, borrar una o todas, y la marca de agua al pintarla) y su enlace en el marco. Rechaza un
+  `bootstrap.rs`; con web, `web/src/notificaciones/` (`Campana`: el número de nuevas, «99+», que
+  se refresca con el aviso; `PaginaNotificaciones` en `/notificaciones`: las nuevas en otro color,
+  borrar una o todas, y la marca de agua al pintarla) y sus tests. La campana va en la cabecera del
+  marco: las dos variantes del hueco `marco` con auth ganan la prop opcional `acciones?: ReactNode`,
+  que pintan antes de `MenuUsuario`, y `MarcoApp` (generado) pasa `acciones={<Campana />}`; así no
+  se parchea ningún fichero del usuario. Un marco de antes, sin la prop, la añade a mano (la guía de
+  `puerto actualizar`). Rechaza un
   proyecto sin auth o sin eventos, y uno que ya las tiene. `puerto validar` comprueba que un
   proyecto con `notificaciones` tiene auth y eventos.
 - Un consumidor notifica con `NotificacionesPostgres::new(pool.clone())`; el `AGENTS.md` del worker
