@@ -117,7 +117,7 @@ fn imports(fields: &[MailField]) -> Vec<String> {
 }
 
 /// `order_shipped` → `Order shipped`, with the accents of [`crate::generators::naming::etiqueta`].
-fn humanize(snake: &str) -> String {
+pub(crate) fn humanize(snake: &str) -> String {
     crate::generators::naming::etiqueta(snake)
 }
 

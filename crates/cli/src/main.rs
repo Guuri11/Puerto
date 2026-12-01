@@ -393,6 +393,27 @@ enum GenerateAction {
     /// worker notifica con NotificacionesPostgres (proyectos con auth y eventos)
     #[command(name = "notificaciones")]
     Notifications,
+    /// Deja una notificación en la bandeja de un usuario tras unos eventos: el consumidor
+    /// notificar_<nombre> del worker, una vez por evento. La primera instala la bandeja si falta
+    /// (proyectos con auth y eventos)
+    #[command(name = "notificacion")]
+    Notification {
+        /// Nombre de la notificación en snake_case: su tipo en la bandeja (p. ej. pedido_enviado)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+        /// Los tipos de evento tras los que se notifica, separados por comas (p. ej. pedido_actualizado)
+        #[arg(
+            value_name = "EVENTOS",
+            long = "tras",
+            value_delimiter = ',',
+            required = true
+        )]
+        on: Vec<String>,
+        /// El usuario a quien va: el propietario de la entidad o un campo ref:Usuario obligatorio
+        /// de su snapshot (p. ej. comprador_id)
+        #[arg(value_name = "CAMPO", long = "para", required = true)]
+        to: String,
+    },
     /// Añade un correo: su puerto, su implementación con plantillas y las plantillas (asunto.txt,
     /// cuerpo.html, cuerpo.txt). El primero añade además Mailpit, y SMTP_URL / MAIL_FROM a .env
     #[command(name = "correo")]
@@ -933,6 +954,11 @@ fn run_generate(
         GenerateAction::Notifications => commands::list::require_puerto_project(cwd)
             .and_then(|_| scaffold::run_generate_notifications(cwd))
             .map(|()| format_after_generation(cwd)),
+        GenerateAction::Notification { name, on, to } => {
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| scaffold::run_generate_notification(&name, &on, &to, cwd))
+                .map(|()| format_after_generation(cwd))
+        }
         GenerateAction::Mail {
             name,
             on,

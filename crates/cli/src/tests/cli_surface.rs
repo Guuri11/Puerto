@@ -92,6 +92,7 @@ fn generate_lists_its_commands_in_the_order_they_are_used() {
             "consumidor",
             "tarea-programada",
             "notificaciones",
+            "notificacion",
             "correo",
             "dominio",
             "aplicacion",

@@ -52,6 +52,9 @@ pub struct Generator {
 fn makes_sense(name: &str, config: &PuertoConfig) -> bool {
     match name {
         "evento" | "consumidor" => config.project.has_events(),
+        "notificaciones" | "notificacion" => {
+            config.project.has_auth() && config.project.has_events()
+        }
         "migracion" | "tarea-programada" => config.project.db,
         "web" | "web-bloque" => config.project.web,
         _ => true,

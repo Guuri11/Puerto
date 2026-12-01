@@ -319,6 +319,21 @@ fn the_generators_on_offer_follow_the_project() {
         assert!(!plain.iter().any(|n| n == feature), "{feature}: {plain:?}");
         assert!(full.iter().any(|n| n == feature), "{feature}: {full:?}");
     }
+    // 42.1: the inbox and its notifications need auth too.
+    for needs_auth in ["notificaciones", "notificacion"] {
+        assert!(
+            !full.iter().any(|n| n == needs_auth),
+            "{needs_auth}: {full:?}"
+        );
+    }
+    let mut local = config(vec![]);
+    local.project.db = true;
+    local.project.events = Some("db".into());
+    local.project.auth = Some("local".into());
+    let local = names(&local);
+    for offered in ["notificaciones", "notificacion"] {
+        assert!(local.iter().any(|n| n == offered), "{offered}: {local:?}");
+    }
 }
 
 #[test]

@@ -507,7 +507,9 @@ fn add_worker_dependencies(
 }
 
 /// 36.5: the `eventos_procesados` table `procesar_una_vez` reads and marks, once per project.
-fn write_processed_events_migration(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn write_processed_events_migration(
+    base: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let written = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
         entries.flatten().any(|e| {
             e.file_name()
@@ -864,7 +866,44 @@ pub fn run_generate_consumer_with(
     base: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
-    if !has_worker(&config) {
+    let (consumer, subscribed) = check_new_consumer(&config, name, events, base)?;
+    let uses = used_use_cases(&config, uses)?;
+    let content = generate_consumer(name, &subscribed, &uses)?;
+    write_new_consumer(base, consumer, &content)?;
+    add_used_dependencies(base, &uses)?;
+    if !uses.is_empty() {
+        write_processed_events_migration(base)?;
+    }
+    regenerate_registry(base, &crate::puerto_toml::read(base)?)?;
+
+    println!(
+        "✓ Consumidor '{name}' añadido, tras: {}",
+        subscribed
+            .iter()
+            .map(|e| e.event_type.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    println!(
+        "  presentacion/worker/src/consumidores/{name}.rs es tuyo: hazlo idempotente, puede recibir \
+         un evento dos veces."
+    );
+    println!(
+        "  presentacion/worker/src/generado/registro.rs regenerado. Arráncalo con `task worker`."
+    );
+    Ok(())
+}
+
+/// What `generar consumidor` checks before writing anything (also `generar notificacion`, whose
+/// consumer it is): a worker, a free name, declared events and no file on disk. The consumer to
+/// declare and the events it subscribes to.
+pub(crate) fn check_new_consumer(
+    config: &PuertoConfig,
+    name: &str,
+    events: &[String],
+    base: &Path,
+) -> Result<(Consumer, Vec<DeclaredEvent>), Box<dyn std::error::Error>> {
+    if !has_worker(config) {
         return Err(
             "este proyecto no tiene worker: los consumidores necesitan un proyecto creado con \
              `puerto nuevo --db --eventos db|kafka`"
@@ -927,8 +966,7 @@ pub fn run_generate_consumer_with(
         name: name.to_string(),
         events: unique,
     };
-    let subscribed = subscribed(&consumer, &declared_events(&config))?;
-    let uses = used_use_cases(&config, uses)?;
+    let subscribed = subscribed(&consumer, &declared_events(config))?;
 
     let path = base.join(layout::consumer(name));
     if path.exists() {
@@ -938,35 +976,23 @@ pub fn run_generate_consumer_with(
         )
         .into());
     }
-    let content = generate_consumer(name, &subscribed, &uses)?;
+    Ok((consumer, subscribed))
+}
 
+/// Declares `consumer`, writes its handler and its `pub mod`, and `consumidores/comun.rs` if the
+/// worker lacks it.
+pub(crate) fn write_new_consumer(
+    base: &Path,
+    consumer: Consumer,
+    content: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(layout::consumer(&consumer.name));
+    let name = consumer.name.clone();
     crate::puerto_toml::add_consumer(base, consumer)?;
-    write_file(&path, &content)?;
+    write_file(&path, content)?;
     let modules = base.join(layout::CONSUMERS_RS);
-    fs::write(&modules, with_module(&fs::read_to_string(&modules)?, name))?;
-    write_shared_module(base)?;
-    add_used_dependencies(base, &uses)?;
-    if !uses.is_empty() {
-        write_processed_events_migration(base)?;
-    }
-    regenerate_registry(base, &crate::puerto_toml::read(base)?)?;
-
-    println!(
-        "✓ Consumidor '{name}' añadido, tras: {}",
-        subscribed
-            .iter()
-            .map(|e| e.event_type.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    println!(
-        "  presentacion/worker/src/consumidores/{name}.rs es tuyo: hazlo idempotente, puede recibir \
-         un evento dos veces."
-    );
-    println!(
-        "  presentacion/worker/src/generado/registro.rs regenerado. Arráncalo con `task worker`."
-    );
-    Ok(())
+    fs::write(&modules, with_module(&fs::read_to_string(&modules)?, &name))?;
+    write_shared_module(base)
 }
 
 #[cfg(test)]
