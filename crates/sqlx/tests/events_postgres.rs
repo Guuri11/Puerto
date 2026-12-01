@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use puerto_nucleo::en_vivo::{AvisoEnVivo, CANAL_EN_VIVO};
 use puerto_nucleo::eventos::entrega::Entrega;
 use puerto_nucleo::eventos::transporte::{
     DestinoDescartados, Outbox, PublicadorEventos, RegistroDescartado, SuscripcionEventos,
@@ -16,7 +17,8 @@ use puerto_sqlx::uow::TransaccionPostgres;
 use puerto_sqlx::{MIGRACION_OUTBOX, mapear_error_sqlx};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 const SKIP: &str = "PUERTO_TEST_DATABASE_URL not set — skipping (run `make test/db`)";
@@ -562,4 +564,99 @@ async fn postgres_unreadable_messages_each_keep_a_dead_letter() {
     }
 
     assert_eq!(count(&pool, "SELECT count(*) FROM descartados").await, 2);
+}
+
+/// A `LISTEN` on the live channel. `NOTIFY` is per database, not per schema: tests running at the
+/// same time see each other's notices, so each one waits for its own ids.
+async fn listen(pool: &PgPool) -> PgListener {
+    let mut listener = PgListener::connect_with(pool).await.unwrap();
+    listener.listen(CANAL_EN_VIVO).await.unwrap();
+    listener
+}
+
+/// The ids of the notices received until the one for `until`, which must come within 5 s.
+async fn notices_until(listener: &mut PgListener, until: Uuid) -> Vec<AvisoEnVivo> {
+    let mut seen = Vec::new();
+    loop {
+        let notification = tokio::time::timeout(Duration::from_secs(5), listener.recv())
+            .await
+            .expect("no notice within 5 s")
+            .unwrap();
+        // Another test sends one that is not a notice on purpose.
+        let Ok(aviso) = serde_json::from_str::<AvisoEnVivo>(notification.payload()) else {
+            continue;
+        };
+        let last = aviso.id == Some(until);
+        seen.push(aviso);
+        if last {
+            return seen;
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_committed_event_reaches_a_listener_as_a_live_notice() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let mut listener = listen(&pool).await;
+
+    let id = write_events(&pool, &["Desk lamp"]).await[0];
+
+    let notices = notices_until(&mut listener, id).await;
+    assert_eq!(
+        notices.last(),
+        Some(&AvisoEnVivo {
+            tipo: "product_created".into(),
+            agregado: Some("product".into()),
+            id: Some(id),
+        })
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_event_without_commit_notifies_no_one() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let mut listener = listen(&pool).await;
+    let mut uow = TransaccionPostgres::begin(&pool).await.unwrap();
+    let dropped = save_product(&mut uow, "Desk lamp").await.unwrap();
+    drop(uow);
+
+    let committed = write_events(&pool, &["Armchair"]).await[0];
+
+    let notices = notices_until(&mut listener, committed).await;
+    assert!(notices.iter().all(|aviso| aviso.id != Some(dropped)));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_listening_hands_out_each_notice_and_skips_what_is_not_one() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let emisor = broadcast::channel(16).0;
+    let mut avisos = emisor.subscribe();
+    puerto_sqlx::en_vivo::escuchar(&pool, emisor).await.unwrap();
+
+    sqlx::query("SELECT pg_notify($1, 'not a notice')")
+        .bind(CANAL_EN_VIVO)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = write_events(&pool, &["Desk lamp"]).await[0];
+
+    loop {
+        let aviso = tokio::time::timeout(Duration::from_secs(5), avisos.recv())
+            .await
+            .expect("no notice within 5 s")
+            .unwrap();
+        if aviso.id == Some(id) {
+            assert_eq!(aviso.tipo, "product_created");
+            break;
+        }
+    }
 }

@@ -3,7 +3,7 @@ name = "puerto-sqlx"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Runtime de Puerto: el adaptador de Postgres que comparte todo proyecto Puerto con base de datos: el pool, las migraciones al arrancar, la sonda de disponibilidad, la traducción de los errores del driver, la unidad de trabajo, el outbox y el almacén de entregas de eventos, el registro de correos enviados, y las sesiones y credenciales de las cuentas locales."
+description = "Runtime de Puerto: el adaptador de Postgres que comparte todo proyecto Puerto con base de datos: el pool, las migraciones al arrancar, la sonda de disponibilidad, la traducción de los errores del driver, la unidad de trabajo, el outbox y el almacén de entregas de eventos, los avisos en vivo (LISTEN/NOTIFY), el registro de correos enviados, y las sesiones y credenciales de las cuentas locales."
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
@@ -18,7 +18,7 @@ thiserror = "2"
 async-trait = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["v7"] }
 # Local accounts (ADR-0021 § 2): session tokens and their hashes, `AUTH_SESSION_TTL` from `.env`.

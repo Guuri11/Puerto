@@ -3891,6 +3891,7 @@ name = "puerto-web"
 version = "0.33.0"
 dependencies = [
  "dotenvy",
+ "futures-util",
  "poem",
  "poem-openapi",
  "puerto-macros",

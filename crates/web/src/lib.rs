@@ -20,6 +20,7 @@
 pub mod app;
 pub mod auth;
 pub mod config;
+pub mod en_vivo;
 pub mod ficheros;
 pub mod health;
 pub mod respuesta_error;

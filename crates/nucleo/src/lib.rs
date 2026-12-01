@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod correo;
+pub mod en_vivo;
 pub mod error_repositorio;
 pub mod eventos;
 pub mod ficheros;

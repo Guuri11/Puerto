@@ -5566,7 +5566,7 @@ con un `broadcast`. Es el adaptador de Postgres de Action Cable. Vale para los d
 Un proyecto sin eventos se genera igual que hoy. Uno con eventos gana `/en-vivo` y, con `web/`,
 las pantallas en vivo y el aviso flotante (snapshots, Tier 1). Una pieza y un commit cada una.
 
-### 41.1 — El runtime: el aviso, `pg_notify` y `GET /en-vivo`
+### 41.1 — El runtime: el aviso, `pg_notify` y `GET /en-vivo` ✅
 
 - `puerto_nucleo::en_vivo`:
   - `AvisoEnVivo { tipo: String, agregado: Option<String>, id: Option<Uuid> }` (serde; un `None` no

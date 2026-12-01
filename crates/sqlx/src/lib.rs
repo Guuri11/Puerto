@@ -30,6 +30,7 @@
 
 pub mod auth;
 pub mod correo;
+pub mod en_vivo;
 pub mod eventos;
 pub mod programadas;
 pub mod uow;
