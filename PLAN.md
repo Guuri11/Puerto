@@ -5384,3 +5384,152 @@ Cambiar el email; limitar los intentos (login, restablecer, reenviar); podar los
 sesiones caducados; el `email_verified` del token en OIDC; iniciar sesión con un enlace (magic
 link); cerrar sesión en los demás dispositivos sin cambiar la contraseña; bloquear el login hasta
 verificar (una línea en el login del proyecto).
+
+---
+
+## Fase 40 — Las tareas programadas (ADR-0036)
+
+**Estado:** en curso (2026-12-01). Un proyecto no tiene cómo hacer algo a
+una hora: un resumen cada lunes, recordar lo que vence mañana, podar lo que crece (las sesiones y
+los tokens caducados de `--auth local`, que `auth.sql` deja «cosa tuya»; el outbox ya publicado).
+Comparada con loco.rs (`scheduler.yaml`), Solid Queue (`config/recurring.yml`) y el planificador
+de Laravel; la comparación, en la ADR-0036 (poem-worker no entra: es el adaptador de poem para
+Cloudflare Workers). Decidido con Sergio el 2026-12-01:
+
+- **La palabra** es `tarea programada`: `[[tarea_programada]]`, `puerto generar tarea-programada`,
+  `worker/src/tareas_programadas/`. `tarea` a secas choca con el Taskfile y la pestaña Tareas.
+- **Corren en el worker**, como un bucle más, y el worker deja de exigir `--eventos`: en un proyecto
+  `--db` sin eventos, la primera tarea programada lo escribe (sin relay ni consumidores).
+- **cron de 5 campos en UTC**, con `--zona <IANA>` opcional por tarea.
+- **Con ellas llega `limpiar_registros`**, una tarea programada del usuario como cualquier otra.
+
+Un proyecto sin worker y sin tareas programadas se genera igual que hoy. Un proyecto `--eventos`
+gana `limpiar_registros` (snapshots, Tier 1). Una pieza y un commit cada una.
+
+### 40.1 — El runtime: reclamar un disparo, la programación y su bucle
+
+- `puerto_nucleo::programadas`:
+  - `#[async_trait] trait TareaProgramada: Send + Sync { async fn ejecutar(&self, programada_para:
+    DateTime<Utc>) -> Result<(), Box<dyn Error + Send + Sync>>; }` — `?` vale con cualquier error
+    de un caso de uso.
+  - `#[async_trait] trait EjecucionesProgramadas: Send + Sync { reclamar(&self, tarea: &str,
+    programada_para: DateTime<Utc>) -> Result<bool, ErrorRepositorio>; terminar(&self, tarea,
+    programada_para, error: Option<&str>) -> Result<(), ErrorRepositorio>; }`. `reclamar` da `true`
+    a quien lo reclama primero y `false` a los demás, para siempre.
+  - Su doble, `EjecucionesProgramadasEnMemoria` (feature `pruebas`), compartible entre dos bucles
+    (dos réplicas en un test).
+- `puerto_sqlx::programadas::EjecucionesProgramadasPostgres`: `reclamar` es
+  `INSERT … ON CONFLICT DO NOTHING` (`rows_affected() == 1`), como `solid_queue_recurring_executions`.
+  La migración, `crates/sqlx/migrations/scheduled.sql` (`MIGRACION_EJECUCIONES_PROGRAMADAS`) y su
+  copia en `templates/infrastructure/`, iguales byte a byte:
+  `ejecuciones_programadas (tarea TEXT, programada_para TIMESTAMPTZ, empezada_en TIMESTAMPTZ
+  DEFAULT now(), terminada_en TIMESTAMPTZ, error TEXT, PRIMARY KEY (tarea, programada_para))`.
+- `puerto_eventos`:
+  - `Programacion::new(cron: &str, zona: Option<&str>) -> Result<Programacion, ErrorProgramacion>`
+    (`croner` 5, `chrono-tz`): 5 campos (minuto hora día mes día-de-la-semana; `*/5`, `1-5`, `L`,
+    `#` sí; segundos no), la zona IANA o UTC. `siguiente(&self, desde: DateTime<Utc>) ->
+    Option<DateTime<Utc>>`, estrictamente después de `desde`.
+  - `Bucles::tarea_programada(nombre, programacion, tarea: impl TareaProgramada + 'static,
+    ejecuciones: Arc<dyn EjecucionesProgramadas>)`; su nombre en `nombres()`, `programada <nombre>`.
+    Un `Bucles` sin `relay` ni consumidores es válido (el worker de un proyecto sin eventos).
+- El bucle de una tarea programada:
+  - Al arrancar calcula el siguiente disparo desde ahora: **los disparos perdidos con el worker
+    parado no se ejecutan** (tampoco en loco, Solid Queue ni Laravel).
+  - Mira la hora cada segundo, en memoria; solo toca la base de datos al reclamar y al terminar.
+  - Llegado el disparo, lo reclama; **solo la réplica que lo reclama lo ejecuta**. Después
+    `terminar` guarda el error (`warn`) o nada (`info` con la duración).
+  - **Lo que falla no se reintenta**: corre en el siguiente disparo. Para reintentos, la tarea emite
+    un evento y lo hace un consumidor (el modelo de Solid Queue: el planificador encola).
+  - Si no puede reclamar (la base de datos no responde), no ejecuta y lo intenta en el siguiente
+    sondeo **con el mismo disparo**; la pasada cuenta como fallida para `/health/ready`.
+  - **En una réplica no se solapa**: los disparos que pasan mientras se ejecuta se saltan (`warn`,
+    con su hora), y el siguiente se calcula desde que termina. Entre réplicas no se garantiza
+    (Solid Queue tampoco): lo dice el fichero generado.
+  - Una ejecución larga no deja el worker como no listo: su bucle late mientras dura.
+  - En el apagado, una ejecución en curso tiene `PLAZO_APAGADO`; si no le basta, se corta y su fila
+    se queda sin `terminada_en`.
+
+Escenarios (unitarios; el reloj se inyecta): `Programacion` — `0 3 * * *` desde las 02:59 UTC da
+las 03:00 de ese día y desde las 03:00, las del siguiente; `0 9 * * *` en `Europe/Madrid` da las
+07:00 UTC en verano y las 08:00 en invierno; el cambio de hora (`30 2 * * *` en `Europe/Madrid` el
+2027-03-28 y el 2027-10-31) queda fijado en un test con lo que haga croner; 6 campos, una
+expresión rota y una zona desconocida son `ErrorProgramacion`. El bucle — un disparo vencido se
+ejecuta una vez y se termina; dos bucles sobre las mismas ejecuciones lo ejecutan una sola vez; un
+error queda en `terminar` y el siguiente disparo corre; si reclamar falla, no ejecuta y reintenta
+el mismo disparo; los disparos de antes de arrancar no corren; los que pasan durante una ejecución
+se saltan. Contra Postgres (`make test/db`): reclamar dos veces el mismo disparo da `true` y después
+`false`; `terminar` guarda el error.
+
+### 40.2 — Lo generado: `puerto generar tarea-programada`
+
+`puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>,…]`:
+
+- Escribe `[[tarea_programada]] nombre, cron, zona` (sin `zona` si es UTC; `--usa` no se guarda,
+  como en `consumidor`), `presentacion/worker/src/tareas_programadas/<nombre>.rs` (del usuario
+  desde entonces) y su `pub mod` en `tareas_programadas.rs`, y regenera `generado/registro.rs`
+  (también `registro_kafka`): `.tarea_programada("<nombre>", Programacion::new("<cron>",
+  <zona>)?, <Nombre>::construir(&pool), ejecuciones.clone())`, con un
+  `EjecucionesProgramadasPostgres` para todas. La primera escribe la migración
+  `ejecuciones_programadas`.
+- El fichero, como un consumidor: `<Nombre>::construir(pool)` y `impl TareaProgramada` con un
+  `ejecutar` que solo registra; con `--usa`, un `Arc<dyn …>` por caso de uso sacado de `cableado`
+  (lo que hace `generar consumidor --usa`, con el `actor` `Principal::sistema("<nombre>")`). Su
+  comentario dice la hora, que una réplica ejecuta cada disparo, que no se recuperan ni se reintentan
+  y que entre réplicas se pueden solapar.
+- **Sin worker** (`--db` sin `--eventos`), la primera escribe el worker (lo que `--eventos` le da
+  hoy, sin el relay, los consumidores, el outbox ni `eventos:descartados`) y `limpiar_registros`
+  (40.3). `has_worker` pasa a ser «eventos o alguna `[[tarea_programada]]`». `generar consumidor`
+  sigue exigiendo eventos.
+- `task programadas:ejecuciones`: las 20 ejecuciones más recientes (`tarea`, `programada_para`, la
+  duración, `error`), como `eventos:descartados`.
+- Cambiar la hora: se edita el bloque y `puerto generar bootstrap`. Quitarla: el bloque, el fichero
+  y `bootstrap`.
+- Rechaza (como rustc, con su ayuda): sin `--db` («el worker reclama cada disparo en Postgres»); un
+  nombre que no es snake_case o que ya existe; un cron que `Programacion::new` rechazaría (la CLI
+  usa `croner` y `chrono-tz` con las mismas opciones; un test recorre los mismos casos); una zona
+  desconocida; un caso de uso de `--usa` que no existe (lo de `consumidor`).
+- `puerto validar`: el cron y la zona de cada `[[tarea_programada]]`, los nombres, su fichero en
+  disco y que el proyecto tiene `db`. `puerto listar`: la sección «Tareas programadas» (`nombre`,
+  `cron`, `zona`). `--simular` y `deshacer` funcionan sin más (son genéricos).
+
+Escenarios (estructurales): escribe el bloque, el fichero, el `pub mod` y la línea del registro;
+`--zona` y `--usa` llegan al fichero y al registro; en un proyecto sin eventos escribe el worker sin
+relay, con `limpiar_registros` y sin `eventos:descartados`; los rechazos de arriba; `validar` señala
+un cron roto, una zona desconocida y un fichero que falta; `listar` las muestra. Compile matrix: un
+`--db` sin eventos con una tarea programada `--usa`, y uno `--eventos kafka` con una con `--zona`.
+
+### 40.3 — `limpiar_registros`
+
+- `puerto_sqlx::limpiar_registros(pool, antes_de: DateTime<Utc>) -> Result<u64, sqlx::Error>`: borra,
+  de las tablas que existen (`to_regclass`), cada una en su sentencia y con un `info` de cuántas
+  filas:
+  - `sesiones` y `tokens` caducados (`expira_en < now()`: ya no valen);
+  - `ejecuciones_programadas` con `empezada_en < antes_de`;
+  - `eventos_procesados` y `correos_enviados` anteriores a `antes_de`;
+  - del `outbox`, los eventos publicados antes de `antes_de` sin ninguna entrega `pendiente`, y
+    antes sus `entregas_eventos`. `descartados` se queda: es para personas.
+- Cada worker nace con `[[tarea_programada]] nombre = "limpiar_registros", cron = "0 3 * * *"` y su
+  fichero: `const RETENCION` (30 días) y `ejecutar` llama a `limpiar_registros(&self.pool,
+  programada_para - RETENCION)`. Es del usuario: puede cambiar la hora, la retención o borrarla.
+  `generar tarea-programada limpiar_registros` escribe ese cuerpo (la vía para un proyecto de antes o
+  uno `--auth local` sin worker).
+- `auth.sql` no se toca: cambiaría el checksum de una migración ya aplicada.
+
+Escenarios contra Postgres (`make test/db`): borra las sesiones y los tokens caducados y deja los
+vigentes; deja un evento publicado con una entrega pendiente y uno reciente; borra uno viejo con
+sus entregas hechas; sin la tabla `tokens` (un proyecto sin auth) no falla.
+
+### 40.4 — Docs y compile matrix
+
+`.claude/rules/contrato.md` (el worker sin eventos, las tareas programadas, `limpiar_registros`),
+`puerto-toml.md` (`[[tarea_programada]]`), `AGENTS.md` (el comando, una línea), el `AGENTS.md`
+del worker, el CHANGELOG, la guía de `puerto actualizar` para un proyecto `--eventos` de antes
+(`puerto generar tarea-programada limpiar_registros --cron "0 3 * * *"`), los snapshots y la
+ADR-0036, Aceptada.
+
+### Fuera de alcance (Fase 40)
+
+Ejecutar una tarea a mano para probarla (`schedule:test` de Laravel); tareas creadas en ejecución
+(las dinámicas de Solid Queue); no solaparse entre réplicas (`withoutOverlapping`); segundos en el
+cron; recuperar los disparos perdidos; frases en lugar de cron («cada día a las 9»); un worker para
+`--auth local` sin eventos al crear el proyecto.

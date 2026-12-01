@@ -499,6 +499,22 @@ por el camino (Sergio puede cambiarlos).
 | textos | «¿Has olvidado la contraseña?», «Restablecer contraseña», «Cambiar contraseña», «Verifica tu email», «Reenviar», «Email verificado» |
 | decididos por el camino | `cuentasFalsas().llamadas`; los textos «Enviar enlace», «Volver a iniciar sesión», «Contraseña nueva», «Guardar contraseña», «Pedir otro enlace», «Contraseña cambiada», «Contraseña actual», «Guardar nombre», «Guardado», «Verificar el email», «Ir a la app», y los mensajes de `token_invalido`, `contrasena_incorrecta`, `correo_no_disponible` y `no_encontrado` en `auth/mensajes.ts` |
 
+## Fase 40 — las tareas programadas
+
+Decidido el 2026-12-01: **tarea programada** (`tarea` a secas choca con el Taskfile y la pestaña
+Tareas de la TUI), y el resto de la tabla con la especificación.
+
+| Dónde | Nombre |
+|---|---|
+| puerto.toml | `[[tarea_programada]] nombre cron zona` |
+| la CLI | `puerto generar tarea-programada <nombre> --cron <expr> [--zona <IANA>] [--usa <caso>,…]` |
+| el worker | `src/tareas_programadas.rs`, `src/tareas_programadas/<nombre>.rs` |
+| nucleo | `TareaProgramada` (`ejecutar(programada_para)`), `EjecucionesProgramadas` (`reclamar`, `terminar`), su doble `EjecucionesProgramadasEnMemoria` |
+| eventos | `Programacion` (`Programacion::new(cron, zona)`, `siguiente(desde)`), `ErrorProgramacion`, `Bucles::tarea_programada`; el bucle `programada <nombre>` |
+| sqlx | `EjecucionesProgramadasPostgres`, `MIGRACION_EJECUCIONES_PROGRAMADAS`, la tabla `ejecuciones_programadas` (`tarea`, `programada_para`, `empezada_en`, `terminada_en`, `error`); `limpiar_registros(pool, antes_de)` |
+| la tarea con la que nace cada worker | `limpiar_registros`, `RETENCION` |
+| Taskfile | `task programadas:ejecuciones` |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.
