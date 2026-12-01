@@ -15,6 +15,7 @@ pub use crate::generators::scaffold::{
     EntityShape, ScaffoldAccess, run_composite_value_object, run_scaffold_with_options,
     run_value_object,
 };
+pub use crate::generators::scheduled::run_generate_scheduled_task;
 pub use crate::generators::transition::run_generate_transition;
 #[cfg(test)]
 pub use crate::generators::use_case::run_use_case;

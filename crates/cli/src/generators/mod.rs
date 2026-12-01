@@ -20,6 +20,7 @@ pub mod presentation;
 pub mod project;
 pub mod render;
 pub mod scaffold;
+pub mod scheduled;
 pub mod transition;
 pub mod types;
 pub mod use_case;

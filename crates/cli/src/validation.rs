@@ -304,6 +304,46 @@ pub fn validate_consumer_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A `[[tarea_programada]]` name is a module of the worker and the key of its runs.
+pub fn validate_scheduled_task_name(name: &str) -> Result<(), String> {
+    if !is_valid_field_name(name) {
+        return Err(format!(
+            "nombre de tarea programada inválido '{name}'. Va en snake_case (minúsculas, dígitos y \
+             guiones bajos, y empieza por una minúscula), p. ej. 'recordar_pedidos'"
+        ));
+    }
+    if RUST_KEYWORDS.contains(&name) {
+        return Err(format!(
+            "la tarea programada '{name}' es una palabra clave de Rust. Elige otro nombre"
+        ));
+    }
+    Ok(())
+}
+
+/// The cron of a `[[tarea_programada]]`, with the options `puerto_eventos::Programacion::new` parses
+/// it with: 5 fields, no seconds, no year.
+pub fn validate_cron(cron: &str) -> Result<(), String> {
+    croner::parser::CronParser::builder()
+        .seconds(croner::parser::Seconds::Disallowed)
+        .year(croner::parser::Year::Disallowed)
+        .build()
+        .parse(cron)
+        .map(|_| ())
+        .map_err(|e| {
+            format!(
+                "el cron `{cron}` no vale ({e}): son 5 campos, minuto hora día mes \
+                 día-de-la-semana, como `0 3 * * *`"
+            )
+        })
+}
+
+/// The zone of a `[[tarea_programada]]`: an IANA name `chrono-tz` knows, as the runtime does.
+pub fn validate_zone(zone: &str) -> Result<(), String> {
+    zone.parse::<chrono_tz::Tz>().map(|_| ()).map_err(|_| {
+        format!("la zona `{zone}` no existe: usa un nombre IANA, como `Europe/Madrid`")
+    })
+}
+
 /// A `[[correo]]` name becomes two modules (`domain::mail::<name>`, `mail::<name>`), a template
 /// folder and the types `{Name}Mail` / `{Name}Mailer`.
 pub fn validate_mail_name(name: &str) -> Result<(), String> {

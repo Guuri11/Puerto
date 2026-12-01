@@ -75,6 +75,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 | `puerto generar bootstrap` | vuelve a cablear `presentacion/cableado` y `generado/bootstrap.rs` a partir de `puerto.toml` |
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
 | `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
+| `puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>[,…]]` | una tarea programada del worker (proyectos con `db`; la primera escribe el worker si no lo hay): cron de 5 campos, en UTC salvo `--zona`; una réplica por disparo |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
 | `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
 | `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |

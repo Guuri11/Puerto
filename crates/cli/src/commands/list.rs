@@ -88,6 +88,17 @@ pub fn list_report(config: &crate::puerto_toml::PuertoConfig) -> String {
             ));
         }
     }
+    if !config.scheduled.is_empty() {
+        out.push_str("\nTareas programadas:\n");
+        for task in &config.scheduled {
+            out.push_str(&format!(
+                "  {}  {} ({})\n",
+                task.name,
+                task.cron,
+                task.zone.as_deref().unwrap_or("UTC")
+            ));
+        }
+    }
     if !config.mail.is_empty() {
         out.push_str("\nCorreos:\n");
         for mail in &config.mail {

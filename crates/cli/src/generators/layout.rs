@@ -163,6 +163,12 @@ pub const WORKER_SRC: &str = "presentacion/worker/src";
 pub const WORKER_GENERATED_DIR: &str = "presentacion/worker/src/generado";
 pub const REGISTRY_RS: &str = "presentacion/worker/src/generado/registro.rs";
 pub const CONSUMERS_RS: &str = "presentacion/worker/src/consumidores.rs";
+pub const SCHEDULED_TASKS_RS: &str = "presentacion/worker/src/tareas_programadas.rs";
+
+/// The file of the `[[tarea_programada]]` `name` (ADR-0036).
+pub fn scheduled_task(name: &str) -> String {
+    format!("{WORKER_SRC}/tareas_programadas/{name}.rs")
+}
 
 pub fn consumer(name: &str) -> String {
     format!("{WORKER_SRC}/consumidores/{name}.rs")

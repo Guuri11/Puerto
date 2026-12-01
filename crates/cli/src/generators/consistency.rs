@@ -125,6 +125,24 @@ pub fn missing_consumer_files(base: &Path, config: &PuertoConfig) -> Vec<String>
         .collect()
 }
 
+/// One line per `[[tarea_programada]]` whose file is not on disk: the registry imports it.
+pub fn missing_scheduled_task_files(base: &Path, config: &PuertoConfig) -> Vec<String> {
+    config
+        .scheduled
+        .iter()
+        .filter(|t| !base.join(layout::scheduled_task(&t.name)).exists())
+        .map(|t| {
+            format!(
+                "tarea programada '{0}': falta {1}; quita su bloque [[tarea_programada]] y ejecuta \
+                 `puerto generar tarea-programada {0} --cron \"{2}\"`",
+                t.name,
+                layout::scheduled_task(&t.name),
+                t.cron
+            )
+        })
+        .collect()
+}
+
 /// One line per file of a `[[correo]]` that is not on disk: the mail does not compile without it.
 pub fn missing_mail_files(base: &Path, config: &PuertoConfig) -> Vec<String> {
     let mut lines = vec![];
@@ -472,6 +490,7 @@ mod tests {
             value_object: vec![],
             consumer: vec![],
             mail: vec![],
+            scheduled: vec![],
         };
         let dir = std::env::temp_dir();
         assert!(missing_entity_files(&dir, &config).is_empty());
@@ -544,6 +563,7 @@ mod tests {
             value_object: vec![],
             consumer: vec![],
             mail: vec![],
+            scheduled: vec![],
         }
     }
 

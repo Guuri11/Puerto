@@ -3737,8 +3737,10 @@ name = "puerto"
 version = "0.33.0"
 dependencies = [
  "cargo-generate",
+ "chrono-tz 0.10.4",
  "clap",
  "clap_complete",
+ "croner",
  "dialoguer 0.11.0",
  "diffy",
  "include_dir",

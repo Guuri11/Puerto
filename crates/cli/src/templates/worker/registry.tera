@@ -1,18 +1,29 @@
-// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`; añade un
-// consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`.
-{%- if consumers %}
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`; {% if events %}añade un
+// consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>` y una tarea programada
+// con `puerto generar tarea-programada <nombre> --cron <expr>`.{% else %}añade una tarea
+// programada con `puerto generar tarea-programada <nombre> --cron <expr>`.{% endif %}
+{%- if consumers or tasks %}
 use std::sync::Arc;
 {% endif %}
 {% for import in imports -%}
 use {{ import }};
 {% endfor -%}
-{% if consumers %}
+{% if consumers or tasks %}
 {% for m in modules -%}
 use crate::consumidores::{{ m.0 }}::{{ m.1 }};
 {% endfor -%}
+{% for t in tasks -%}
+use crate::tareas_programadas::{{ t.name }}::{{ t.pascal }};
+{% endfor -%}
 {% endif %}
+{%- if events %}
 /// El relay y un consumidor por cada `[[consumidor]]`, sobre el transporte `db`: el relay pasa cada
-/// evento a `entregas_eventos`, una fila por cada consumidor suscrito a su tipo.
+/// evento a `entregas_eventos`, una fila por cada consumidor suscrito a su tipo.{% if tasks %} Y un bucle por
+/// cada `[[tarea_programada]]`.{% endif %}
+{%- else %}
+/// Un bucle por cada `[[tarea_programada]]` (ADR-0036 de Puerto). Este proyecto no tiene eventos:
+/// no hay relay ni consumidores.
+{%- endif %}
 pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     let database_url = std::env::var("DATABASE_URL")
         .map_err(|_| "DATABASE_URL no está definida — defínela en .env (.env.example trae una)".to_string())?;
@@ -31,6 +42,11 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     );
     let correos_enviados = Arc::new(CorreosEnviadosPostgres::new(pool.clone()));
 {%- endif %}
+{%- if tasks %}
+    // Cada disparo de una tarea programada se reclama en `ejecuciones_programadas`: lo ejecuta una
+    // sola réplica del worker.
+    let ejecuciones = Arc::new(EjecucionesProgramadasPostgres::new(pool.clone()));
+{%- endif %}
 {% if consumers %}
     let entregas = EntregasPostgres::new(pool.clone())
 {%- for c in consumers %}
@@ -46,8 +62,19 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
             {{ c.handler }},
             {% if loop.last %}descartados{% else %}descartados.clone(){% endif %},
         )
-{%- endfor %})
+{%- endfor %}
+{%- elif events %}
+    Ok(Bucles::new(&config).relay(OutboxPostgres::new(pool.clone()), EntregasPostgres::new({% if tasks %}pool.clone(){% else %}pool{% endif %}))
 {%- else %}
-    Ok(Bucles::new(&config).relay(OutboxPostgres::new(pool.clone()), EntregasPostgres::new(pool)))
+    Ok(Bucles::new(&config)
 {%- endif %}
+{%- for t in tasks %}
+        .tarea_programada(
+            "{{ t.name }}",
+            Programacion::new("{{ t.cron }}", {% if t.zone %}Some("{{ t.zone }}"){% else %}None{% endif %})
+                .map_err(|e| format!("la tarea programada {{ t.name }}: {e}"))?,
+            {{ t.pascal }}::construir(&pool),
+            {% if loop.last %}ejecuciones{% else %}ejecuciones.clone(){% endif %},
+        )
+{%- endfor %})
 }

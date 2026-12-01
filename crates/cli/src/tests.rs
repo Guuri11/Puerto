@@ -123,6 +123,7 @@ mod references;
 mod repository_errors;
 mod runtime_crates;
 mod scaffolding;
+mod scheduled_tasks;
 mod server_fields;
 mod simulate;
 mod startup_errors;

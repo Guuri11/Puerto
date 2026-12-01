@@ -27,6 +27,9 @@ path = "src/main.rs"
 
 [dependencies]
 cargo-generate = "0.23"
+# `[[tarea_programada]]` (Fase 40): its cron and zone, checked as `puerto-eventos` reads them.
+chrono-tz = "0.10"
+croner = "5"
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
 dialoguer = "0.11"

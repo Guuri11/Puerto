@@ -1,0 +1,103 @@
+//! `{{ name }}`: se ejecuta `{{ cron }}` ({{ zone | default(value="UTC") }}). Lo escribe una vez
+//! `puerto generar tarea-programada`; desde entonces es tuyo. Para cambiar la hora, edita su
+//! `[[tarea_programada]]` en puerto.toml y ejecuta `puerto generar bootstrap`.
+//!
+//! Cada disparo lo ejecuta una sola réplica del worker (`ejecuciones_programadas`). Un disparo
+//! perdido con el worker parado no se recupera, y uno que falla no se reintenta: corre el
+//! siguiente, a su hora. Dos réplicas pueden solaparse si una ejecución dura más que el intervalo
+//! entre disparos: hazla idempotente.
+
+use std::error::Error;
+{% if uses %}use std::sync::Arc;
+{% endif %}
+use async_trait::async_trait;
+{% for u in uses -%}
+use aplicacion_{{ u.entity_snake }}::{{ u.uc }}::{{ u.uc_pascal }};
+{% endfor -%}
+use chrono::{DateTime, Utc};
+use puerto_nucleo::programadas::TareaProgramada;
+use sqlx::PgPool;
+{% if uses %}
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+// Quita el `allow` cuando `ejecutar` los llame: hasta entonces nadie los lee.
+#[allow(dead_code)]
+pub struct {{ pascal }} {
+{%- for u in uses %}
+    pub {{ u.uc }}: Arc<dyn {{ u.uc_pascal }}>,
+{%- endfor %}
+}
+
+impl {{ pascal }} {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool: saca sus casos de uso de
+    /// `cableado`, que los construye como la API.
+{%- if actor %}
+    /// Un caso de uso protegido pide un `actor`; aquí no hay petición ni usuario, así que es
+    /// `puerto_nucleo::auth::Principal::sistema("{{ name }}")`.
+{%- endif %}
+{%- if list %}
+    /// Una lista entera, sin paginar a mano:
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.{{ list.uc }}.ejecutar(Params{{ list.uc_pascal }} { pagina, … }))`.
+{%- endif %}
+    pub fn construir(pool: &PgPool) -> Self {
+{%- for c in contexts %}
+        let {{ c.0 }} = cableado::{{ c.0 }}::construir({% if c.1 %}pool{% endif %});
+{%- endfor %}
+        Self {
+{%- for u in uses %}
+            {{ u.uc }}: {{ u.entity_snake }}.{{ u.uc }},
+{%- endfor %}
+        }
+    }
+}
+{% else %}
+pub struct {{ pascal }};
+
+impl {{ pascal }} {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool. Lo que necesite la tarea
+    /// se construye aquí y se guarda en sus campos: `cableado::<contexto>::construir(pool)` da los
+    /// casos de uso de un contexto (con `cableado` en el `Cargo.toml` del worker;
+    /// `puerto generar tarea-programada … --usa <caso_de_uso>,…` lo escribe todo).
+    pub fn construir(_pool: &PgPool) -> Self {
+        Self
+    }
+}
+{% endif %}
+#[async_trait]
+impl TareaProgramada for {{ pascal }} {
+    /// `programada_para` es la hora del disparo, no la de ahora. Un `?` sobre el error de un caso de
+    /// uso vale: queda en el log y en `ejecuciones_programadas`.
+    async fn ejecutar(
+        &self,
+        programada_para: DateTime<Utc>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        tracing::info!(%programada_para, "{{ name }}: todavía no hace nada");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+{%- for u in uses %}
+    use aplicacion_{{ u.entity_snake }}::{{ u.uc }}::dobles::Mock{{ u.uc_pascal }};
+{%- endfor %}
+
+    use super::*;
+
+    #[tokio::test]
+    async fn deberia_terminar_bien_cuando_llega_su_hora() {
+        // Preparar
+        let tarea = {{ pascal }}{% if uses %} {
+{%- for u in uses %}
+            {{ u.uc }}: Arc::new(Mock{{ u.uc_pascal }}::new()),
+{%- endfor %}
+        }{% endif %};
+        let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();
+
+        // Actuar
+        let resultado = tarea.ejecutar(programada_para).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+}

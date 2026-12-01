@@ -4,8 +4,9 @@ use compile_matrix::{
     EVENTS_DB, EVENTS_KAFKA, EVENTS_MAIL, EVENTS_MAIL_KAFKA, FILES, FILES_AUTH, FILES_EVENTS_DB,
     FILES_OWNER_DB, MAIL, MULTI_ENTITY, NO_DEMO, NO_WEB, OPT_VEC_PRIM, OPT_VEC_VO, PLAIN_VO,
     POSTGRES_EVERY_TYPE, PRIMITIVES, REFERENCES, REFERENCES_AUTH, REFERENCES_AUTH_DB,
-    REFERENCES_DB, REFERENCES_EVENTS, SHARED_VO, Scenario, UUID_VO, VO_KITCHEN_SINK, WEB_BLOCKS,
-    WEB_BLOCKS_LOCAL, WEB_BLOCKS_PLAIN, WEB_CRUD, WEB_EVERY_TYPE, apply_scenario,
+    REFERENCES_DB, REFERENCES_EVENTS, SCHEDULED_DB, SCHEDULED_KAFKA, SHARED_VO, Scenario, UUID_VO,
+    VO_KITCHEN_SINK, WEB_BLOCKS, WEB_BLOCKS_LOCAL, WEB_BLOCKS_PLAIN, WEB_CRUD, WEB_EVERY_TYPE,
+    apply_scenario,
 };
 use std::collections::BTreeMap;
 
@@ -131,6 +132,8 @@ snapshot_scenarios! {
     snapshot_files_auth => FILES_AUTH,
     snapshot_files_owner_db => FILES_OWNER_DB,
     snapshot_files_events_db => FILES_EVENTS_DB,
+    snapshot_scheduled_db => SCHEDULED_DB,
+    snapshot_scheduled_kafka => SCHEDULED_KAFKA,
 }
 
 /// ADR-0026: a use case logs through its `#[tracing::instrument]` span, never by hand.

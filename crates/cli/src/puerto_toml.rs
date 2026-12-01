@@ -27,6 +27,23 @@ pub struct PuertoConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "correo")]
     pub mail: Vec<Mail>,
+    /// The worker's scheduled tasks (ADR-0036) — `db` projects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "tarea_programada")]
+    pub scheduled: Vec<ScheduledTask>,
+}
+
+/// One `[[tarea_programada]]`: `presentacion/worker/src/tareas_programadas/<name>.rs`, run at `cron`.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+pub struct ScheduledTask {
+    /// snake_case, unique among the tasks and the consumers: the module and the runs log's key.
+    #[serde(rename = "nombre")]
+    pub name: String,
+    /// 5 fields, minute hour day month weekday.
+    pub cron: String,
+    /// The IANA zone the cron is read in; none: UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "zona")]
+    pub zone: Option<String>,
 }
 
 /// One `[[correo]]`: its port, its template mailer and its templates, in the `correo` context.
@@ -804,6 +821,19 @@ pub fn add_consumer(base: &Path, consumer: Consumer) -> Result<(), Box<dyn std::
         return Err(format!("el consumidor '{}' ya está declarado", consumer.name).into());
     }
     config.consumer.push(consumer);
+    write(base, &config)
+}
+
+/// Append a scheduled task. Errors if one with the same name is already declared.
+pub fn add_scheduled_task(
+    base: &Path,
+    task: ScheduledTask,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = read(base)?;
+    if config.scheduled.iter().any(|t| t.name == task.name) {
+        return Err(format!("la tarea programada '{}' ya está declarada", task.name).into());
+    }
+    config.scheduled.push(task);
     write(base, &config)
 }
 

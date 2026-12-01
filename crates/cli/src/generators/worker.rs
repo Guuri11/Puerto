@@ -1,6 +1,7 @@
-//! The worker of an `events` project (ADR-0018 § 5): the `presentacion/worker` crate
-//! `puerto nuevo --eventos` writes, its `generado/registro.rs` (always regenerated from puerto.toml,
-//! on the project's transport) and `puerto generar consumidor`.
+//! The worker (ADR-0018 § 5, ADR-0036): the `presentacion/worker` crate `puerto nuevo --eventos`
+//! writes — or the first `puerto generar tarea-programada` of a `--db` project without events —, its
+//! `generado/registro.rs` (always regenerated from puerto.toml, on the project's transport) and
+//! `puerto generar consumidor`.
 
 use crate::generators::layout::{self, Layer};
 use std::collections::BTreeMap;
@@ -20,8 +21,9 @@ use crate::puerto_toml::{Consumer, PuertoConfig};
 /// no `entregas_eventos` and its `docker-compose.yml` runs Redpanda.
 pub const KAFKA_TRANSPORT: &str = "kafka";
 
-/// Names the worker's generated code already uses: a consumer named after one would not compile.
-const RESERVED_CONSUMER_TYPES: &[&str] = &[
+/// Names the worker's generated code already uses: a consumer or a scheduled task named after one
+/// would not compile.
+pub(crate) const RESERVED_CONSUMER_TYPES: &[&str] = &[
     "Arc",
     "SobreEvento",
     "ManejadorEvento",
@@ -35,6 +37,8 @@ const RESERVED_CONSUMER_TYPES: &[&str] = &[
     "OutboxPostgres",
     "SuscripcionPostgres",
     "ConfigWorker",
+    "EjecucionesProgramadasPostgres",
+    "Programacion",
 ];
 
 /// A use case a consumer holds (`generar consumidor --usa`, 27.14), and where `cableado` builds it.
@@ -52,7 +56,10 @@ pub struct UsedUseCase {
 }
 
 /// The use cases `names` name, each with the entity that declares it; an unknown one is an error.
-fn used_use_cases(config: &PuertoConfig, names: &[String]) -> Result<Vec<UsedUseCase>, String> {
+pub(crate) fn used_use_cases(
+    config: &PuertoConfig,
+    names: &[String],
+) -> Result<Vec<UsedUseCase>, String> {
     let mut used = vec![];
     for name in names {
         let Some(entity) = config.entity.iter().find(|e| e.use_cases.contains(name)) else {
@@ -132,9 +139,10 @@ pub fn declared_events(config: &PuertoConfig) -> Vec<DeclaredEvent> {
         .collect()
 }
 
-/// Whether the project at `config` has a `worker/`: every `events` project does.
+/// Whether the project at `config` has a `worker/`: every `events` project does, and every one with
+/// a `[[tarea_programada]]`.
 pub fn has_worker(config: &PuertoConfig) -> bool {
-    config.project.events.is_some()
+    config.project.events.is_some() || !config.scheduled.is_empty()
 }
 
 fn on_kafka(config: &PuertoConfig) -> bool {
@@ -187,9 +195,44 @@ struct RegistryConsumer {
     handler: String,
 }
 
+/// A `[[tarea_programada]]` as the registry wires it.
+#[derive(Debug, Serialize)]
+struct RegistryTask<'a> {
+    name: &'a str,
+    pascal: String,
+    cron: &'a str,
+    zone: Option<&'a str>,
+}
+
 /// `presentacion/worker/src/generado/registro.rs`: the relay and every `[[consumidor]]`, on the project's
-/// transport.
+/// transport, and every `[[tarea_programada]]`. Without events, only the scheduled tasks.
 pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::error::Error>> {
+    let tasks: Vec<RegistryTask> = config
+        .scheduled
+        .iter()
+        .map(|t| RegistryTask {
+            name: &t.name,
+            pascal: to_pascal_case(&t.name),
+            cron: &t.cron,
+            zone: t.zone.as_deref(),
+        })
+        .collect();
+    if !config.project.has_events() {
+        let mut ctx = tera::Context::new();
+        ctx.insert("events", &false);
+        ctx.insert(
+            "imports",
+            &[
+                "puerto_eventos::{Bucles, ConfigWorker, Programacion}",
+                "puerto_sqlx::programadas::EjecucionesProgramadasPostgres",
+            ],
+        );
+        ctx.insert("consumers", &Vec::<RegistryConsumer>::new());
+        ctx.insert("modules", &Vec::<(&str, &str)>::new());
+        ctx.insert("mails", &false);
+        ctx.insert("tasks", &tasks);
+        return Ok(render("worker/registry.tera", &ctx)?);
+    }
     let declared = declared_events(config);
     // entity snake → the constants its consumers name, in declaration order.
     let mut constants: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -277,7 +320,12 @@ pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::e
         imports.push("puerto_sqlx::correo::CorreosEnviadosPostgres".into());
         imports.extend(template_mailers);
     }
-    imports.push("puerto_eventos::{Bucles, ConfigWorker}".into());
+    if tasks.is_empty() {
+        imports.push("puerto_eventos::{Bucles, ConfigWorker}".into());
+    } else {
+        imports.push("puerto_eventos::{Bucles, ConfigWorker, Programacion}".into());
+        imports.push("puerto_sqlx::programadas::EjecucionesProgramadasPostgres".into());
+    }
     if kafka {
         let types = if consumers.is_empty() {
             "{ConfigKafka, PublicadorKafka}"
@@ -301,6 +349,8 @@ pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::e
     ctx.insert("consumers", &consumers);
     ctx.insert("modules", &modules);
     ctx.insert("mails", &mails);
+    ctx.insert("events", &true);
+    ctx.insert("tasks", &tasks);
     if !kafka {
         return Ok(render("worker/registry.tera", &ctx)?);
     }
@@ -489,7 +539,7 @@ fn write_shared_module(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
 /// What a consumer that holds use cases names: `cableado`, and the application crate of each (its
 /// doubles in the tests). Added to `presentacion/worker/Cargo.toml`, never removed.
-fn add_used_dependencies(
+pub(crate) fn add_used_dependencies(
     base: &Path,
     uses: &[UsedUseCase],
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -566,11 +616,31 @@ const WORKER_TASKS: &str = r#"
       "SELECT registrado_en, consumidor, tipo_evento, intentos, motivo, detalle FROM descartados ORDER BY registrado_en DESC LIMIT 20"
 "#;
 
+/// `task worker` of a worker without events (ADR-0036): only scheduled tasks.
+const WORKER_TASK_WITHOUT_EVENTS: &str = r#"
+  worker:
+    desc: "Arranca el worker: ejecuta las tareas programadas (health en el WORKER_PORT de .env)"
+    deps: [docker-compose:up]
+    cmd: cargo run -p worker
+"#;
+
+/// The task the first scheduled task adds.
+const SCHEDULED_TASKS_TASK: &str = r#"
+  programadas:ejecuciones:
+    desc: Lista las 20 ejecuciones de tareas programadas más recientes
+    deps: [docker-compose:up]
+    cmd: >-
+      docker compose exec -T postgres psql -U devuser -d @DB@ -c
+      "SELECT tarea, programada_para, terminada_en - empezada_en AS duracion, error FROM ejecuciones_programadas ORDER BY programada_para DESC LIMIT 20"
+"#;
+
 /// The `worker/` crate of a fresh `events` project: the member, its runtime dependencies, the
 /// files, `task worker` / `task eventos:descartados` and `WORKER_PORT` — and on the `kafka`
-/// transport `puerto-kafka`, Redpanda in `docker-compose.yml` and `KAFKA_BROKERS`.
+/// transport `puerto-kafka`, Redpanda in `docker-compose.yml` and `KAFKA_BROKERS`. Without events
+/// (the first scheduled task of a `--db` project), the same worker without relay or consumers.
 pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
+    let events = config.project.has_events();
     let kafka = on_kafka(&config);
     crate::generators::project::add_workspace_dependency(base, "puerto-eventos")?;
     if kafka {
@@ -579,35 +649,49 @@ pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error
 
     let mut ctx = tera::Context::new();
     ctx.insert("kafka", &kafka);
-    for (path, template) in [
-        (layout::WORKER_MANIFEST, "worker/cargo_toml.tera"),
+    ctx.insert("events", &events);
+    let mut files = vec![
         (
-            &format!("{}/AGENTS.md", layout::WORKER_DIR),
+            layout::WORKER_MANIFEST.to_string(),
+            "worker/cargo_toml.tera",
+        ),
+        (
+            format!("{}/AGENTS.md", layout::WORKER_DIR),
             "worker/agents.tera",
         ),
         (
-            &format!("{}/main.rs", layout::WORKER_SRC),
+            format!("{}/main.rs", layout::WORKER_SRC),
             "worker/main.tera",
         ),
         (
-            &format!("{}/generado.rs", layout::WORKER_SRC),
+            format!("{}/generado.rs", layout::WORKER_SRC),
             "worker/generated.tera",
         ),
-        (layout::CONSUMERS_RS, "worker/consumers.tera"),
-    ] {
+    ];
+    if events {
+        files.push((layout::CONSUMERS_RS.to_string(), "worker/consumers.tera"));
+    }
+    for (path, template) in files {
         write_file(&base.join(path), &render(template, &ctx)?)?;
     }
-    write_shared_module(base)?;
+    if events {
+        write_shared_module(base)?;
+    }
     write_file(
         &base.join(layout::REGISTRY_RS),
         &generate_registry(&config)?,
     )?;
     crate::generators::crates::sync_workspace_dependencies(base)?;
 
+    let tasks = if events {
+        WORKER_TASKS
+    } else {
+        WORKER_TASK_WITHOUT_EVENTS
+    };
     crate::generators::project::add_tasks(
         base,
         "worker",
-        &WORKER_TASKS.replace("@DB@", &config.project.name.replace('-', "_")),
+        &tasks.replace("@DB@", &database(&config)),
     )?;
 
     for file in [".env", ".env.example"] {
@@ -633,6 +717,62 @@ pub fn apply_worker_to_new_project(base: &Path) -> Result<(), Box<dyn std::error
         )?;
     }
     Ok(())
+}
+
+/// The development database's name: the project's, with `_` for `-`.
+fn database(config: &PuertoConfig) -> String {
+    config.project.name.replace('-', "_")
+}
+
+/// What every worker with scheduled tasks needs, once: `tareas_programadas.rs` and its `mod` in
+/// `main.rs`, `chrono` in its manifest, the `ejecuciones_programadas` migration and
+/// `task programadas:ejecuciones`. A worker written before them gets them with its first task.
+pub(crate) fn ensure_scheduled_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let modules = base.join(layout::SCHEDULED_TASKS_RS);
+    if !modules.exists() {
+        write_file(
+            &modules,
+            &render("worker/scheduled_tasks.tera", &tera::Context::new())?,
+        )?;
+    }
+    let main = base.join(format!("{}/main.rs", layout::WORKER_SRC));
+    let src = fs::read_to_string(&main)?;
+    if !src.lines().any(|l| l == "mod tareas_programadas;") {
+        fs::write(
+            &main,
+            src.replacen(
+                "mod generado;\n",
+                "mod generado;\nmod tareas_programadas;\n",
+                1,
+            ),
+        )?;
+    }
+    crate::generators::bootstrap::add_crate_dependency(
+        base,
+        layout::WORKER_MANIFEST,
+        "dependencies",
+        "chrono",
+        "{ workspace = true }",
+    )?;
+    crate::generators::crates::sync_workspace_dependencies(base)?;
+
+    let written = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_ejecuciones_programadas.sql")
+        })
+    });
+    if !written {
+        let sql = render("infrastructure/scheduled.sql", &tera::Context::new())?;
+        crate::generators::migration::run_migration("ejecuciones_programadas", base, Some(&sql))?;
+    }
+    let config = crate::puerto_toml::read(base)?;
+    crate::generators::project::add_tasks(
+        base,
+        "programadas:ejecuciones",
+        &SCHEDULED_TASKS_TASK.replace("@DB@", &database(&config)),
+    )
 }
 
 /// The Redpanda service the `kafka` transport runs against in development, next to Postgres.
@@ -749,6 +889,13 @@ pub fn run_generate_consumer_with(
     }
     if config.consumer.iter().any(|c| c.name == name) {
         return Err(format!("el consumidor '{name}' ya está declarado").into());
+    }
+    if config.scheduled.iter().any(|t| t.name == name) {
+        return Err(format!(
+            "'{name}' ya es una tarea programada del worker, y los dos serían el tipo `{pascal}` \
+             del registro. Elige otro nombre"
+        )
+        .into());
     }
     if let Some(mail) = name
         .strip_prefix("correo_")

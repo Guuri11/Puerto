@@ -368,6 +368,26 @@ enum GenerateAction {
         #[arg(value_name = "CASOS_DE_USO", long = "usa", value_delimiter = ',')]
         uses: Vec<String>,
     },
+    /// Añade una tarea programada al worker: su fichero, su test y su entrada en el registro. Cada
+    /// disparo lo ejecuta una sola réplica; uno perdido no se recupera y uno que falla no se
+    /// reintenta. En un proyecto --db sin eventos, la primera escribe el worker
+    #[command(name = "tarea-programada")]
+    ScheduledTask {
+        /// Nombre de la tarea en snake_case (p. ej. recordar_pedidos)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+        /// Cuándo se ejecuta: un cron de 5 campos, minuto hora día mes día-de-la-semana
+        /// (p. ej. "0 9 * * 1-5", a las 9 de lunes a viernes; "*/15 * * * *", cada 15 minutos)
+        #[arg(value_name = "EXPR", long = "cron", required = true)]
+        cron: String,
+        /// La zona en la que se lee el cron, un nombre IANA (p. ej. Europe/Madrid). Sin ella, UTC
+        #[arg(value_name = "ZONA", long = "zona")]
+        zone: Option<String>,
+        /// Los casos de uso que llama, separados por comas (p. ej. listar_pedidos): un campo cada
+        /// uno, que `construir` saca de `cableado`, y un doble en su test
+        #[arg(value_name = "CASOS_DE_USO", long = "usa", value_delimiter = ',')]
+        uses: Vec<String>,
+    },
     /// Añade un correo: su puerto, su implementación con plantillas y las plantillas (asunto.txt,
     /// cuerpo.html, cuerpo.txt). El primero añade además Mailpit, y SMTP_URL / MAIL_FROM a .env
     #[command(name = "correo")]
@@ -894,6 +914,16 @@ fn run_generate(
             .map(|()| format_after_generation(cwd)),
         GenerateAction::Consumer { name, on, uses } => commands::list::require_puerto_project(cwd)
             .and_then(|_| scaffold::run_generate_consumer_with(&name, &on, &uses, cwd))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::ScheduledTask {
+            name,
+            cron,
+            zone,
+            uses,
+        } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| {
+                scaffold::run_generate_scheduled_task(&name, &cron, zone.as_deref(), &uses, cwd)
+            })
             .map(|()| format_after_generation(cwd)),
         GenerateAction::Mail {
             name,

@@ -48,6 +48,9 @@ pub(super) struct Scenario<'a> {
     /// Mails added after the consumers (`puerto generar correo`): `(name, CLI field args, --tras,
     /// --to)`.
     pub(super) mails: &'a [Mail<'a>],
+    /// Scheduled tasks added after the mails (`puerto generar tarea-programada`, Fase 40): `(name,
+    /// --cron, --zona, --usa)`.
+    pub(super) scheduled: &'a [ScheduledTask<'a>],
     /// `puerto nuevo --portada --ruta-app <path>`: the portada at `/`, the app under the path.
     pub(super) portada: Option<&'a str>,
     /// Blocks installed last, with `--forzar` (`puerto generar web-bloque`, ADR-0028).
@@ -71,6 +74,8 @@ pub(super) type Transition<'a> = (&'a str, &'a str, Option<&'a str>, &'a [&'a st
 
 pub(super) type Mail<'a> = (&'a str, &'a [&'a str], &'a [&'a str], Option<&'a str>);
 
+pub(super) type ScheduledTask<'a> = (&'a str, &'a str, Option<&'a str>, &'a [&'a str]);
+
 // The scenarios, shared with the snapshot tests (`generated_output.rs`): one proves the output
 // compiles, the other that it did not change.
 
@@ -93,6 +98,7 @@ pub(super) const NO_DEMO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -115,6 +121,7 @@ pub(super) const NO_WEB: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -150,6 +157,7 @@ pub(super) const PRIMITIVES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -172,6 +180,7 @@ pub(super) const UUID_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -203,6 +212,7 @@ pub(super) const OPT_VEC_PRIM: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -228,6 +238,7 @@ pub(super) const PLAIN_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -257,6 +268,7 @@ pub(super) const OPT_VEC_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -285,6 +297,7 @@ pub(super) const ENUM_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -328,6 +341,7 @@ pub(super) const SHARED_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -353,6 +367,7 @@ pub(super) const MULTI_ENTITY: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -400,6 +415,7 @@ pub(super) const VO_KITCHEN_SINK: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -422,6 +438,7 @@ pub(super) const ENUM_ONLY: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -445,6 +462,7 @@ pub(super) const CUSTOM_USE_CASE: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -479,6 +497,7 @@ pub(super) const WEB_CRUD: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -521,6 +540,7 @@ pub(super) const WEB_EVERY_TYPE: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -580,6 +600,7 @@ pub(super) const REFERENCES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -700,6 +721,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -746,6 +768,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -813,6 +836,50 @@ pub(super) const EVENTS_MAIL_KAFKA: Scenario = Scenario {
     ..EVENTS_MAIL
 };
 
+/// A `--db` project without events and a scheduled task (Fase 40, ADR-0036): the first one writes
+/// the worker, without relay or consumers; it holds a use case built from `cableado`. Its entity is
+/// named apart from every other Postgres scenario's (sqlx names test databases after test paths).
+pub(super) const SCHEDULED_DB: Scenario = Scenario {
+    name: "scheduled_db",
+    db: true,
+    events: None,
+    auth: None,
+    access: &[],
+    no_demo: true,
+    no_web: true,
+    shared_vos: &[],
+    mails: &[],
+    use_cases: &[],
+    transitions: &[],
+    entity_events: &[],
+    internal_use_cases: &[],
+    consumers: &[],
+    entities: &[("Recordatorio", &["texto:String", "vence_en:DateTime"])],
+    shapes: &[],
+    role_only: &[],
+    scheduled: &[(
+        "avisar_vencidos",
+        "*/15 * * * *",
+        None,
+        &["listar_recordatorios"],
+    )],
+    portada: None,
+    blocks: &[],
+};
+
+/// [`EVENTS_KAFKA`] with a scheduled task read in a zone (Fase 40): its loop next to the relay and
+/// the consumers of the `kafka` registry.
+pub(super) const SCHEDULED_KAFKA: Scenario = Scenario {
+    name: "scheduled_kafka",
+    scheduled: &[(
+        "resumen_semanal",
+        "0 9 * * 1",
+        Some("Europe/Madrid"),
+        &["obtener_producto"],
+    )],
+    ..EVENTS_KAFKA
+};
+
 /// `puerto nuevo --db --eventos db` and nothing else: the worker has to build before the first
 /// scaffold (it named `infrastructure::db`, which only a scaffold declared). No `query!`, so no
 /// database is needed.
@@ -872,6 +939,7 @@ pub(super) const MAIL: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -903,6 +971,7 @@ pub(super) const FILES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -1019,6 +1088,7 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     // 27.18: a Pedido is its buyer's — or admin's, the role of its detail.
     shapes: &[("Pedido", &[], &[], &[], &[], &[], Some("comprador_id"))],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -1081,6 +1151,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 
@@ -1125,6 +1196,7 @@ pub(super) const WEB_BLOCKS: Scenario = Scenario {
     name: "web_blocks",
     role_only: &[],
     portada: Some("/panel"),
+    scheduled: &[],
     blocks: &[
         "acceso/centrado",
         "marco/superior",
@@ -1145,6 +1217,7 @@ pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
     name: "web_blocks_local",
     role_only: &[],
     portada: Some("/panel"),
+    scheduled: &[],
     blocks: &["acceso/centrado", "portada/producto"],
     ..AUTH_LOCAL
 };
@@ -1154,6 +1227,7 @@ pub(super) const WEB_BLOCKS_PLAIN: Scenario = Scenario {
     name: "web_blocks_plain",
     role_only: &[],
     portada: Some("/app"),
+    scheduled: &[],
     blocks: &[
         "marco/superior",
         "panel/resumen",
@@ -1305,6 +1379,12 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
         let field_args: Vec<String> = field_args.iter().map(|f| f.to_string()).collect();
         let on: Vec<String> = on.iter().map(|e| e.to_string()).collect();
         scaffold::run_generate_mail_on(name, &field_args, &on, *to, output).unwrap();
+        format();
+    }
+
+    for (name, cron, zone, uses) in scenario.scheduled {
+        let uses: Vec<String> = uses.iter().map(|u| u.to_string()).collect();
+        scaffold::run_generate_scheduled_task(name, cron, *zone, &uses, output).unwrap();
         format();
     }
 
@@ -1766,6 +1846,20 @@ fn kafka_events_project_compiles_lints_and_passes_integration_tests() {
 }
 
 #[test]
+#[ignore = "slow: needs Postgres — run via `make test/kafka`"]
+fn kafka_events_project_with_a_scheduled_task_compiles_lints_and_passes_its_tests() {
+    // Fase 40: a scheduled task in the `kafka` registry, in a zone.
+    assert_postgres_scenario_is_clean(&SCHEDULED_KAFKA, "puerto_matrix_scheduled_kafka");
+}
+
+#[test]
+#[ignore = "slow: needs Postgres — run via `make test/db`"]
+fn postgres_project_without_events_with_a_scheduled_task_compiles_lints_and_passes_its_tests() {
+    // Fase 40: the worker without events that the first scheduled task writes, and its use case.
+    assert_postgres_scenario_is_clean(&SCHEDULED_DB, "puerto_matrix_scheduled_db");
+}
+
+#[test]
 #[ignore = "slow: needs Postgres — run via `make test/db`"]
 fn postgres_events_project_with_mails_compiles_lints_and_passes_its_tests() {
     // Phase 14.4: the mail consumers, their registry wiring and the `correos_enviados` migration.
@@ -1916,6 +2010,7 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    scheduled: &[],
     blocks: &[],
 };
 

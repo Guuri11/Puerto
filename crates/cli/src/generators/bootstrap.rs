@@ -233,6 +233,7 @@ pub fn run_bootstrap_command(
         lines.extend(crate::generators::consistency::missing_consumer_files(
             base, &config,
         ));
+        lines.extend(crate::generators::consistency::missing_scheduled_task_files(base, &config));
         lines.extend(crate::generators::consistency::missing_mail_files(
             base, &config,
         ));
@@ -269,6 +270,7 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
     .chain(crate::generators::consistency::missing_consumer_files(
         base, &config,
     ))
+    .chain(crate::generators::consistency::missing_scheduled_task_files(base, &config))
     .chain(crate::generators::consistency::missing_mail_files(
         base, &config,
     )) {

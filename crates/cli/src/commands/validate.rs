@@ -489,6 +489,35 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
         cwd, &config,
     ));
 
+    // Scheduled tasks (ADR-0036): the registry names each one, and parses its cron and zone.
+    let mut seen_tasks: Vec<&str> = vec![];
+    for task in &config.scheduled {
+        let mut problems = vec![];
+        if !config.project.db {
+            problems.push("declarada, pero proyecto.db no está puesto".to_string());
+        }
+        problems.extend(crate::validation::validate_scheduled_task_name(&task.name).err());
+        if seen_tasks.contains(&task.name.as_str()) {
+            problems.push("está repetida".into());
+        }
+        seen_tasks.push(&task.name);
+        if config.consumer.iter().any(|c| c.name == task.name) {
+            problems.push("un [[consumidor]] se llama igual".into());
+        }
+        problems.extend(crate::validation::validate_cron(&task.cron).err());
+        problems.extend(
+            task.zone
+                .as_deref()
+                .and_then(|zone| crate::validation::validate_zone(zone).err()),
+        );
+        errors.extend(
+            problems
+                .into_iter()
+                .map(|p| format!("tarea programada '{}': {p}", task.name)),
+        );
+    }
+    errors.extend(crate::generators::consistency::missing_scheduled_task_files(cwd, &config));
+
     // Mails (ADR-0020): two modules and a template folder each; `on` is worker wiring.
     let mut seen_mails: Vec<&str> = vec![];
     for mail in &config.mail {

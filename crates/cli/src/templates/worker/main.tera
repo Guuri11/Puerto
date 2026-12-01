@@ -1,10 +1,17 @@
-mod consumidores;
-mod generado;
+{% if events %}mod consumidores;
+{% endif %}mod generado;
 
+{% if events -%}
 /// El segundo proceso de este proyecto (ADR-0018 de Puerto): hace de relay del outbox que escribe
 /// la API y ejecuta los consumidores. Los bucles, las sondas de salud y el apagado ordenado vienen
 /// del runtime de Puerto, `puerto-eventos`; el cableado está en `generado/registro.rs`, y los
 /// consumidores, en `consumidores/`.
+{%- else -%}
+/// El segundo proceso de este proyecto (ADR-0036 de Puerto): ejecuta las tareas programadas. Los
+/// bucles, las sondas de salud y el apagado ordenado vienen del runtime de Puerto,
+/// `puerto-eventos`; el cableado está en `generado/registro.rs`, y las tareas, en
+/// `tareas_programadas/`.
+{%- endif %}
 #[tokio::main]
 async fn main() -> Result<(), puerto_eventos::Error> {
     let config = puerto_eventos::ConfigWorker::from_env()?;

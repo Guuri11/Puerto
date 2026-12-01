@@ -309,7 +309,13 @@ fn the_generators_on_offer_follow_the_project() {
     ] {
         assert!(plain.iter().any(|n| n == always), "{always}: {plain:?}");
     }
-    for feature in ["evento", "consumidor", "migracion", "web-bloque"] {
+    for feature in [
+        "evento",
+        "consumidor",
+        "tarea-programada",
+        "migracion",
+        "web-bloque",
+    ] {
         assert!(!plain.iter().any(|n| n == feature), "{feature}: {plain:?}");
         assert!(full.iter().any(|n| n == feature), "{feature}: {full:?}");
     }

@@ -108,6 +108,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 | `puerto generar bootstrap` | vuelve a cablear `presentacion/cableado` y `generado/bootstrap.rs` a partir de `puerto.toml` |
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
 | `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
+| `puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>[,…]]` | una tarea programada del worker (proyectos con `db`; la primera escribe el worker si no lo hay): cron de 5 campos, en UTC salvo `--zona`; una réplica por disparo |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
 | `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
 | `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
@@ -4769,9 +4770,9 @@ pub fn obtener_saludo(
 
 El segundo proceso de este proyecto (ADR-0018 de Puerto). Las unidades de trabajo de la API
 escriben cada evento en la tabla `outbox`, en la misma transacción que la entidad; este proceso
-**hace de relay** del outbox al transporte y **ejecuta los consumidores**. Es una raíz de
-composición, como `presentacion/api`: aquí no vive lógica de negocio; un consumidor decodifica el
-evento y llama a un caso de uso.
+**hace de relay** del outbox al transporte, **ejecuta los consumidores** y las **tareas
+programadas**. Es una raíz de composición, como `presentacion/api`: aquí no vive lógica de negocio;
+un consumidor decodifica el evento y llama a un caso de uso.
 
 ## Estructura
 
@@ -4779,11 +4780,14 @@ evento y llama a un caso de uso.
 presentacion/worker/src/
 ├── main.rs                  # `ConfigWorker::from_env()` + `Worker::new(config).intentar_ejecutar(…)` (no cambia nunca)
 ├── generado.rs              # `pub mod registro;`
-├── generado/registro.rs     # GENERADO: el relay y cada `[[consumidor]]`; no lo edites a mano
+├── generado/registro.rs     # GENERADO: el relay, cada `[[consumidor]]` y cada `[[tarea_programada]]`; no lo edites a mano
 ├── consumidores.rs          # `pub mod <consumidor>;`, sin `mod.rs`
-└── consumidores/
-    ├── <consumidor>.rs      # Tuyo: un `ManejadorEvento`, lo escribe una vez `puerto generar consumidor`
-    └── comun.rs             # Tuyo: lo que comparten varios consumidores (no es un consumidor)
+├── consumidores/
+│   ├── <consumidor>.rs      # Tuyo: un `ManejadorEvento`, lo escribe una vez `puerto generar consumidor`
+│   └── comun.rs             # Tuyo: lo que comparten varios consumidores (no es un consumidor)
+├── tareas_programadas.rs    # `pub mod <tarea>;`, con la primera tarea programada
+└── tareas_programadas/
+    └── <tarea>.rs           # Tuyo: una `TareaProgramada`, la escribe una vez `puerto generar tarea-programada`
 ```
 
 ## Reglas críticas
@@ -4815,6 +4819,20 @@ presentacion/worker/src/
   no dentro de uno de ellos.
 - **Decodifica el snapshot, nunca el modelo de dominio**:
   `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
+- **Añade una tarea programada con `puerto generar tarea-programada <nombre> --cron "<expr>"
+  [--zona <IANA>] [--usa <caso_de_uso>,…]`**: declara `[[tarea_programada]]` en `puerto.toml`,
+  escribe su fichero y regenera `generado/registro.rs`. El cron son 5 campos (minuto hora día mes
+  día-de-la-semana), en UTC salvo `zona`. Para cambiar la hora, edita su bloque y ejecuta
+  `puerto generar bootstrap`.
+- **Cada disparo lo ejecuta una sola réplica**: se reclama en `ejecuciones_programadas`
+  (`task programadas:ejecuciones` lista las últimas). Un disparo perdido con el worker parado no se
+  recupera, y uno que falla no se reintenta: corre el siguiente, a su hora. Lo que necesite
+  reintentos, que lo haga un consumidor tras un evento.
+- **Una tarea no se solapa consigo misma en una réplica**, pero dos réplicas sí pueden si una
+  ejecución dura más que el intervalo entre disparos: hazla idempotente.
+- **Lo que necesita una tarea se construye en su `construir(pool)`**; con `--usa`, un campo
+  `Arc<dyn …>` por caso de uso, sacado de `cableado`. A un caso de uso protegido le pasa como
+  `actor` `Principal::sistema("<tarea>")`.
 
 ## Transporte Kafka
 
@@ -4833,9 +4851,10 @@ presentacion/worker/src/
 Lo sirve el runtime de Puerto, `puerto-eventos`, en `WORKER_PORT` (8081).
 
 - `GET /health`: vida; el proceso responde.
-- `GET /health/ready`: disponibilidad; `503` hasta que el relay y cada consumidor terminan una
-  pasada sin fallos recientes (una base de datos caída se ve aquí).
-- Con SIGTERM / Ctrl-C cada bucle termina el lote que está procesando, durante 8 s como mucho.
+- `GET /health/ready`: disponibilidad; `503` hasta que cada bucle (el relay, cada consumidor,
+  cada tarea programada) termina una pasada sin fallos recientes (una base de datos caída se ve
+  aquí).
+- Con SIGTERM / Ctrl-C cada bucle termina lo que está haciendo, durante 8 s como mucho.
 
 ## Configuración
 
@@ -4853,8 +4872,8 @@ edition = "2024"
 
 [dependencies]
 puerto-nucleo = { workspace = true }
-# El relay, los bucles de consumo, las sondas de salud y el apagado ordenado (`main.rs`,
-# `generado/registro.rs`).
+# El relay, los bucles de consumo, las tareas programadas, las sondas de salud y el apagado ordenado
+# (`main.rs`, `generado/registro.rs`).
 puerto-eventos = { workspace = true }
 # El pool, las migraciones en el arranque y las tablas de outbox, entregas y descartados.
 puerto-sqlx = { workspace = true }
@@ -5076,7 +5095,8 @@ pub mod registro;
 
 === presentacion/worker/src/generado/registro.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`; añade un
-// consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`.
+// consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>` y una tarea programada
+// con `puerto generar tarea-programada <nombre> --cron <expr>`.
 use std::sync::Arc;
 
 use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED};
