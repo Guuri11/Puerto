@@ -1,0 +1,71 @@
+---
+title: Tareas programadas
+description: Ejecuta algo en el worker a una hora con un cron, una vez por disparo aunque haya varias réplicas, y poda las tablas de Puerto cada noche.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Una tarea programada es algo que el worker hace a una hora: recordar los pedidos sin pagar cada
+mañana, cerrar el mes, mandar un resumen. La escribe un comando, en cualquier proyecto `--db`
+([ADR-0036](/docs/decisions/adr/0036-las-tareas-programadas/)).
+
+```bash
+puerto generar tarea-programada recordar_pedidos --cron "0 9 * * 1-5" --zona Europe/Madrid --usa listar_pedidos
+```
+
+Declara un `[[tarea_programada]]` en `puerto.toml`, escribe
+`presentacion/worker/src/tareas_programadas/recordar_pedidos.rs` y regenera
+`generado/registro.rs`. El fichero es tuyo: `construir(pool)` reúne lo que la tarea necesita (con
+`--usa`, un campo por caso de uso, sacado de `cableado`, y un doble en su test) y `ejecutar` hace
+el trabajo.
+
+```rust
+#[async_trait]
+impl TareaProgramada for RecordarPedidos {
+    /// `programada_para` es la hora del disparo, no la de ahora.
+    async fn ejecutar(
+        &self,
+        programada_para: DateTime<Utc>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        // …
+        Ok(())
+    }
+}
+```
+
+## Cuándo se ejecuta
+
+El cron son cinco campos: minuto, hora, día del mes, mes y día de la semana. Se lee en UTC salvo
+`--zona`, un nombre IANA (`Europe/Madrid`). Para cambiar la hora, edita su bloque en
+`puerto.toml` y ejecuta `puerto generar bootstrap`.
+
+| Cron | Cuándo |
+|---|---|
+| `0 9 * * 1-5` | a las 9:00, de lunes a viernes |
+| `*/15 * * * *` | cada cuarto de hora |
+| `0 3 1 * *` | el día 1 de cada mes, a las 3:00 |
+
+## Una réplica por disparo
+
+Cada disparo se reclama en la tabla `ejecuciones_programadas` (un `INSERT … ON CONFLICT DO
+NOTHING`), así que con tres réplicas del worker lo ejecuta una sola, y queda escrito cuándo
+empezó, cuándo terminó y con qué error. `task programadas:ejecuciones` lista las últimas.
+
+<Aside type="caution">
+Un disparo que se pierde con el worker parado no se recupera, y uno que falla no se reintenta:
+corre el siguiente, a su hora. Lo que necesite reintentos, que lo haga un consumidor tras un
+evento. Dos réplicas pueden solaparse si una ejecución dura más que el intervalo entre disparos:
+hazla idempotente.
+</Aside>
+
+## `limpiar_registros`
+
+Cada worker nace con una tarea, `limpiar_registros`, cada noche a las 3:00 UTC: borra las sesiones
+y los tokens caducados y, de más de 30 días, las ejecuciones programadas, los eventos procesados,
+los correos enviados y el outbox ya entregado. Es tuya: cámbiale la hora o la retención, o quítala.
+
+## Sin eventos
+
+Un proyecto `--db` sin `--eventos` no tiene worker. Su primera tarea programada lo escribe, sin
+relay ni consumidores, con `limpiar_registros` ya dentro. `puerto validar` comprueba el cron, la
+zona y que cada tarea tenga su fichero, y `puerto listar` las enseña con su cron.

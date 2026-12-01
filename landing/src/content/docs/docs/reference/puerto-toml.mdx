@@ -121,6 +121,7 @@ tras = ["cliente_creado"]
 | `auth` | `"oidc"` \| `"local"` | `nuevo --auth` | El modo de autenticación. `local` necesita `db` |
 | `portada` | bool | `nuevo --portada` | Un SaaS con portada pública: la portada en `/` y la app debajo de `ruta_app`. Necesita `web` |
 | `ruta_app` | string | `nuevo --ruta-app` | Dónde va la app bajo la portada; `/panel` por defecto. Solo con `portada` |
+| `notificaciones` | bool | `generar notificaciones`, la primera `generar notificacion` | La bandeja de notificaciones de cada usuario. Necesita `auth` y `eventos` |
 
 ## `[[entidad]]`
 
@@ -169,12 +170,21 @@ nombra uno sin tipo usa este, y recibe su clase y su ejemplo. Uno compuesto no t
 ## `[[consumidor]]`
 
 Proyectos con eventos. Lo escribe `generar consumidor`: `nombre` (en snake_case, el fichero del
-manejador y su grupo de consumidores) y `eventos` (los tipos de evento que maneja). Un consumidor
+manejador y su grupo de consumidores) y `eventos` (los tipos de evento que maneja). `generar
+notificacion` escribe uno, `notificar_<nombre>`. Un consumidor
 cuyo fichero falta hace fallar `validar` y que `generar bootstrap` se niegue.
 
 ## `[[correo]]`
 
 Lo escribe `generar correo`: `nombre`, y `tras` cuando el worker lo envía tras unos eventos.
+
+## `[[tarea_programada]]`
+
+Proyectos `db`. Lo escribe `generar tarea-programada`: `nombre` (en snake_case, el fichero de
+`presentacion/worker/src/tareas_programadas/`), `cron` (cinco campos) y, si quieres, `zona` (un
+nombre IANA; sin ella, UTC). Para cambiar la hora, edita el bloque y ejecuta `puerto generar
+bootstrap`. Cada worker nace con `limpiar_registros`. Mira
+[Tareas programadas](/docs/guides/scheduled-tasks/).
 
 ## Lo que comprueba `puerto validar`
 

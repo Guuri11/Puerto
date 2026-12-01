@@ -1,0 +1,77 @@
+---
+title: En vivo y notificaciones
+description: Las pantallas se recargan solas cuando otro cambia lo que enseñan, el worker avisa a quien usa la app y cada usuario tiene su bandeja de notificaciones.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Todo esto pide un proyecto con eventos: el aviso sale del mismo sitio que el evento
+([ADR-0037](/docs/decisions/adr/0037-en-vivo/)).
+
+## Las pantallas en vivo
+
+Cada evento sale también como un aviso, `{ tipo: "producto_actualizado", agregado: "producto", id }`,
+por `GET /api/en-vivo` en Server-Sent Events. Viaja el aviso, no los datos: la pantalla vuelve a
+pedir lo que enseña por REST, así que los campos privados, el propietario y los roles los sigue
+comprobando la API. Con auth, el flujo pide sesión.
+
+El aviso viaja con `pg_notify` en la misma sentencia que el [outbox](/docs/guides/events/), así que
+solo sale si la transacción se confirma, y cada réplica de la API lo escucha con una sola conexión
+a Postgres, tenga los navegadores que tenga. Vale para los dos transportes.
+
+En la web, la lista y el detalle de cada entidad ya lo escuchan:
+
+```tsx
+useEnVivo("producto", productos.refrescar);
+```
+
+`refrescar` vuelve a cargar sin pasar por «cargando», así que la lista no parpadea. Toda la app
+comparte una conexión (`web/src/api/en-vivo.ts`), que vuelve a conectar sola y, al volver, recarga
+lo que se enseña. El snippet `web-live` escribe la línea en un contenedor tuyo.
+
+## Avisos a una persona
+
+Un consumidor del worker puede decirle algo a quien usa la app («Tu exportación está lista»):
+
+```rust
+let aviso = AvisoEnVivo::para(id_usuario, "exportacion_lista", "Tu exportación está lista");
+if let Err(error) = self.avisos.avisar(aviso).await {
+    tracing::warn!(%error, "no se pudo avisar en vivo");
+}
+```
+
+`avisos` es un `Arc<dyn AvisosEnVivo>` que `construir` llena con `AvisosEnVivoPostgres`. La web lo
+enseña unos segundos si esa persona tiene la app abierta; si no, se pierde. Lo que tiene que
+quedarse es una notificación.
+
+## La bandeja de notificaciones
+
+Con auth y eventos, `puerto generar notificaciones` da a cada usuario su bandeja: la migración, las
+rutas y, con web, la campana de la cabecera y la página `/notificaciones`.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /api/notificaciones` | las de quien llama, paginadas, la más reciente primero, cada una con `nueva` |
+| `GET /api/notificaciones/nuevas` | cuántas hay sin ver (la campana enseña «99+» a partir de cien) |
+| `POST /api/notificaciones/vistas` | `{ hasta }`: las vistas hasta ese momento; nunca hacia atrás |
+| `DELETE /api/notificaciones/{id}` | borra una; `404 notificacion.no_encontrada` si no es suya |
+| `DELETE /api/notificaciones` | borra todas las suyas |
+
+Las escribe el worker, y le llegan también en vivo. La forma corta es un comando, como un
+[correo](/docs/guides/mail/) que se envía tras un evento:
+
+```bash
+puerto generar notificacion pedido_enviado --tras pedido_actualizado --para comprador_id
+```
+
+Escribe el consumidor `notificar_pedido_enviado` (tuyo, con sus tests), que deja la notificación
+una sola vez por evento, con un enlace al detalle si hay web. `--para` es el propietario de la
+entidad o un campo `ref:Usuario` obligatorio de su snapshot. La primera notificación instala la
+bandeja si el proyecto aún no la tiene. El mensaje es un texto fijo para empezar: edítalo en el
+fichero con lo que lleva el snapshot.
+
+<Aside>
+Un proyecto con eventos de antes de la 0.34 sigue compilando igual. Para tener las pantallas en
+vivo, `puerto generar bootstrap` escribe lo que falta; la guía del
+[changelog](/docs/changelog/) dice qué añadir a tus contenedores.
+</Aside>

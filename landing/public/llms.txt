@@ -1,6 +1,6 @@
 # Puerto
 
-> Puerto es un framework en Rust, de código abierto (MIT), que genera backends con Domain-Driven Design y Clean Architecture desde un solo manifiesto, puerto.toml: un workspace de Cargo con un crate por contexto y capa (`contextos/<c>/{dominio,aplicacion,infraestructura,rest}`, más `nucleo` y `presentacion/{cableado,api,worker}`), y un frontend React tipado desde la especificación OpenAPI de la API. Todo lo que genera va en castellano (`RepositorioProducto`, `crear_producto`, `/productos`); el glosario está en https://github.com/Guuri11/Puerto/blob/main/docs/glosario.md. Es un generador de código (la CLI `puerto`, también en castellano: `puerto nuevo`, `puerto generar scaffold`) y un conjunto de crates de runtime (puerto-nucleo, puerto-macros, puerto-web, puerto-sqlx, puerto-eventos, puerto-kafka, puerto-correo, puerto-auth) que se actualizan con `cargo update`.
+> Puerto es un framework en Rust, de código abierto (MIT), que genera backends con Domain-Driven Design y Clean Architecture desde un solo manifiesto, puerto.toml: un workspace de Cargo con un crate por contexto y capa (`contextos/<c>/{dominio,aplicacion,infraestructura,rest}`, más `nucleo` y `presentacion/{cableado,api,worker}`), y un frontend React tipado desde la especificación OpenAPI de la API. Todo lo que genera va en castellano (`RepositorioProducto`, `crear_producto`, `/productos`); el glosario está en https://github.com/Guuri11/Puerto/blob/main/docs/glosario.md. Es un generador de código (la CLI `puerto`, también en castellano: `puerto nuevo`, `puerto generar scaffold`) y un conjunto de crates de runtime (puerto-nucleo, puerto-macros, puerto-web, puerto-sqlx, puerto-eventos, puerto-kafka, puerto-correo, puerto-auth, puerto-ficheros) que se actualizan con `cargo update`.
 
 Se instala con `cargo install puerto --locked`. El HTTP es poem con poem-openapi; la base de datos, Postgres con SQLx. Puerto aún no ha llegado a la 1.0: una minor puede cambiar el código generado, y los cambios incompatibles están en el changelog.
 
@@ -17,7 +17,9 @@ Se instala con `cargo install puerto --locked`. El HTTP es poem con poem-openapi
 - [Base de datos y migraciones](https://puerto-rs.vercel.app/docs/guides/database/): `--db`, la caché offline de SQLx, las migraciones.
 - [Eventos de dominio](https://puerto-rs.vercel.app/docs/guides/events/): outbox transaccional, worker, consumidores, transporte Postgres o Kafka.
 - [Correo](https://puerto-rs.vercel.app/docs/guides/mail/): puertos de correo, plantillas, un envío por evento.
-- [Autenticación](https://puerto-rs.vercel.app/docs/guides/auth/): OIDC (Auth0, Keycloak) o cuentas locales, roles por ruta.
+- [Tareas programadas](https://puerto-rs.vercel.app/docs/guides/scheduled-tasks/): `puerto generar tarea-programada`, un cron en el worker, una réplica por disparo.
+- [Autenticación](https://puerto-rs.vercel.app/docs/guides/auth/): OIDC (Auth0, Keycloak) o cuentas locales con su ciclo (restablecer, verificar), roles por ruta.
+- [En vivo y notificaciones](https://puerto-rs.vercel.app/docs/guides/live/): pantallas que se recargan solas (SSE), avisos a una persona, la bandeja y `puerto generar notificacion`.
 - [El frontend web](https://puerto-rs.vercel.app/docs/guides/web/): React + daisyUI sobre Bun, tipado desde OpenAPI.
 - [Bloques](https://puerto-rs.vercel.app/bloques/): otras variantes de las pantallas, una portada con sus secciones y temas, cada una con su comando (`puerto generar web-bloque`) y su código.
 - [Trabajar con agentes](https://puerto-rs.vercel.app/docs/guides/agents/): AGENTS.md, la respuesta del compilador, los niveles de revisión.

@@ -79,6 +79,33 @@ el registro o añade reglas.
 </TabItem>
 </Tabs>
 
+## El ciclo de la cuenta local
+
+Con `--auth local`, quien olvida la contraseña puede volver, el email se verifica con un enlace, y
+desde `/perfil` se cambian el nombre y la contraseña
+([ADR-0035](/docs/decisions/adr/0035-el-ciclo-de-la-cuenta-local/)).
+
+| Ruta | Qué hace |
+|---|---|
+| `POST /api/auth/restablecimiento` | manda por correo el enlace para una contraseña nueva; `204` haya cuenta o no, para no decir qué emails existen |
+| `POST /api/auth/restablecimiento/confirmar` | el `token` del enlace y la `contrasena` nueva; cierra todas las sesiones |
+| `PUT /api/auth/contrasena` | con sesión, la actual y la nueva; responde una sesión nueva y cierra las demás. Una actual equivocada es un `422` |
+| `POST /api/auth/verificacion` | con sesión, manda el enlace para verificar el email (también sale tras el registro) |
+| `POST /api/auth/verificacion/confirmar` | el `token` del enlace: marca el email verificado |
+| `PUT /api/auth/perfil` | con sesión, el `nombre` |
+
+Los enlaces son tokens de un solo uso: la tabla `tokens` solo guarda su SHA-256, como las sesiones.
+Apuntan a `APP_URL` (la web de Vite en desarrollo), y los dos correos, `restablecer_contrasena` y
+`verificar_email`, son [correos](/docs/guides/mail/) normales: sus plantillas son tuyas. La
+verificación solo se marca: `GET /api/me` dice `emailVerificado`, y tu caso de uso decide qué
+exige. En la web, `/contrasena/olvidada` (enlazada desde el login), `/contrasena/nueva`,
+`/verificar` y los ajustes de la cuenta bajo `/perfil`.
+
+Un proyecto `--auth local` de antes de la 0.34 no lo tiene. `puerto generar ciclo-cuenta` lo
+escribe: lo prepara sobre una copia del proyecto, lista los ficheros tuyos que reescribiría
+(`registrar_usuario.rs`, `rest/src/auth/`, `web/src/auth/`…) y, con `--forzar`, lo trae. Lo que
+habías cambiado a mano en ellos está en `git diff`, y `puerto deshacer` lo revierte todo.
+
 ## Protegido por defecto
 
 En un proyecto con auth, toda ruta del scaffold está protegida. Un handler que recibe

@@ -47,10 +47,28 @@ const manifest = [
     href: '/docs/guides/mail/',
   },
   {
+    what: 'Ficheros',
+    command: 'foto:fichero  anexos:vec:fichero',
+    gets: 'Subir, descargar y quitar con los permisos de la entidad. En disco para desarrollar, en S3 en producción.',
+    href: '/docs/reference/field-types/#ficheros',
+  },
+  {
+    what: 'Tareas programadas',
+    command: 'puerto generar tarea-programada recordar_pedidos --cron "0 9 * * 1-5"',
+    gets: 'Un cron en el worker que ejecuta una sola réplica por disparo, y las tablas podadas cada noche.',
+    href: '/docs/guides/scheduled-tasks/',
+  },
+  {
     what: 'Auth',
     command: 'puerto nuevo --auth oidc|local',
-    gets: 'Auth0, Keycloak o tus propias cuentas. Rutas protegidas por defecto, roles en un atributo.',
+    gets: 'Auth0, Keycloak o tus propias cuentas, con contraseña olvidada y email verificado. Rutas protegidas por defecto, roles en un atributo.',
     href: '/docs/guides/auth/',
+  },
+  {
+    what: 'En vivo',
+    command: 'puerto generar notificacion pedido_enviado --tras pedido_actualizado --para comprador_id',
+    gets: 'Pantallas que se recargan solas cuando otro cambia lo que enseñan, avisos a una persona y una bandeja de notificaciones.',
+    href: '/docs/guides/live/',
   },
   {
     what: 'Frontend',
