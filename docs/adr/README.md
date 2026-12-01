@@ -45,3 +45,4 @@ ADR; supersede it with a new one and link both ways.
 | [0034](0034-los-ficheros.md) | Los ficheros: un campo `fichero`, un almacén por URL y una ruta por campo | Aceptada |
 | [0035](0035-el-ciclo-de-la-cuenta-local.md) | El ciclo de la cuenta local: tokens de un solo uso y correos desde el caso de uso | Aceptada |
 | [0036](0036-las-tareas-programadas.md) | Las tareas programadas: un bucle del worker y una fila por disparo | Aceptada |
+| [0037](0037-en-vivo.md) | En vivo: un aviso por SSE, repartido con `pg_notify` | Propuesta |

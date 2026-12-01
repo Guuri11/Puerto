@@ -5533,3 +5533,173 @@ Ejecutar una tarea a mano para probarla (`schedule:test` de Laravel); tareas cre
 (las dinámicas de Solid Queue); no solaparse entre réplicas (`withoutOverlapping`); segundos en el
 cron; recuperar los disparos perdidos; frases en lugar de cron («cada día a las 9»); un worker para
 `--auth local` sin eventos al crear el proyecto.
+
+## Fase 41 — En vivo: los cambios, los avisos y la bandeja de notificaciones (ADR-0037)
+
+**Estado:** especificada (2026-12-01). Un proyecto generado no tiene tiempo real: una lista no se
+entera de que otro la cambió, un consumidor no puede decirle nada a quien usa la app y no hay
+notificaciones. Comparado con Rails (Action Cable, Solid Cable, `broadcasts_refreshes` de Turbo 8),
+Laravel (`ShouldBroadcast`, canales privados, Reverb, Echo, las notificaciones `database` +
+`broadcast`), loco.rs (sus canales sobre socketioxide, quitados en la 1.0: «trae tu capa de
+websockets de Axum») y digitalia (`ant_backend`: SSE con un `broadcast` de tokio, un
+`<F>BackofficeEvent` por feature y la bandeja `notification`, de solo lectura). La comparación, en la
+ADR-0037. Decidido con Sergio el 2026-12-01:
+
+- **SSE, no WebSocket.** Solo va del servidor al navegador; el navegador sigue escribiendo por
+  REST. HTTP normal (proxies, HTTP/2), y la ruta sale en `openapi.json` con el `EventStream` de
+  poem-openapi.
+- **Viaja un aviso, no los datos**: `{ tipo: "producto_actualizado", agregado: "producto", id }`, y
+  la pantalla vuelve a pedirlo por REST, como `broadcasts_refreshes`. Los campos `--privado`, el
+  `--propietario` y los roles los sigue comprobando la API.
+- **La palabra** es `en vivo`: `GET /api/en-vivo`, `useEnVivo`, `puerto_web::en_vivo`,
+  `AvisoEnVivo`.
+- **Las tres piezas**: las pantallas en vivo, los avisos a un usuario y la bandeja de
+  notificaciones.
+
+**Cómo cruza de proceso.** El API y el worker son dos procesos (ADR-0018 § 5): un `broadcast` de
+tokio, como el de digitalia, no ve lo que pasa en el otro. El aviso viaja por `pg_notify` en la
+misma transacción que el outbox, así que llega solo si hay commit; cada réplica del API lo escucha
+con un `PgListener` (una conexión por proceso, no por navegador) y lo reparte a sus navegadores
+con un `broadcast`. Es el adaptador de Postgres de Action Cable. Vale para los dos transportes
+(`db` y `kafka` tienen el outbox en Postgres), así que **todo lo de esta fase pide `--eventos`**.
+
+Un proyecto sin eventos se genera igual que hoy. Uno con eventos gana `/en-vivo` y, con `web/`,
+las pantallas en vivo y el aviso flotante (snapshots, Tier 1). Una pieza y un commit cada una.
+
+### 41.1 — El runtime: el aviso, `pg_notify` y `GET /en-vivo`
+
+- `puerto_nucleo::en_vivo`:
+  - `AvisoEnVivo { tipo: String, agregado: Option<String>, id: Option<Uuid> }` (serde; un `None` no
+    se serializa). `AvisoEnVivo::de_evento(&SobreEvento)`: el `tipo_evento`, el `tipo_agregado` y
+    el `id_agregado`.
+  - `CANAL_EN_VIVO = "puerto_en_vivo"`, el canal de `LISTEN`/`NOTIFY`.
+- `puerto_sqlx`:
+  - `TransaccionPostgres::registrar_sobre` hace además `pg_notify(CANAL_EN_VIVO, <el aviso del
+    evento>)`, en la misma sentencia que el `INSERT INTO outbox` (un `WITH`): sin ida y vuelta de
+    más, y Postgres lo entrega solo con el commit.
+  - `en_vivo::escuchar(pool, emisor: broadcast::Sender<AvisoEnVivo>) -> Result<(), sqlx::Error>`:
+    abre un `PgListener` sobre el pool, hace `LISTEN` (un fallo aquí es un error de arranque) y
+    lanza una tarea que pasa cada notificación al `emisor`. Una que no es un `AvisoEnVivo` se
+    salta con un `warn`. Si se corta la conexión, `PgListener` reconecta solo; lo que se notificó
+    mientras tanto se pierde (los navegadores no lo saben: lo dice la ADR).
+- `puerto_web::en_vivo`:
+  - `canal() -> broadcast::Sender<AvisoEnVivo>` (capacidad 256).
+  - `ApiEnVivo::new(emisor)` (proyectos sin auth) y `ApiEnVivoConSesion::new(emisor)` (con auth:
+    `BearerAuth`, sin sesión `401 auth.no_autenticado`): `GET /en-vivo` →
+    `EventStream<DtoAvisoEnVivo>` (`#[oai(rename = "AvisoEnVivo")]`), un `data:` JSON por aviso,
+    keep-alive cada 15 s.
+  - El flujo de un navegador **termina** cuando se queda atrás (`Lagged`): al volver a conectar
+    recarga lo que enseña, así que no hace falta otro mensaje. También termina con
+    `senal_apagado()`: el apagado ordenado no espera `PLAZO_APAGADO` por cada navegador abierto.
+
+Escenarios. Unitarios: `de_evento` copia el tipo, el agregado y el id; el JSON no lleva los `None`.
+`puerto-web` (`TestClient`): `GET /en-vivo` emite como `data:` un aviso publicado después de
+conectar; `ApiEnVivoConSesion` sin token responde 401; un suscriptor que se queda atrás ve terminar
+su flujo; la spec lista `/en-vivo` con `text/event-stream`. Contra Postgres (`make test/db`): un
+`registrar` con commit llega a un `PgListener` de `puerto_en_vivo` con su aviso, y uno sin commit
+no; `escuchar` pasa al `emisor` lo que se notifica y salta lo que no es un aviso.
+
+### 41.2 — Las pantallas en vivo
+
+- `bootstrap.rs` de un proyecto con eventos: `let en_vivo = puerto_web::en_vivo::canal();`,
+  `puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())` (con la pista de la base de datos si
+  falla) y `ApiEnVivo` / `ApiEnVivoConSesion` en la tupla de `servicio_openapi` (también en el test
+  de la spec, sobre un `canal()` sin publicador).
+- Web, en un proyecto con eventos (escritos una vez, del usuario):
+  - `web/src/api/en-vivo.ts`: `fuenteEnVivo(api): FuenteEnVivo` (`suscribir(oyente) => () =>
+    void`). Abre `GET /en-vivo` con el cliente tipado (`parseAs: "stream"`: pasa por el middleware
+    bearer, que `EventSource` no deja poner) **una vez para toda la app**, al llegar el primer
+    oyente, y la cierra al irse el último. Lee los `data:`, y si el flujo termina o falla vuelve a
+    conectar (1 s, 2 s, 5 s, 10 s y después cada 30 s); al volver, avisa a cada oyente con
+    `{ tipo: "reconectado" }`.
+  - `web/src/compartido/en-vivo.ts`: `useEnVivo(agregado, recargar, id?)`: llama a `recargar` con
+    cada aviso de ese agregado (y de ese `id`, si lo hay) y con `reconectado`. Sin `enVivo` en las
+    dependencias (los tests de pantallas no lo dan) no hace nada.
+  - `generado/dependencias.ts`: `enVivo?: FuenteEnVivo`, que `crearDependencias` construye.
+  - `ContenedorLista<Entidad>` y `ContenedorDetalle<Entidad>`: `useEnVivo("<agregado>",
+    <carga>.refrescar)` (el detalle, con su `id`).
+- `useCarga` gana `refrescar()`: vuelve a cargar **sin pasar por `cargando`** (la lista no
+  parpadea con cada aviso); `recargar()` sigue igual.
+
+Escenarios. `fuenteEnVivo` (con un `fetch` falso): reparte cada `data:` a los oyentes, aunque
+llegue partido en dos trozos; una sola petición para dos oyentes; se cierra con el último; vuelve
+a conectar si el flujo termina y avisa `reconectado`. `useEnVivo`: recarga con un aviso de su
+agregado, no con el de otro, con el `id` solo el suyo, y con `reconectado`. `useCarga`: `refrescar`
+mantiene los datos mientras carga. Estructurales: un proyecto con eventos y web escribe los dos
+ficheros, `enVivo` en las dependencias y el `useEnVivo` de los contenedores; uno sin eventos, nada
+de esto. Compile matrix: los escenarios con eventos pasan clippy, sus tests y los de la web.
+`make test/db`: el e2e de un proyecto `--eventos` abre `/api/en-vivo`, crea un producto por REST y
+recibe `producto_creado` con su id.
+
+### 41.3 — Avisos a un usuario
+
+- `AvisoEnVivo` gana `mensaje: Option<String>` (lo que la web enseña) y `para: Option<Uuid>` (el
+  `id_usuario`; nunca viaja al navegador). `AvisoEnVivo::para(usuario, tipo, mensaje)`.
+- El puerto `puerto_nucleo::en_vivo::AvisosEnVivo` (`async fn avisar(&self, aviso: AvisoEnVivo) ->
+  Result<(), ErrorRepositorio>`) y su doble `MockAvisosEnVivo` (feature `pruebas`).
+  `puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool)`: `SELECT pg_notify(…)`, sin transacción
+  propia. Es lo que usa un consumidor del worker («tu exportación está lista»).
+- `ApiEnVivoConSesion` reparte un aviso con `para` solo a esa persona; `ApiEnVivo` (sin auth), solo
+  los que no tienen `para`.
+- Web: `compartido/ui/avisos.tsx` (`Avisos`), montado en `main.tsx` de un proyecto con eventos:
+  cada aviso con `mensaje` sale en un `toast` de daisyUI durante 5 s, con `role="status"`.
+- `presentacion/worker/AGENTS.md` dice cómo: `AvisosEnVivoPostgres::new(pool.clone())` en
+  `construir`, y el doble en el test.
+
+Escenarios. `AvisosEnVivoPostgres` contra Postgres: lo que avisa llega a `escuchar`. `puerto-web`:
+el aviso `para` otra persona no llega; el suyo, sí; sin sesión, solo los de todos. Web: `Avisos`
+enseña el mensaje y lo quita a los 5 s; un aviso sin mensaje no sale.
+
+### 41.4 — La bandeja de notificaciones
+
+Como la de digitalia (`docs/features/notificaciones`), pero genérica: el texto lo escribe quien
+notifica, así que la bandeja es del runtime y no un contexto generado. `puerto generar
+notificaciones` (pide auth y eventos) la añade a un proyecto.
+
+- `puerto_nucleo::notificaciones`: `Notificacion { id, tipo, mensaje, enlace: Option<String>,
+  creada_en, nueva: bool }`, `NotificacionNueva { usuario_id, tipo, mensaje, enlace }` y el puerto
+  `Notificaciones`: `notificar(NotificacionNueva)`, `listar(usuario, PeticionPagina) ->
+  Pagina<Notificacion>` (la más reciente primero), `contar_nuevas(usuario)`, `marcar_vistas(usuario,
+  hasta)` (solo hacia delante), `borrar(usuario, id) -> bool`, `borrar_todas(usuario)`. Su doble.
+- `puerto_sqlx::notificaciones::NotificacionesPostgres`: `notificar` inserta y avisa en vivo
+  (`{ tipo: "notificacion", mensaje, para }`) en una sentencia. `nueva` es `creada_en >
+  visto_hasta`: una marca de agua por usuario, que mueve la web al pintar la bandeja (nunca un
+  `GET`). La migración `notificaciones (id, usuario_id, tipo, mensaje, enlace, creada_en)` con
+  índice `(usuario_id, creada_en DESC)` y `bandejas (usuario_id PRIMARY KEY, visto_hasta)`, en
+  `crates/sqlx/migrations/notifications.sql` y su copia en `templates/infrastructure/`. Sin
+  `REFERENCES usuarios`: el runtime no sabe cómo se llama esa tabla en el proyecto. Borrado físico;
+  `limpiar_registros` no las toca.
+- `puerto_web::notificaciones::ApiNotificaciones` (todas con `BearerAuth`; la bandeja es la del
+  `id_usuario` de quien llama): `GET /notificaciones` (paginada), `GET /notificaciones/nuevas` →
+  `{ total }`, `POST /notificaciones/vistas { hasta }` → 204, `DELETE /notificaciones/{id}` → 204 o
+  404 `notificacion.no_encontrada`, `DELETE /notificaciones` → 204.
+- `puerto generar notificaciones`: `[proyecto] notificaciones = true`, la migración, la línea de
+  `bootstrap.rs`; con web, `web/src/notificaciones/` (la campana con el número de nuevas, «99+»,
+  que se refresca con el aviso `notificacion`; la página `/notificaciones` con las nuevas en otro
+  color, borrar una o todas, y la marca de agua al pintarla) y su enlace en el marco. Rechaza un
+  proyecto sin auth o sin eventos, y uno que ya las tiene. `puerto validar` comprueba que un
+  proyecto con `notificaciones` tiene auth y eventos.
+- Un consumidor notifica con `NotificacionesPostgres::new(pool.clone())`; el `AGENTS.md` del worker
+  lo dice, y que dentro de `procesar_una_vez` una notificación no se repite.
+
+Escenarios. Contra Postgres: `notificar` guarda y avisa; `listar` ordena y marca `nueva` según la
+marca de agua; `marcar_vistas` no retrocede; `borrar` de otra persona da `false`; `contar_nuevas`.
+`puerto-web` (con el doble): cada ruta, su estado y su 401. Estructurales: el comando escribe lo de
+arriba y rechaza lo que debe; `validar`. Web: la campana cuenta y se refresca con el aviso; la
+página marca vistas al pintar, borra una y todas. Compile matrix: un escenario con auth, eventos,
+web y notificaciones.
+
+### 41.5 — Docs y compile matrix
+
+`.claude/rules/contrato.md` (en vivo, los avisos, la bandeja), `puerto-toml.md` (`notificaciones`),
+`AGENTS.md` (el comando, una línea), los `AGENTS.md` del proyecto, del worker y de `web/`, el
+CHANGELOG (con su guía para un proyecto con eventos de antes), los snapshots y la ADR-0037,
+Aceptada.
+
+### Fuera de alcance (Fase 41)
+
+WebSocket y mensajes del navegador al servidor (chat, «está escribiendo…»); presencia; mandar los
+datos (el snapshot) en lugar del aviso; filtrar los avisos de una entidad con `--propietario` para
+que solo le lleguen a su dueño (hoy llegan a toda sesión: un id que cambió, sin datos); en vivo sin
+eventos; notificaciones por push o por correo (canales de la bandeja); leída una a una; un Redis o
+un broker para repartir (Postgres basta hasta que `NOTIFY` sea el cuello de botella, ver la ADR).

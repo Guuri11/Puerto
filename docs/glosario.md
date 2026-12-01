@@ -515,6 +515,22 @@ Tareas de la TUI), y el resto de la tabla con la especificación.
 | la tarea con la que nace cada worker | `limpiar_registros`, `RETENCION` |
 | Taskfile | `task programadas:ejecuciones` |
 
+## Fase 41 — en vivo
+
+Decidido el 2026-12-01: **en vivo** (no «tiempo real» ni «cambios»), SSE y un aviso en lugar de los
+datos; el resto de la tabla con la especificación.
+
+| Dónde | Nombre |
+|---|---|
+| nucleo | `en_vivo`: `AvisoEnVivo { tipo, agregado, id, mensaje, para }`, `AvisoEnVivo::de_evento`, `AvisoEnVivo::para`, `CANAL_EN_VIVO` (`puerto_en_vivo`), el puerto `AvisosEnVivo` (`avisar`), `MockAvisosEnVivo` |
+| nucleo | `notificaciones`: `Notificacion { id, tipo, mensaje, enlace, creada_en, nueva }`, `NotificacionNueva { usuario_id, … }`, el puerto `Notificaciones` (`notificar`, `listar`, `contar_nuevas`, `marcar_vistas`, `borrar`, `borrar_todas`) |
+| sqlx | `en_vivo::escuchar(pool, emisor)`, `AvisosEnVivoPostgres`, `NotificacionesPostgres`; las tablas `notificaciones` y `bandejas` (`visto_hasta`) |
+| web (runtime) | `puerto_web::en_vivo`: `canal()`, `ApiEnVivo`, `ApiEnVivoConSesion`, `DtoAvisoEnVivo` (`AvisoEnVivo` en la spec); `puerto_web::notificaciones::ApiNotificaciones` |
+| REST | `GET /en-vivo`; `GET /notificaciones`, `GET /notificaciones/nuevas`, `POST /notificaciones/vistas`, `DELETE /notificaciones/{id}`, `DELETE /notificaciones`; `notificacion.no_encontrada` |
+| tipos de aviso | `<tipo_evento>` (`producto_actualizado`), `notificacion`, `reconectado` (solo en la web) |
+| la CLI | `puerto generar notificaciones`; `[proyecto] notificaciones` |
+| web | `api/en-vivo.ts` (`fuenteEnVivo`, `FuenteEnVivo`, `suscribir`), `compartido/en-vivo.ts` (`useEnVivo`), `useCarga().refrescar`, `compartido/ui/avisos.tsx` (`Avisos`), `notificaciones/` (la campana, `/notificaciones`) |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.
