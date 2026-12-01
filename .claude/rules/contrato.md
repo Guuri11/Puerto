@@ -129,6 +129,32 @@ paths:
   `puerto_sqlx::limpiar_registros(&pool, programada_para - RETENCION)` (30 días) y su test
   `#[sqlx::test]` lo ejecuta contra las migraciones del proyecto; `generar tarea-programada
   limpiar_registros` escribe ese cuerpo
+- En vivo (Fase 41, ADR-0037; proyectos con eventos): `TransaccionPostgres::registrar_sobre`
+  notifica en la misma sentencia que el outbox (`pg_notify(CANAL_EN_VIVO, …)`, entregado con el
+  commit) un `AvisoEnVivo { tipo, agregado, id }`; `bootstrap.rs` lo escucha
+  (`puerto_sqlx::en_vivo::escuchar(&pool, puerto_web::en_vivo::canal())`, una conexión por
+  proceso) y sirve `GET /en-vivo` (SSE): `ApiEnVivo` o, con auth, `ApiEnVivoConSesion`, que a cada
+  uno le da además los avisos `para` él. Un navegador que se queda atrás ve terminar su flujo.
+  Web, con la primera entidad (o con `generar bootstrap`, si faltan), escritos una vez:
+  `api/en-vivo.ts` (`fuenteEnVivo(api)`: una conexión para toda la app por el cliente tipado, que
+  vuelve a conectar y avisa `reconectado`), `compartido/en-vivo.ts` (`useEnVivo(agregado,
+  recargar, id?)`) y `compartido/ui/avisos.tsx` (`Avisos`: los avisos con `mensaje`, 5 s), con sus
+  tests; regenerados: `Dependencias.enVivo?` y `RutasApp`, que pinta `<Rutas />` y `<Avisos />`.
+  La lista y el detalle llaman a `useEnVivo` con `useCarga().refrescar` (sin pasar por `cargando`).
+  Un consumidor avisa a alguien con `AvisosEnVivoPostgres` (`AvisoEnVivo::para`)
+- `puerto generar notificaciones` (Fase 41.4; auth y eventos): `[proyecto] notificaciones`, la
+  migración `crear_notificaciones` (el `templates/infrastructure/notifications.sql` de la CLI:
+  `notificaciones` y `bandejas (visto_hasta)`, con `REFERENCES usuarios`), `ApiNotificaciones`
+  sobre `NotificacionesPostgres` en `bootstrap.rs` (`(api_en_vivo, api_notificaciones)`) y
+  `puerto-nucleo` con `pruebas` en las dev-dependencies de `api`. `GET /notificaciones` (paginada,
+  con `nueva`), `GET /notificaciones/nuevas`, `POST /notificaciones/vistas { hasta }` (nunca hacia
+  atrás), `DELETE /notificaciones/:id` (404 `notificacion.no_encontrada`) y `DELETE
+  /notificaciones`, todas con `BearerAuth` y sobre la bandeja de quien llama. Con web, escritos una
+  vez: `notificaciones/campana.tsx` (`Campana`, «99+»), `notificaciones/pagina-notificaciones.tsx`
+  (`PaginaNotificaciones`: marca vistas al pintar, borra una o todas), sus tests y
+  `pruebas/api-notificaciones.ts`; regenerados: la ruta `/notificaciones` y `acciones={<Campana />}`
+  en `MarcoApp` (las variantes del marco con auth tienen `acciones?: ReactNode`). Un consumidor
+  notifica con `NotificacionesPostgres` (`NotificacionNueva`), que también avisa en vivo
 - `--auth oidc` (ADR-0021): `[proyecto] auth`, escrito una vez: el contexto `usuario` con la
   entidad `Usuario` (`contextos/usuario/`, en memoria o en Postgres con consultas comprobadas en
   ejecución, la migración de `usuarios` con `UNIQUE (emisor, sujeto)`),

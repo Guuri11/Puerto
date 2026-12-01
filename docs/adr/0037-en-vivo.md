@@ -1,6 +1,6 @@
 # 0037 — En vivo: un aviso por SSE, repartido con `pg_notify`
 
-**Estado:** Propuesta (2026-12-01). Especificación: `PLAN.md` § Fase 41. Se apoya en la ADR-0018
+**Estado:** Aceptada (2026-12-01). Especificación: `PLAN.md` § Fase 41. Se apoya en la ADR-0018
 (el outbox y el worker) y la ADR-0021 (auth).
 
 ## Contexto

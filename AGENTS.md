@@ -15,13 +15,14 @@ código fuente de Puerto sigue en inglés.
 ```
 crates/
   nucleo/    puerto-nucleo, el runtime que importa el dominio (ADR-0017): ErrorRepositorio, Pagina,
-             PeticionPagina y los puertos de eventos (ADR-0018), correo (ADR-0020) y auth
-             (ADR-0021) y ficheros (ADR-0034); sus dobles, tras la feature `pruebas`
+             PeticionPagina y los puertos de eventos (ADR-0018), correo (ADR-0020), auth
+             (ADR-0021), ficheros (ADR-0034), en vivo y notificaciones (ADR-0037); sus dobles, tras
+             la feature `pruebas`
   macros/    puerto-macros: #[requiere_rol("<rol>")] (ADR-0021 § 4), usado como puerto_web::requiere_rol
   web/       puerto-web: App (tracing, CORS, apagado ordenado), Config::from_env, las sondas de salud,
-             RespuestaError, BearerAuth / BearerAuthOpcional
+             RespuestaError, BearerAuth / BearerAuthOpcional, GET /en-vivo y la bandeja
   sqlx/      puerto-sqlx (--db): el pool, las migraciones, mapear_error_sqlx; el outbox, los correos
-             enviados y las sesiones en Postgres
+             enviados, las sesiones, los avisos en vivo (LISTEN/NOTIFY) y la bandeja en Postgres
   eventos/   puerto-eventos (el worker): Relay, Consumidor, Worker, procesar_una_vez, Programacion
              y el bucle de cada tarea programada (ADR-0036)
   kafka/     puerto-kafka (--eventos kafka); compilarlo pide cmake y las cabeceras de libcurl
@@ -53,7 +54,8 @@ docs/glosario.md     los nombres de lo generado; una palabra nueva se pregunta y
 - Los crates del runtime comparten la versión de `cli/` y los proyectos generados piden su minor;
   el compile matrix compila contra este checkout (`[patch.crates-io]`)
 - Copias que un test compara byte a byte con su original (se cambian las dos): las migraciones de
-  `crates/sqlx/migrations/` (`outbox`, `sent_mails`, `processed_events`, `scheduled`, `users`, `auth`) con las de
+  `crates/sqlx/migrations/` (`outbox`, `sent_mails`, `processed_events`, `scheduled`, `users`, `auth`,
+  `notifications`) con las de
   `templates/infrastructure/` y `templates/auth/`, y `bootstrap.rs` y `cableado/` de la plantilla
   (`saludo/casos.rs` incluido) con lo que escribe el generador
 - Nunca `bun install` en `template/web/`: la plantilla va embebida (hay test)
@@ -151,6 +153,7 @@ puerto generar objeto-valor <Nombre> <tipo|email|dinero> [--ejemplo <valor>]   #
 puerto generar evento <Entidad> <nombre>                                        # con eventos
 puerto generar consumidor <nombre> --tras <evento>,… [--usa <caso_de_uso>,…]    # con eventos
 puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>,…]  # con --db
+puerto generar notificaciones             # la bandeja de cada usuario (auth y eventos)
 puerto generar correo <nombre> [--tras <evento>,… --para <campo>] [-- <campos>]
 puerto generar web-bloque [<hueco>/<variante> [<Entidad>]] [--forzar]          # sin argumento, el catálogo
 puerto generar migracion <nombre>                                               # con --db

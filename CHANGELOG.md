@@ -12,7 +12,32 @@ Las tareas programadas (PLAN Fase 40, ADR-0036): algo que el worker hace a una h
 réplica, comparado con el planificador de loco.rs, las tareas recurrentes de Solid Queue (Rails) y
 el de Laravel.
 
+En vivo (PLAN Fase 41, ADR-0037): con eventos, una pantalla se entera de que otro cambió lo que
+enseña, el worker puede avisar a alguien mientras usa la app, y cada usuario tiene una bandeja de
+notificaciones. Comparado con Action Cable y Turbo (Rails), el broadcasting de Laravel, loco.rs y el
+SSE de una app propia en producción.
+
 ### Added
+
+- **En vivo** (proyectos con eventos): cada evento sale también como un aviso
+  (`{ tipo, agregado, id }`, sin datos) por `GET /api/en-vivo`, en Server-Sent Events. Viaja con
+  `pg_notify` en la misma sentencia que el outbox, así que solo sale con el commit, y cada réplica de
+  la API lo escucha con una conexión. Con auth, el flujo pide sesión. En la web, la lista y el
+  detalle de cada entidad se recargan solos (`useEnVivo`), sin parpadear (`useCarga().refrescar`),
+  sobre una sola conexión para toda la app que vuelve a conectar sola.
+- **Avisos a una persona**: un consumidor del worker manda `AvisoEnVivo::para(id_usuario, tipo,
+  mensaje)` con `AvisosEnVivoPostgres`, y la web se lo enseña unos segundos (`Avisos`).
+- **`puerto generar notificaciones`** (proyectos con auth y eventos): la bandeja de cada usuario,
+  del runtime — `GET /api/notificaciones` (paginada, con `nueva`), `GET …/nuevas`, `POST …/vistas`
+  (una marca de agua que nunca retrocede), `DELETE …/{id}` y `DELETE /api/notificaciones` — con su
+  migración (`notificaciones`, `bandejas`). Con web, la campana de la cabecera con las nuevas
+  («99+») y la página `/notificaciones`. Un consumidor notifica con `NotificacionesPostgres`, y la
+  notificación también llega en vivo.
+- En el runtime: `puerto_nucleo::en_vivo` (`AvisoEnVivo`, `AvisosEnVivo` y su doble) y
+  `puerto_nucleo::notificaciones` (`Notificaciones` y su doble); `puerto_sqlx::en_vivo` (`escuchar`,
+  `AvisosEnVivoPostgres`), `puerto_sqlx::notificaciones::NotificacionesPostgres` y
+  `MIGRACION_NOTIFICACIONES`; `puerto_web::en_vivo` (`canal`, `ApiEnVivo`, `ApiEnVivoConSesion`) y
+  `puerto_web::notificaciones::ApiNotificaciones`.
 
 - **`puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso>,…]`**
   (proyectos `--db`): el bloque `[[tarea_programada]]` (`nombre`, `cron`, `zona`), su fichero en
@@ -110,6 +135,18 @@ Un proyecto `--eventos` de la 0.33 sigue compilando igual. **Opcional, `limpiar_
 subir los crates del runtime, `puerto generar tarea-programada limpiar_registros --cron "0 3 * * *"`
 escribe la tarea que poda las tablas de Puerto, su migración y `task programadas:ejecuciones`. Lo
 mismo en un proyecto `--db` sin eventos: su primera tarea programada escribe el worker con ella.
+
+Un proyecto `--eventos` de antes, para tener en vivo (sin esto sigue compilando igual):
+
+1. Sube los crates del runtime y ejecuta `puerto generar bootstrap`: cablea `/en-vivo` y, con web,
+   escribe los ficheros que faltan (`api/en-vivo.ts`, `compartido/en-vivo.ts`,
+   `compartido/ui/avisos.tsx`). Después, `task web:sync`.
+2. Para que tus pantallas se recarguen solas, añade `refrescar` a `web/src/compartido/use-carga.ts`
+   (cópialo de un proyecto nuevo) y en cada contenedor `useEnVivo("<entidad>",
+   <carga>.refrescar)`, con el `id` en un detalle.
+3. Para `puerto generar notificaciones` con un marco de antes: dale a `Marco`
+   (`web/src/compartido/ui/marco.tsx`) la prop `acciones?: ReactNode` y píntala antes de
+   `<MenuUsuario />`.
 
 ## [0.33.0] - 2026-11-30
 

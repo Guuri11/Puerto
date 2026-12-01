@@ -529,7 +529,10 @@ datos; el resto de la tabla con la especificación.
 | REST | `GET /en-vivo`; `GET /notificaciones`, `GET /notificaciones/nuevas`, `POST /notificaciones/vistas`, `DELETE /notificaciones/{id}`, `DELETE /notificaciones`; `notificacion.no_encontrada` |
 | tipos de aviso | `<tipo_evento>` (`producto_actualizado`), `notificacion`, `reconectado` (solo en la web) |
 | la CLI | `puerto generar notificaciones`; `[proyecto] notificaciones` |
-| web | `api/en-vivo.ts` (`fuenteEnVivo`, `FuenteEnVivo`, `suscribir`), `compartido/en-vivo.ts` (`useEnVivo`), `useCarga().refrescar`, `compartido/ui/avisos.tsx` (`Avisos`), `notificaciones/` (la campana, `/notificaciones`) |
+| web | `api/en-vivo.ts` (`fuenteEnVivo`, `FuenteEnVivo`, `suscribir`), `compartido/en-vivo.ts` (`useEnVivo`), `useCarga().refrescar`, `compartido/ui/avisos.tsx` (`Avisos`); `RutasApp` sobre `Rutas`; `Dependencias.enVivo` |
+| la bandeja en web | `notificaciones/campana.tsx` (`Campana`), `notificaciones/pagina-notificaciones.tsx` (`PaginaNotificaciones`), `pruebas/api-notificaciones.ts` (`apiNotificaciones`, `notificacion`); la prop `acciones` del `Marco` |
+| la bandeja en REST | `DtoNotificacion`, `DtoPaginaNotificacion`, `DtoNotificacionesNuevas`, `PeticionNotificacionesVistas`, `RespuestaBandeja`; `notificacion.repositorio`; la migración `crear_notificaciones` |
+| textos | «Notificaciones», «Notificaciones: N nuevas», «Nueva», «Borrar todas», «¿Borrar todas las notificaciones?», «No tienes notificaciones.», «Borrar «<mensaje>»» |
 
 ## Pendiente
 

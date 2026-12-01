@@ -5534,9 +5534,9 @@ Ejecutar una tarea a mano para probarla (`schedule:test` de Laravel); tareas cre
 cron; recuperar los disparos perdidos; frases en lugar de cron («cada día a las 9»); un worker para
 `--auth local` sin eventos al crear el proyecto.
 
-## Fase 41 — En vivo: los cambios, los avisos y la bandeja de notificaciones (ADR-0037)
+## Fase 41 — En vivo: los cambios, los avisos y la bandeja de notificaciones (ADR-0037) ✅
 
-**Estado:** especificada (2026-12-01). Un proyecto generado no tiene tiempo real: una lista no se
+**Estado:** ✅ hecha (2026-12-01). Un proyecto generado no tiene tiempo real: una lista no se
 entera de que otro la cambió, un consumidor no puede decirle nada a quien usa la app y no hay
 notificaciones. Comparado con Rails (Action Cable, Solid Cable, `broadcasts_refreshes` de Turbo 8),
 Laravel (`ShouldBroadcast`, canales privados, Reverb, Echo, las notificaciones `database` +
@@ -5655,9 +5655,7 @@ Escenarios. `AvisosEnVivoPostgres` contra Postgres: lo que avisa llega a `escuch
 el aviso `para` otra persona no llega; el suyo, sí; sin sesión, solo los de todos. Web: `Avisos`
 enseña el mensaje y lo quita a los 5 s; un aviso sin mensaje no sale.
 
-### 41.4 — La bandeja de notificaciones
-
-El runtime (nucleo, sqlx, web) ✅; el generador y la web, pendientes.
+### 41.4 — La bandeja de notificaciones ✅
 
 Como la de digitalia (`docs/features/notificaciones`), pero genérica: el texto lo escribe quien
 notifica, así que la bandeja es del runtime y no un contexto generado. `puerto generar
@@ -5701,7 +5699,7 @@ arriba y rechaza lo que debe; `validar`. Web: la campana cuenta y se refresca co
 página marca vistas al pintar, borra una y todas. Compile matrix: un escenario con auth, eventos,
 web y notificaciones.
 
-### 41.5 — Docs y compile matrix
+### 41.5 — Docs y compile matrix ✅
 
 `.claude/rules/contrato.md` (en vivo, los avisos, la bandeja), `puerto-toml.md` (`notificaciones`),
 `AGENTS.md` (el comando, una línea), los `AGENTS.md` del proyecto, del worker y de `web/`, el

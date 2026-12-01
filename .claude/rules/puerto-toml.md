@@ -21,6 +21,8 @@ eventos = "db"           # eventos de dominio: "db" | "kafka"; ausente = ninguno
 auth = "oidc"            # auth (ADR-0021): "oidc" | "local"; ausente = ninguna. "local" exige db = true
 portada = true           # un SaaS con portada pública en / (ADR-0028): `puerto nuevo --portada`. Exige web
 ruta_app = "/panel"      # dónde va la app bajo la portada (`--ruta-app`); solo con portada
+notificaciones = true    # la bandeja de cada usuario (Fase 41.4, `puerto generar notificaciones`).
+                         # Exige auth y eventos
 
 [[entidad]]
 nombre = "Producto"      # nombre de la entidad en PascalCase
@@ -334,6 +336,7 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | `generar correo` | Un `[[correo]]` (`nombre`, `tras`) |
 | `generar tarea-programada` | Un `[[tarea_programada]]` (`nombre`, `cron`, `zona`; `--usa` no se guarda); sin worker, también `limpiar_registros` |
 | `nuevo --eventos` | Además, el `[[tarea_programada]]` `limpiar_registros` (`0 3 * * *`) |
+| `generar notificaciones` | `[proyecto] notificaciones = true` |
 | `deshacer` | Lo que cambió el último `puerto generar …` (su ficha de `.puerto/historial/`), de vuelta |
 | `bootstrap`, `web`, `web-bloque`, `migracion`, `snippets`, `listar`, `validar`, `actualizar`, `generar --simular` | Nada: lo leen o no lo usan |
 
