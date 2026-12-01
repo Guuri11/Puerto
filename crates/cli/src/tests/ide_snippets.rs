@@ -846,3 +846,33 @@ test("debería llegar a una ruta propia por la tabla de rutas generada", async (
     assert_generated_project_is_clean(&output, &dir, "snippets_web", &[]);
     cleanup(&dir);
 }
+
+/// Fase 42.3: the snippets of what Fases 40 and 41 added, each naming the runtime types by the
+/// path the runtime exports them from.
+#[test]
+fn snippets_cover_notifications_live_notices_scheduled_tasks_and_live_screens() {
+    let prefixes = |json: &str| -> Vec<String> {
+        let json: serde_json::Value = serde_json::from_str(json).unwrap();
+        json.as_object()
+            .unwrap()
+            .values()
+            .filter_map(|v| Some(v.get("prefix")?.as_str()?.to_string()))
+            .collect()
+    };
+    let rust = prefixes(snippets::SNIPPETS_JSON);
+    for expected in ["worker-notify", "worker-live-notice", "scheduled-task"] {
+        assert!(rust.iter().any(|p| p == expected), "{expected}: {rust:?}");
+    }
+    assert!(prefixes(snippets::WEB_TSX_SNIPPETS_JSON).contains(&"web-live".to_string()));
+    for path in [
+        "puerto_nucleo::notificaciones::{NotificacionNueva, Notificaciones}",
+        "puerto_nucleo::en_vivo::{AvisoEnVivo, AvisosEnVivo}",
+        "puerto_nucleo::programadas::TareaProgramada",
+    ] {
+        assert!(snippets::SNIPPETS_JSON.contains(path), "{path}");
+    }
+    assert!(
+        snippets::WEB_TSX_SNIPPETS_JSON
+            .contains("import { useEnVivo } from \\\"../../../compartido/en-vivo\\\";")
+    );
+}

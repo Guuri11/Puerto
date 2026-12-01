@@ -822,6 +822,62 @@ pub const SNIPPETS_JSON: &str = r##"{
     ],
     "description": "Un brazo del `match evento.tipo_evento` de un consumidor: decodifica el snapshot, actúa de forma idempotente (con evento.id como clave) y descarta un payload que no se decodifica."
   },
+  "Worker — notificar a un usuario": {
+    "prefix": "worker-notify",
+    "body": [
+      "// use puerto_nucleo::notificaciones::{NotificacionNueva, Notificaciones};",
+      "// El campo `notificaciones: Arc<dyn Notificaciones>`, que `construir` llena con",
+      "// Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone())).",
+      "procesar_una_vez(&*self.procesados, \"${1:consumidor}\", evento.id, async {",
+      "\tlet nueva = NotificacionNueva::new(${2:entidad}.${3:usuario_id}, \"${4:tipo}\", \"${5:Mensaje}\")",
+      "\t\t.con_enlace(format!(\"/${6:entidades}/{}\", ${2:entidad}.id));",
+      "\tmatch self.notificaciones.notificar(nueva).await {",
+      "\t\tOk(_) => ResultadoManejo::Ack,",
+      "\t\tErr(error) => {",
+      "\t\t\ttracing::warn!(id_evento = %evento.id, %error, \"${1:consumidor}: la bandeja no está disponible\");",
+      "\t\t\tResultadoManejo::Reintentar",
+      "\t\t}",
+      "\t}",
+      "})",
+      ".await$0"
+    ],
+    "description": "Una notificación en la bandeja de un usuario desde un consumidor, una vez por evento (procesar_una_vez); también le llega en vivo. `puerto generar notificacion` escribe el consumidor entero."
+  },
+  "Worker — avisar en vivo a un usuario": {
+    "prefix": "worker-live-notice",
+    "body": [
+      "// use puerto_nucleo::en_vivo::{AvisoEnVivo, AvisosEnVivo};",
+      "// El campo `avisos: Arc<dyn AvisosEnVivo>`, que `construir` llena con",
+      "// Arc::new(puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool.clone())).",
+      "if let Err(error) = self",
+      "\t.avisos",
+      "\t.avisar(AvisoEnVivo::para(${1:id_usuario}, \"${2:tipo}\", \"${3:Mensaje}\"))",
+      "\t.await",
+      "{",
+      "\ttracing::warn!(%error, \"no se pudo avisar en vivo\");",
+      "}$0"
+    ],
+    "description": "Un aviso para una persona mientras usa la app (la web lo enseña unos segundos); si no la tiene abierta, se pierde. Lo que tiene que quedarse es una notificación (worker-notify)."
+  },
+  "Worker — tarea programada": {
+    "prefix": "scheduled-task",
+    "body": [
+      "// use puerto_nucleo::programadas::TareaProgramada;",
+      "#[async_trait]",
+      "impl TareaProgramada for ${1:Tarea} {",
+      "\t/// `programada_para` es la hora del disparo, no la de ahora.",
+      "\tasync fn ejecutar(",
+      "\t\t&self,",
+      "\t\tprogramada_para: DateTime<Utc>,",
+      "\t) -> Result<(), Box<dyn Error + Send + Sync>> {",
+      "\t\ttracing::info!(%programada_para, \"${2:tarea}\");",
+      "\t\t$0",
+      "\t\tOk(())",
+      "\t}",
+      "}"
+    ],
+    "description": "El cuerpo de una tarea programada del worker: una réplica ejecuta cada disparo; uno que falla no se reintenta. `puerto generar tarea-programada` escribe el fichero, su test y su línea en el registro."
+  },
   "Test — bloque cfg(test)": {
     "prefix": "cfg-test",
     "body": [
@@ -1223,6 +1279,15 @@ pub const WEB_TSX_SNIPPETS_JSON: &str = r##"{
       "<ErrorCampo problema={problema} campo=\"${3:campo}\" />"
     ],
     "description": "Un input de daisyUI unido a los valores de la vista de formulario (vistas/formulario-<entidad>.tsx), con el mensaje de la API debajo; añade el campo a ValoresFormulario<Entidad> y a sus dos conversiones."
+  },
+  "Web — pantalla en vivo": {
+    "prefix": "web-live",
+    "body": [
+      "import { useEnVivo } from \"../../../compartido/en-vivo\";",
+      "",
+      "useEnVivo(\"${1:entidad}\", ${2:carga}.refrescar${3:, id});$0"
+    ],
+    "description": "Un contenedor que se recarga solo cuando otro cambia lo que enseña (proyectos con eventos): con cada aviso de su agregado, refrescar() vuelve a pedirlo sin pasar por «cargando»."
   },
   "Web — ruta": {
     "prefix": "web-route",
