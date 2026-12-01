@@ -4,7 +4,7 @@
 
 use crate::generators::layout::{self, Layer};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::generators::naming::write_file;
 use crate::generators::project::{add_compose_service, add_workspace_dependency};
@@ -257,8 +257,14 @@ const LOCAL_USE_CASES: [&str; 9] = [
 /// other, with the link they carry and their text already written.
 const LOCAL_MAILS: [&str; 2] = ["restablecer_contrasena", "verificar_email"];
 
+/// The two mails, but one the project already declares (`generar ciclo-cuenta` in a project that
+/// wrote them by hand).
 fn write_local_mails(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let declared = crate::puerto_toml::read(base)?.mail;
     for mail in LOCAL_MAILS {
+        if declared.iter().any(|m| m.name == mail) {
+            continue;
+        }
         crate::generators::mail::run_generate_mail_on(
             mail,
             &["enlace:String".to_string()],
@@ -482,6 +488,27 @@ fn add_local_env(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let path = base.join(file);
         let mut content = fs::read_to_string(&path).unwrap_or_default();
         if content.contains("AUTH_SESSION_TTL") {
+            continue;
+        }
+        if !content.is_empty() && !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(vars);
+        fs::write(&path, content)?;
+    }
+    Ok(())
+}
+
+/// `APP_URL` in `.env` and `.env.example` when they lack it: a local project from before the account
+/// cycle has `AUTH_SESSION_TTL` without it.
+fn add_app_url(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let vars = "\n# La web a la que apuntan los enlaces de los correos de la cuenta (restablecer la contraseña,\n\
+                # verificar el email): la de Vite en desarrollo.\n\
+                APP_URL=http://localhost:5173\n";
+    for file in [".env", ".env.example"] {
+        let path = base.join(file);
+        let mut content = fs::read_to_string(&path).unwrap_or_default();
+        if content.contains("APP_URL=") {
             continue;
         }
         if !content.is_empty() && !content.ends_with('\n') {
@@ -897,6 +924,116 @@ pub fn apply_auth_to_new_project(
     add_agents_section(base, config.project.web, local)?;
 
     crate::generators::bootstrap::regenerate_bootstrap(base)?;
+    Ok(())
+}
+
+/// Where a local project from before the account cycle (Fase 39) lacks it: this use case.
+fn account_cycle_marker() -> String {
+    layout::use_case(layout::USER_CONTEXT, "solicitar_restablecimiento")
+}
+
+/// What `puerto generar ciclo-cuenta` writes: the migration that brings the tables of before up to
+/// the cycle's, the two mails, the `usuario` context as a new local project has it, `APP_URL`, the
+/// API's dependencies, the web of the cycle, and the wiring.
+fn write_account_cycle(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let config = crate::puerto_toml::read(base)?;
+    crate::generators::migration::run_migration(
+        "ciclo_cuenta",
+        base,
+        Some(&render_static("auth/local/ciclo_cuenta.sql")?),
+    )?;
+    // Before the `usuario` crates: `aplicacion_usuario` depends on `dominio_correo`.
+    write_local_mails(base)?;
+    write_user_domain(base, config.project.db, true)?;
+    write_user_application(base, config.project.db, true)?;
+    write_user_rest(base, config.project.db, true)?;
+    add_dependencies(base, true)?;
+    add_app_url(base)?;
+    if config.project.web {
+        write_web(base, &config.project.name, true)?;
+        crate::generators::project::write_main(base)?;
+    }
+    crate::generators::bootstrap::regenerate_bootstrap(base)
+}
+
+/// `puerto generar ciclo-cuenta [--forzar]` (Fase 42.2): the local account cycle (Fase 39,
+/// ADR-0035) in a `--auth local` project from before it. It runs on a copy of the project, so the
+/// files of the user it would change are known before any is written; then the copy's changes are
+/// brought over. `puerto deshacer` takes them all back.
+pub fn run_generate_account_cycle(
+    base: &Path,
+    policy: crate::generators::conflict::OverwritePolicy,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::tree::{self, Change};
+    let config = crate::puerto_toml::read(base)?;
+    if config.project.auth.as_deref() != Some("local") {
+        return Err(
+            "el ciclo de la cuenta es el de las cuentas locales: necesita un proyecto \
+                    `--auth local`"
+                .into(),
+        );
+    }
+    if base.join(account_cycle_marker()).exists() {
+        return Err(format!(
+            "este proyecto ya tiene el ciclo de la cuenta ({})",
+            account_cycle_marker()
+        )
+        .into());
+    }
+
+    println!("Primero, sobre una copia del proyecto:");
+    let copy = tempfile::tempdir()?;
+    tree::copy_project(base, copy.path())?;
+    let before = tree::snapshot(copy.path())?;
+    write_account_cycle(copy.path())?;
+    // Formatted as the project's files are, so a file the cycle leaves as it was is not a change.
+    let _ = crate::generators::format::format_project(copy.path());
+    let after = tree::snapshot(copy.path())?;
+    let changes = tree::changes(&before, &after);
+
+    // The user's files it rewrites. The rest only gain lines (`.env`, `Cargo.toml`s, `lib.rs`, the
+    // tasks) or are Puerto's (`puerto.toml`, what `generado/` and `cableado/` hold).
+    let mine = |path: &Path| {
+        (path.starts_with("contextos") || path.starts_with("web/src"))
+            && !path.ends_with("lib.rs")
+            && !path.starts_with("web/src/generado")
+    };
+    let modified: Vec<PathBuf> = changes
+        .iter()
+        .filter(|(path, change)| matches!(change, Change::Modified { .. }) && mine(path))
+        .map(|(path, _)| path.clone())
+        .collect();
+    crate::generators::conflict::guard_files_overwrite(base, "ciclo-cuenta", &modified, policy)?;
+
+    for (path, change) in &changes {
+        let target = base.join(path);
+        match change {
+            Change::Deleted => fs::remove_file(&target)?,
+            _ => {
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(&target, &after[path])?;
+            }
+        }
+    }
+
+    println!(
+        "\n✓ El ciclo de la cuenta, en el proyecto: restablecer y cambiar la contraseña, verificar \
+         el email y el perfil"
+    );
+    for (path, change) in &changes {
+        let mark = match change {
+            Change::Created => "+",
+            Change::Modified { .. } => "~",
+            Change::Deleted => "-",
+        };
+        println!("  {mark} {}", path.display());
+    }
+    println!(
+        "  Lo que habías cambiado a mano en los `~`, en `git diff`; `puerto deshacer` lo revierte todo."
+    );
+    println!("  Aplica la migración: task sqlx:migrate");
     Ok(())
 }
 

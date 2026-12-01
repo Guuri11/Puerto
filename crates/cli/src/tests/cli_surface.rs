@@ -101,6 +101,7 @@ fn generate_lists_its_commands_in_the_order_they_are_used() {
             "web",
             "web-bloque",
             "migracion",
+            "ciclo-cuenta",
             "bootstrap",
             "snippets",
         ]

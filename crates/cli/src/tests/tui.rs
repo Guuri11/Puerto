@@ -319,8 +319,8 @@ fn the_generators_on_offer_follow_the_project() {
         assert!(!plain.iter().any(|n| n == feature), "{feature}: {plain:?}");
         assert!(full.iter().any(|n| n == feature), "{feature}: {full:?}");
     }
-    // 42.1: the inbox and its notifications need auth too.
-    for needs_auth in ["notificaciones", "notificacion"] {
+    // 42: the inbox and its notifications need auth too; the account cycle, local accounts.
+    for needs_auth in ["notificaciones", "notificacion", "ciclo-cuenta"] {
         assert!(
             !full.iter().any(|n| n == needs_auth),
             "{needs_auth}: {full:?}"
@@ -331,7 +331,7 @@ fn the_generators_on_offer_follow_the_project() {
     local.project.events = Some("db".into());
     local.project.auth = Some("local".into());
     let local = names(&local);
-    for offered in ["notificaciones", "notificacion"] {
+    for offered in ["notificaciones", "notificacion", "ciclo-cuenta"] {
         assert!(local.iter().any(|n| n == offered), "{offered}: {local:?}");
     }
 }

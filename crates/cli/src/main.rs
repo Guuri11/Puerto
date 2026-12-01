@@ -540,6 +540,17 @@ enum GenerateAction {
         #[arg(value_name = "NOMBRE")]
         name: String,
     },
+    /// Lleva el ciclo de la cuenta local (restablecer y cambiar la contraseña, verificar el email,
+    /// el perfil) a un proyecto --auth local de antes de la 0.34: su migración, sus casos de uso,
+    /// sus correos y su web. Lo hace sobre una copia y lista los ficheros tuyos que cambiaría;
+    /// `puerto deshacer` lo revierte
+    #[command(name = "ciclo-cuenta")]
+    AccountCycle {
+        /// Sobrescribe sin preguntar los ficheros que ya existen y cambian (los tuyos que
+        /// escribió Puerto: registrar_usuario.rs, rest/src/auth/, web/src/auth/…)
+        #[arg(long = "forzar")]
+        force: bool,
+    },
     /// Regenera el cableado (presentacion/cableado, presentacion/api/src/generado/bootstrap.rs)
     /// desde puerto.toml
     Bootstrap {
@@ -954,6 +965,16 @@ fn run_generate(
         GenerateAction::Notifications => commands::list::require_puerto_project(cwd)
             .and_then(|_| scaffold::run_generate_notifications(cwd))
             .map(|()| format_after_generation(cwd)),
+        GenerateAction::AccountCycle { force } => {
+            let policy = if force {
+                crate::generators::conflict::OverwritePolicy::Force
+            } else {
+                crate::generators::conflict::OverwritePolicy::Ask
+            };
+            commands::list::require_puerto_project(cwd)
+                .and_then(|_| crate::generators::auth::run_generate_account_cycle(cwd, policy))
+                .map(|()| format_after_generation(cwd))
+        }
         GenerateAction::Notification { name, on, to } => {
             commands::list::require_puerto_project(cwd)
                 .and_then(|_| scaffold::run_generate_notification(&name, &on, &to, cwd))

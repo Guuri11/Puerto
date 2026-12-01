@@ -55,6 +55,7 @@ fn makes_sense(name: &str, config: &PuertoConfig) -> bool {
         "notificaciones" | "notificacion" => {
             config.project.has_auth() && config.project.has_events()
         }
+        "ciclo-cuenta" => config.project.auth.as_deref() == Some("local"),
         "migracion" | "tarea-programada" => config.project.db,
         "web" | "web-bloque" => config.project.web,
         _ => true,
