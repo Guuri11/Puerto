@@ -16,7 +16,16 @@ export interface EntradaMenu {
  * La marca y el menú en un lateral, quien tiene la sesión arriba y el contenido debajo. En una
  * pantalla estrecha el lateral se esconde tras un botón y se cierra al elegir una entrada.
  */
-export function Marco({ menu, children }: { menu: EntradaMenu[]; children: ReactNode }) {
+export function Marco({
+  menu,
+  acciones,
+  children,
+}: {
+  menu: EntradaMenu[];
+  /** Lo que va junto a quien tiene la sesión: la campana de las notificaciones. */
+  acciones?: ReactNode;
+  children: ReactNode;
+}) {
   const [ubicacion] = useLocation();
   const [abierto, setAbierto] = useState(false);
   const enlace = (href: string, etiqueta: string) => {
@@ -65,7 +74,8 @@ export function Marco({ menu, children }: { menu: EntradaMenu[]; children: React
             <img src={marca.logo} alt="" className="size-8" />
             {marca.nombre}
           </Link>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            {acciones}
             <MenuUsuario />
           </div>
         </header>

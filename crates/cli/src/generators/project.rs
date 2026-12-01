@@ -473,6 +473,12 @@ lee.
   (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
   Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
   debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
+- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
+  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
+  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
+  transacción del outbox, y cada réplica de la API lo escucha. Un consumidor puede avisar a una
+  persona (`AvisosEnVivoPostgres`) o dejarle una notificación en su bandeja (`puerto generar
+  notificaciones`): ver `presentacion/worker/AGENTS.md`.
 
 "#;
 

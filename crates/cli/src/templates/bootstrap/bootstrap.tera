@@ -198,6 +198,12 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         .await
         .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
     let api_en_vivo = puerto_web::en_vivo::ApiEnVivo{% if auth %}ConSesion{% endif %}::new(en_vivo);
+{%- if notificaciones %}
+    // La bandeja de notificaciones de cada usuario (ADR-0037 de Puerto).
+    let api_notificaciones = puerto_web::notificaciones::ApiNotificaciones {
+        notificaciones: Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone())),
+    };
+{%- endif %}
 {% endif %}
 {%- if has_db %}
     let disponible = puerto_web::health::sondear(move || {
@@ -293,6 +299,11 @@ mod tests {
 {%- endif %}
 {%- if en_vivo %}
         let api_en_vivo = puerto_web::en_vivo::ApiEnVivo{% if auth %}ConSesion{% endif %}::new(puerto_web::en_vivo::canal());
+{%- endif %}
+{%- if notificaciones %}
+        let api_notificaciones = puerto_web::notificaciones::ApiNotificaciones {
+            notificaciones: Arc::new(puerto_nucleo::notificaciones::dobles::MockNotificaciones::new()),
+        };
 {%- endif %}
         let spec = servicio_openapi({{ apis }}).spec();
 

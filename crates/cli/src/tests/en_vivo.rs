@@ -162,3 +162,145 @@ fn should_show_the_notices_with_a_message_over_the_app_of_a_project_with_events(
     assert!(rutas.contains("function Rutas() {"), "{rutas}");
     cleanup(&dir);
 }
+
+// ── 41.4: the notifications inbox ────────────────────────────────────────────
+
+fn auth_events() -> NewOptions {
+    NewOptions {
+        auth: Some("oidc".into()),
+        ..events()
+    }
+}
+
+#[test]
+fn should_add_the_inbox_to_a_project_with_auth_and_events() {
+    let (dir, output) = project_with_producto("notificaciones_alta", auth_events());
+
+    scaffold::run_generate_notifications(&output).unwrap();
+
+    assert!(read(&output, "puerto.toml").contains("notificaciones = true"));
+    let migration = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_crear_notificaciones.sql")
+        })
+        .expect("the inbox migration");
+    assert!(
+        fs::read_to_string(migration.path())
+            .unwrap()
+            .ends_with(include_str!(
+                "../templates/infrastructure/notifications.sql"
+            ))
+    );
+    let bootstrap = read(&output, BOOTSTRAP);
+    assert!(
+        bootstrap
+            .contains("puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone())"),
+        "{bootstrap}"
+    );
+    assert!(
+        bootstrap.contains("MockNotificaciones::new()"),
+        "{bootstrap}"
+    );
+    assert_eq!(
+        bootstrap
+            .matches("(api_en_vivo, api_notificaciones)")
+            .count(),
+        2,
+        "{bootstrap}"
+    );
+    assert!(
+        read(&output, "presentacion/api/Cargo.toml")
+            .contains("puerto-nucleo = { workspace = true, features = [\"pruebas\"] }")
+    );
+
+    for file in [
+        "web/src/notificaciones/campana.tsx",
+        "web/src/notificaciones/campana.test.tsx",
+        "web/src/notificaciones/pagina-notificaciones.tsx",
+        "web/src/notificaciones/pagina-notificaciones.test.tsx",
+        "web/src/pruebas/api-notificaciones.ts",
+    ] {
+        assert!(output.join(file).exists(), "{file}");
+    }
+    let rutas = read(&output, "web/src/generado/rutas.tsx");
+    assert!(
+        rutas.contains("<Marco menu={entradas} acciones={<Campana />}>"),
+        "{rutas}"
+    );
+    assert!(
+        rutas.contains(r#"<Route path="/notificaciones">"#),
+        "{rutas}"
+    );
+    let marco = read(&output, "web/src/compartido/ui/marco.tsx");
+    assert!(marco.contains("acciones?: ReactNode;"), "{marco}");
+    cleanup(&dir);
+}
+
+#[test]
+fn should_refuse_the_inbox_without_auth_without_events_or_twice() {
+    let error_of = |result: Result<(), Box<dyn std::error::Error>>| {
+        result.err().map(|e| e.to_string()).unwrap_or_default()
+    };
+    let (dir, sin_auth) = project_with_producto("notificaciones_sin_auth", events());
+    assert!(error_of(scaffold::run_generate_notifications(&sin_auth)).contains("auth"));
+    cleanup(&dir);
+
+    let (dir, sin_eventos) = project_with_producto(
+        "notificaciones_sin_eventos",
+        NewOptions {
+            db: true,
+            auth: Some("oidc".into()),
+            ..Default::default()
+        },
+    );
+    assert!(error_of(scaffold::run_generate_notifications(&sin_eventos)).contains("eventos"));
+    cleanup(&dir);
+
+    let (dir, output) = project_with_producto("notificaciones_dos_veces", auth_events());
+    scaffold::run_generate_notifications(&output).unwrap();
+    assert!(error_of(scaffold::run_generate_notifications(&output)).contains("ya tiene"));
+    cleanup(&dir);
+}
+
+#[test]
+fn should_flag_an_inbox_without_auth_on_validate() {
+    let (dir, output) = project_with_producto("notificaciones_validar", events());
+    let path = output.join("puerto.toml");
+    let manifest = fs::read_to_string(&path).unwrap().replacen(
+        "[proyecto]\n",
+        "[proyecto]\nnotificaciones = true\n",
+        1,
+    );
+    fs::write(&path, manifest).unwrap();
+
+    let report = validate::report(&output).unwrap();
+
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|e| e.contains("proyecto.notificaciones necesita proyecto.auth")),
+        "{:?}",
+        report.errors
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn should_write_the_live_files_a_project_from_before_lacks_when_its_wiring_is_regenerated() {
+    let (dir, output) = project_with_producto("en_vivo_de_antes", events());
+    for file in [FUENTE, HOOK, "web/src/compartido/ui/avisos.tsx"] {
+        fs::remove_file(output.join(file)).unwrap();
+    }
+
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+
+    for file in [FUENTE, HOOK, "web/src/compartido/ui/avisos.tsx"] {
+        assert!(output.join(file).exists(), "{file}");
+    }
+    cleanup(&dir);
+}

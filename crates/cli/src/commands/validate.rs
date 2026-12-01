@@ -133,6 +133,19 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
         }
     }
 
+    // The inbox is someone's, and the worker writes it (Fase 41.4, ADR-0037).
+    if config.project.notificaciones {
+        if !config.project.has_auth() {
+            errors.push(
+                "proyecto.notificaciones necesita proyecto.auth: la bandeja es de cada usuario"
+                    .into(),
+            );
+        }
+        if !config.project.has_events() {
+            errors.push("proyecto.notificaciones necesita proyecto.eventos: las notificaciones las escribe el worker y llegan en vivo".into());
+        }
+    }
+
     if config.project.portada {
         if !config.project.web {
             errors.push(

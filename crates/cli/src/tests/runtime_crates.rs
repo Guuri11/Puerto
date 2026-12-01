@@ -621,3 +621,15 @@ fn auth_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_with() {
     assert_eq!(template, runtime);
     assert!(runtime_lib.contains(r#"include_str!("../migrations/auth.sql")"#));
 }
+
+// Fase 41.4 (ADR-0037): the inbox migration `generar notificaciones` writes is the table
+// `puerto-sqlx`'s own tests run against (`MIGRACION_NOTIFICACIONES` embeds that file).
+#[test]
+fn notifications_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_with() {
+    let template = include_str!("../templates/infrastructure/notifications.sql");
+    let runtime = include_str!("../../../sqlx/migrations/notifications.sql");
+    let runtime_lib = include_str!("../../../sqlx/src/lib.rs");
+
+    assert_eq!(template, runtime);
+    assert!(runtime_lib.contains(r#"include_str!("../migrations/notifications.sql")"#));
+}

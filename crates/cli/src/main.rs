@@ -388,6 +388,11 @@ enum GenerateAction {
         #[arg(value_name = "CASOS_DE_USO", long = "usa", value_delimiter = ',')]
         uses: Vec<String>,
     },
+    /// Añade la bandeja de notificaciones de cada usuario: GET/POST/DELETE /notificaciones, su
+    /// migración y, con web, la campana de la cabecera y la página /notificaciones. Un consumidor del
+    /// worker notifica con NotificacionesPostgres (proyectos con auth y eventos)
+    #[command(name = "notificaciones")]
+    Notifications,
     /// Añade un correo: su puerto, su implementación con plantillas y las plantillas (asunto.txt,
     /// cuerpo.html, cuerpo.txt). El primero añade además Mailpit, y SMTP_URL / MAIL_FROM a .env
     #[command(name = "correo")]
@@ -924,6 +929,9 @@ fn run_generate(
             .and_then(|_| {
                 scaffold::run_generate_scheduled_task(&name, &cron, zone.as_deref(), &uses, cwd)
             })
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Notifications => commands::list::require_puerto_project(cwd)
+            .and_then(|_| scaffold::run_generate_notifications(cwd))
             .map(|()| format_after_generation(cwd)),
         GenerateAction::Mail {
             name,

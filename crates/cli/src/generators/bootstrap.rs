@@ -140,7 +140,11 @@ fn build_context(
     // Fase 41 (ADR-0037): the live stream comes with the events, whose outbox notifies it.
     let en_vivo = project.has_events();
     ctx.insert("en_vivo", &en_vivo);
-    ctx.insert("apis", &api_expression(entities, auth, local, en_vivo));
+    ctx.insert("notificaciones", &project.notificaciones);
+    ctx.insert(
+        "apis",
+        &api_expression(entities, auth, local, en_vivo, project.notificaciones),
+    );
     ctx.insert("any_db", &entities.iter().any(|e| e.db));
     ctx.insert(
         "any_files",
@@ -158,12 +162,13 @@ fn build_context(
 
 /// What `OpenApiService` serves: `()` with no API, the one `api_{snake}`, or a tuple of them —
 /// `(api_me, api_usuario)` last in an auth project, then `api_auth` in a local one, then
-/// `api_en_vivo` in one with events.
+/// `api_en_vivo` in one with events — `(api_en_vivo, api_notificaciones)` with the inbox.
 fn api_expression(
     entities: &[crate::puerto_toml::Entity],
     auth: bool,
     local: bool,
     en_vivo: bool,
+    notificaciones: bool,
 ) -> String {
     // An entity and its transitions' APIs are one element: a tuple holds at most 16.
     let mut apis: Vec<String> = entities
@@ -194,7 +199,10 @@ fn api_expression(
     if local {
         apis.push("api_auth".into());
     }
-    if en_vivo {
+    if notificaciones {
+        // One element: a tuple holds at most 16.
+        apis.push("(api_en_vivo, api_notificaciones)".into());
+    } else if en_vivo {
         apis.push("api_en_vivo".into());
     }
     match apis.as_slice() {

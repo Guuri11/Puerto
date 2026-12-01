@@ -103,6 +103,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
 | `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
 | `puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>[,…]]` | una tarea programada del worker (proyectos con `db`; la primera escribe el worker si no lo hay): cron de 5 campos, en UTC salvo `--zona`; una réplica por disparo |
+| `puerto generar notificaciones` | la bandeja de notificaciones de cada usuario (proyectos con `auth` y `eventos`): `/api/notificaciones`, su migración y, con web, la campana de la cabecera y la página `/notificaciones`; las escribe un consumidor (`presentacion/worker/AGENTS.md`) |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
 | `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
 | `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
@@ -293,6 +294,12 @@ lee.
   (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
   Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
   debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
+- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
+  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
+  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
+  transacción del outbox, y cada réplica de la API lo escucha. Un consumidor puede avisar a una
+  persona (`AvisosEnVivoPostgres`) o dejarle una notificación en su bandeja (`puerto generar
+  notificaciones`): ver `presentacion/worker/AGENTS.md`.
 
 ## Convenciones
 
@@ -4829,6 +4836,13 @@ presentacion/worker/src/
   lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
   En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
   workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
+- **Para dejarle una notificación que se quede** (la bandeja, `puerto generar notificaciones`): un
+  campo `notificaciones: Arc<dyn Notificaciones>` (`puerto_nucleo::notificaciones`) con
+  `Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone()))`, y
+  `self.notificaciones.notificar(NotificacionNueva::new(id_usuario, "pedido_enviado", "Tu pedido va
+  de camino").con_enlace(format!("/pedidos/{id}"))).await`, dentro de `procesar_una_vez` para que
+  una entrega repetida no la duplique. Le llega también en vivo; su doble es
+  `puerto_nucleo::notificaciones::dobles::MockNotificaciones`.
 - **Decodifica el snapshot, nunca el modelo de dominio**:
   `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
 - **Añade una tarea programada con `puerto generar tarea-programada <nombre> --cron "<expr>"

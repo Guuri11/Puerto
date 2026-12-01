@@ -2124,6 +2124,7 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
         "en_vivo",
         &(config.project.has_events() && !sliced.is_empty()),
     );
+    ctx.insert("notificaciones", &config.project.notificaciones);
     ctx.insert("entities", &sliced);
     ctx.insert("roles", &roles);
     ctx.insert("ruta_app", config.project.app_path());
@@ -2208,6 +2209,16 @@ pub fn regenerate_web(
         &generated.join("dependencias.ts"),
         &generate_web_dependencies(config)?,
     )?;
+    // Fase 41: what `dependencias.ts` and `rutas.tsx` import with events — missing in a project
+    // from before, whose entities were written without them.
+    if config.project.has_events() && config.entity.iter().any(has_web_slice) {
+        for (path, template) in EN_VIVO_ONCE_FILES {
+            let path = base.join(path);
+            if !path.exists() {
+                write_file(&path, &render_ts(template, &tera::Context::new())?)?;
+            }
+        }
+    }
     write_file(&generated.join("rutas.tsx"), &generate_web_routes(config)?)?;
     if config.project.has_auth() {
         write_file(&generated.join("roles.ts"), &generate_web_roles(config)?)?;

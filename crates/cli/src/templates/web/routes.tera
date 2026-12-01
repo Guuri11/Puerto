@@ -23,6 +23,10 @@ import { ContenedorDetalle{{ e.pascal }} } from "../contextos/{{ e.kebab }}/cont
 import { ContenedorFormulario{{ e.pascal }} } from "../contextos/{{ e.kebab }}/contenedores/formulario-{{ e.kebab }}";
 import { ContenedorLista{{ e.pascal }} } from "../contextos/{{ e.kebab }}/contenedores/lista-{{ e.kebab }}";
 {% endfor -%}
+{% if notificaciones -%}
+import { Campana } from "../notificaciones/campana";
+import { PaginaNotificaciones } from "../notificaciones/pagina-notificaciones";
+{% endif -%}
 import { PaginaNoEncontrada } from "../paginas/no-encontrada";
 import { PaginaPanel } from "../paginas/panel";
 {% if auth -%}
@@ -79,7 +83,15 @@ export function useEntradasMenu(): EntradaMenu[] {
 /** El marco de la app, con las secciones de {@link useEntradasMenu}. */
 export function MarcoApp({ children }: { children: ReactNode }) {
   const entradas = useEntradasMenu();
+{%- if notificaciones %}
+  return (
+    <Marco menu={entradas} acciones={<Campana />}>
+      {children}
+    </Marco>
+  );
+{%- else %}
   return <Marco menu={entradas}>{children}</Marco>;
+{%- endif %}
 }
 {%- endif %}
 {%- if en_vivo %}
@@ -128,6 +140,13 @@ export function RutasApp() {
       <Route path="/perfil">
         <RequiereAuth>
           <PaginaPerfil />
+        </RequiereAuth>
+      </Route>
+{%- endif %}
+{%- if notificaciones %}
+      <Route path="/notificaciones">
+        <RequiereAuth>
+          <PaginaNotificaciones />
         </RequiereAuth>
       </Route>
 {%- endif %}

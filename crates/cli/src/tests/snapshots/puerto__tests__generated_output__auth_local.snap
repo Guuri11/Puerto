@@ -121,6 +121,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
 | `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
 | `puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>[,…]]` | una tarea programada del worker (proyectos con `db`; la primera escribe el worker si no lo hay): cron de 5 campos, en UTC salvo `--zona`; una réplica por disparo |
+| `puerto generar notificaciones` | la bandeja de notificaciones de cada usuario (proyectos con `auth` y `eventos`): `/api/notificaciones`, su migración y, con web, la campana de la cabecera y la página `/notificaciones`; las escribe un consumidor (`presentacion/worker/AGENTS.md`) |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
 | `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
 | `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
@@ -13994,7 +13995,16 @@ export interface EntradaMenu {
  * La marca y el menú en un lateral, quien tiene la sesión arriba y el contenido debajo. En una
  * pantalla estrecha el lateral se esconde tras un botón y se cierra al elegir una entrada.
  */
-export function Marco({ menu, children }: { menu: EntradaMenu[]; children: ReactNode }) {
+export function Marco({
+  menu,
+  acciones,
+  children,
+}: {
+  menu: EntradaMenu[];
+  /** Lo que va junto a quien tiene la sesión: la campana de las notificaciones. */
+  acciones?: ReactNode;
+  children: ReactNode;
+}) {
   const [ubicacion] = useLocation();
   const [abierto, setAbierto] = useState(false);
   const enlace = (href: string, etiqueta: string) => {
@@ -14043,7 +14053,8 @@ export function Marco({ menu, children }: { menu: EntradaMenu[]; children: React
             <img src={marca.logo} alt="" className="size-8" />
             {marca.nombre}
           </Link>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            {acciones}
             <MenuUsuario />
           </div>
         </header>

@@ -8,6 +8,7 @@ pub use crate::generators::events::run_generate_event;
 pub use crate::generators::infrastructure::run_generate_repository;
 pub use crate::generators::mail::run_generate_mail_on;
 pub use crate::generators::migration::run_generate_migration;
+pub use crate::generators::notifications::run_generate_notifications;
 pub use crate::generators::presentation::run_generate_presentation;
 #[cfg(test)]
 pub use crate::generators::scaffold::run_scaffold_with_access;

@@ -15,6 +15,7 @@ pub mod mail;
 pub mod merge;
 pub mod migration;
 pub mod naming;
+pub mod notifications;
 pub mod ports;
 pub mod presentation;
 pub mod project;

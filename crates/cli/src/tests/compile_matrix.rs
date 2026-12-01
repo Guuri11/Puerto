@@ -48,6 +48,8 @@ pub(super) struct Scenario<'a> {
     /// Mails added after the consumers (`puerto generar correo`): `(name, CLI field args, --tras,
     /// --to)`.
     pub(super) mails: &'a [Mail<'a>],
+    /// `puerto generar notificaciones` after the mails (Fase 41.4): the runtime's inbox.
+    pub(super) notificaciones: bool,
     /// Scheduled tasks added after the mails (`puerto generar tarea-programada`, Fase 40): `(name,
     /// --cron, --zona, --usa)`.
     pub(super) scheduled: &'a [ScheduledTask<'a>],
@@ -98,6 +100,7 @@ pub(super) const NO_DEMO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -121,6 +124,7 @@ pub(super) const NO_WEB: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -157,6 +161,7 @@ pub(super) const PRIMITIVES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -180,6 +185,7 @@ pub(super) const UUID_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -212,6 +218,7 @@ pub(super) const OPT_VEC_PRIM: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -238,6 +245,7 @@ pub(super) const PLAIN_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -268,6 +276,7 @@ pub(super) const OPT_VEC_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -297,6 +306,7 @@ pub(super) const ENUM_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -341,6 +351,7 @@ pub(super) const SHARED_VO: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -367,6 +378,7 @@ pub(super) const MULTI_ENTITY: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -415,6 +427,7 @@ pub(super) const VO_KITCHEN_SINK: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -438,6 +451,7 @@ pub(super) const ENUM_ONLY: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -462,6 +476,7 @@ pub(super) const CUSTOM_USE_CASE: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -497,6 +512,7 @@ pub(super) const WEB_CRUD: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -540,6 +556,7 @@ pub(super) const WEB_EVERY_TYPE: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -600,6 +617,7 @@ pub(super) const REFERENCES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -721,6 +739,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -768,6 +787,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -795,6 +815,8 @@ pub(super) const AUTH_OIDC_EVENTS: Scenario = Scenario {
         &["listar_productos"],
         &["borrar_producto=admin"],
     )],
+    // Fase 41.4: the inbox, its bell in the frame and its page.
+    notificaciones: true,
     ..EVENTS_DB
 };
 
@@ -857,6 +879,7 @@ pub(super) const SCHEDULED_DB: Scenario = Scenario {
     entities: &[("Recordatorio", &["texto:String", "vence_en:DateTime"])],
     shapes: &[],
     role_only: &[],
+    notificaciones: false,
     scheduled: &[(
         "avisar_vencidos",
         "*/15 * * * *",
@@ -871,6 +894,7 @@ pub(super) const SCHEDULED_DB: Scenario = Scenario {
 /// the consumers of the `kafka` registry.
 pub(super) const SCHEDULED_KAFKA: Scenario = Scenario {
     name: "scheduled_kafka",
+    notificaciones: false,
     scheduled: &[(
         "resumen_semanal",
         "0 9 * * 1",
@@ -939,6 +963,7 @@ pub(super) const MAIL: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -971,6 +996,7 @@ pub(super) const FILES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -1088,6 +1114,7 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     // 27.18: a Pedido is its buyer's — or admin's, the role of its detail.
     shapes: &[("Pedido", &[], &[], &[], &[], &[], Some("comprador_id"))],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -1151,6 +1178,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };
@@ -1196,6 +1224,7 @@ pub(super) const WEB_BLOCKS: Scenario = Scenario {
     name: "web_blocks",
     role_only: &[],
     portada: Some("/panel"),
+    notificaciones: false,
     scheduled: &[],
     blocks: &[
         "acceso/centrado",
@@ -1217,6 +1246,7 @@ pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
     name: "web_blocks_local",
     role_only: &[],
     portada: Some("/panel"),
+    notificaciones: false,
     scheduled: &[],
     blocks: &["acceso/centrado", "portada/producto"],
     ..AUTH_LOCAL
@@ -1227,6 +1257,7 @@ pub(super) const WEB_BLOCKS_PLAIN: Scenario = Scenario {
     name: "web_blocks_plain",
     role_only: &[],
     portada: Some("/app"),
+    notificaciones: false,
     scheduled: &[],
     blocks: &[
         "marco/superior",
@@ -1379,6 +1410,11 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
         let field_args: Vec<String> = field_args.iter().map(|f| f.to_string()).collect();
         let on: Vec<String> = on.iter().map(|e| e.to_string()).collect();
         scaffold::run_generate_mail_on(name, &field_args, &on, *to, output).unwrap();
+        format();
+    }
+
+    if scenario.notificaciones {
+        scaffold::run_generate_notifications(output).unwrap();
         format();
     }
 
@@ -2010,6 +2046,7 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
+    notificaciones: false,
     scheduled: &[],
     blocks: &[],
 };

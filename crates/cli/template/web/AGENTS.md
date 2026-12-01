@@ -107,6 +107,17 @@ hueco (el mismo export, las mismas props, los textos que buscan sus tests).
   `bun run typecheck` falla en la pantalla que ya no coincide con la API.
 - Todo lo demás es tuyo una vez escrito, incluidos `src/api/cliente.ts` y `src/pruebas/api-falsa.ts`,
   que se escriben con la primera entidad.
+- **En vivo** (proyectos con eventos, ADR-0037 de Puerto): con la primera entidad se escriben
+  `src/api/en-vivo.ts` (`fuenteEnVivo`: una sola conexión a `GET /api/en-vivo` para toda la app,
+  por el cliente tipado, que vuelve a conectar sola), `src/compartido/en-vivo.ts` y
+  `src/compartido/ui/avisos.tsx`. Una pantalla que enseña algo que puede cambiar otro lo recarga
+  con `useEnVivo("producto", producto.refrescar, id)`: la lista y el detalle generados ya lo hacen.
+  `refrescar` (de `useCarga`) vuelve a pedir sin pasar por «cargando», así que la pantalla no
+  parpadea. `Avisos` enseña unos segundos los avisos con mensaje que manda el worker. Los tests de
+  pantallas no dan `enVivo`, y sin él `useEnVivo` no hace nada.
+- **La bandeja** (`puerto generar notificaciones`): `src/notificaciones/` (la campana de la cabecera,
+  que el marco recibe en `acciones`, y la página `/notificaciones`) y `src/pruebas/api-notificaciones.ts`,
+  tuyos una vez escritos.
 
 ## Convenciones
 

@@ -119,6 +119,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
 | `puerto generar consumidor <nombre> --tras <tipo_evento>[,…] [--usa <caso_de_uso>[,…]]` | un consumidor del worker (proyectos con `eventos`); con `--usa`, los casos de uso que llama, sacados de `cableado` |
 | `puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>[,…]]` | una tarea programada del worker (proyectos con `db`; la primera escribe el worker si no lo hay): cron de 5 campos, en UTC salvo `--zona`; una réplica por disparo |
+| `puerto generar notificaciones` | la bandeja de notificaciones de cada usuario (proyectos con `auth` y `eventos`): `/api/notificaciones`, su migración y, con web, la campana de la cabecera y la página `/notificaciones`; las escribe un consumidor (`presentacion/worker/AGENTS.md`) |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
 | `puerto generar snippets` | snippets de editor para los patrones de abajo (Zed, VS Code) |
 | `puerto validar [--json]` | comprueba nombres, tipos y que el manifiesto y el código están de acuerdo; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
@@ -309,6 +310,12 @@ lee.
   (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
   Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
   debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
+- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
+  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
+  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
+  transacción del outbox, y cada réplica de la API lo escucha. Un consumidor puede avisar a una
+  persona (`AvisosEnVivoPostgres`) o dejarle una notificación en su bandeja (`puerto generar
+  notificaciones`): ver `presentacion/worker/AGENTS.md`.
 
 ## Auth (`[proyecto] auth`)
 
@@ -6654,6 +6661,29 @@ volumes:
   ]
 }
 
+=== migraciones/<version>_crear_notificaciones.sql ===
+-- Migración de Puerto: crear_notificaciones
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
+
+-- La bandeja de notificaciones (ADR-0037): lo escribe puerto. Un consumidor notifica con
+-- `NotificacionesPostgres`; la API la sirve en `/notificaciones`.
+
+CREATE TABLE notificaciones (
+    id         UUID        PRIMARY KEY,
+    usuario_id UUID        NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    tipo       TEXT        NOT NULL,
+    mensaje    TEXT        NOT NULL,
+    enlace     TEXT,
+    creada_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX notificaciones_de_usuario ON notificaciones (usuario_id, creada_en DESC);
+
+-- Hasta dónde ha visto cada uno su bandeja: lo posterior es nuevo.
+CREATE TABLE bandejas (
+    usuario_id  UUID        PRIMARY KEY REFERENCES usuarios (id) ON DELETE CASCADE,
+    visto_hasta TIMESTAMPTZ NOT NULL
+);
+
 === migraciones/<version>_crear_tabla_producto.sql ===
 -- Migración de Puerto: crear_tabla_producto
 -- Ejecuta `task sqlx:prepare` después de editar este fichero.
@@ -6929,6 +6959,7 @@ rest_producto = { workspace = true }
 aplicacion_saludo = { workspace = true, features = ["pruebas"] }
 aplicacion_usuario = { workspace = true, features = ["pruebas"] }
 aplicacion_producto = { workspace = true, features = ["pruebas"] }
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
 
 === presentacion/api/src/generado/bootstrap.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
@@ -7004,6 +7035,12 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         .await
         .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
     let api_en_vivo = puerto_web::en_vivo::ApiEnVivoConSesion::new(en_vivo);
+    // La bandeja de notificaciones de cada usuario (ADR-0037 de Puerto).
+    let api_notificaciones = puerto_web::notificaciones::ApiNotificaciones {
+        notificaciones: Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(
+            pool.clone(),
+        )),
+    };
 
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
@@ -7016,7 +7053,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             api_saludo,
             (api_producto, api_cancelar_producto),
             (api_me, api_usuario),
-            api_en_vivo,
+            (api_en_vivo, api_notificaciones),
         )),
         &config,
         disponible,
@@ -7074,11 +7111,16 @@ mod tests {
         };
         let api_en_vivo =
             puerto_web::en_vivo::ApiEnVivoConSesion::new(puerto_web::en_vivo::canal());
+        let api_notificaciones = puerto_web::notificaciones::ApiNotificaciones {
+            notificaciones: Arc::new(
+                puerto_nucleo::notificaciones::dobles::MockNotificaciones::new(),
+            ),
+        };
         let spec = servicio_openapi((
             api_saludo,
             (api_producto, api_cancelar_producto),
             (api_me, api_usuario),
-            api_en_vivo,
+            (api_en_vivo, api_notificaciones),
         ))
         .spec();
 
@@ -7379,6 +7421,13 @@ presentacion/worker/src/
   lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
   En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
   workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
+- **Para dejarle una notificación que se quede** (la bandeja, `puerto generar notificaciones`): un
+  campo `notificaciones: Arc<dyn Notificaciones>` (`puerto_nucleo::notificaciones`) con
+  `Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone()))`, y
+  `self.notificaciones.notificar(NotificacionNueva::new(id_usuario, "pedido_enviado", "Tu pedido va
+  de camino").con_enlace(format!("/pedidos/{id}"))).await`, dentro de `procesar_una_vez` para que
+  una entrega repetida no la duplique. Le llega también en vivo; su doble es
+  `puerto_nucleo::notificaciones::dobles::MockNotificaciones`.
 - **Decodifica el snapshot, nunca el modelo de dominio**:
   `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
 - **Añade una tarea programada con `puerto generar tarea-programada <nombre> --cron "<expr>"
@@ -7787,6 +7836,7 @@ db = true
 web = true
 eventos = "db"
 auth = "oidc"
+notificaciones = true
 
 [[entidad]]
 nombre = "Saludo"
@@ -9094,7 +9144,16 @@ export interface EntradaMenu {
  * La marca y el menú en un lateral, quien tiene la sesión arriba y el contenido debajo. En una
  * pantalla estrecha el lateral se esconde tras un botón y se cierra al elegir una entrada.
  */
-export function Marco({ menu, children }: { menu: EntradaMenu[]; children: ReactNode }) {
+export function Marco({
+  menu,
+  acciones,
+  children,
+}: {
+  menu: EntradaMenu[];
+  /** Lo que va junto a quien tiene la sesión: la campana de las notificaciones. */
+  acciones?: ReactNode;
+  children: ReactNode;
+}) {
   const [ubicacion] = useLocation();
   const [abierto, setAbierto] = useState(false);
   const enlace = (href: string, etiqueta: string) => {
@@ -9143,7 +9202,8 @@ export function Marco({ menu, children }: { menu: EntradaMenu[]; children: React
             <img src={marca.logo} alt="" className="size-8" />
             {marca.nombre}
           </Link>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            {acciones}
             <MenuUsuario />
           </div>
         </header>
@@ -10327,6 +10387,8 @@ import { type EntradaMenu, Marco } from "../compartido/ui/marco";
 import { ContenedorDetalleProducto } from "../contextos/producto/contenedores/detalle-producto";
 import { ContenedorFormularioProducto } from "../contextos/producto/contenedores/formulario-producto";
 import { ContenedorListaProducto } from "../contextos/producto/contenedores/lista-producto";
+import { Campana } from "../notificaciones/campana";
+import { PaginaNotificaciones } from "../notificaciones/pagina-notificaciones";
 import { PaginaNoEncontrada } from "../paginas/no-encontrada";
 import { PaginaPanel } from "../paginas/panel";
 import { PaginaPerfil } from "../paginas/perfil";
@@ -10355,7 +10417,11 @@ export function useEntradasMenu(): EntradaMenu[] {
 /** El marco de la app, con las secciones de {@link useEntradasMenu}. */
 export function MarcoApp({ children }: { children: ReactNode }) {
   const entradas = useEntradasMenu();
-  return <Marco menu={entradas}>{children}</Marco>;
+  return (
+    <Marco menu={entradas} acciones={<Campana />}>
+      {children}
+    </Marco>
+  );
 }
 
 /** Las rutas de la app y, encima, los avisos en vivo que traen un mensaje (ADR-0037 de Puerto). */
@@ -10378,6 +10444,11 @@ function Rutas() {
       <Route path="/perfil">
         <RequiereAuth>
           <PaginaPerfil />
+        </RequiereAuth>
+      </Route>
+      <Route path="/notificaciones">
+        <RequiereAuth>
+          <PaginaNotificaciones />
         </RequiereAuth>
       </Route>
       {rutasPropias}
@@ -10462,6 +10533,334 @@ createRoot(raiz).render(
     </ProveedorDependencias>
   </StrictMode>,
 );
+
+=== web/src/notificaciones/campana.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { apiNotificaciones, notificacion } from "../pruebas/api-notificaciones";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { Campana } from "./campana";
+
+describe("Campana", () => {
+  test("debería decir cuántas notificaciones son nuevas", async () => {
+    // Preparar
+    const { api } = apiNotificaciones([
+      notificacion(),
+      notificacion(),
+      notificacion({ nueva: false }),
+    ]);
+
+    // Actuar
+    renderizarPantalla(<Campana />, { api });
+
+    // Comprobar
+    expect(await screen.findByRole("link", { name: "Notificaciones: 2 nuevas" })).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  test("debería leer 99+ con más de 99 nuevas", async () => {
+    // Preparar
+    const { api } = apiNotificaciones(Array.from({ length: 120 }, () => notificacion()));
+
+    // Actuar
+    renderizarPantalla(<Campana />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("99+")).toBeTruthy();
+  });
+
+  test("no debería pintarse sin sesión", () => {
+    // Preparar
+    const { api, peticiones } = apiNotificaciones([notificacion()]);
+
+    // Actuar
+    renderizarPantalla(<Campana />, { api }, "/", { usuario: null });
+
+    // Comprobar
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(peticiones).toEqual([]);
+  });
+});
+
+=== web/src/notificaciones/campana.tsx ===
+import { Link, useLocation } from "wouter";
+import { desenvolver } from "../api/http";
+import { useAuth } from "../auth/auth";
+import { useEnVivo } from "../compartido/en-vivo";
+import { useCarga } from "../compartido/use-carga";
+import { useDependencias } from "../dependencias";
+
+/** Más de estas se leen «99+». */
+const MAXIMO = 99;
+
+/**
+ * La campana de la cabecera (ADR-0037 de Puerto): lleva a la bandeja y dice cuántas notificaciones
+ * son nuevas, al día con cada aviso. Sin sesión no se pinta.
+ */
+export function Campana() {
+  const { usuario } = useAuth();
+  return usuario === null ? null : <CampanaConSesion />;
+}
+
+function CampanaConSesion() {
+  const { api } = useDependencias();
+  const [ubicacion] = useLocation();
+  const enLaBandeja = ubicacion === "/notificaciones";
+  // Al salir de la bandeja se vuelve a pedir: las que se vieron allí ya no son nuevas.
+  const nuevas = useCarga(() => desenvolver(api.GET("/notificaciones/nuevas")), [api, enLaBandeja]);
+  useEnVivo("notificacion", nuevas.refrescar);
+  const total = nuevas.estado === "listo" && !enLaBandeja ? nuevas.datos.total : 0;
+
+  return (
+    <Link
+      href="/notificaciones"
+      className="btn btn-ghost btn-circle"
+      aria-label={total > 0 ? `Notificaciones: ${total} nuevas` : "Notificaciones"}
+    >
+      <div className="indicator">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          className="size-6"
+          fill="none"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M15 17h5l-1.4-1.4a2 2 0 0 1-.6-1.4V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 1 1-6 0"
+          />
+        </svg>
+        {total > 0 && (
+          <span className="badge badge-primary badge-xs indicator-item">
+            {total > MAXIMO ? `${MAXIMO}+` : total}
+          </span>
+        )}
+      </div>
+    </Link>
+  );
+}
+
+=== web/src/notificaciones/pagina-notificaciones.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor, waitForElementToBeRemoved } from "@testing-library/react";
+import { apiNotificaciones, notificacion } from "../pruebas/api-notificaciones";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaNotificaciones } from "./pagina-notificaciones";
+
+describe("PaginaNotificaciones", () => {
+  test("debería enseñar las notificaciones, con las nuevas marcadas", async () => {
+    // Preparar
+    const { api } = apiNotificaciones([
+      notificacion({ mensaje: "Tu pedido va de camino" }),
+      notificacion({ mensaje: "Tu pedido ha llegado", nueva: false }),
+    ]);
+
+    // Actuar
+    renderizarPantalla(<PaginaNotificaciones />, { api }, "/notificaciones");
+
+    // Comprobar
+    expect(await screen.findByText("Tu pedido va de camino")).toBeTruthy();
+    expect(screen.getByText("Tu pedido ha llegado")).toBeTruthy();
+    expect(screen.getAllByText("Nueva")).toHaveLength(1);
+  });
+
+  test("debería apuntar que las vio hasta la nueva más reciente", async () => {
+    // Preparar
+    const { api, peticiones } = apiNotificaciones([
+      notificacion({ creadaEn: "2026-12-01T12:00:00Z" }),
+      notificacion({ creadaEn: "2026-12-01T10:00:00Z" }),
+    ]);
+
+    // Actuar
+    renderizarPantalla(<PaginaNotificaciones />, { api }, "/notificaciones");
+
+    // Comprobar
+    await waitFor(() =>
+      expect(peticiones).toContain('POST /notificaciones/vistas {"hasta":"2026-12-01T12:00:00Z"}'),
+    );
+  });
+
+  test("no debería apuntar nada cuando ninguna es nueva", async () => {
+    // Preparar
+    const { api, peticiones } = apiNotificaciones([notificacion({ nueva: false })]);
+
+    // Actuar
+    renderizarPantalla(<PaginaNotificaciones />, { api }, "/notificaciones");
+
+    // Comprobar
+    await screen.findByText("Tu pedido va de camino");
+    expect(peticiones.some((p) => p.startsWith("POST"))).toBe(false);
+  });
+
+  test("debería borrar una notificación", async () => {
+    // Preparar
+    const enviado = notificacion({ mensaje: "Tu pedido va de camino" });
+    const { api, peticiones } = apiNotificaciones([
+      enviado,
+      notificacion({ mensaje: "Tu pedido ha llegado" }),
+    ]);
+    renderizarPantalla(<PaginaNotificaciones />, { api }, "/notificaciones");
+
+    // Actuar
+    fireEvent.click(await screen.findByLabelText("Borrar «Tu pedido va de camino»"));
+
+    // Comprobar
+    await waitForElementToBeRemoved(() => screen.queryByText("Tu pedido va de camino"));
+    expect(screen.getByText("Tu pedido ha llegado")).toBeTruthy();
+    expect(peticiones).toContain(`DELETE /notificaciones/${enviado.id}`);
+  });
+
+  test("debería borrar todas solo tras confirmarlo", async () => {
+    // Preparar
+    const { api } = apiNotificaciones([notificacion(), notificacion()]);
+    renderizarPantalla(<PaginaNotificaciones />, { api }, "/notificaciones");
+
+    // Actuar
+    fireEvent.click(await screen.findByText("Borrar todas", { selector: "section > div button" }));
+    fireEvent.click(screen.getByText("Borrar todas", { selector: ".modal-action button" }));
+
+    // Comprobar
+    expect(await screen.findByText("No tienes notificaciones.")).toBeTruthy();
+  });
+});
+
+=== web/src/notificaciones/pagina-notificaciones.tsx ===
+import { useEffect, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, TAMANO_PAGINA } from "../api/http";
+import { useEnVivo } from "../compartido/en-vivo";
+import { formatearFechaHora } from "../compartido/formularios";
+import { AlertaError } from "../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../compartido/ui/dialogo-confirmar";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../compartido/ui/paginacion";
+import { SinElementos } from "../compartido/ui/sin-elementos";
+import { useCarga } from "../compartido/use-carga";
+import { useDependencias } from "../dependencias";
+
+/**
+ * La bandeja (ADR-0037 de Puerto): las notificaciones de quien usa la app, la más reciente primero
+ * y las nuevas en otro color. Al pintarlas, la API apunta hasta dónde las vio: la próxima vez ya no
+ * son nuevas, pero mientras sigue aquí conservan su color.
+ */
+export function PaginaNotificaciones() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const notificaciones = useCarga(
+    () => desenvolver(api.GET("/notificaciones", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+  useEnVivo("notificacion", notificaciones.refrescar);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const [confirmando, setConfirmando] = useState(false);
+
+  // La más reciente de las nuevas que se pintan: hasta ahí las vio.
+  const vistasHasta =
+    notificaciones.estado === "listo"
+      ? notificaciones.datos.elementos.find((n) => n.nueva)?.creadaEn
+      : undefined;
+  useEffect(() => {
+    if (vistasHasta === undefined) return;
+    // Si falla, la próxima vez seguirán siendo nuevas: no hay nada que enseñar.
+    api.POST("/notificaciones/vistas", { body: { hasta: vistasHasta } }).catch(() => {});
+  }, [api, vistasHasta]);
+
+  async function borrar(llamada: () => Promise<unknown>) {
+    setFallo(null);
+    try {
+      await llamada();
+      notificaciones.refrescar();
+    } catch (error) {
+      setFallo(error);
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Notificaciones</h1>
+        {notificaciones.estado === "listo" && notificaciones.datos.total > 0 && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setConfirmando(true)}
+          >
+            Borrar todas
+          </button>
+        )}
+      </div>
+      {fallo !== null && <AlertaError error={fallo} />}
+      {notificaciones.estado === "cargando" && <span className="loading loading-spinner" />}
+      {notificaciones.estado === "error" && <AlertaError error={notificaciones.error} />}
+      {notificaciones.estado === "listo" && notificaciones.datos.elementos.length === 0 && (
+        <SinElementos mensaje="No tienes notificaciones." />
+      )}
+      {notificaciones.estado === "listo" && notificaciones.datos.elementos.length > 0 && (
+        <ul className="list rounded-box bg-base-100">
+          {notificaciones.datos.elementos.map((notificacion) => (
+            <li
+              key={notificacion.id}
+              className={notificacion.nueva ? "list-row bg-primary/10" : "list-row"}
+            >
+              <div className="list-col-grow">
+                {notificacion.enlace ? (
+                  <Link href={notificacion.enlace} className="link link-hover">
+                    {notificacion.mensaje}
+                  </Link>
+                ) : (
+                  notificacion.mensaje
+                )}
+                <div className="text-xs opacity-60">
+                  {formatearFechaHora(notificacion.creadaEn)}
+                </div>
+              </div>
+              {notificacion.nueva && <span className="badge badge-primary badge-sm">Nueva</span>}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label={`Borrar «${notificacion.mensaje}»`}
+                onClick={() =>
+                  void borrar(() =>
+                    desenvolver(
+                      api.DELETE("/notificaciones/{id}", {
+                        params: { path: { id: notificacion.id } },
+                      }),
+                    ),
+                  )
+                }
+              >
+                Borrar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {notificaciones.estado === "listo" && (
+        <Paginacion
+          total={notificaciones.datos.total}
+          limite={TAMANO_PAGINA}
+          desplazamiento={desplazamiento}
+          alCambiarDesplazamiento={irA}
+        />
+      )}
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Borrar todas las notificaciones?"
+        textoConfirmar="Borrar todas"
+        alConfirmar={() => {
+          setConfirmando(false);
+          void borrar(() => desenvolver(api.DELETE("/notificaciones")));
+        }}
+        alCancelar={() => setConfirmando(false)}
+      />
+    </section>
+  );
+}
 
 === web/src/paginas/auth-callback.test.tsx ===
 import { describe, expect, test } from "bun:test";
@@ -10820,6 +11219,61 @@ function servirAccion(
 /** Un `RespuestaError` como lo responde la API. */
 function responderError(estado: number, codigo: string) {
   return Response.json({ codigo, mensaje: codigo }, { status: estado });
+}
+
+=== web/src/pruebas/api-notificaciones.ts ===
+import createClient from "openapi-fetch";
+import type { Esquemas } from "../api/cliente";
+import type { paths } from "../api/esquema";
+
+type Notificacion = Esquemas["DtoNotificacion"];
+
+/** Una notificación nueva; en `cambios`, lo que importa al test. */
+export function notificacion(cambios: Partial<Notificacion> = {}): Notificacion {
+  return {
+    id: crypto.randomUUID(),
+    tipo: "pedido_enviado",
+    mensaje: "Tu pedido va de camino",
+    creadaEn: "2026-12-01T10:00:00Z",
+    nueva: true,
+    ...cambios,
+  };
+}
+
+/**
+ * Una API con la bandeja `semilla` en memoria, que responde `/notificaciones` como la de verdad y
+ * apunta cada petición en `peticiones`: `POST /notificaciones/vistas {"hasta":"…"}`.
+ */
+export function apiNotificaciones(semilla: Notificacion[] = []) {
+  let bandeja = [...semilla];
+  const peticiones: string[] = [];
+  const sinContenido = () => new Response(null, { status: 204 });
+  const api = createClient<paths>({
+    baseUrl: "http://localhost/api",
+    fetch: async (peticion: Request) => {
+      const ruta = new URL(peticion.url).pathname.replace(/^\/api/, "");
+      const cuerpo = await peticion.text();
+      peticiones.push(`${peticion.method} ${ruta}${cuerpo === "" ? "" : ` ${cuerpo}`}`);
+      if (peticion.method === "GET" && ruta === "/notificaciones/nuevas") {
+        return Response.json({ total: bandeja.filter((n) => n.nueva).length });
+      }
+      if (peticion.method === "GET") {
+        return Response.json({
+          elementos: bandeja,
+          total: bandeja.length,
+          limite: 20,
+          desplazamiento: 0,
+        });
+      }
+      if (peticion.method === "DELETE") {
+        bandeja = bandeja.filter(
+          (n) => ruta !== "/notificaciones" && ruta !== `/notificaciones/${n.id}`,
+        );
+      }
+      return sinContenido();
+    },
+  });
+  return { api, peticiones };
 }
 
 === web/src/pruebas/auth.ts ===

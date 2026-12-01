@@ -78,6 +78,13 @@ presentacion/worker/src/
   lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
   En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
   workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
+- **Para dejarle una notificación que se quede** (la bandeja, `puerto generar notificaciones`): un
+  campo `notificaciones: Arc<dyn Notificaciones>` (`puerto_nucleo::notificaciones`) con
+  `Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone()))`, y
+  `self.notificaciones.notificar(NotificacionNueva::new(id_usuario, "pedido_enviado", "Tu pedido va
+  de camino").con_enlace(format!("/pedidos/{id}"))).await`, dentro de `procesar_una_vez` para que
+  una entrega repetida no la duplique. Le llega también en vivo; su doble es
+  `puerto_nucleo::notificaciones::dobles::MockNotificaciones`.
 - **Decodifica el snapshot, nunca el modelo de dominio**:
   `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
 {% endif -%}

@@ -118,6 +118,10 @@ pub struct Project {
     /// Where the app goes when there is a portada: `/panel` unless `puerto nuevo --ruta-app` says.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "ruta_app")]
     pub app_path: Option<String>,
+    /// The notifications inbox of the runtime (Fase 41.4, ADR-0037). Set by `puerto generar
+    /// notificaciones`; needs auth and events.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notificaciones: bool,
 }
 
 impl Project {
