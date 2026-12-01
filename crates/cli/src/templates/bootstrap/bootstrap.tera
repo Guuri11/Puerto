@@ -7,21 +7,27 @@ use std::sync::Arc;
 use aplicacion_usuario::listar_usuarios::ListarUsuariosImpl;
 {% endif -%}
 {% if local -%}
+{% if cuenta -%}
 use aplicacion_usuario::actualizar_perfil::ActualizarPerfilImpl;
 use aplicacion_usuario::cambiar_contrasena::CambiarContrasenaImpl;
 use aplicacion_usuario::enviar_verificacion::EnviarVerificacionImpl;
+{% endif -%}
 use aplicacion_usuario::login::LoginImpl;
 use aplicacion_usuario::logout::LogoutImpl;
 use aplicacion_usuario::registrar_usuario::RegistrarUsuarioImpl;
+{% if cuenta -%}
 use aplicacion_usuario::restablecer_contrasena::RestablecerContrasenaImpl;
 use aplicacion_usuario::solicitar_restablecimiento::SolicitarRestablecimientoImpl;
 use aplicacion_usuario::verificar_email::VerificarEmailImpl;
+{% endif -%}
 use dominio_usuario::repositorio::RepositorioUsuario;
+{% if cuenta -%}
 use infra_correo::restablecer_contrasena::EnviadorCorreoRestablecerContrasenaPlantilla;
 use infra_correo::verificar_email::EnviadorCorreoVerificarEmailPlantilla;
+{% endif -%}
 use infra_usuario::repositorio::RepositorioUsuarioPostgres;
 use poem::EndpointExt;
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres};
+use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres{% if cuenta %}, TokensPostgres{% endif %}};
 {% elif auth -%}
 use dominio_usuario::repositorio::RepositorioUsuario;
 use infra_usuario::aprovisionamiento::AutenticadorAprovisionador;
@@ -30,7 +36,7 @@ use poem::EndpointExt;
 {% endif -%}
 use poem::Endpoint;
 use poem_openapi::OpenApiService;
-{% if local %}use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, Autenticador, HasherContrasena};
+{% if local %}use puerto_nucleo::auth::{AlmacenCredenciales, {% if cuenta %}AlmacenTokens, {% endif %}Autenticador, HasherContrasena};
 {% elif auth %}use puerto_nucleo::auth::Autenticador;
 {% endif -%}
 {% if local %}use rest_usuario::auth::rutas::ApiAuth;
@@ -69,6 +75,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         pool.clone(),
         puerto_sqlx::auth::ttl_sesion_from_env()?,
     ));
+{%- if cuenta %}
     let autenticador: Arc<dyn Autenticador> = sesiones.clone();
     // Los enlaces de los correos de la cuenta (ADR-0035): un token de un solo uso y la web a la que
     // apuntan.
@@ -124,6 +131,23 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             usuarios: Arc::clone(&usuarios),
         }),
     };
+{%- else %}
+    let autenticador: Arc<dyn Autenticador> = sesiones.clone();
+    let api_auth = ApiAuth {
+        registrar_usuario: Arc::new(RegistrarUsuarioImpl {
+            usuarios: Arc::clone(&usuarios),
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
+        }),
+        login: Arc::new(LoginImpl {
+            usuarios: Arc::clone(&usuarios),
+            credenciales,
+            hasher,
+            sesiones: sesiones.clone(),
+        }),
+        logout: Arc::new(LogoutImpl { sesiones }),
+    };
+{%- endif %}
     let api_me = ApiMe;
     let api_usuario = ApiUsuario {
         listar_usuarios: Arc::new(ListarUsuariosImpl { usuarios }),
@@ -206,13 +230,17 @@ mod tests {
 {%- if auth %}
     use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
 {%- endif %}
-{%- if local %}
+{%- if cuenta %}
     use aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil;
     use aplicacion_usuario::cambiar_contrasena::dobles::MockCambiarContrasena;
     use aplicacion_usuario::enviar_verificacion::dobles::MockEnviarVerificacion;
+{%- endif %}
+{%- if local %}
     use aplicacion_usuario::login::dobles::MockLogin;
     use aplicacion_usuario::logout::dobles::MockLogout;
     use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
+{%- endif %}
+{%- if cuenta %}
     use aplicacion_usuario::restablecer_contrasena::dobles::MockRestablecerContrasena;
     use aplicacion_usuario::solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento;
     use aplicacion_usuario::verificar_email::dobles::MockVerificarEmail;
@@ -244,12 +272,14 @@ mod tests {
             registrar_usuario: Arc::new(MockRegistrarUsuario::new()),
             login: Arc::new(MockLogin::new()),
             logout: Arc::new(MockLogout::new()),
+{%- if cuenta %}
             solicitar_restablecimiento: Arc::new(MockSolicitarRestablecimiento::new()),
             restablecer_contrasena: Arc::new(MockRestablecerContrasena::new()),
             cambiar_contrasena: Arc::new(MockCambiarContrasena::new()),
             enviar_verificacion: Arc::new(MockEnviarVerificacion::new()),
             verificar_email: Arc::new(MockVerificarEmail::new()),
             actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
+{%- endif %}
         };
 {%- endif %}
         let spec = servicio_openapi({{ apis }}).spec();

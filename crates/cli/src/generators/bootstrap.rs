@@ -135,6 +135,8 @@ fn build_context(
     ctx.insert("user_db", &user_db);
     let local = project.auth.as_deref() == Some("local");
     ctx.insert("local", &local);
+    // Fase 39: whether the local account cycle is wired; `regenerate_bootstrap` knows from disk.
+    ctx.insert("cuenta", &local);
     ctx.insert("apis", &api_expression(entities, auth, local));
     ctx.insert("any_db", &entities.iter().any(|e| e.db));
     ctx.insert(
@@ -273,7 +275,18 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         eprintln!("⚠ {line}");
     }
 
-    let ctx = build_context(&config.entity, &config.project);
+    let mut ctx = build_context(&config.entity, &config.project);
+    // A local project from before Fase 39 has no account cycle (ADR-0035): wiring it would name use
+    // cases it lacks. It is wired once `solicitar_restablecimiento` is there.
+    let cycle = layout::crate_file(
+        layout::USER_CONTEXT,
+        layout::Layer::Application,
+        "solicitar_restablecimiento",
+    );
+    ctx.insert(
+        "cuenta",
+        &(config.project.auth.as_deref() == Some("local") && base.join(cycle).exists()),
+    );
     write_file(
         &base.join(layout::CABLEADO_MANIFEST),
         &render("bootstrap/cableado_cargo.tera", &ctx)?,

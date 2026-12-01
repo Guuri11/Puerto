@@ -1263,9 +1263,36 @@ fn the_perfil_block_keeps_the_account_settings_of_a_local_project() {
     )
     .unwrap();
 
-    crate::generators::blocks::run_install("perfil/banda", &output, OverwritePolicy::Force).unwrap();
+    crate::generators::blocks::run_install("perfil/banda", &output, OverwritePolicy::Force)
+        .unwrap();
 
     let perfil = read(&output, "web/src/paginas/perfil.tsx");
     assert!(perfil.contains("<AjustesCuenta />"), "{perfil}");
+    cleanup(&dir);
+}
+
+#[test]
+fn bootstrap_wires_the_account_cycle_only_when_the_project_has_it() {
+    let (dir, output) = local_project("auth_local_before_cycle");
+    // A local project of 0.33 has none of the account cycle's use cases.
+    for (use_case, _, _) in ACCOUNT_CYCLE {
+        fs::remove_file(output.join(format!("contextos/usuario/aplicacion/src/{use_case}.rs")))
+            .unwrap();
+    }
+
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+
+    let bootstrap = read(&output, "presentacion/api/src/generado/bootstrap.rs");
+    for absent in [
+        "SolicitarRestablecimientoImpl",
+        "ActualizarPerfilImpl",
+        "TokensPostgres",
+        "APP_URL",
+        "puerto_correo",
+        "verificacion",
+    ] {
+        assert!(!bootstrap.contains(absent), "{absent}: {bootstrap}");
+    }
+    assert!(bootstrap.contains("RegistrarUsuarioImpl"), "{bootstrap}");
     cleanup(&dir);
 }
