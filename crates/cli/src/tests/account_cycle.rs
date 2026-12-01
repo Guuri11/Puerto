@@ -40,6 +40,21 @@ fn without_the_cycle(name: &str) -> (PathBuf, PathBuf) {
         .unwrap()
         .replace("pub mod solicitar_restablecimiento;\n", "");
     fs::write(&lib, without).unwrap();
+    // The 0.33 tables: no verified email, no single-use tokens.
+    let auth = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_crear_tablas_auth.sql")
+        })
+        .unwrap()
+        .path();
+    let sql = fs::read_to_string(&auth).unwrap();
+    let before = sql[..sql.find("CREATE TABLE tokens").unwrap()]
+        .replace("    email_verificado_en TIMESTAMPTZ,\n", "");
+    fs::write(&auth, before).unwrap();
     (dir, output)
 }
 
@@ -136,5 +151,32 @@ fn should_refuse_the_cycle_in_an_oidc_project_and_in_one_that_has_it() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("ya tiene el ciclo"), "{error}");
+    cleanup(&dir);
+}
+
+#[test]
+fn should_not_write_the_migration_twice_when_a_migration_already_creates_the_tokens() {
+    // The guide's step 1 has a project write `ciclo_cuenta` by hand before the runtime goes up.
+    let (dir, output) = without_the_cycle("ciclo_cuenta_paso_1");
+    crate::generators::migration::run_migration(
+        "ciclo_cuenta",
+        &output,
+        Some(include_str!("../templates/auth/local/ciclo_cuenta.sql")),
+    )
+    .unwrap();
+
+    run_generate_account_cycle(&output, OverwritePolicy::Force).unwrap();
+
+    let written = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_ciclo_cuenta.sql")
+        })
+        .count();
+    assert_eq!(written, 1);
+    assert!(output.join(MARKER).exists());
     cleanup(&dir);
 }

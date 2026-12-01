@@ -937,11 +937,19 @@ fn account_cycle_marker() -> String {
 /// API's dependencies, the web of the cycle, and the wiring.
 fn write_account_cycle(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
-    crate::generators::migration::run_migration(
-        "ciclo_cuenta",
-        base,
-        Some(&render_static("auth/local/ciclo_cuenta.sql")?),
-    )?;
+    // The guide of 0.34 has the project write this migration by hand before the runtime goes up.
+    let has_tokens = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            fs::read_to_string(e.path()).is_ok_and(|sql| sql.contains("CREATE TABLE tokens"))
+        })
+    });
+    if !has_tokens {
+        crate::generators::migration::run_migration(
+            "ciclo_cuenta",
+            base,
+            Some(&render_static("auth/local/ciclo_cuenta.sql")?),
+        )?;
+    }
     // Before the `usuario` crates: `aplicacion_usuario` depends on `dominio_correo`.
     write_local_mails(base)?;
     write_user_domain(base, config.project.db, true)?;
