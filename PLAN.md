@@ -5387,9 +5387,9 @@ verificar (una línea en el login del proyecto).
 
 ---
 
-## Fase 40 — Las tareas programadas (ADR-0036)
+## Fase 40 — Las tareas programadas (ADR-0036) ✅
 
-**Estado:** en curso (2026-12-01). Un proyecto no tiene cómo hacer algo a
+**Estado:** ✅ hecha (2026-12-01). Un proyecto no tiene cómo hacer algo a
 una hora: un resumen cada lunes, recordar lo que vence mañana, podar lo que crece (las sesiones y
 los tokens caducados de `--auth local`, que `auth.sql` deja «cosa tuya»; el outbox ya publicado).
 Comparada con loco.rs (`scheduler.yaml`), Solid Queue (`config/recurring.yml`) y el planificador
@@ -5406,7 +5406,7 @@ Cloudflare Workers). Decidido con Sergio el 2026-12-01:
 Un proyecto sin worker y sin tareas programadas se genera igual que hoy. Un proyecto `--eventos`
 gana `limpiar_registros` (snapshots, Tier 1). Una pieza y un commit cada una.
 
-### 40.1 — El runtime: reclamar un disparo, la programación y su bucle
+### 40.1 — El runtime: reclamar un disparo, la programación y su bucle ✅
 
 - `puerto_nucleo::programadas`:
   - `#[async_trait] trait TareaProgramada: Send + Sync { async fn ejecutar(&self, programada_para:
@@ -5460,7 +5460,7 @@ el mismo disparo; los disparos de antes de arrancar no corren; los que pasan dur
 se saltan. Contra Postgres (`make test/db`): reclamar dos veces el mismo disparo da `true` y después
 `false`; `terminar` guarda el error.
 
-### 40.2 — Lo generado: `puerto generar tarea-programada`
+### 40.2 — Lo generado: `puerto generar tarea-programada` ✅
 
 `puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>,…]`:
 
@@ -5498,7 +5498,7 @@ relay, con `limpiar_registros` y sin `eventos:descartados`; los rechazos de arri
 un cron roto, una zona desconocida y un fichero que falta; `listar` las muestra. Compile matrix: un
 `--db` sin eventos con una tarea programada `--usa`, y uno `--eventos kafka` con una con `--zona`.
 
-### 40.3 — `limpiar_registros`
+### 40.3 — `limpiar_registros` ✅
 
 - `puerto_sqlx::limpiar_registros(pool, antes_de: DateTime<Utc>) -> Result<u64, sqlx::Error>`: borra,
   de las tablas que existen (`to_regclass`), cada una en su sentencia y con un `info` de cuántas
@@ -5519,7 +5519,7 @@ Escenarios contra Postgres (`make test/db`): borra las sesiones y los tokens cad
 vigentes; deja un evento publicado con una entrega pendiente y uno reciente; borra uno viejo con
 sus entregas hechas; sin la tabla `tokens` (un proyecto sin auth) no falla.
 
-### 40.4 — Docs y compile matrix
+### 40.4 — Docs y compile matrix ✅
 
 `.claude/rules/contrato.md` (el worker sin eventos, las tareas programadas, `limpiar_registros`),
 `puerto-toml.md` (`[[tarea_programada]]`), `AGENTS.md` (el comando, una línea), el `AGENTS.md`

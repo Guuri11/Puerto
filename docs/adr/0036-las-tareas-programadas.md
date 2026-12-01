@@ -1,6 +1,6 @@
 # 0036 — Las tareas programadas: un bucle del worker y una fila por disparo
 
-**Estado:** Propuesta (2026-12-01). Especificación: `PLAN.md` § Fase 40. Amplía la ADR-0018 § 5 (el
+**Estado:** Aceptada (2026-12-01). Especificación: `PLAN.md` § Fase 40. Amplía la ADR-0018 § 5 (el
 worker): deja de ser solo de los eventos.
 
 ## Contexto

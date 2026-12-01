@@ -67,6 +67,11 @@ eventos = ["producto_creado", "producto_publicado"]   # cada uno declarado por a
 nombre = "bienvenida"            # snake_case, único → contextos/correo/{dominio,infraestructura}/src/bienvenida.rs
 tras = ["cliente_creado"]        # opcional, proyectos con eventos: el worker lo envía tras estos eventos
 
+[[tarea_programada]]             # proyectos con db: una tarea programada del worker (ADR-0036)
+nombre = "recordar_pedidos"      # snake_case, único (ni un consumidor) → presentacion/worker/src/tareas_programadas/recordar_pedidos.rs
+cron = "0 9 * * 1-5"             # 5 campos: minuto hora día mes día-de-la-semana
+zona = "Europe/Madrid"           # opcional: la zona IANA en la que se lee el cron; sin ella, UTC
+
 [[entidad.campos]]
 nombre = "nombre"        # nombre del campo en snake_case
 tipo = "String"          # tipo Rust del registro de tipos
@@ -327,6 +332,8 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | `generar evento` | El nombre en el `eventos` de la entidad |
 | `generar consumidor` | Un `[[consumidor]]` (`nombre`, `eventos`; `--usa` no se guarda) |
 | `generar correo` | Un `[[correo]]` (`nombre`, `tras`) |
+| `generar tarea-programada` | Un `[[tarea_programada]]` (`nombre`, `cron`, `zona`; `--usa` no se guarda); sin worker, también `limpiar_registros` |
+| `nuevo --eventos` | Además, el `[[tarea_programada]]` `limpiar_registros` (`0 3 * * *`) |
 | `deshacer` | Lo que cambió el último `puerto generar …` (su ficha de `.puerto/historial/`), de vuelta |
 | `bootstrap`, `web`, `web-bloque`, `migracion`, `snippets`, `listar`, `validar`, `actualizar`, `generar --simular` | Nada: lo leen o no lo usan |
 

@@ -22,7 +22,8 @@ crates/
              RespuestaError, BearerAuth / BearerAuthOpcional
   sqlx/      puerto-sqlx (--db): el pool, las migraciones, mapear_error_sqlx; el outbox, los correos
              enviados y las sesiones en Postgres
-  eventos/   puerto-eventos (--eventos): Relay, Consumidor, Worker, procesar_una_vez
+  eventos/   puerto-eventos (el worker): Relay, Consumidor, Worker, procesar_una_vez, Programacion
+             y el bucle de cada tarea programada (ADR-0036)
   kafka/     puerto-kafka (--eventos kafka); compilarlo pide cmake y las cabeceras de libcurl
   correo/    puerto-correo: el envío SMTP (lettre), Plantillas (minijinja), enviar_una_vez
   auth/      puerto-auth: features `oidc` (AutenticadorOidc) y `local` (HasherArgon2)
@@ -52,7 +53,7 @@ docs/glosario.md     los nombres de lo generado; una palabra nueva se pregunta y
 - Los crates del runtime comparten la versión de `cli/` y los proyectos generados piden su minor;
   el compile matrix compila contra este checkout (`[patch.crates-io]`)
 - Copias que un test compara byte a byte con su original (se cambian las dos): las migraciones de
-  `crates/sqlx/migrations/` (`outbox`, `sent_mails`, `processed_events`, `users`, `auth`) con las de
+  `crates/sqlx/migrations/` (`outbox`, `sent_mails`, `processed_events`, `scheduled`, `users`, `auth`) con las de
   `templates/infrastructure/` y `templates/auth/`, y `bootstrap.rs` y `cableado/` de la plantilla
   (`saludo/casos.rs` incluido) con lo que escribe el generador
 - Nunca `bun install` en `template/web/`: la plantilla va embebida (hay test)
@@ -61,7 +62,7 @@ docs/glosario.md     los nombres de lo generado; una palabra nueva se pregunta y
 
 Cada proyecto generado tiene un `puerto.toml` en la raíz: `[proyecto]`, un `[[entidad]]` por
 entidad (`nombre` en PascalCase, `casos_de_uso` en snake_case, `[[entidad.campos]]` con `nombre` y
-`tipo`), y `[[objeto_valor]]`, `[[consumidor]]`, `[[correo]]`. El esquema, el registro de tipos y la
+`tipo`), y `[[objeto_valor]]`, `[[consumidor]]`, `[[correo]]`, `[[tarea_programada]]`. El esquema, el registro de tipos y la
 derivación de identificadores, en `.claude/rules/puerto-toml.md`.
 
 - `generar scaffold` añade el bloque `[[entidad]]`. Sobre una entidad que ya tiene ficheros se
@@ -149,6 +150,7 @@ puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <roles>] [-
 puerto generar objeto-valor <Nombre> <tipo|email|dinero> [--ejemplo <valor>]   # o <Nombre> -- <campos>: un compuesto
 puerto generar evento <Entidad> <nombre>                                        # con eventos
 puerto generar consumidor <nombre> --tras <evento>,… [--usa <caso_de_uso>,…]    # con eventos
+puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>,…]  # con --db
 puerto generar correo <nombre> [--tras <evento>,… --para <campo>] [-- <campos>]
 puerto generar web-bloque [<hueco>/<variante> [<Entidad>]] [--forzar]          # sin argumento, el catálogo
 puerto generar migracion <nombre>                                               # con --db

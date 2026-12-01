@@ -10,7 +10,7 @@ paths:
 
 - Un crate por contexto y capa (ADR-0023): `contextos/<c>/{dominio,aplicacion,infraestructura,rest}`
   → `dominio_<c>`, `aplicacion_<c>`, `infra_<c>`, `rest_<c>`; `nucleo` (objetos valor compartidos,
-  sin E/S); `presentacion/{cableado,api}` (+ `worker` con eventos); con `--db`, `migraciones/` (el
+  sin E/S); `presentacion/{cableado,api}` (+ `worker` con eventos o tareas programadas); con `--db`, `migraciones/` (el
   SQL de toda la base de datos) y `migrador` (`MIGRADOR` + `build.rs` con `rerun-if-changed`).
   El `lib.rs` de cada crate es plano y sin `mod.rs`. Los crates internos van en
   `[workspace.dependencies]` y cada miembro los usa con `{ workspace = true }`
@@ -111,6 +111,24 @@ paths:
   pasa a `PublicadorKafka` (los topics se crean al arrancar), con una `SuscripcionKafka` por
   consumidor (`puerto-kafka`); la migración del outbox no tiene `entregas_eventos`,
   `docker-compose.yml` gana Redpanda y `.env`, `KAFKA_BROKERS`
+- Las tareas programadas (Fase 40, ADR-0036; proyectos `--db`): `puerto generar tarea-programada
+  <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso>,…]` declara `[[tarea_programada]]`
+  (`nombre`, `cron`, `zona`; `--usa` no se guarda), escribe
+  `presentacion/worker/src/tareas_programadas/<nombre>.rs` (del usuario: `construir(pool)` e
+  `impl TareaProgramada` con `ejecutar(programada_para)`, su test; con `--usa`, lo de un consumidor)
+  y su `pub mod` en `tareas_programadas.rs`, y regenera el registro: `.tarea_programada("<nombre>",
+  Programacion::new("<cron>", <zona>)?, <Nombre>::construir(&pool), ejecuciones)`, con un
+  `EjecucionesProgramadasPostgres` para todas. La primera de un worker le añade `mod
+  tareas_programadas;` a `main.rs`, `chrono` a su `Cargo.toml`, la migración
+  `ejecuciones_programadas` (`templates/infrastructure/scheduled.sql`) y
+  `task programadas:ejecuciones`. El cron son 5 campos en UTC salvo `zona`; cada disparo lo reclama
+  una réplica (`INSERT … ON CONFLICT DO NOTHING`); un disparo perdido no se recupera, uno que falla no
+  se reintenta y en una réplica no se solapa. Sin eventos, la primera escribe el worker sin relay ni
+  consumidores (`consumidores.rs`, `eventos:descartados`). Un nombre no puede ser el de un
+  consumidor. Cada worker nace con `limpiar_registros` (`0 3 * * *`): su fichero llama a
+  `puerto_sqlx::limpiar_registros(&pool, programada_para - RETENCION)` (30 días) y su test
+  `#[sqlx::test]` lo ejecuta contra las migraciones del proyecto; `generar tarea-programada
+  limpiar_registros` escribe ese cuerpo
 - `--auth oidc` (ADR-0021): `[proyecto] auth`, escrito una vez: el contexto `usuario` con la
   entidad `Usuario` (`contextos/usuario/`, en memoria o en Postgres con consultas comprobadas en
   ejecución, la migración de `usuarios` con `UNIQUE (emisor, sujeto)`),

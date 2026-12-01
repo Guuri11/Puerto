@@ -8,7 +8,29 @@ contraseña puede volver, el email se verifica con un enlace, y desde `/perfil` 
 y la contraseña. Inspirado en `mix phx.gen.auth` (Phoenix), el generador de auth de Rails 8 y
 Fortify (Laravel).
 
+Las tareas programadas (PLAN Fase 40, ADR-0036): algo que el worker hace a una hora, un disparo por
+réplica, comparado con el planificador de loco.rs, las tareas recurrentes de Solid Queue (Rails) y
+el de Laravel.
+
 ### Added
+
+- **`puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso>,…]`**
+  (proyectos `--db`): el bloque `[[tarea_programada]]` (`nombre`, `cron`, `zona`), su fichero en
+  `presentacion/worker/src/tareas_programadas/` (del usuario, con `--usa` como un consumidor) y su
+  línea en `generado/registro.rs`. El cron son 5 campos, en UTC salvo `--zona`. Cada disparo se
+  reclama en la tabla `ejecuciones_programadas` y lo ejecuta una sola réplica; un disparo perdido con
+  el worker parado no se recupera y uno que falla no se reintenta. `task programadas:ejecuciones`
+  lista las últimas; `validar` comprueba el cron, la zona y el fichero, y `listar` las muestra.
+- **El worker sin eventos**: en un proyecto `--db` sin `--eventos`, la primera tarea programada
+  escribe `presentacion/worker` sin relay ni consumidores.
+- **`limpiar_registros`**, la tarea con la que nace cada worker (cada noche a las 03:00 UTC):
+  `puerto_sqlx::limpiar_registros` borra las sesiones y los tokens caducados y, de más de 30 días,
+  las ejecuciones programadas, los eventos procesados, los correos enviados y el outbox ya
+  entregado. Es del usuario: se le cambia la hora o la retención, o se quita.
+- En el runtime: `puerto_nucleo::programadas` (`TareaProgramada`, `EjecucionesProgramadas` y su
+  doble `EjecucionesProgramadasEnMemoria`), `puerto_eventos::Programacion` (croner y chrono-tz) y
+  `Bucles::tarea_programada`, `puerto_sqlx::programadas::EjecucionesProgramadasPostgres` y
+  `MIGRACION_EJECUCIONES_PROGRAMADAS`.
 
 - **`foto:fichero` y `anexos:vec:fichero`** en `scaffold`, `dominio` y `campo` (solo en una entidad
   CRUD): la entidad lleva el `Fichero` (`id`, `nombre`, `tipo_contenido`, `tamano`) fuera de sus
@@ -83,6 +105,11 @@ Un proyecto `--auth local` de la 0.33 (uno OIDC o sin auth solo sube los crates 
    `APP_URL` en `.env` y `.env.example`, `puerto-correo` e `infra_correo` en
    `presentacion/api/Cargo.toml` y, con web, los ficheros de `web/src/auth/` y `web/src/paginas/`
    del ciclo y las rutas de `main.tsx`. Después, `puerto generar bootstrap`.
+
+Un proyecto `--eventos` de la 0.33 sigue compilando igual. **Opcional, `limpiar_registros`**: tras
+subir los crates del runtime, `puerto generar tarea-programada limpiar_registros --cron "0 3 * * *"`
+escribe la tarea que poda las tablas de Puerto, su migración y `task programadas:ejecuciones`. Lo
+mismo en un proyecto `--db` sin eventos: su primera tarea programada escribe el worker con ella.
 
 ## [0.33.0] - 2026-11-30
 
