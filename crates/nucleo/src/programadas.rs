@@ -170,6 +170,14 @@ mod tests {
             replica_a.reclamar("limpiar_registros", at(4)).await,
             Ok(true)
         );
+        assert_eq!(
+            replica_b.reclamadas(),
+            [
+                ("avisar".to_string(), at(3)),
+                ("limpiar_registros".to_string(), at(3)),
+                ("limpiar_registros".to_string(), at(4)),
+            ]
+        );
     }
 
     #[tokio::test]
