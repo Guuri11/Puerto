@@ -1,0 +1,10 @@
+[proyecto]
+nombre = "tienda"
+db = true
+auth = "local"
+
+[[correo]]
+nombre = "restablecer_contrasena"
+
+[[correo]]
+nombre = "verificar_email"

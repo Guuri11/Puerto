@@ -1,4 +1,0 @@
-[proyecto]
-nombre = "tienda"
-db = true
-auth = "local"

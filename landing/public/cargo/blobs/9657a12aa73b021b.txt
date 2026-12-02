@@ -1,0 +1,7 @@
+Verifica tu email
+
+Para confirmar que este email es tuyo, abre este enlace; vale durante siete días:
+
+{{ enlace }}
+
+Si no has creado una cuenta, ignora este correo.

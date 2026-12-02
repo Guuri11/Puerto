@@ -1,0 +1,50 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearch } from "wouter";
+import { useAuth } from "../auth/auth";
+import { aProblemaCuenta } from "../auth/mensajes";
+import { codigoError } from "../compartido/ui/alerta-error";
+import { useDependencias } from "../dependencias";
+import { rutaApp } from "../generado/rutas";
+
+/** Adonde lleva el enlace del correo para verificar el email (`?token=`): verifica al abrirse. */
+export function PaginaVerificar() {
+  const { cuentas } = useDependencias();
+  const { refrescar } = useAuth();
+  const token = new URLSearchParams(useSearch()).get("token") ?? "";
+  const [resultado, setResultado] = useState<
+    { estado: "verificando" } | { estado: "verificado" } | { estado: "fallido"; texto: string }
+  >({ estado: "verificando" });
+  // El enlace vale una vez: el doble montaje de `StrictMode` no debe gastarlo dos.
+  const empezado = useRef(false);
+
+  useEffect(() => {
+    if (empezado.current) return;
+    empezado.current = true;
+    cuentas
+      .verificarEmail(token)
+      .then(async () => {
+        setResultado({ estado: "verificado" });
+        // Con la sesión iniciada, el perfil deja de pedir que lo verifique.
+        await refrescar();
+      })
+      .catch((error: unknown) =>
+        setResultado({ estado: "fallido", texto: aProblemaCuenta(codigoError(error)).texto }),
+      );
+  }, [cuentas, token, refrescar]);
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Verificar el email</h1>
+      {resultado.estado === "verificando" && <span className="loading loading-spinner" />}
+      {resultado.estado === "verificado" && <p role="status">Email verificado.</p>}
+      {resultado.estado === "fallido" && (
+        <div role="alert" className="alert alert-error">
+          <span>{resultado.texto}</span>
+        </div>
+      )}
+      <Link href={rutaApp} className="link">
+        Ir a la app
+      </Link>
+    </section>
+  );
+}

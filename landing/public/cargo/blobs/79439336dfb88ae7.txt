@@ -1,5 +1,0 @@
-[proyecto]
-nombre = "tienda"
-db = true
-eventos = "db"
-auth = "oidc"

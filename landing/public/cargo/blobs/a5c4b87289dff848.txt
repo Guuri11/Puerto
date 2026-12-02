@@ -1,0 +1,10 @@
+[proyecto]
+nombre = "tienda"
+db = true
+web = true
+eventos = "db"
+auth = "oidc"
+
+[[tarea_programada]]
+nombre = "limpiar_registros"
+cron = "0 3 * * *"

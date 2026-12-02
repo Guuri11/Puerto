@@ -1,0 +1,12 @@
+<!doctype html>
+<html>
+  <body>
+    <h1>Restablecer contraseña</h1>
+    <p>
+      Alguien ha pedido restablecer la contraseña de tu cuenta. Para elegir una nueva, abre este
+      enlace; vale durante una hora y una sola vez.
+    </p>
+    <p><a href="{{ enlace }}">Elegir una contraseña nueva</a></p>
+    <p>Si no lo has pedido tú, ignora este correo: tu contraseña sigue siendo la misma.</p>
+  </body>
+</html>

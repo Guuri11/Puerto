@@ -1,0 +1,182 @@
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use crate::registrar_usuario::LONGITUD_MINIMA_CONTRASENA;
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use puerto_nucleo::auth::{
+    AlmacenCredenciales, AlmacenSesiones, AlmacenTokens, HasherContrasena, USO_RESTABLECER,
+};
+use std::sync::Arc;
+
+/// El token del enlace que llegó por correo y la contraseña nueva.
+pub struct ParamsRestablecerContrasena {
+    pub token: String,
+    pub contrasena: String,
+}
+
+/// Guarda la contraseña nueva de quien abrió el enlace de `solicitar_restablecimiento`, y cierra
+/// todas sus sesiones.
+#[async_trait]
+pub trait RestablecerContrasena: Send + Sync {
+    async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RestablecerContrasena {}
+
+        #[async_trait]
+        impl RestablecerContrasena for RestablecerContrasena {
+            async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario>;
+        }
+    }
+}
+
+pub struct RestablecerContrasenaImpl {
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub credenciales: Arc<dyn AlmacenCredenciales>,
+    pub hasher: Arc<dyn HasherContrasena>,
+    pub sesiones: Arc<dyn AlmacenSesiones>,
+}
+
+#[async_trait]
+impl RestablecerContrasena for RestablecerContrasenaImpl {
+    #[tracing::instrument(name = "restablecer_contrasena", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsRestablecerContrasena) -> Result<(), ErrorUsuario> {
+        // Antes que el token: una contraseña demasiado corta no gasta el enlace.
+        if params.contrasena.chars().count() < LONGITUD_MINIMA_CONTRASENA {
+            return Err(ErrorUsuario::Validacion(
+                "contrasena_demasiado_corta".into(),
+            ));
+        }
+        let Some(id_usuario) = self.tokens.canjear(&params.token, USO_RESTABLECER).await? else {
+            return Err(ErrorUsuario::Validacion("token_invalido".into()));
+        };
+        let hash = self.hasher.hash(&params.contrasena).await?;
+        self.credenciales
+            .guardar_hash_contrasena(id_usuario, &hash)
+            .await?;
+        // Quien la restablece puede haber perdido el control de su cuenta: fuera todas sus
+        // sesiones.
+        self.sesiones.revocar_todas(id_usuario).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::{
+        MockAlmacenCredenciales, MockAlmacenSesiones, MockAlmacenTokens, MockHasherContrasena,
+    };
+    use uuid::Uuid;
+
+    use super::*;
+
+    const CONTRASENA: &str = "correct horse battery";
+
+    /// `RestablecerContrasenaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        tokens: MockAlmacenTokens,
+        credenciales: MockAlmacenCredenciales,
+        sesiones: MockAlmacenSesiones,
+    ) -> RestablecerContrasenaImpl {
+        let mut hasher = MockHasherContrasena::new();
+        hasher
+            .expect_hash()
+            .returning(|contrasena| Ok(format!("hashed:{contrasena}")));
+        RestablecerContrasenaImpl {
+            tokens: Arc::new(tokens),
+            credenciales: Arc::new(credenciales),
+            hasher: Arc::new(hasher),
+            sesiones: Arc::new(sesiones),
+        }
+    }
+
+    fn params(contrasena: &str) -> ParamsRestablecerContrasena {
+        ParamsRestablecerContrasena {
+            token: "t0k3n".into(),
+            contrasena: contrasena.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_la_contrasena_nueva_y_cerrar_todas_las_sesiones_cuando_el_token_vale()
+    {
+        // Preparar
+        let id_ada = Uuid::now_v7();
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_canjear()
+            .withf(|token, uso| token == "t0k3n" && uso == USO_RESTABLECER)
+            .returning(move |_, _| Ok(Some(id_ada)));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales
+            .expect_guardar_hash_contrasena()
+            .withf(move |id, hash| *id == id_ada && hash == "hashed:correct horse battery")
+            .times(1)
+            .returning(|_, _| Ok(()));
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones
+            .expect_revocar_todas()
+            .withf(move |id| *id == id_ada)
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales, sesiones)
+            .ejecutar(params(CONTRASENA))
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_un_enlace_que_no_vale_sin_tocar_las_credenciales() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_canjear().returning(|_, _| Ok(None));
+        let mut credenciales = MockAlmacenCredenciales::new();
+        credenciales.expect_guardar_hash_contrasena().never();
+        let mut sesiones = MockAlmacenSesiones::new();
+        sesiones.expect_revocar_todas().never();
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, credenciales, sesiones)
+            .ejecutar(params(CONTRASENA))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.token_invalido"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_una_contrasena_demasiado_corta_sin_gastar_el_enlace() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_canjear().never();
+
+        // Actuar
+        let resultado = caso_de_uso(
+            tokens,
+            MockAlmacenCredenciales::new(),
+            MockAlmacenSesiones::new(),
+        )
+        .ejecutar(params("elevenchars"))
+        .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.validacion.contrasena_demasiado_corta"
+        );
+    }
+}

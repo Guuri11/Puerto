@@ -1,0 +1,18 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+//
+// La raíz de composición: el único módulo que construye el cliente de la API. Las pantallas llegan
+// a él con `useDependencias()`, así un test les da un falso.
+
+import { type ClienteApi, crearClienteApi } from "../api/cliente";
+import { type FuenteEnVivo, fuenteEnVivo } from "../api/en-vivo";
+
+export interface Dependencias {
+  api: ClienteApi;
+  /** Opcional: una pantalla funciona sin él (solo no se recarga sola), y sus tests no lo dan. */
+  enVivo?: FuenteEnVivo;
+}
+
+export function crearDependencias(): Dependencias {
+  const api = crearClienteApi();
+  return { api, enVivo: fuenteEnVivo(api) };
+}

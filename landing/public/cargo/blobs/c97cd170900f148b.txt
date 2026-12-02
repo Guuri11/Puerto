@@ -1,0 +1,101 @@
+# Worker — notas para agentes de IA
+
+El segundo proceso de este proyecto (ADR-0018 de Puerto). Las unidades de trabajo de la API
+escriben cada evento en la tabla `outbox`, en la misma transacción que la entidad; este proceso
+**hace de relay** del outbox al transporte, **ejecuta los consumidores** y las **tareas
+programadas**. Es una raíz de composición, como `presentacion/api`: aquí no vive lógica de negocio;
+un consumidor decodifica el evento y llama a un caso de uso.
+
+## Estructura
+
+```
+presentacion/worker/src/
+├── main.rs                  # `ConfigWorker::from_env()` + `Worker::new(config).intentar_ejecutar(…)` (no cambia nunca)
+├── generado.rs              # `pub mod registro;`
+├── generado/registro.rs     # GENERADO: el relay, cada `[[consumidor]]` y cada `[[tarea_programada]]`; no lo edites a mano
+├── consumidores.rs          # `pub mod <consumidor>;`, sin `mod.rs`
+├── consumidores/
+│   ├── <consumidor>.rs      # Tuyo: un `ManejadorEvento`, lo escribe una vez `puerto generar consumidor`
+│   └── comun.rs             # Tuyo: lo que comparten varios consumidores (no es un consumidor)
+├── tareas_programadas.rs    # `pub mod <tarea>;`, con la primera tarea programada
+└── tareas_programadas/
+    └── <tarea>.rs           # Tuyo: una `TareaProgramada`, la escribe una vez `puerto generar tarea-programada`
+```
+
+## Reglas críticas
+
+- **Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>[,…]`**:
+  declara `[[consumidor]]` en `puerto.toml`, escribe el handler y sus tests, y regenera
+  `generado/registro.rs`. No cablees nunca uno a mano.
+- **Los handlers deben ser idempotentes.** La entrega es al menos una vez: el mismo `evento.id`
+  puede llegar dos veces. Lo que escribe va dentro de `puerto_eventos::procesar_una_vez(procesados,
+  "<consumidor>", evento.id, async { … })`, que lo salta si ya se hizo y lo marca tras un `Ack`
+  (`eventos_procesados`; `generar consumidor --usa` lo deja escrito); solo se repetiría si el
+  worker cae entre la escritura y su marca. Un correo usa `puerto_correo::enviar_una_vez`.
+- **Responde con honestidad**: `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (se
+  vuelve a entregar con una espera creciente de 1 s → 300 s, `MAX_DELIVERIES` veces);
+  `ResultadoManejo::descartar(motivo, detalle)` para uno que no pasará nunca. Un payload que no se
+  decodifica es `MOTIVO_PAYLOAD_INVALIDO`. Nada se tira sin una fila en `descartados`
+  (`task eventos:descartados`).
+- **Lo que necesita un consumidor se construye en su `construir(pool)`**, que `generado/registro.rs`
+  llama al arrancar: guárdalo en un campo del struct. `puerto generar consumidor … --usa
+  <caso_de_uso>[,…]` lo escribe: un campo `Arc<dyn …>` por caso de uso, sacado de
+  `cableado::<contexto>::construir(pool)`, `cableado` y los `aplicacion_*` en el `Cargo.toml` del
+  worker, y sus tests con un doble cada uno (`dobles::Mock<Caso>`), sin base de datos. Para uno que
+  añades después, lo mismo a mano.
+- **El worker no tiene usuario**: a un caso de uso protegido le pasa como `actor`
+  `Principal::sistema("<consumidor>")`, y una lista entera se lee con
+  `puerto_nucleo::todas_las_paginas(|pagina| self.listar….ejecutar(Params… { pagina, … }))`.
+  Un caso de uso que solo llama el worker es `--interno`: sin ruta ni `actor`.
+- **Lo que comparten varios consumidores va en `consumidores/comun.rs`** (`use super::comun::…`),
+  no dentro de uno de ellos.
+- **Para decirle algo a alguien mientras usa la app** («Tu exportación está lista»; ADR-0037 de
+  Puerto): un campo `avisos: Arc<dyn AvisosEnVivo>` (`puerto_nucleo::en_vivo`) que `construir`
+  llena con `Arc::new(puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool.clone()))`, y
+  `self.avisos.avisar(AvisoEnVivo::para(id_usuario, "exportacion_lista", "Tu exportación está
+  lista")).await`. La web lo enseña unos segundos si esa persona la tiene abierta; si no, se pierde.
+  En los tests, `puerto_nucleo::en_vivo::dobles::MockAvisosEnVivo` (con `puerto-nucleo = {
+  workspace = true, features = ["pruebas"] }` en `[dev-dependencies]`).
+- **Para dejarle una notificación tras unos eventos, `puerto generar notificacion <nombre> --tras
+  <evento>,… --para <campo>`**: escribe el consumidor `notificar_<nombre>` entero (y la bandeja, la
+  primera vez). `--para` es el propietario de la entidad o un `ref:Usuario` obligatorio.
+- **Para dejarle una notificación que se quede** (la bandeja, `puerto generar notificaciones`): un
+  campo `notificaciones: Arc<dyn Notificaciones>` (`puerto_nucleo::notificaciones`) con
+  `Arc::new(puerto_sqlx::notificaciones::NotificacionesPostgres::new(pool.clone()))`, y
+  `self.notificaciones.notificar(NotificacionNueva::new(id_usuario, "pedido_enviado", "Tu pedido va
+  de camino").con_enlace(format!("/pedidos/{id}"))).await`, dentro de `procesar_una_vez` para que
+  una entrega repetida no la duplique. Le llega también en vivo; su doble es
+  `puerto_nucleo::notificaciones::dobles::MockNotificaciones`.
+- **Decodifica el snapshot, nunca el modelo de dominio**:
+  `evento.decodificar::<SnapshotProducto>()`. El snapshot es el contrato público del evento.
+- **Añade una tarea programada con `puerto generar tarea-programada <nombre> --cron "<expr>"
+  [--zona <IANA>] [--usa <caso_de_uso>,…]`**: declara `[[tarea_programada]]` en `puerto.toml`,
+  escribe su fichero y regenera `generado/registro.rs`. El cron son 5 campos (minuto hora día mes
+  día-de-la-semana), en UTC salvo `zona`. Para cambiar la hora, edita su bloque y ejecuta
+  `puerto generar bootstrap`.
+- **Cada disparo lo ejecuta una sola réplica**: se reclama en `ejecuciones_programadas`
+  (`task programadas:ejecuciones` lista las últimas). Un disparo perdido con el worker parado no se
+  recupera, y uno que falla no se reintenta: corre el siguiente, a su hora. Lo que necesite
+  reintentos, que lo haga un consumidor tras un evento.
+- **Una tarea no se solapa consigo misma en una réplica**, pero dos réplicas sí pueden si una
+  ejecución dura más que el intervalo entre disparos: hazla idempotente.
+- **Lo que necesita una tarea se construye en su `construir(pool)`**; con `--usa`, un campo
+  `Arc<dyn …>` por caso de uso, sacado de `cableado`. A un caso de uso protegido le pasa como
+  `actor` `Principal::sistema("<tarea>")`.
+
+## Salud y apagado
+
+Lo sirve el runtime de Puerto, `puerto-eventos`, en `WORKER_PORT` (8081).
+
+- `GET /health`: vida; el proceso responde.
+- `GET /health/ready`: disponibilidad; `503` hasta que cada bucle (el relay, cada consumidor,
+  cada tarea programada) termina una pasada sin fallos recientes (una base de datos caída se ve
+  aquí).
+- Con SIGTERM / Ctrl-C cada bucle termina lo que está haciendo, durante 8 s como mucho.
+
+## Configuración
+
+`WORKER_PORT` (8081), `RELAY_BATCH_SIZE` (100), `RELAY_POLL_INTERVAL_MS` (500),
+`CONSUMER_POLL_INTERVAL_MS` (500), `MAX_DELIVERIES` (5), `RETRY_MAX_DELAY_MS` (sin valor: la espera
+creciente de arriba), además de `DATABASE_URL`. Un valor presente pero inválido detiene el worker
+en el arranque.

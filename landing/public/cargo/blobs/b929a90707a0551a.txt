@@ -1,0 +1,36 @@
+//! El correo `restablecer_contrasena`: lo que lleva y el puerto que lo envía. Lo escribe una vez
+//! `puerto generar correo`; desde entonces es tuyo: añade un campo, renombra otro, calcula el
+//! destinatario. Su texto está en `contextos/correo/infraestructura/plantillas/restablecer_contrasena/`, y lo
+//! renderiza `EnviadorCorreoRestablecerContrasenaPlantilla`.
+
+use async_trait::async_trait;
+use puerto_nucleo::correo::ErrorCorreo;
+
+/// Lo que dice el correo `restablecer_contrasena`: a quién va y los valores que muestran sus plantillas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CorreoRestablecerContrasena {
+    pub para: String,
+    pub enlace: String,
+}
+
+/// Envía el correo `restablecer_contrasena`. `EnviadorCorreoRestablecerContrasenaPlantilla` (infraestructura) lo
+/// renderiza y lo envía; los tests usan `dobles::MockEnviadorCorreoRestablecerContrasena`.
+#[async_trait]
+pub trait EnviadorCorreoRestablecerContrasena: Send + Sync {
+    async fn enviar(&self, correo: &CorreoRestablecerContrasena) -> Result<(), ErrorCorreo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use super::*;
+    use mockall::mock;
+
+    mock! {
+        pub EnviadorCorreoRestablecerContrasena {}
+
+        #[async_trait]
+        impl EnviadorCorreoRestablecerContrasena for EnviadorCorreoRestablecerContrasena {
+            async fn enviar(&self, correo: &CorreoRestablecerContrasena) -> Result<(), ErrorCorreo>;
+        }
+    }
+}

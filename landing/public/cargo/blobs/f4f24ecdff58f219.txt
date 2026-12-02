@@ -1,2 +1,0 @@
-comando = "puerto generar scaffold Producto --publico listar_productos,obtener_producto --rol borrar_producto=admin -- nombre:String precio:i64 sku:String!"
-version = "0.33.0"

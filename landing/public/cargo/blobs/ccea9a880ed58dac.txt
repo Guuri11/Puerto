@@ -1,0 +1,75 @@
+import { useState } from "react";
+import { Link, useSearch } from "wouter";
+import { aProblemaCuenta } from "../auth/mensajes";
+import { AlertaError, codigoError } from "../compartido/ui/alerta-error";
+import { ErrorCampo } from "../compartido/ui/error-campo";
+import { useDependencias } from "../dependencias";
+
+/** Adonde lleva el enlace del correo para restablecer la contraseña (`?token=`). */
+export function PaginaContrasenaNueva() {
+  const { cuentas } = useDependencias();
+  const token = new URLSearchParams(useSearch()).get("token") ?? "";
+  const [contrasena, setContrasena] = useState("");
+  const [estado, setEstado] = useState<"escribiendo" | "guardando" | "guardada">("escribiendo");
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblemaCuenta(codigoError(fallo));
+
+  const enviar = async () => {
+    setEstado("guardando");
+    setFallo(null);
+    try {
+      await cuentas.restablecerContrasena(token, contrasena);
+      setEstado("guardada");
+    } catch (error) {
+      setFallo(error);
+      setEstado("escribiendo");
+    }
+  };
+
+  if (estado === "guardada") {
+    return (
+      <section className="space-y-4">
+        <h1 className="text-2xl font-bold">Restablecer contraseña</h1>
+        <p role="status">Contraseña cambiada. Inicia sesión con la nueva.</p>
+        <Link href="/login" className="btn btn-primary w-full">
+          Iniciar sesión
+        </Link>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Restablecer contraseña</h1>
+      {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void enviar();
+        }}
+      >
+        <label className="fieldset">
+          <span className="fieldset-legend">Contraseña nueva</span>
+          <input
+            className="input w-full"
+            type="password"
+            autoComplete="new-password"
+            aria-invalid={problema?.campo === "contrasena"}
+            required
+            minLength={12}
+            value={contrasena}
+            onChange={(event) => setContrasena(event.target.value)}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="contrasena" />
+        <button type="submit" className="btn btn-primary w-full" disabled={estado === "guardando"}>
+          Guardar contraseña
+        </button>
+      </form>
+      <Link href="/contrasena/olvidada" className="link">
+        Pedir otro enlace
+      </Link>
+    </section>
+  );
+}

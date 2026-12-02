@@ -1,2 +1,0 @@
-comando = "puerto generar scaffold Cliente -- email:Email:String! nombre:String etiquetas:Etiqueta:vec:String"
-version = "0.33.0"

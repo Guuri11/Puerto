@@ -1,0 +1,111 @@
+//! Renderiza el correo `verificar_email` con sus plantillas y se lo pasa al enviador. Lo escribe una
+//! vez `puerto generar correo`; desde entonces es tuyo. El texto está en `plantillas/verificar_email/`:
+//! cámbialo allí; los tests de abajo lo vuelven a renderizar, así que una errata hace fallar
+//! `task test`.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use dominio_correo::verificar_email::{CorreoVerificarEmail, EnviadorCorreoVerificarEmail};
+use puerto_correo::{EnviadorCorreo, ErrorCorreo, Plantillas};
+use serde::Serialize;
+
+const PLANTILLAS: Plantillas = Plantillas::new(
+    include_str!("../plantillas/verificar_email/asunto.txt"),
+    include_str!("../plantillas/verificar_email/cuerpo.html"),
+)
+.con_texto(include_str!("../plantillas/verificar_email/cuerpo.txt"));
+
+/// Lo que ven las plantillas: los campos del correo salvo el destinatario, con sus propios nombres.
+#[derive(Serialize)]
+struct Contexto<'a> {
+    enlace: &'a String,
+}
+
+impl<'a> Contexto<'a> {
+    fn de(correo: &'a CorreoVerificarEmail) -> Self {
+        Self {
+            enlace: &correo.enlace,
+        }
+    }
+}
+
+/// El correo `verificar_email`, renderizado desde `plantillas/verificar_email/` y enviado por `enviador`
+/// (`puerto_correo::EnviadorCorreoSmtp` allí donde se ejecuta).
+pub struct EnviadorCorreoVerificarEmailPlantilla {
+    enviador: Arc<dyn EnviadorCorreo>,
+}
+
+impl EnviadorCorreoVerificarEmailPlantilla {
+    pub fn new(enviador: Arc<dyn EnviadorCorreo>) -> Self {
+        Self { enviador }
+    }
+}
+
+#[async_trait]
+impl EnviadorCorreoVerificarEmail for EnviadorCorreoVerificarEmailPlantilla {
+    async fn enviar(&self, correo: &CorreoVerificarEmail) -> Result<(), ErrorCorreo> {
+        let renderizado = PLANTILLAS.renderizar(correo.para.clone(), Contexto::de(correo))?;
+        self.enviador.enviar(&renderizado).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use puerto_correo::pruebas::EnviadorCorreoGrabador;
+
+    fn verificar_email() -> CorreoVerificarEmail {
+        CorreoVerificarEmail {
+            para: "ada@example.com".to_string(),
+            enlace: "example".to_string(),
+        }
+    }
+
+    #[test]
+    fn deberia_renderizar_todas_las_plantillas_cuando_el_correo_tiene_sus_campos() {
+        // Actuar
+        let renderizado =
+            PLANTILLAS.renderizar("ada@example.com", Contexto::de(&verificar_email()));
+
+        // Comprobar
+        let renderizado = match renderizado {
+            Ok(renderizado) => renderizado,
+            Err(err) => panic!("plantillas/verificar_email/ no se renderiza: {err}"),
+        };
+        assert!(!renderizado.asunto.is_empty());
+        assert!(!renderizado.html.is_empty());
+        assert!(renderizado.texto.is_some());
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_correo_renderizado_a_su_destinatario() {
+        // Preparar
+        let grabador = Arc::new(EnviadorCorreoGrabador::new());
+        let enviador = EnviadorCorreoVerificarEmailPlantilla::new(grabador.clone());
+
+        // Actuar
+        let resultado = enviador.enviar(&verificar_email()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Ok(()));
+        let enviados = grabador.enviados();
+        assert_eq!(enviados.len(), 1);
+        assert_eq!(enviados[0].para, "ada@example.com");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_error_del_enviador_cuando_el_envio_falla() {
+        // Preparar
+        let rechazado = ErrorCorreo::Permanente("550 no such user".to_string());
+        let enviador = EnviadorCorreoVerificarEmailPlantilla::new(Arc::new(
+            EnviadorCorreoGrabador::fallando_con(rechazado.clone()),
+        ));
+
+        // Actuar
+        let resultado = enviador.enviar(&verificar_email()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Err(rechazado));
+    }
+}

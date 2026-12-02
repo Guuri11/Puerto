@@ -1,0 +1,36 @@
+//! El correo `verificar_email`: lo que lleva y el puerto que lo envía. Lo escribe una vez
+//! `puerto generar correo`; desde entonces es tuyo: añade un campo, renombra otro, calcula el
+//! destinatario. Su texto está en `contextos/correo/infraestructura/plantillas/verificar_email/`, y lo
+//! renderiza `EnviadorCorreoVerificarEmailPlantilla`.
+
+use async_trait::async_trait;
+use puerto_nucleo::correo::ErrorCorreo;
+
+/// Lo que dice el correo `verificar_email`: a quién va y los valores que muestran sus plantillas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CorreoVerificarEmail {
+    pub para: String,
+    pub enlace: String,
+}
+
+/// Envía el correo `verificar_email`. `EnviadorCorreoVerificarEmailPlantilla` (infraestructura) lo
+/// renderiza y lo envía; los tests usan `dobles::MockEnviadorCorreoVerificarEmail`.
+#[async_trait]
+pub trait EnviadorCorreoVerificarEmail: Send + Sync {
+    async fn enviar(&self, correo: &CorreoVerificarEmail) -> Result<(), ErrorCorreo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use super::*;
+    use mockall::mock;
+
+    mock! {
+        pub EnviadorCorreoVerificarEmail {}
+
+        #[async_trait]
+        impl EnviadorCorreoVerificarEmail for EnviadorCorreoVerificarEmail {
+            async fn enviar(&self, correo: &CorreoVerificarEmail) -> Result<(), ErrorCorreo>;
+        }
+    }
+}

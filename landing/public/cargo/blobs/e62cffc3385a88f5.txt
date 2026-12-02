@@ -1,0 +1,40 @@
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { ErrorAuth } from "../auth/sesion";
+import { cuentasFalsas } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaVerificar } from "./verificar";
+
+describe("PaginaVerificar", () => {
+  test("debería verificar el email con el token del enlace al abrirse", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+
+    // Actuar
+    renderizarPantalla(<PaginaVerificar />, { cuentas }, "/verificar?token=t0k3n", {
+      usuario: null,
+    });
+
+    // Comprobar
+    expect((await screen.findByRole("status")).textContent).toBe("Email verificado.");
+    expect(cuentas.llamadas).toEqual([["verificarEmail", "t0k3n"]]);
+  });
+
+  test("debería decir que el enlace ya no vale", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      verificarEmail: () => Promise.reject(new ErrorAuth("usuario.validacion.token_invalido")),
+    };
+
+    // Actuar
+    renderizarPantalla(<PaginaVerificar />, { cuentas }, "/verificar?token=viejo", {
+      usuario: null,
+    });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "El enlace ya no vale: ha caducado o ya se usó",
+    );
+  });
+});

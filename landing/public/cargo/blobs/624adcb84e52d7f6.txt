@@ -1,0 +1,79 @@
+import { useState } from "react";
+import { Link } from "wouter";
+import { aProblemaCuenta } from "../auth/mensajes";
+import { AlertaError, codigoError } from "../compartido/ui/alerta-error";
+import { useDependencias } from "../dependencias";
+
+/**
+ * Pide el enlace para elegir una contraseña nueva. Dice lo mismo tenga cuenta el email o no: la API
+ * tampoco lo cuenta.
+ */
+export function PaginaContrasenaOlvidada() {
+  const { cuentas } = useDependencias();
+  const [email, setEmail] = useState("");
+  const [estado, setEstado] = useState<"escribiendo" | "enviando" | "enviado">("escribiendo");
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const enviar = async () => {
+    setEstado("enviando");
+    setFallo(null);
+    try {
+      await cuentas.solicitarRestablecimiento(email);
+      setEstado("enviado");
+    } catch (error) {
+      setFallo(error);
+      setEstado("escribiendo");
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Restablecer contraseña</h1>
+      {estado === "enviado" ? (
+        <p role="status">
+          Si hay una cuenta con ese email, te hemos enviado un enlace para elegir una contraseña
+          nueva.
+        </p>
+      ) : (
+        <>
+          {fallo !== null && (
+            <AlertaError error={fallo} mensaje={aProblemaCuenta(codigoError(fallo)).texto} />
+          )}
+          <p className="text-base-content/70">
+            Escribe el email de tu cuenta y te enviaremos un enlace para elegir una contraseña
+            nueva.
+          </p>
+          <form
+            className="space-y-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void enviar();
+            }}
+          >
+            <label className="fieldset">
+              <span className="fieldset-legend">Email</span>
+              <input
+                className="input w-full"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <button
+              type="submit"
+              className="btn btn-primary w-full"
+              disabled={estado === "enviando"}
+            >
+              Enviar enlace
+            </button>
+          </form>
+        </>
+      )}
+      <Link href="/login" className="link">
+        Volver a iniciar sesión
+      </Link>
+    </section>
+  );
+}

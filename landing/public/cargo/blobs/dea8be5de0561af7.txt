@@ -1,0 +1,121 @@
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_usuario::errores::ErrorUsuario;
+use dominio_usuario::modelo::{IdUsuario, Usuario};
+use dominio_usuario::repositorio::RepositorioUsuario;
+use puerto_nucleo::auth::Principal;
+use std::sync::Arc;
+
+pub struct ParamsActualizarPerfil {
+    pub actor: Principal,
+    pub nombre: Option<String>,
+}
+
+/// Cambia el nombre de quien llama; vacío, se queda sin nombre.
+#[async_trait]
+pub trait ActualizarPerfil: Send + Sync {
+    async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarPerfil {}
+
+        #[async_trait]
+        impl ActualizarPerfil for ActualizarPerfil {
+            async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario>;
+        }
+    }
+}
+
+pub struct ActualizarPerfilImpl {
+    pub usuarios: Arc<dyn RepositorioUsuario>,
+}
+
+#[async_trait]
+impl ActualizarPerfil for ActualizarPerfilImpl {
+    #[tracing::instrument(name = "actualizar_perfil", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsActualizarPerfil) -> Result<Usuario, ErrorUsuario> {
+        let id = IdUsuario::from_uuid(params.actor.id_usuario);
+        let Some(mut usuario) = self.usuarios.buscar_por_id(id).await? else {
+            return Err(ErrorUsuario::NoEncontrado);
+        };
+        usuario.cambiar_nombre(params.nombre);
+        self.usuarios.guardar(&usuario).await?;
+        Ok(usuario)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::Principal;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+    use dominio_usuario::repositorio::dobles::MockRepositorioUsuario;
+
+    /// `ActualizarPerfilImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(usuarios: MockRepositorioUsuario) -> ActualizarPerfilImpl {
+        ActualizarPerfilImpl {
+            usuarios: Arc::new(usuarios),
+        }
+    }
+
+    fn params(actor: Principal, nombre: Option<&str>) -> ParamsActualizarPerfil {
+        ParamsActualizarPerfil {
+            actor,
+            nombre: nombre.map(str::to_string),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_guardar_el_nombre_nuevo_de_quien_llama() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let id = IdUsuario::from_uuid(actor.id_usuario);
+        let mut ada = Usuario::registrar("ada@example.com", None).expect("cuenta válida");
+        ada.id = id;
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios
+            .expect_buscar_por_id()
+            .withf(move |buscado| *buscado == id)
+            .returning(move |_| Ok(Some(ada.clone())));
+        usuarios
+            .expect_guardar()
+            .withf(|usuario| usuario.nombre.as_deref() == Some("Ada Lovelace"))
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios)
+            .ejecutar(params(actor, Some("  Ada Lovelace ")))
+            .await;
+
+        // Comprobar
+        let usuario = resultado.expect("perfil actualizado");
+        assert_eq!(usuario.id, id);
+        assert_eq!(usuario.nombre.as_deref(), Some("Ada Lovelace"));
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_no_encontrado_cuando_quien_llama_no_tiene_fila() {
+        // Preparar
+        let mut usuarios = MockRepositorioUsuario::new();
+        usuarios.expect_buscar_por_id().returning(|_| Ok(None));
+        usuarios.expect_guardar().never();
+
+        // Actuar
+        let resultado = caso_de_uso(usuarios)
+            .ejecutar(params(MadrePrincipal::aleatorio(), Some("Ada")))
+            .await;
+
+        // Comprobar
+        assert_eq!(resultado.unwrap_err().to_string(), "usuario.no_encontrado");
+    }
+}

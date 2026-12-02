@@ -1,2 +1,0 @@
-comando = "puerto generar scaffold Pedido -- importe:Importe:f64 estado:Estado:enum:Pendiente/Confirmado/Cancelado nota:opt:String"
-version = "0.33.0"

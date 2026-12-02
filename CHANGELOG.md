@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.34.0] - 2026-12-02
 
 Los ficheros (PLAN Fase 38, ADR-0034): una entidad con una foto, un PDF o unos anexos, inspirado en
 Active Storage (Rails), Storage (Laravel) y `storage` (loco.rs).

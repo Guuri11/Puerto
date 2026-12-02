@@ -1,0 +1,9 @@
+[proyecto]
+nombre = "tienda"
+db = true
+eventos = "kafka"
+auth = "oidc"
+
+[[tarea_programada]]
+nombre = "limpiar_registros"
+cron = "0 3 * * *"

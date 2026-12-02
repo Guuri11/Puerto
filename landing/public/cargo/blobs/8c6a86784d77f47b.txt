@@ -1,0 +1,8 @@
+Restablecer contraseña
+
+Alguien ha pedido restablecer la contraseña de tu cuenta. Para elegir una nueva, abre este enlace;
+vale durante una hora y una sola vez:
+
+{{ enlace }}
+
+Si no lo has pedido tú, ignora este correo: tu contraseña sigue siendo la misma.

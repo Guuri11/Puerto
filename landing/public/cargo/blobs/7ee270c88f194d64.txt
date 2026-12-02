@@ -1,0 +1,30 @@
+import type { UsuarioActual } from "./sesion";
+
+/** Lo que manda el formulario de registro. */
+export interface Registro {
+  email: string;
+  contrasena: string;
+  nombre?: string;
+}
+
+/**
+ * Las cuentas que guarda esta API: registrarse e iniciar sesión con contraseña. Un rechazo rechaza
+ * con un `ErrorAuth` con el código de la API (`usuario.duplicado`, `auth.credenciales_invalidas`).
+ */
+export interface Cuentas {
+  registrar(registro: Registro): Promise<UsuarioActual>;
+  /** Abre una sesión: desde entonces `PasarelaAuth.usuarioActual()` responde esta cuenta. */
+  iniciarSesion(email: string, contrasena: string): Promise<void>;
+  /** Envía el enlace para elegir una contraseña nueva; responde igual tenga cuenta el email o no. */
+  solicitarRestablecimiento(email: string): Promise<void>;
+  /** Guarda la contraseña nueva con el `token` del enlace; cierra todas las sesiones de la cuenta. */
+  restablecerContrasena(token: string, contrasena: string): Promise<void>;
+  /** Cambia la contraseña de quien tiene la sesión, que sigue con una nueva. */
+  cambiarContrasena(actual: string, nueva: string): Promise<void>;
+  /** Envía otra vez a quien tiene la sesión el enlace para verificar su email. */
+  enviarVerificacion(): Promise<void>;
+  /** Verifica el email con el `token` del enlace. */
+  verificarEmail(token: string): Promise<void>;
+  /** Cambia el nombre de quien tiene la sesión; vacío, se queda sin él. */
+  actualizarPerfil(nombre: string | null): Promise<UsuarioActual>;
+}

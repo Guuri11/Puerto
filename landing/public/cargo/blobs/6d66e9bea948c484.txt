@@ -1,0 +1,16 @@
+[proyecto]
+nombre = "tienda"
+db = true
+web = true
+eventos = "db"
+auth = "local"
+
+[[correo]]
+nombre = "restablecer_contrasena"
+
+[[correo]]
+nombre = "verificar_email"
+
+[[tarea_programada]]
+nombre = "limpiar_registros"
+cron = "0 3 * * *"

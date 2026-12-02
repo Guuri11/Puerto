@@ -1,0 +1,228 @@
+// GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+use std::sync::Arc;
+
+use aplicacion_usuario::actualizar_perfil::ActualizarPerfilImpl;
+use aplicacion_usuario::cambiar_contrasena::CambiarContrasenaImpl;
+use aplicacion_usuario::enviar_verificacion::EnviarVerificacionImpl;
+use aplicacion_usuario::listar_usuarios::ListarUsuariosImpl;
+use aplicacion_usuario::login::LoginImpl;
+use aplicacion_usuario::logout::LogoutImpl;
+use aplicacion_usuario::registrar_usuario::RegistrarUsuarioImpl;
+use aplicacion_usuario::restablecer_contrasena::RestablecerContrasenaImpl;
+use aplicacion_usuario::solicitar_restablecimiento::SolicitarRestablecimientoImpl;
+use aplicacion_usuario::verificar_email::VerificarEmailImpl;
+use dominio_usuario::repositorio::RepositorioUsuario;
+use infra_correo::restablecer_contrasena::EnviadorCorreoRestablecerContrasenaPlantilla;
+use infra_correo::verificar_email::EnviadorCorreoVerificarEmailPlantilla;
+use infra_usuario::repositorio::RepositorioUsuarioPostgres;
+use poem::Endpoint;
+use poem::EndpointExt;
+use poem_openapi::OpenApiService;
+use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, Autenticador, HasherContrasena};
+use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres};
+use rest_producto::rutas::ApiProducto;
+use rest_usuario::auth::rutas::ApiAuth;
+use rest_usuario::me::rutas::ApiMe;
+use rest_usuario::rutas::ApiUsuario;
+
+/// Las rutas, cableadas. Un error es lo que paró el arranque: `main` lo muestra y sale con 1.
+pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, String> {
+    let database_url = std::env::var("DATABASE_URL").map_err(|_| {
+        "DATABASE_URL no está definida — defínela en .env (.env.example trae una)".to_string()
+    })?;
+    let pool = puerto_sqlx::crear_pool_postgres(&database_url)
+        .await
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
+    puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Cuentas en esta base de datos (ADR-0021 § 2): sus sesiones son lo que consulta cada
+    // `BearerAuth`.
+    let usuarios: Arc<dyn RepositorioUsuario> =
+        Arc::new(RepositorioUsuarioPostgres::new(pool.clone()));
+    let credenciales: Arc<dyn AlmacenCredenciales> =
+        Arc::new(CredencialesPostgres::new(pool.clone()));
+    let hasher: Arc<dyn HasherContrasena> = Arc::new(puerto_auth::local::HasherArgon2::new());
+    let sesiones = Arc::new(SesionesPostgres::new(
+        pool.clone(),
+        puerto_sqlx::auth::ttl_sesion_from_env()?,
+    ));
+    let autenticador: Arc<dyn Autenticador> = sesiones.clone();
+    // Los enlaces de los correos de la cuenta (ADR-0035): un token de un solo uso y la web a la que
+    // apuntan.
+    let tokens: Arc<dyn AlmacenTokens> = Arc::new(TokensPostgres::new(pool.clone()));
+    let url_app = std::env::var("APP_URL").map_err(|_| {
+        "APP_URL no está definida — es la web a la que apuntan los enlaces de los correos de la cuenta; defínela en .env (.env.example trae una)".to_string()
+    })?;
+    let enviador_correo = Arc::new(
+        puerto_correo::EnviadorCorreoSmtp::new(
+            &puerto_correo::ConfigCorreo::from_env().map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    let verificacion = Arc::new(EnviarVerificacionImpl {
+        tokens: Arc::clone(&tokens),
+        correo: Arc::new(EnviadorCorreoVerificarEmailPlantilla::new(
+            enviador_correo.clone(),
+        )),
+        url_app: url_app.clone(),
+    });
+    let api_auth = ApiAuth {
+        registrar_usuario: Arc::new(RegistrarUsuarioImpl {
+            usuarios: Arc::clone(&usuarios),
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
+            verificacion: verificacion.clone(),
+        }),
+        login: Arc::new(LoginImpl {
+            usuarios: Arc::clone(&usuarios),
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
+            sesiones: sesiones.clone(),
+        }),
+        logout: Arc::new(LogoutImpl {
+            sesiones: sesiones.clone(),
+        }),
+        solicitar_restablecimiento: Arc::new(SolicitarRestablecimientoImpl {
+            usuarios: Arc::clone(&usuarios),
+            tokens: Arc::clone(&tokens),
+            correo: Arc::new(EnviadorCorreoRestablecerContrasenaPlantilla::new(
+                enviador_correo,
+            )),
+            url_app,
+        }),
+        restablecer_contrasena: Arc::new(RestablecerContrasenaImpl {
+            tokens: Arc::clone(&tokens),
+            credenciales: Arc::clone(&credenciales),
+            hasher: Arc::clone(&hasher),
+            sesiones: sesiones.clone(),
+        }),
+        cambiar_contrasena: Arc::new(CambiarContrasenaImpl {
+            credenciales: Arc::clone(&credenciales),
+            hasher,
+            sesiones,
+        }),
+        enviar_verificacion: verificacion,
+        verificar_email: Arc::new(VerificarEmailImpl {
+            tokens,
+            credenciales,
+        }),
+        actualizar_perfil: Arc::new(ActualizarPerfilImpl {
+            usuarios: Arc::clone(&usuarios),
+        }),
+    };
+    let api_me = ApiMe;
+    let api_usuario = ApiUsuario {
+        listar_usuarios: Arc::new(ListarUsuariosImpl { usuarios }),
+    };
+
+    let casos_producto = cableado::producto::construir(&pool);
+    let api_producto = ApiProducto {
+        crear_producto: casos_producto.crear_producto,
+        obtener_producto: casos_producto.obtener_producto,
+        listar_productos: casos_producto.listar_productos,
+        actualizar_producto: casos_producto.actualizar_producto,
+        borrar_producto: casos_producto.borrar_producto,
+    };
+
+    // En vivo (ADR-0037 de Puerto): lo que cambia, a los navegadores conectados a este proceso.
+    let en_vivo = puerto_web::en_vivo::canal();
+    puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())
+        .await
+        .map_err(|e| format!("{e} — ¿está arrancada la base de datos? `task docker-compose:up`"))?;
+    let api_en_vivo = puerto_web::en_vivo::ApiEnVivoConSesion::new(en_vivo);
+
+    let disponible = puerto_web::health::sondear(move || {
+        let pool = pool.clone();
+        async move { puerto_sqlx::ping(&pool).await }
+    });
+
+    // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
+    Ok(crate::app::configurar(puerto_web::rutas(
+        servicio_openapi((api_producto, (api_me, api_usuario), api_auth, api_en_vivo)),
+        &config,
+        disponible,
+    ))
+    // Lo que consulta cada `BearerAuth`.
+    .data(autenticador))
+}
+
+/// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
+/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
+    OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    use aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto;
+    use aplicacion_producto::borrar_producto::dobles::MockBorrarProducto;
+    use aplicacion_producto::crear_producto::dobles::MockCrearProducto;
+    use aplicacion_producto::listar_productos::dobles::MockListarProductos;
+    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
+    use aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil;
+    use aplicacion_usuario::cambiar_contrasena::dobles::MockCambiarContrasena;
+    use aplicacion_usuario::enviar_verificacion::dobles::MockEnviarVerificacion;
+    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
+    use aplicacion_usuario::login::dobles::MockLogin;
+    use aplicacion_usuario::logout::dobles::MockLogout;
+    use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
+    use aplicacion_usuario::restablecer_contrasena::dobles::MockRestablecerContrasena;
+    use aplicacion_usuario::solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento;
+    use aplicacion_usuario::verificar_email::dobles::MockVerificarEmail;
+
+    /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
+    const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
+
+    /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
+    /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
+    /// commit del diff.
+    #[test]
+    fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
+        let api_producto = ApiProducto {
+            crear_producto: Arc::new(MockCrearProducto::new()),
+            obtener_producto: Arc::new(MockObtenerProducto::new()),
+            listar_productos: Arc::new(MockListarProductos::new()),
+            actualizar_producto: Arc::new(MockActualizarProducto::new()),
+            borrar_producto: Arc::new(MockBorrarProducto::new()),
+        };
+        let api_me = ApiMe;
+        let api_usuario = ApiUsuario {
+            listar_usuarios: Arc::new(MockListarUsuarios::new()),
+        };
+        let api_auth = ApiAuth {
+            registrar_usuario: Arc::new(MockRegistrarUsuario::new()),
+            login: Arc::new(MockLogin::new()),
+            logout: Arc::new(MockLogout::new()),
+            solicitar_restablecimiento: Arc::new(MockSolicitarRestablecimiento::new()),
+            restablecer_contrasena: Arc::new(MockRestablecerContrasena::new()),
+            cambiar_contrasena: Arc::new(MockCambiarContrasena::new()),
+            enviar_verificacion: Arc::new(MockEnviarVerificacion::new()),
+            verificar_email: Arc::new(MockVerificarEmail::new()),
+            actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
+        };
+        let api_en_vivo =
+            puerto_web::en_vivo::ApiEnVivoConSesion::new(puerto_web::en_vivo::canal());
+        let spec =
+            servicio_openapi((api_producto, (api_me, api_usuario), api_auth, api_en_vivo)).spec();
+
+        let ruta = std::path::Path::new(OPENAPI_JSON);
+        if std::env::var_os("UPDATE_OPENAPI").is_some() || !ruta.exists() {
+            let directorio = ruta
+                .parent()
+                .expect("docs/api/openapi.json tiene directorio padre");
+            std::fs::create_dir_all(directorio).expect("crear docs/api");
+            std::fs::write(ruta, &spec).expect("escribir docs/api/openapi.json");
+            return;
+        }
+        let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
+        assert!(
+            en_disco == spec,
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
+        );
+    }
+}

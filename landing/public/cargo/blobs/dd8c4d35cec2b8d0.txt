@@ -1,0 +1,48 @@
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { ErrorAuth } from "../auth/sesion";
+import { cuentasFalsas } from "../pruebas/auth";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaContrasenaOlvidada } from "./contrasena-olvidada";
+
+describe("PaginaContrasenaOlvidada", () => {
+  test("debería pedir el enlace y decir lo mismo tenga cuenta el email o no", async () => {
+    // Preparar
+    const cuentas = cuentasFalsas();
+    renderizarPantalla(<PaginaContrasenaOlvidada />, { cuentas }, "/contrasena/olvidada", {
+      usuario: null,
+    });
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ana@example.com" },
+    });
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+
+    // Comprobar
+    expect((await screen.findByRole("status")).textContent).toContain("Si hay una cuenta");
+    expect(cuentas.llamadas).toEqual([["solicitarRestablecimiento", "ana@example.com"]]);
+  });
+
+  test("debería decirlo cuando la API no puede atender la petición", async () => {
+    // Preparar
+    const cuentas = {
+      ...cuentasFalsas(),
+      solicitarRestablecimiento: () => Promise.reject(new ErrorAuth("usuario.repositorio")),
+    };
+    renderizarPantalla(<PaginaContrasenaOlvidada />, { cuentas }, "/contrasena/olvidada", {
+      usuario: null,
+    });
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ana@example.com" },
+    });
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "No se ha podido guardar la cuenta; inténtalo más tarde",
+    );
+  });
+});

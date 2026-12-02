@@ -1,0 +1,174 @@
+//! Lo escribe una vez `puerto nuevo --auth local`; desde entonces es tuyo.
+
+use async_trait::async_trait;
+use dominio_correo::verificar_email::{CorreoVerificarEmail, EnviadorCorreoVerificarEmail};
+use dominio_usuario::errores::ErrorUsuario;
+use puerto_nucleo::auth::{AlmacenTokens, Principal, USO_VERIFICAR};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub struct ParamsEnviarVerificacion {
+    pub actor: Principal,
+}
+
+/// Envía a quien llama el enlace para verificar su email, salvo que ya lo esté.
+#[async_trait]
+pub trait EnviarVerificacion: Send + Sync {
+    async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub EnviarVerificacion {}
+
+        #[async_trait]
+        impl EnviarVerificacion for EnviarVerificacion {
+            async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario>;
+        }
+    }
+}
+
+/// Lo que vale el enlace para verificar el email.
+pub const VIGENCIA_VERIFICACION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+pub struct EnviarVerificacionImpl {
+    pub tokens: Arc<dyn AlmacenTokens>,
+    pub correo: Arc<dyn EnviadorCorreoVerificarEmail>,
+    /// La web a la que apunta el enlace (`APP_URL`).
+    pub url_app: String,
+}
+
+#[async_trait]
+impl EnviarVerificacion for EnviarVerificacionImpl {
+    #[tracing::instrument(name = "enviar_verificacion", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsEnviarVerificacion) -> Result<(), ErrorUsuario> {
+        let actor = params.actor;
+        if actor.email_verificado == Some(true) {
+            return Ok(());
+        }
+        // Una cuenta local siempre tiene email; sin él, no hay a quién enviarlo.
+        let Some(email) = actor.email else {
+            return Ok(());
+        };
+        let token = self
+            .tokens
+            .emitir(actor.id_usuario, USO_VERIFICAR, VIGENCIA_VERIFICACION)
+            .await?;
+        let correo = CorreoVerificarEmail {
+            para: email,
+            enlace: format!(
+                "{}/verificar?token={token}",
+                self.url_app.trim_end_matches('/')
+            ),
+        };
+        self.correo.enviar(&correo).await.map_err(|err| {
+            tracing::error!(error = %err, "no se pudo enviar el enlace para verificar el email");
+            ErrorUsuario::CorreoNoDisponible
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dominio_correo::verificar_email::dobles::MockEnviadorCorreoVerificarEmail;
+    use puerto_nucleo::auth::Principal;
+    use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAlmacenTokens};
+    use puerto_nucleo::correo::ErrorCorreo;
+
+    use super::*;
+
+    /// `EnviarVerificacionImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        tokens: MockAlmacenTokens,
+        correo: MockEnviadorCorreoVerificarEmail,
+    ) -> EnviarVerificacionImpl {
+        EnviarVerificacionImpl {
+            tokens: Arc::new(tokens),
+            correo: Arc::new(correo),
+            url_app: "https://app.example.com".into(),
+        }
+    }
+
+    fn tokens_que_emiten() -> MockAlmacenTokens {
+        let mut tokens = MockAlmacenTokens::new();
+        tokens
+            .expect_emitir()
+            .withf(|_, uso, vigencia| uso == USO_VERIFICAR && *vigencia == VIGENCIA_VERIFICACION)
+            .returning(|_, _, _| Ok("t0k3n".into()));
+        tokens
+    }
+
+    fn sin_verificar() -> Principal {
+        MadrePrincipal::aleatorio().con_email_verificado(false)
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_enlace_a_su_email_cuando_no_esta_verificado() {
+        // Preparar
+        let actor = sin_verificar();
+        let email = actor.email.clone().expect("la madre tiene email");
+        let mut correo = MockEnviadorCorreoVerificarEmail::new();
+        correo
+            .expect_enviar()
+            .withf(move |correo| {
+                correo.para == email
+                    && correo.enlace == "https://app.example.com/verificar?token=t0k3n"
+            })
+            .times(1)
+            .returning(|_| Ok(()));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens_que_emiten(), correo)
+            .ejecutar(ParamsEnviarVerificacion { actor })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn no_deberia_enviar_nada_cuando_el_email_ya_esta_verificado() {
+        // Preparar
+        let mut tokens = MockAlmacenTokens::new();
+        tokens.expect_emitir().never();
+        let mut correo = MockEnviadorCorreoVerificarEmail::new();
+        correo.expect_enviar().never();
+
+        // Actuar
+        let resultado = caso_de_uso(tokens, correo)
+            .ejecutar(ParamsEnviarVerificacion {
+                actor: MadrePrincipal::aleatorio().con_email_verificado(true),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_el_correo_no_esta_disponible_cuando_el_envio_falla() {
+        // Preparar
+        let mut correo = MockEnviadorCorreoVerificarEmail::new();
+        correo
+            .expect_enviar()
+            .returning(|_| Err(ErrorCorreo::Transitorio("connection refused".into())));
+
+        // Actuar
+        let resultado = caso_de_uso(tokens_que_emiten(), correo)
+            .ejecutar(ParamsEnviarVerificacion {
+                actor: sin_verificar(),
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "usuario.correo_no_disponible"
+        );
+    }
+}

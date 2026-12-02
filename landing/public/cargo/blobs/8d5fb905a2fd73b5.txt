@@ -1,0 +1,115 @@
+//! Renderiza el correo `restablecer_contrasena` con sus plantillas y se lo pasa al enviador. Lo escribe una
+//! vez `puerto generar correo`; desde entonces es tuyo. El texto está en `plantillas/restablecer_contrasena/`:
+//! cámbialo allí; los tests de abajo lo vuelven a renderizar, así que una errata hace fallar
+//! `task test`.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use dominio_correo::restablecer_contrasena::{
+    CorreoRestablecerContrasena, EnviadorCorreoRestablecerContrasena,
+};
+use puerto_correo::{EnviadorCorreo, ErrorCorreo, Plantillas};
+use serde::Serialize;
+
+const PLANTILLAS: Plantillas = Plantillas::new(
+    include_str!("../plantillas/restablecer_contrasena/asunto.txt"),
+    include_str!("../plantillas/restablecer_contrasena/cuerpo.html"),
+)
+.con_texto(include_str!(
+    "../plantillas/restablecer_contrasena/cuerpo.txt"
+));
+
+/// Lo que ven las plantillas: los campos del correo salvo el destinatario, con sus propios nombres.
+#[derive(Serialize)]
+struct Contexto<'a> {
+    enlace: &'a String,
+}
+
+impl<'a> Contexto<'a> {
+    fn de(correo: &'a CorreoRestablecerContrasena) -> Self {
+        Self {
+            enlace: &correo.enlace,
+        }
+    }
+}
+
+/// El correo `restablecer_contrasena`, renderizado desde `plantillas/restablecer_contrasena/` y enviado por `enviador`
+/// (`puerto_correo::EnviadorCorreoSmtp` allí donde se ejecuta).
+pub struct EnviadorCorreoRestablecerContrasenaPlantilla {
+    enviador: Arc<dyn EnviadorCorreo>,
+}
+
+impl EnviadorCorreoRestablecerContrasenaPlantilla {
+    pub fn new(enviador: Arc<dyn EnviadorCorreo>) -> Self {
+        Self { enviador }
+    }
+}
+
+#[async_trait]
+impl EnviadorCorreoRestablecerContrasena for EnviadorCorreoRestablecerContrasenaPlantilla {
+    async fn enviar(&self, correo: &CorreoRestablecerContrasena) -> Result<(), ErrorCorreo> {
+        let renderizado = PLANTILLAS.renderizar(correo.para.clone(), Contexto::de(correo))?;
+        self.enviador.enviar(&renderizado).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use puerto_correo::pruebas::EnviadorCorreoGrabador;
+
+    fn restablecer_contrasena() -> CorreoRestablecerContrasena {
+        CorreoRestablecerContrasena {
+            para: "ada@example.com".to_string(),
+            enlace: "example".to_string(),
+        }
+    }
+
+    #[test]
+    fn deberia_renderizar_todas_las_plantillas_cuando_el_correo_tiene_sus_campos() {
+        // Actuar
+        let renderizado =
+            PLANTILLAS.renderizar("ada@example.com", Contexto::de(&restablecer_contrasena()));
+
+        // Comprobar
+        let renderizado = match renderizado {
+            Ok(renderizado) => renderizado,
+            Err(err) => panic!("plantillas/restablecer_contrasena/ no se renderiza: {err}"),
+        };
+        assert!(!renderizado.asunto.is_empty());
+        assert!(!renderizado.html.is_empty());
+        assert!(renderizado.texto.is_some());
+    }
+
+    #[tokio::test]
+    async fn deberia_enviar_el_correo_renderizado_a_su_destinatario() {
+        // Preparar
+        let grabador = Arc::new(EnviadorCorreoGrabador::new());
+        let enviador = EnviadorCorreoRestablecerContrasenaPlantilla::new(grabador.clone());
+
+        // Actuar
+        let resultado = enviador.enviar(&restablecer_contrasena()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Ok(()));
+        let enviados = grabador.enviados();
+        assert_eq!(enviados.len(), 1);
+        assert_eq!(enviados[0].para, "ada@example.com");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_el_error_del_enviador_cuando_el_envio_falla() {
+        // Preparar
+        let rechazado = ErrorCorreo::Permanente("550 no such user".to_string());
+        let enviador = EnviadorCorreoRestablecerContrasenaPlantilla::new(Arc::new(
+            EnviadorCorreoGrabador::fallando_con(rechazado.clone()),
+        ));
+
+        // Actuar
+        let resultado = enviador.enviar(&restablecer_contrasena()).await;
+
+        // Comprobar
+        assert_eq!(resultado, Err(rechazado));
+    }
+}
