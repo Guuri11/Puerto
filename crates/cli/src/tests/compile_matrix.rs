@@ -961,10 +961,14 @@ pub(super) const SCHEDULED_KAFKA: Scenario = Scenario {
 };
 
 /// `puerto nuevo --db --eventos db` and nothing else: the worker has to build before the first
-/// scaffold (it named `infrastructure::db`, which only a scaffold declared). No `query!`, so no
-/// database is needed.
+/// scaffold (it named `infrastructure::db`, which only a scaffold declared). No `query!`, but its
+/// worker's `limpiar_registros` test (Fase 40.3) is a `#[sqlx::test]` over the project's
+/// migrations, and its API opens the pool at startup: it runs under `make test/db`.
 pub(super) const EVENTS_FRESH: Scenario = Scenario {
     name: "events_fresh",
+    // `--sin-web` regenerates `bootstrap.rs` as `puerto nuevo` leaves it: with en vivo on the pool
+    // (0.34; the template's own `bootstrap.rs` has neither).
+    no_web: true,
     use_cases: &[],
     transitions: &[],
     entity_events: &[],
@@ -1854,9 +1858,9 @@ fn compiles_references_on_the_web_slice_of_an_auth_project() {
 }
 
 #[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_a_fresh_events_project_before_any_scaffold() {
-    assert_scenario_compiles(&EVENTS_FRESH);
+#[ignore = "slow: needs Postgres — run via `make test/db`"]
+fn postgres_fresh_events_project_compiles_lints_and_passes_its_tests() {
+    assert_postgres_scenario_is_clean(&EVENTS_FRESH, "puerto_matrix_events_fresh");
 }
 
 #[test]

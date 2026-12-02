@@ -304,3 +304,34 @@ fn should_write_the_live_files_a_project_from_before_lacks_when_its_wiring_is_re
     }
     cleanup(&dir);
 }
+
+/// A `--db --eventos` project without a Postgres entity (`puerto nuevo --sin-web`, before the first
+/// scaffold): en vivo listens on the pool, so `bootstrap.rs` opens it (0.34, found by `events_fresh`).
+#[test]
+fn should_open_the_pool_for_the_live_stream_before_any_postgres_entity() {
+    let dir = temp_dir("en_vivo_sin_entidades");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project(
+        Some("en-vivo-sin-entidades".into()),
+        NewOptions {
+            no_web: true,
+            no_portada: true,
+            ..events()
+        },
+        Some(dir.clone()),
+    )
+    .unwrap();
+
+    let bootstrap = read(&output, BOOTSTRAP);
+
+    assert!(
+        bootstrap.contains("puerto_sqlx::en_vivo::escuchar(&pool"),
+        "{bootstrap}"
+    );
+    assert!(
+        bootstrap.contains("let pool = puerto_sqlx::crear_pool_postgres(&database_url)"),
+        "{bootstrap}"
+    );
+    cleanup(&dir);
+}

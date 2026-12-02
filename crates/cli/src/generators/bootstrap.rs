@@ -129,7 +129,12 @@ fn build_context(
     let auth = project.has_auth();
     // An auth project's users live in Postgres whenever the project has a database.
     let user_db = auth && project.db;
-    ctx.insert("has_db", &(entities.iter().any(|e| e.db) || user_db));
+    // The live stream listens on the pool: an events project opens it before its first Postgres
+    // entity too.
+    ctx.insert(
+        "has_db",
+        &(entities.iter().any(|e| e.db) || user_db || project.has_events()),
+    );
     ctx.insert("web", &project.web);
     ctx.insert("auth", &auth);
     ctx.insert("user_db", &user_db);
