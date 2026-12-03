@@ -1528,10 +1528,15 @@ pub(super) fn assert_generated_project_is_clean(
             "-D",
             "warnings",
         ][..],
+        // Built apart, so the turn below only covers running the tests.
+        &["test", "--workspace", "--no-run"][..],
         &["test", "--workspace"][..],
         // The project's own `task format`: generated code is formatted as it is written.
         &["fmt", "--all", "--", "--check"][..],
     ] {
+        let _turn = (args == ["test", "--workspace"]
+            && envs.iter().any(|(key, _)| *key == "DATABASE_URL"))
+        .then(sqlx_test_turn);
         let result = std::process::Command::new("cargo")
             .args(args)
             .env("CARGO_TARGET_DIR", dir.join("target"))
@@ -1554,6 +1559,17 @@ pub(super) fn assert_generated_project_is_clean(
         assert_spec_export_is_stable(output, dir, name, envs);
         assert_web_is_clean(output, name);
     }
+}
+
+/// Waits until no other scenario is running its `#[sqlx::test]`s; the turn ends when the file is
+/// dropped, or when the process dies. sqlx names each test database after the test's path, and
+/// scenarios with the same entity share those paths: two of them at once on one server collide
+/// (`pg_database_datname_index`, or one drops the other's database) and pass only on a retry.
+fn sqlx_test_turn() -> fs::File {
+    let lock = fs::File::create(scenario_workspace("").join("sqlx-test.lock"))
+        .expect("failed to open the sqlx test lock");
+    lock.lock().expect("failed to take the sqlx test lock");
+    lock
 }
 
 /// Builds the project against the runtime crates in this checkout, not the ones on crates.io: the
@@ -1876,7 +1892,7 @@ fn compiles_with_files_in_an_auth_project() {
 }
 
 /// `PUERTO_TEST_DATABASE_URL` — a Postgres server URL **without** a database name, e.g.
-/// `postgres://postgres:pg@localhost:55432`. `make test/db` starts one in Docker and sets it.
+/// `postgres://postgres:pg@localhost:25432`. `make test/db` starts one in Docker and sets it.
 pub(super) fn test_database_server() -> Option<String> {
     std::env::var("PUERTO_TEST_DATABASE_URL")
         .ok()
@@ -2086,12 +2102,16 @@ fn assert_startup_reports_a_database_that_is_down(output: &Path, dir: &Path, dat
             .map_or(*binary, |name| name.trim_matches('"'));
 
         // Nothing listens on port 1.
-        let run = std::process::Command::new(dir.join("target/debug").join(executable))
-            .env("DATABASE_URL", "postgres://devuser:s3cret@127.0.0.1:1/shop")
-            .env("PUERTO_BANNER", "false")
-            .current_dir(output)
-            .output()
-            .expect("failed to start the binary");
+        let run = output_within(
+            std::process::Command::new(dir.join("target/debug").join(executable))
+                .env("DATABASE_URL", "postgres://devuser:s3cret@127.0.0.1:1/shop")
+                .env("PUERTO_BANNER", "false")
+                .current_dir(output),
+            std::time::Duration::from_secs(60),
+        )
+        .unwrap_or_else(|| {
+            panic!("{binary}: still serving after 60s with its database down — it never opened the pool")
+        });
         let stderr = String::from_utf8_lossy(&run.stderr);
         assert_eq!(run.status.code(), Some(1), "{binary}: {stderr}");
         assert!(stderr.contains("127.0.0.1:1/shop"), "{binary}: {stderr}");
@@ -2102,6 +2122,63 @@ fn assert_startup_reports_a_database_that_is_down(output: &Path, dir: &Path, dat
         assert!(!stderr.contains("panicked"), "{binary}: {stderr}");
         assert!(!stderr.contains("s3cret"), "{binary}: {stderr}");
     }
+}
+
+/// Runs `command` to its end and returns its stderr, or kills it once `limit` passes (`None`). A
+/// binary that serves instead of failing at startup would otherwise hang the gate: `make test/db`
+/// waited 8 hours on one in 0.34.
+fn output_within(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Option<std::process::Output> {
+    let mut child = command
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("failed to start the binary");
+    let started = std::time::Instant::now();
+    while child
+        .try_wait()
+        .expect("failed to wait on the binary")
+        .is_none()
+    {
+        if started.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Some(
+        child
+            .wait_with_output()
+            .expect("failed to read the binary's stderr"),
+    )
+}
+
+#[test]
+fn output_within_stops_a_process_that_outlives_its_limit() {
+    let started = std::time::Instant::now();
+
+    let output = output_within(
+        std::process::Command::new("sleep").arg("30"),
+        std::time::Duration::from_millis(200),
+    );
+
+    assert!(output.is_none());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[test]
+fn output_within_returns_the_stderr_of_a_process_that_ends_in_time() {
+    let output = output_within(
+        std::process::Command::new("sh").args(["-c", "echo caida >&2; exit 1"]),
+        std::time::Duration::from_secs(30),
+    );
+
+    let output = output.expect("the process ended in time");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "caida\n");
 }
 
 // ── Fase 33.3: `generar campo` over code written by hand ──────────────────

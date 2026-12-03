@@ -48,61 +48,63 @@ test/full: ## Slow test: generates real projects, compiles them, runs their inte
 test/snapshots: ## Re-record the generated-output snapshots after an intended change — then read the .snap diff
 	INSTA_UPDATE=always $(CARGO) nextest run --workspace -E 'test(/^tests::generated_output::/)'
 
+# The throwaway services listen below 32768: Linux (above 32767), macOS and Windows (above 49151)
+# hand the ports above to outgoing connections, and Docker cannot bind one that is in use.
 test/db: ## Slow test: generated --db project against a throwaway Postgres + Mailpit (needs Docker + sqlx-cli)
-	@echo "${YELLOW}Starting throwaway Postgres on :55432...${NC}"
-	@docker run -d --rm --name puerto-test-pg -e POSTGRES_PASSWORD=pg -p 55432:5432 postgres:16-alpine >/dev/null
-	@docker run -d --rm --name puerto-test-mailpit-db -p 51026:1025 -p 58026:8025 axllent/mailpit:v1.31.1 >/dev/null
+	@echo "${YELLOW}Starting throwaway Postgres on :25432...${NC}"
+	@docker run -d --rm --name puerto-test-pg -e POSTGRES_PASSWORD=pg -p 25432:5432 postgres:16-alpine >/dev/null
+	@docker run -d --rm --name puerto-test-mailpit-db -p 21026:1025 -p 28026:8025 axllent/mailpit:v1.31.1 >/dev/null
 	@until docker exec puerto-test-pg pg_isready -U postgres -q; do sleep 1; done
-	@until curl -sf http://localhost:58026/readyz >/dev/null; do sleep 1; done
-	PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:55432 \
-	PUERTO_TEST_SMTP_URL=smtp://localhost:51026 PUERTO_TEST_MAILPIT_API=http://localhost:58026 \
+	@until curl -sf http://localhost:28026/readyz >/dev/null; do sleep 1; done
+	PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:25432 \
+	PUERTO_TEST_SMTP_URL=smtp://localhost:21026 PUERTO_TEST_MAILPIT_API=http://localhost:28026 \
 		$(CARGO) nextest run --workspace --run-ignored all -E 'test(postgres)'; \
 		status=$$?; docker stop puerto-test-pg puerto-test-mailpit-db >/dev/null; exit $$status
 
 test/kafka: ## Slow test: the Kafka transport against a throwaway Redpanda (+ Postgres and Mailpit for the generated worker)
-	@echo "${YELLOW}Starting throwaway Redpanda on :59092 and Postgres on :55433...${NC}"
-	@docker run -d --rm --name puerto-test-redpanda -p 59092:59092 docker.redpanda.com/redpandadata/redpanda:v24.2.7 \
-		redpanda start --mode dev-container --smp 1 --kafka-addr PLAINTEXT://0.0.0.0:59092 \
-		--advertise-kafka-addr PLAINTEXT://localhost:59092 >/dev/null
-	@docker run -d --rm --name puerto-test-pg-kafka -e POSTGRES_PASSWORD=pg -p 55433:5432 postgres:16-alpine >/dev/null
-	@until docker exec puerto-test-redpanda rpk cluster health -X brokers=localhost:59092 2>/dev/null | grep -q 'Healthy:.*true'; do sleep 1; done
-	@docker run -d --rm --name puerto-test-mailpit-kafka -p 51027:1025 -p 58027:8025 axllent/mailpit:v1.31.1 >/dev/null
+	@echo "${YELLOW}Starting throwaway Redpanda on :29092 and Postgres on :25433...${NC}"
+	@docker run -d --rm --name puerto-test-redpanda -p 29092:29092 docker.redpanda.com/redpandadata/redpanda:v24.2.7 \
+		redpanda start --mode dev-container --smp 1 --kafka-addr PLAINTEXT://0.0.0.0:29092 \
+		--advertise-kafka-addr PLAINTEXT://localhost:29092 >/dev/null
+	@docker run -d --rm --name puerto-test-pg-kafka -e POSTGRES_PASSWORD=pg -p 25433:5432 postgres:16-alpine >/dev/null
+	@until docker exec puerto-test-redpanda rpk cluster health -X brokers=localhost:29092 2>/dev/null | grep -q 'Healthy:.*true'; do sleep 1; done
+	@docker run -d --rm --name puerto-test-mailpit-kafka -p 21027:1025 -p 28027:8025 axllent/mailpit:v1.31.1 >/dev/null
 	@until docker exec puerto-test-pg-kafka pg_isready -U postgres -q; do sleep 1; done
-	@until curl -sf http://localhost:58027/readyz >/dev/null; do sleep 1; done
-	PUERTO_TEST_KAFKA_BROKERS=localhost:59092 PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:55433 \
-	PUERTO_TEST_SMTP_URL=smtp://localhost:51027 PUERTO_TEST_MAILPIT_API=http://localhost:58027 \
+	@until curl -sf http://localhost:28027/readyz >/dev/null; do sleep 1; done
+	PUERTO_TEST_KAFKA_BROKERS=localhost:29092 PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:25433 \
+	PUERTO_TEST_SMTP_URL=smtp://localhost:21027 PUERTO_TEST_MAILPIT_API=http://localhost:28027 \
 		$(CARGO) nextest run --workspace --run-ignored all -E 'test(/(^|::)kafka_/)'; \
 		status=$$?; docker stop puerto-test-redpanda puerto-test-pg-kafka puerto-test-mailpit-kafka >/dev/null; exit $$status
 
 test/mail: ## Slow test: the SMTP adapter against a throwaway Mailpit (needs Docker)
-	@echo "${YELLOW}Starting throwaway Mailpit on :51025 (SMTP) and :58025 (API)...${NC}"
-	@docker run -d --rm --name puerto-test-mailpit -p 51025:1025 -p 58025:8025 \
+	@echo "${YELLOW}Starting throwaway Mailpit on :21025 (SMTP) and :28025 (API)...${NC}"
+	@docker run -d --rm --name puerto-test-mailpit -p 21025:1025 -p 28025:8025 \
 		-e MP_SMTP_ALLOWED_RECIPIENTS='@accepted\.test$$' axllent/mailpit:v1.31.1 >/dev/null
-	@until curl -sf http://localhost:58025/readyz >/dev/null; do sleep 1; done
-	PUERTO_TEST_SMTP_URL=smtp://localhost:51025 PUERTO_TEST_MAILPIT_API=http://localhost:58025 \
+	@until curl -sf http://localhost:28025/readyz >/dev/null; do sleep 1; done
+	PUERTO_TEST_SMTP_URL=smtp://localhost:21025 PUERTO_TEST_MAILPIT_API=http://localhost:28025 \
 		$(CARGO) test -p puerto-correo --test mailpit -- --ignored; \
 		status=$$?; docker stop puerto-test-mailpit >/dev/null; exit $$status
 
 test/ficheros: ## Slow test: the S3 adapter of puerto-ficheros against a throwaway S3Mock (needs Docker)
-	@echo "${YELLOW}Starting throwaway S3Mock on :59090 (bucket puerto)...${NC}"
-	@docker run -d --rm --name puerto-test-s3 -p 59090:9090 \
+	@echo "${YELLOW}Starting throwaway S3Mock on :29090 (bucket puerto)...${NC}"
+	@docker run -d --rm --name puerto-test-s3 -p 29090:9090 \
 		-e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=puerto adobe/s3mock:4.7.0 >/dev/null
-	@until curl -sf http://localhost:59090/ >/dev/null; do sleep 1; done
-	PUERTO_TEST_S3_BUCKET=puerto AWS_ENDPOINT=http://localhost:59090 AWS_ALLOW_HTTP=true \
+	@until curl -sf http://localhost:29090/ >/dev/null; do sleep 1; done
+	PUERTO_TEST_S3_BUCKET=puerto AWS_ENDPOINT=http://localhost:29090 AWS_ALLOW_HTTP=true \
 		AWS_ACCESS_KEY_ID=puerto AWS_SECRET_ACCESS_KEY=puerto AWS_REGION=us-east-1 \
 		$(CARGO) test -p puerto-ficheros --features s3 --test s3 -- --ignored; \
 		status=$$?; docker stop puerto-test-s3 >/dev/null; exit $$status
 
 test/auth: ## Slow test: the OIDC adapter and a generated OIDC project against a throwaway Keycloak + Postgres (needs Docker + sqlx-cli)
-	@echo "${YELLOW}Starting throwaway Keycloak on :58180 (realms puerto, other) and Postgres on :55434...${NC}"
-	@docker run -d --rm --name puerto-test-keycloak -p 58180:8080 \
+	@echo "${YELLOW}Starting throwaway Keycloak on :28180 (realms puerto, other) and Postgres on :25434...${NC}"
+	@docker run -d --rm --name puerto-test-keycloak -p 28180:8080 \
 		-e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
 		-v $(CURDIR)/crates/auth/tests/fixtures/keycloak:/opt/keycloak/data/import:ro \
 		quay.io/keycloak/keycloak:26.8.0 start-dev --import-realm >/dev/null
-	@docker run -d --rm --name puerto-test-pg-auth -e POSTGRES_PASSWORD=pg -p 55434:5432 postgres:16-alpine >/dev/null
-	@until curl -sf http://localhost:58180/realms/other/.well-known/openid-configuration >/dev/null; do sleep 1; done
+	@docker run -d --rm --name puerto-test-pg-auth -e POSTGRES_PASSWORD=pg -p 25434:5432 postgres:16-alpine >/dev/null
+	@until curl -sf http://localhost:28180/realms/other/.well-known/openid-configuration >/dev/null; do sleep 1; done
 	@until docker exec puerto-test-pg-auth pg_isready -U postgres -q; do sleep 1; done
-	PUERTO_TEST_KEYCLOAK_URL=http://localhost:58180 PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:55434 \
+	PUERTO_TEST_KEYCLOAK_URL=http://localhost:28180 PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:25434 \
 		sh -c '$(CARGO) test -p puerto-auth --test keycloak -- --ignored \
 		&& $(CARGO) nextest run -p puerto --run-ignored all -E "test(/(^|::)keycloak_/)"'; \
 		status=$$?; docker stop puerto-test-keycloak puerto-test-pg-auth >/dev/null; exit $$status
