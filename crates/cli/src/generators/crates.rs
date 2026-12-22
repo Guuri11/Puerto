@@ -298,6 +298,7 @@ mod tests {
 
 /// The third-party crates Puerto's manifests name, in the order the root `Cargo.toml` lists them,
 /// each with the lines it is declared with.
+/// A project keeps the line it has: a version that changes here goes in the release's Migration Guide.
 const THIRD_PARTY: &[(&str, &str)] = &[
     ("async-trait", "async-trait = \"0.1\"\n"),
     ("thiserror", "thiserror = \"2\"\n"),
@@ -335,50 +336,46 @@ const THIRD_PARTY: &[(&str, &str)] = &[
 
 const THIRD_PARTY_HEADER: &str = "# Crates de terceros: una sola versión para todo el proyecto.\n";
 
-/// The root `[workspace.dependencies]` declares exactly the third-party crates (and `nucleo`) the
-/// members name: Cargo warns about every declared one no member uses
+/// The root `[workspace.dependencies]` declares the third-party crates (and `nucleo`) the members
+/// name: Cargo warns about every declared one no member uses
 /// (`cargo::unused_workspace_dependencies`), in every build. Run after anything writes a
-/// manifest. Lines Puerto does not know are left alone.
+/// manifest. A third-party crate that is declared stays as the user left it, and goes, unused,
+/// only if its line is still Puerto's.
 pub fn sync_workspace_dependencies(base: &Path) -> std::io::Result<()> {
     let path = base.join(layout::WORKSPACE_MANIFEST);
     let Ok(src) = fs::read_to_string(&path) else {
         return Ok(());
     };
-    let used = names_used_by_members(base);
-    let mut out = String::with_capacity(src.len());
-    let mut lines = src.split_inclusive('\n').peekable();
-    while let Some(line) = lines.next() {
-        if line == THIRD_PARTY_HEADER {
-            out.push_str(line);
-            // The block runs up to the blank line: the known crates, rewritten; the rest, kept.
-            let mut unknown = String::new();
-            while let Some(l) = lines.peek() {
-                if l.trim().is_empty() {
-                    break;
-                }
-                let l = lines.next().unwrap_or_default();
-                let name = l.split(" = ").next().unwrap_or("").trim();
-                let known = l.starts_with('#') || THIRD_PARTY.iter().any(|(n, _)| *n == name);
-                if !known {
-                    unknown.push_str(l);
-                }
+    let used = names_used_by_members(base)?;
+    let is_used = |name: &str| used.iter().any(|u| u == name);
+    let mut out = src.clone();
+    for (i, (name, lines)) in THIRD_PARTY.iter().enumerate() {
+        let manifest = parse_manifest(&path, &out)?;
+        let declared = manifest
+            .get("workspace")
+            .and_then(|w| w.get("dependencies"))
+            .and_then(toml::Value::as_table);
+        let Some(declared) = declared else { break };
+        if !is_used(name) {
+            if let Some(at) = find_untouched(&out, lines) {
+                out.replace_range(at..at + lines.len(), "");
             }
-            for (name, lines) in THIRD_PARTY {
-                if used.iter().any(|u| u == name) {
-                    out.push_str(lines);
-                }
-            }
-            out.push_str(&unknown);
-            continue;
+        } else if !declared.contains_key(*name) {
+            let before = THIRD_PARTY[..i].iter().map(|(n, _)| *n);
+            let at = insertion_point(&out, before.filter(|n| declared.contains_key(*n)).rev());
+            let newline = if out[..at].ends_with('\n') { "" } else { "\n" };
+            out.insert_str(at, &format!("{newline}{lines}"));
         }
-        let name = line.split(" = ").next().unwrap_or("").trim();
-        let managed = name == "nucleo" || crate::runtime::RUNTIME_CRATES.contains(&name);
-        if managed && !used.iter().any(|u| u == name) {
-            continue;
-        }
-        out.push_str(line);
     }
-    if used.iter().any(|u| u == "nucleo") && !out.lines().any(|l| l.starts_with("nucleo = ")) {
+    out = out
+        .split_inclusive('\n')
+        .filter(|line| {
+            let name = line.split(" = ").next().unwrap_or("").trim();
+            let managed = name == "nucleo" || crate::runtime::RUNTIME_CRATES.contains(&name);
+            !managed || is_used(name)
+        })
+        .collect();
+    if is_used("nucleo") && !out.lines().any(|l| l.starts_with("nucleo = ")) {
         out = out.replacen(
             "cada `Cargo.toml` los nombra con `{ workspace = true }`.\n",
             "cada `Cargo.toml` los nombra con `{ workspace = true }`.\nnucleo = { path = \"nucleo\" }\n",
@@ -390,7 +387,7 @@ pub fn sync_workspace_dependencies(base: &Path) -> std::io::Result<()> {
     }
     // A runtime crate a member names again (the first context of a `--sin-demo` project).
     for name in crate::runtime::RUNTIME_CRATES {
-        if used.iter().any(|u| u == name) {
+        if is_used(name) {
             crate::generators::project::add_workspace_dependency(base, name)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
@@ -398,8 +395,53 @@ pub fn sync_workspace_dependencies(base: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Every name a member's manifest takes `{ workspace = true … }`.
-fn names_used_by_members(base: &Path) -> Vec<String> {
+fn parse_manifest(path: &Path, src: &str) -> std::io::Result<toml::Table> {
+    src.parse()
+        .map_err(|e| std::io::Error::other(format!("{}: {e}", path.display())))
+}
+
+/// Where `lines` start in `manifest`, unless a comment of the user's sits on top of them.
+fn find_untouched(manifest: &str, lines: &str) -> Option<usize> {
+    let at = manifest.find(&format!("\n{lines}"))? + 1;
+    let above = manifest[..at].split_inclusive('\n').next_back()?;
+    (!above.starts_with('#') || above == THIRD_PARTY_HEADER).then_some(at)
+}
+
+/// Where a third-party crate goes: after the first of `before` with an entry of its own, else at
+/// the top of the block, or of the table once its header is gone.
+fn insertion_point<'a>(manifest: &str, before: impl Iterator<Item = &'a str>) -> usize {
+    let after_line = |at: usize| {
+        manifest[at..]
+            .find('\n')
+            .map_or(manifest.len(), |i| at + i + 1)
+    };
+    let table = manifest
+        .find("[workspace.dependencies]")
+        .map_or(manifest.len(), after_line);
+    for name in before {
+        let mut start = table;
+        for line in manifest[table..].split_inclusive('\n') {
+            let is_entry = line
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.starts_with([' ', '=', '.']));
+            if is_entry {
+                // A value can span lines: the entry ends where it parses.
+                let mut end = after_line(start);
+                while end < manifest.len() && manifest[start..end].parse::<toml::Table>().is_err() {
+                    end = after_line(end);
+                }
+                return end;
+            }
+            start += line.len();
+        }
+    }
+    manifest
+        .find(THIRD_PARTY_HEADER)
+        .map_or(table, |at| at + THIRD_PARTY_HEADER.len())
+}
+
+/// Every name a member's manifest takes from the workspace, in any of the forms Cargo reads.
+fn names_used_by_members(base: &Path) -> std::io::Result<Vec<String>> {
     let mut manifests = vec![
         base.join(layout::NUCLEO_DIR).join("Cargo.toml"),
         base.join(layout::MIGRADOR_DIR).join("Cargo.toml"),
@@ -423,16 +465,26 @@ fn names_used_by_members(base: &Path) -> Vec<String> {
         let Ok(src) = fs::read_to_string(&manifest) else {
             continue;
         };
-        for line in src.lines() {
-            if let Some((name, value)) = line.split_once(" = ")
-                && value.contains("workspace = true")
-                && !used.iter().any(|u| u == name.trim())
-            {
-                used.push(name.trim().to_string());
+        collect_workspace_names(&parse_manifest(&manifest, &src)?, &mut used);
+    }
+    Ok(used)
+}
+
+fn collect_workspace_names(manifest: &toml::Table, used: &mut Vec<String>) {
+    let table = |name: &str| manifest.get(name).and_then(toml::Value::as_table);
+    for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        for (name, value) in table(kind).into_iter().flatten() {
+            let inherited = value.get("workspace").and_then(toml::Value::as_bool);
+            if inherited == Some(true) && !used.contains(name) {
+                used.push(name.clone());
             }
         }
     }
-    used
+    for target in table("target").into_iter().flat_map(toml::Table::values) {
+        if let Some(target) = target.as_table() {
+            collect_workspace_names(target, used);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -477,6 +529,122 @@ mod sync_tests {
         assert!(!root.contains("puerto-web"), "{root}");
         assert!(root.contains("puerto-nucleo = \""), "{root}");
         assert!(!root.contains("nucleo = { path"), "{root}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The root manifest after a sync: `block` under the third-party header, and one member whose
+    /// `[dependencies]` are `member`.
+    fn synced(name: &str, block: &str, member: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("puerto_crates_sync_{name}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("contextos/p/dominio")).unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!(
+                "[workspace.dependencies]\n{THIRD_PARTY_HEADER}{block}\n[profile.dev]\ndebug = 1\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("contextos/p/dominio/Cargo.toml"),
+            format!("[dependencies]\n{member}"),
+        )
+        .unwrap();
+        sync_workspace_dependencies(&dir).unwrap();
+        let once = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        sync_workspace_dependencies(&dir).unwrap();
+        let twice = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        assert_eq!(once, twice, "a second sync changes nothing");
+        let _ = fs::remove_dir_all(&dir);
+        let block = once
+            .split_once(THIRD_PARTY_HEADER)
+            .and_then(|(_, rest)| rest.split_once("\n[profile.dev]"))
+            .unwrap()
+            .0;
+        block.to_string()
+    }
+
+    #[test]
+    fn should_keep_a_dependency_as_the_user_left_it() {
+        let block = "thiserror = \"2\"\n# preserve_order: el orden de las claves importa.\n\
+                     serde_json = { version = \"1\", features = [\"preserve_order\"] }\n\
+                     tokio = { version = \"1.40\", features = [\n    \"full\",\n] }\n\
+                     # la mía\nmine = \"1\"\n";
+        let member = "thiserror = { workspace = true }\nserde_json = { workspace = true }\n\
+                      tokio = { workspace = true }\nmine = { workspace = true }\n";
+
+        assert_eq!(synced("kept", block, member), block);
+    }
+
+    #[test]
+    fn should_add_a_missing_dependency_in_its_place_of_the_list() {
+        let block = "thiserror = \"2\"\nserde = { version = \"1\", features = [\n    \"derive\",\n] }\n\
+                     # la mía\nmine = \"1\"\n";
+        let member = "thiserror = { workspace = true }\nserde = { workspace = true }\n\
+                      async-trait = { workspace = true }\nserde_json = { workspace = true }\n";
+
+        assert_eq!(
+            synced("added", block, member),
+            "async-trait = \"0.1\"\nthiserror = \"2\"\n\
+             serde = { version = \"1\", features = [\n    \"derive\",\n] }\nserde_json = \"1\"\n\
+             # la mía\nmine = \"1\"\n"
+        );
+    }
+
+    #[test]
+    fn should_drop_an_unused_dependency_only_as_puerto_wrote_it() {
+        let block = "thiserror = \"2\"\nuuid = { version = \"1\", features = [\"v7\"] }\n\
+                     # la necesito yo\nserde_json = \"1\"\nmockall = \"0.13\"\n";
+        let member = "thiserror = { workspace = true }\n";
+
+        assert_eq!(
+            synced("dropped", block, member),
+            "thiserror = \"2\"\nuuid = { version = \"1\", features = [\"v7\"] }\n\
+             # la necesito yo\nserde_json = \"1\"\n"
+        );
+    }
+
+    #[test]
+    fn should_see_a_use_in_every_form_cargo_reads() {
+        let block = "thiserror = \"2\"\nserde_json = \"1\"\nmockall = \"0.13\"\npoem = \"3\"\n";
+        let member = "thiserror.workspace = true\n\n[dependencies.serde_json]\nworkspace = true\n\n\
+                      [dev-dependencies]\nmockall={workspace=true}\n\n\
+                      [target.'cfg(unix)'.dependencies]\npoem = { workspace = true }\n";
+
+        assert_eq!(synced("forms", block, member), block);
+    }
+
+    #[test]
+    fn should_not_declare_twice_a_dependency_moved_out_of_the_block() {
+        let block = "thiserror = \"2\"\n\n# JSON\nserde_json = \"1\"\n";
+        let member = "thiserror = { workspace = true }\nserde_json = { workspace = true }\n";
+
+        assert_eq!(synced("moved", block, member), block);
+    }
+
+    #[test]
+    fn should_add_a_missing_dependency_when_the_header_is_gone() {
+        let dir = std::env::temp_dir().join("puerto_crates_sync_header");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("contextos/p/dominio")).unwrap();
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace.dependencies]\n# Lo de fuera.\nthiserror = \"2\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("contextos/p/dominio/Cargo.toml"),
+            "[dependencies]\nthiserror = { workspace = true }\nchrono = { workspace = true }\n",
+        )
+        .unwrap();
+
+        sync_workspace_dependencies(&dir).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(dir.join("Cargo.toml")).unwrap(),
+            "[workspace.dependencies]\n# Lo de fuera.\nthiserror = \"2\"\n\
+             chrono = { version = \"0.4\", features = [\"serde\"] }\n"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -633,3 +633,28 @@ fn notifications_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_wit
     assert_eq!(template, runtime);
     assert!(runtime_lib.contains(r#"include_str!("../migrations/notifications.sql")"#));
 }
+
+/// Fase 44.1: every `generar` put the line of Puerto back over the user's and dropped its comment.
+#[test]
+fn generators_keep_what_the_user_wrote_in_the_root_manifest() {
+    let (dir, output) = new_project("runtime-user-manifest");
+    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
+    let theirs = "tokio = { version = \"1\", features = [\"rt-multi-thread\", \"macros\"] }\n";
+    let mine = "# process: abrimos programas del sistema.\n\
+                tokio = { version = \"1.40\", features = [\"full\"] }\n";
+    let root = read(&output, "Cargo.toml");
+    assert!(root.contains(theirs), "{root}");
+    let root = root.replace(theirs, mine);
+    fs::write(output.join("Cargo.toml"), &root).unwrap();
+
+    scaffold::run_use_case("Producto", "publicar_producto", &output).unwrap();
+    crate::generators::bootstrap::run_bootstrap_command(&output, false).unwrap();
+    assert_eq!(read(&output, "Cargo.toml"), root);
+
+    scaffold::run_scaffold("Cliente", &output, &[], OverwritePolicy::Ask).unwrap();
+    let after = read(&output, "Cargo.toml");
+    assert!(after.contains(mine), "{after}");
+    assert!(after.contains("dominio_cliente = "), "{after}");
+
+    cleanup(&dir);
+}
