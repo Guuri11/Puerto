@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitForElementToBeRemoved } from "@testing-library/react";
 import type { AvisoEnVivo, FuenteEnVivo } from "../../api/en-vivo";
 import { ProveedorDependencias } from "../../dependencias";
 import type { Dependencias } from "../../generado/dependencias";
@@ -48,7 +48,7 @@ describe("Avisos", () => {
     avisar({ tipo: "exportacion_lista", mensaje: "Tu exportación está lista" });
 
     // Comprobar
-    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await waitForElementToBeRemoved(() => screen.queryByRole("status"));
   });
 
   test("no debería enseñar un aviso sin mensaje", () => {

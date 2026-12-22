@@ -6044,6 +6044,18 @@ Escenarios: `scaffold Sesion` con auth local se rechaza y no escribe nada; con O
 `scaffold Notificacion` con `--db` se rechaza; `validar` sobre un proyecto que ya la tiene avisa y
 termina bien.
 
+### 44.6 — El test de `Avisos` falla en una máquina cargada ✅
+
+Visto al pasar `make test/full` por partes: «debería quitar el aviso cuando pasa su tiempo» falla 2 de
+6 veces con la máquina ocupada (un CI, p. ej.). Su `waitFor(() => expect(nodo).toBeNull())` falla el
+primer intento, como debe, pero Bun escribe el DOM entero en ese error: entre 430 y 980 ms de los
+1000 de plazo.
+
+- Espera con `waitForElementToBeRemoved`, que no construye ningún error por intento. Es el único
+  sitio: los demás `waitFor` con `toBeNull` van negados y reciben `null`.
+
+Un proyecto que ya tiene el test (es suyo) lo cambia si le falla; nada de lo generado depende de ello.
+
 ### Fuera de alcance (Fase 44)
 
 - `--auth local` sin registro, correo ni restablecer (una casa, una herramienta interna): Radagast los
