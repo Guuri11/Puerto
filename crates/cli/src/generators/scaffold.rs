@@ -50,12 +50,7 @@ pub fn run(
 /// The end of a scaffold's output, after its migration line (36.6).
 fn say_done(base: &Path) {
     println!("✓ Hecho. Sin cablear nada a mano.");
-    if crate::puerto_toml::read(base).is_ok_and(|c| c.project.web) {
-        println!(
-            "\nLa API cambió. Siguiente: task web:sync   (exporta la especificación y regenera los \
-             tipos de la web)"
-        );
-    }
+    println!("{}", crate::generators::bootstrap::api_changed(base));
 }
 
 /// What [`run`] writes, without a word to the user: `generar campo` renders an entity in throwaway

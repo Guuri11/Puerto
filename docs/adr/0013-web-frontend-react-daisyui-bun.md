@@ -88,6 +88,8 @@ generated empty five times per entity.
 - `openapi_service()` in `bootstrap.rs` is the only `OpenApiService::new`: the server adds
   `.server(...)` on top, the test calls `.spec()` on it. The exported spec carries no `servers`
   entry — the frontend's client uses `baseUrl: "/api"`.
+- Since Fase 44.2 the test is generated without `web/` too: a phone app needs the contract as much.
+  `task api:openapi` exports it, and `task web:sync` starts with that task.
 
 ## Decided in 9.2
 

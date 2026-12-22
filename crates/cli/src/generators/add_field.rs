@@ -106,12 +106,7 @@ pub fn run_add_fields(
             );
         }
     }
-    if config.project.web {
-        println!(
-            "\nLa API cambió. Siguiente: task web:sync   (exporta la especificación y regenera los \
-             tipos de la web)"
-        );
-    }
+    println!("{}", crate::generators::bootstrap::api_changed(base));
 
     if merged.conflicts.is_empty() {
         return Ok(());

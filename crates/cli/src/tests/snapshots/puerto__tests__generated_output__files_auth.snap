@@ -541,6 +541,10 @@ tasks:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
 
+  api:openapi:
+    desc: "Tras un cambio de ruta o de DTO: exporta la spec OpenAPI a docs/api/openapi.json (haz commit del diff)"
+    cmd: UPDATE_OPENAPI=1 cargo test -p api openapi
+
   web:install:
     desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
     sources: [web/package.json, web/bun.lock]
@@ -567,7 +571,7 @@ tasks:
     desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
     deps: [web:install]
     cmds:
-      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - task: api:openapi
       - cd web && bun run openapi:types
       # Biome, sin arreglos de lint
       - cd web && bun run format
@@ -6519,7 +6523,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 }
 
 /// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
-/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+/// exportación) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
 }
@@ -6536,32 +6540,46 @@ mod tests {
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     ///
-    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
+    /// Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
-        let api_documento = ApiDocumento {
-            crear_documento: Arc::new(
-                aplicacion_documento::crear_documento::dobles::MockCrearDocumento::new(),
-            ),
-            obtener_documento: Arc::new(
-                aplicacion_documento::obtener_documento::dobles::MockObtenerDocumento::new(),
-            ),
-            listar_documentos: Arc::new(
-                aplicacion_documento::listar_documentos::dobles::MockListarDocumentos::new(),
-            ),
-            actualizar_documento: Arc::new(
-                aplicacion_documento::actualizar_documento::dobles::MockActualizarDocumento::new(),
-            ),
-            borrar_documento: Arc::new(
-                aplicacion_documento::borrar_documento::dobles::MockBorrarDocumento::new(),
-            ),
+        let api_documento = {
+            use aplicacion_documento::actualizar_documento::dobles::MockActualizarDocumento;
+            use aplicacion_documento::borrar_documento::dobles::MockBorrarDocumento;
+            use aplicacion_documento::crear_documento::dobles::MockCrearDocumento;
+            use aplicacion_documento::listar_documentos::dobles::MockListarDocumentos;
+            use aplicacion_documento::obtener_documento::dobles::MockObtenerDocumento;
+            ApiDocumento {
+                crear_documento: Arc::new(MockCrearDocumento::new()),
+                obtener_documento: Arc::new(MockObtenerDocumento::new()),
+                listar_documentos: Arc::new(MockListarDocumentos::new()),
+                actualizar_documento: Arc::new(MockActualizarDocumento::new()),
+                borrar_documento: Arc::new(MockBorrarDocumento::new()),
+            }
         };
-        let api_ficheros_documento = ApiFicherosDocumento { subir_portada_documento: Arc::new(aplicacion_documento::subir_portada_documento::dobles::MockSubirPortadaDocumento::new()), descargar_portada_documento: Arc::new(aplicacion_documento::descargar_portada_documento::dobles::MockDescargarPortadaDocumento::new()), quitar_portada_documento: Arc::new(aplicacion_documento::quitar_portada_documento::dobles::MockQuitarPortadaDocumento::new()), subir_anexos_documento: Arc::new(aplicacion_documento::subir_anexos_documento::dobles::MockSubirAnexosDocumento::new()), descargar_anexos_documento: Arc::new(aplicacion_documento::descargar_anexos_documento::dobles::MockDescargarAnexosDocumento::new()), quitar_anexos_documento: Arc::new(aplicacion_documento::quitar_anexos_documento::dobles::MockQuitarAnexosDocumento::new()), tamano_maximo: 0 };
+        let api_ficheros_documento = {
+            use aplicacion_documento::descargar_anexos_documento::dobles::MockDescargarAnexosDocumento;
+            use aplicacion_documento::descargar_portada_documento::dobles::MockDescargarPortadaDocumento;
+            use aplicacion_documento::quitar_anexos_documento::dobles::MockQuitarAnexosDocumento;
+            use aplicacion_documento::quitar_portada_documento::dobles::MockQuitarPortadaDocumento;
+            use aplicacion_documento::subir_anexos_documento::dobles::MockSubirAnexosDocumento;
+            use aplicacion_documento::subir_portada_documento::dobles::MockSubirPortadaDocumento;
+            ApiFicherosDocumento {
+                subir_portada_documento: Arc::new(MockSubirPortadaDocumento::new()),
+                descargar_portada_documento: Arc::new(MockDescargarPortadaDocumento::new()),
+                quitar_portada_documento: Arc::new(MockQuitarPortadaDocumento::new()),
+                subir_anexos_documento: Arc::new(MockSubirAnexosDocumento::new()),
+                descargar_anexos_documento: Arc::new(MockDescargarAnexosDocumento::new()),
+                quitar_anexos_documento: Arc::new(MockQuitarAnexosDocumento::new()),
+                tamano_maximo: 0,
+            }
+        };
         let api_me = ApiMe;
-        let api_usuario = ApiUsuario {
-            listar_usuarios: Arc::new(
-                aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios::new(),
-            ),
+        let api_usuario = {
+            use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
+            ApiUsuario {
+                listar_usuarios: Arc::new(MockListarUsuarios::new()),
+            }
         };
         let spec = servicio_openapi((
             (api_documento, api_ficheros_documento),

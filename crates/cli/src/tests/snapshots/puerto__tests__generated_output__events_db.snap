@@ -511,6 +511,10 @@ tasks:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
 
+  api:openapi:
+    desc: "Tras un cambio de ruta o de DTO: exporta la spec OpenAPI a docs/api/openapi.json (haz commit del diff)"
+    cmd: UPDATE_OPENAPI=1 cargo test -p api openapi
+
   web:install:
     desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
     sources: [web/package.json, web/bun.lock]
@@ -537,7 +541,7 @@ tasks:
     desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
     deps: [web:install]
     cmds:
-      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - task: api:openapi
       - cd web && bun run openapi:types
       # Biome, sin arreglos de lint
       - cd web && bun run format
@@ -4525,7 +4529,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 }
 
 /// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
-/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+/// exportación) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
 }
@@ -4542,33 +4546,30 @@ mod tests {
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     ///
-    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
+    /// Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
-        let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(
-                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
-            ),
+        let api_saludo = {
+            use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
+            ApiSaludo {
+                obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            }
         };
-        let api_producto = ApiProducto {
-            crear_producto: Arc::new(
-                aplicacion_producto::crear_producto::dobles::MockCrearProducto::new(),
-            ),
-            obtener_producto: Arc::new(
-                aplicacion_producto::obtener_producto::dobles::MockObtenerProducto::new(),
-            ),
-            listar_productos: Arc::new(
-                aplicacion_producto::listar_productos::dobles::MockListarProductos::new(),
-            ),
-            actualizar_producto: Arc::new(
-                aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto::new(),
-            ),
-            borrar_producto: Arc::new(
-                aplicacion_producto::borrar_producto::dobles::MockBorrarProducto::new(),
-            ),
-            publish_producto: Arc::new(
-                aplicacion_producto::publish_producto::dobles::MockPublishProducto::new(),
-            ),
+        let api_producto = {
+            use aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto;
+            use aplicacion_producto::borrar_producto::dobles::MockBorrarProducto;
+            use aplicacion_producto::crear_producto::dobles::MockCrearProducto;
+            use aplicacion_producto::listar_productos::dobles::MockListarProductos;
+            use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
+            use aplicacion_producto::publish_producto::dobles::MockPublishProducto;
+            ApiProducto {
+                crear_producto: Arc::new(MockCrearProducto::new()),
+                obtener_producto: Arc::new(MockObtenerProducto::new()),
+                listar_productos: Arc::new(MockListarProductos::new()),
+                actualizar_producto: Arc::new(MockActualizarProducto::new()),
+                borrar_producto: Arc::new(MockBorrarProducto::new()),
+                publish_producto: Arc::new(MockPublishProducto::new()),
+            }
         };
         let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
         let spec = servicio_openapi((api_saludo, api_producto, api_en_vivo)).spec();

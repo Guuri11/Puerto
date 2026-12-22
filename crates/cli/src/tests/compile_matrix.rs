@@ -1562,8 +1562,8 @@ pub(super) fn assert_generated_project_is_clean(
         }
     }
 
+    assert_spec_export_is_stable(output, dir, name, envs);
     if output.join("web").is_dir() {
-        assert_spec_export_is_stable(output, dir, name, envs);
         assert_web_is_clean(output, name);
     }
 }
@@ -1603,7 +1603,7 @@ pub(super) fn patch_runtime_crates(output: &Path) {
     }
 }
 
-/// The first `cargo test` of a web project wrote `docs/api/openapi.json` (it was missing). A
+/// The first `cargo test` of a project wrote `docs/api/openapi.json` (it was missing). A
 /// second run compares against it: the strict path users hit after every scaffold, and proof the
 /// export is deterministic.
 fn assert_spec_export_is_stable(output: &Path, dir: &Path, name: &str, envs: &[(&str, &str)]) {

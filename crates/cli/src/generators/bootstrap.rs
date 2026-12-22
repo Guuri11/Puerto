@@ -216,8 +216,7 @@ fn api_expression(
     }
 }
 
-/// `web`: the project has a frontend, so `bootstrap.rs` also carries the test that exports the
-/// OpenAPI spec to `docs/api/openapi.json` (ADR-0013).
+/// `web`: the project has a frontend, whose task exports the spec too (ADR-0013).
 #[cfg(test)]
 pub fn generate_bootstrap_content(
     entities: &[crate::puerto_toml::Entity],
@@ -230,8 +229,8 @@ pub fn generate_bootstrap_content(
     generate_bootstrap_for(entities, &project)
 }
 
-/// `project`: whether it has a frontend (the spec export test), domain events (its CRUD entities
-/// are wired with a unit of work), auth (the authenticator, `GET /me`) and a database.
+/// `project`: whether it has a frontend (the task that exports the spec), domain events (its CRUD
+/// entities are wired with a unit of work), auth (the authenticator, `GET /me`) and a database.
 #[cfg(test)]
 pub fn generate_bootstrap_for(
     entities: &[crate::puerto_toml::Entity],
@@ -277,6 +276,27 @@ pub fn run_bootstrap_command(
         println!("✓ web/src/generado/ regenerado.");
     }
     Ok(())
+}
+
+/// What to run once a command changed the API: the spec export fails `task test` until then.
+pub fn api_changed(base: &Path) -> String {
+    let web = crate::puerto_toml::read(base).is_ok_and(|c| c.project.web);
+    let taskfile = fs::read_to_string(base.join(layout::TASKFILE)).unwrap_or_default();
+    let (command, does) = if web {
+        (
+            "task web:sync",
+            "exporta la especificación y regenera los tipos de la web",
+        )
+    } else if taskfile.contains("\n  api:openapi:") {
+        ("task api:openapi", "exporta docs/api/openapi.json")
+    } else {
+        // A project from before the task (0.34.1).
+        (
+            "UPDATE_OPENAPI=1 cargo test -p api openapi",
+            "exporta docs/api/openapi.json",
+        )
+    };
+    format!("\nLa API cambió. Siguiente: {command}   ({does})")
 }
 
 /// Read puerto.toml and overwrite the generated wiring: `presentacion/cableado` (its `Cargo.toml`

@@ -450,6 +450,10 @@ tasks:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
 
+  api:openapi:
+    desc: "Tras un cambio de ruta o de DTO: exporta la spec OpenAPI a docs/api/openapi.json (haz commit del diff)"
+    cmd: UPDATE_OPENAPI=1 cargo test -p api openapi
+
   web:install:
     desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
     sources: [web/package.json, web/bun.lock]
@@ -476,7 +480,7 @@ tasks:
     desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
     deps: [web:install]
     cmds:
-      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - task: api:openapi
       - cd web && bun run openapi:types
       # Biome, sin arreglos de lint
       - cd web && bun run format
@@ -2910,7 +2914,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 }
 
 /// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
-/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+/// exportación) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
 }
@@ -2927,30 +2931,28 @@ mod tests {
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     ///
-    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
+    /// Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
-        let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(
-                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
-            ),
+        let api_saludo = {
+            use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
+            ApiSaludo {
+                obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            }
         };
-        let api_articulo = ApiArticulo {
-            crear_articulo: Arc::new(
-                aplicacion_articulo::crear_articulo::dobles::MockCrearArticulo::new(),
-            ),
-            obtener_articulo: Arc::new(
-                aplicacion_articulo::obtener_articulo::dobles::MockObtenerArticulo::new(),
-            ),
-            listar_articulos: Arc::new(
-                aplicacion_articulo::listar_articulos::dobles::MockListarArticulos::new(),
-            ),
-            actualizar_articulo: Arc::new(
-                aplicacion_articulo::actualizar_articulo::dobles::MockActualizarArticulo::new(),
-            ),
-            borrar_articulo: Arc::new(
-                aplicacion_articulo::borrar_articulo::dobles::MockBorrarArticulo::new(),
-            ),
+        let api_articulo = {
+            use aplicacion_articulo::actualizar_articulo::dobles::MockActualizarArticulo;
+            use aplicacion_articulo::borrar_articulo::dobles::MockBorrarArticulo;
+            use aplicacion_articulo::crear_articulo::dobles::MockCrearArticulo;
+            use aplicacion_articulo::listar_articulos::dobles::MockListarArticulos;
+            use aplicacion_articulo::obtener_articulo::dobles::MockObtenerArticulo;
+            ApiArticulo {
+                crear_articulo: Arc::new(MockCrearArticulo::new()),
+                obtener_articulo: Arc::new(MockObtenerArticulo::new()),
+                listar_articulos: Arc::new(MockListarArticulos::new()),
+                actualizar_articulo: Arc::new(MockActualizarArticulo::new()),
+                borrar_articulo: Arc::new(MockBorrarArticulo::new()),
+            }
         };
         let spec = servicio_openapi((api_saludo, api_articulo)).spec();
 

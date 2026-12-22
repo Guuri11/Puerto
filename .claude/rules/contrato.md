@@ -66,7 +66,8 @@ paths:
   impide que una vista llame a la API (`generado/textos.ts` sí lo importan). Los textos de la interfaz son frases
   neutras (`Crear producto`, `¿Borrar producto?`): Puerto no sabe el género de una entidad.
   `bootstrap.rs` exporta la especificación OpenAPI a `docs/api/openapi.json` desde los dobles de
-  los casos de uso, y `task web:sync` la convierte en los tipos del frontend
+  los casos de uso (con y sin `web/`: `task api:openapi`, 44.2), y `task web:sync` la exporta y la
+  convierte en los tipos del frontend
 - La marca y las pantallas base de `web/` (Fase 25, ADR-0027): `web/src/marca/marca.ts` (nombre del
   proyecto, eslogan, logo; en el `include` de `cargo-generate.toml`), `web/src/marca/tema.css` (el
   `@plugin "daisyui"` y los temas `light`/`dark` recoloreados; `index.css` solo lo importa) y

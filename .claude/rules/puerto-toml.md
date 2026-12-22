@@ -309,12 +309,13 @@ entera de entidades:
 4. El argumento de `servicio_openapi(...)` — el único sitio donde se llama a `OpenApiService::new`:
    - **Una entidad**: `saludo_api`
    - **Varias**: `(saludo_api, producto_api, ...)`
-5. **`[proyecto] web = true`** → un test `#[cfg(test)]` `openapi_spec_matches_docs_api_openapi_json`
+5. Un test `#[cfg(test)]` `la_spec_openapi_coincide_con_docs_api_openapi_json`, con y sin web,
    construye cada `Api<Entidad>` con los `Mock<Caso>` (todo caso de uso trae uno; `api` declara los
    `aplicacion_*` con `features = ["pruebas"]` en `[dev-dependencies]`) y compara
    `servicio_openapi(...).spec()` con `docs/api/openapi.json`: si falta → se escribe;
-   `UPDATE_OPENAPI=1` → se reescribe; distinto → falla (`task web:sync`). Sin servidor ni base de
-   datos.
+   `UPDATE_OPENAPI=1` → se reescribe; distinto → falla (`task web:sync`; sin web, `task
+   api:openapi`). Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un
+   caso de uso (43.1). Sin servidor ni base de datos.
 
 ---
 

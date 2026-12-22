@@ -88,6 +88,10 @@ tasks:
   generar:bootstrap:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
+
+  api:openapi:
+    desc: "Tras un cambio de ruta o de DTO: exporta la spec OpenAPI a docs/api/openapi.json (haz commit del diff)"
+    cmd: UPDATE_OPENAPI=1 cargo test -p api openapi
   # <!-- web -->
 
   web:install:
@@ -116,7 +120,7 @@ tasks:
     desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
     deps: [web:install]
     cmds:
-      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - task: api:openapi
       - cd web && bun run openapi:types
       # Biome, sin arreglos de lint
       - cd web && bun run format

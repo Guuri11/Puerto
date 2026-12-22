@@ -462,6 +462,10 @@ tasks:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
 
+  api:openapi:
+    desc: "Tras un cambio de ruta o de DTO: exporta la spec OpenAPI a docs/api/openapi.json (haz commit del diff)"
+    cmd: UPDATE_OPENAPI=1 cargo test -p api openapi
+
   web:install:
     desc: Instala las dependencias del frontend (si falta web/node_modules o cambió package.json; --force, siempre)
     sources: [web/package.json, web/bun.lock]
@@ -488,7 +492,7 @@ tasks:
     desc: "Tras un scaffold o un cambio de DTO: exporta la spec OpenAPI y regenera los tipos del frontend"
     deps: [web:install]
     cmds:
-      - UPDATE_OPENAPI=1 cargo test -p api openapi
+      - task: api:openapi
       - cd web && bun run openapi:types
       # Biome, sin arreglos de lint
       - cd web && bun run format
@@ -10034,7 +10038,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 }
 
 /// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
-/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+/// exportación) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
 }
@@ -10051,75 +10055,70 @@ mod tests {
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     ///
-    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
+    /// Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
-        let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(
-                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
-            ),
+        let api_saludo = {
+            use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
+            ApiSaludo {
+                obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            }
         };
-        let api_etiqueta = ApiEtiqueta {
-            crear_etiqueta: Arc::new(
-                aplicacion_etiqueta::crear_etiqueta::dobles::MockCrearEtiqueta::new(),
-            ),
-            obtener_etiqueta: Arc::new(
-                aplicacion_etiqueta::obtener_etiqueta::dobles::MockObtenerEtiqueta::new(),
-            ),
-            listar_etiquetas: Arc::new(
-                aplicacion_etiqueta::listar_etiquetas::dobles::MockListarEtiquetas::new(),
-            ),
-            actualizar_etiqueta: Arc::new(
-                aplicacion_etiqueta::actualizar_etiqueta::dobles::MockActualizarEtiqueta::new(),
-            ),
-            borrar_etiqueta: Arc::new(
-                aplicacion_etiqueta::borrar_etiqueta::dobles::MockBorrarEtiqueta::new(),
-            ),
+        let api_etiqueta = {
+            use aplicacion_etiqueta::actualizar_etiqueta::dobles::MockActualizarEtiqueta;
+            use aplicacion_etiqueta::borrar_etiqueta::dobles::MockBorrarEtiqueta;
+            use aplicacion_etiqueta::crear_etiqueta::dobles::MockCrearEtiqueta;
+            use aplicacion_etiqueta::listar_etiquetas::dobles::MockListarEtiquetas;
+            use aplicacion_etiqueta::obtener_etiqueta::dobles::MockObtenerEtiqueta;
+            ApiEtiqueta {
+                crear_etiqueta: Arc::new(MockCrearEtiqueta::new()),
+                obtener_etiqueta: Arc::new(MockObtenerEtiqueta::new()),
+                listar_etiquetas: Arc::new(MockListarEtiquetas::new()),
+                actualizar_etiqueta: Arc::new(MockActualizarEtiqueta::new()),
+                borrar_etiqueta: Arc::new(MockBorrarEtiqueta::new()),
+            }
         };
-        let api_cliente = ApiCliente {
-            crear_cliente: Arc::new(
-                aplicacion_cliente::crear_cliente::dobles::MockCrearCliente::new(),
-            ),
-            obtener_cliente: Arc::new(
-                aplicacion_cliente::obtener_cliente::dobles::MockObtenerCliente::new(),
-            ),
-            listar_clientes: Arc::new(
-                aplicacion_cliente::listar_clientes::dobles::MockListarClientes::new(),
-            ),
-            actualizar_cliente: Arc::new(
-                aplicacion_cliente::actualizar_cliente::dobles::MockActualizarCliente::new(),
-            ),
-            borrar_cliente: Arc::new(
-                aplicacion_cliente::borrar_cliente::dobles::MockBorrarCliente::new(),
-            ),
+        let api_cliente = {
+            use aplicacion_cliente::actualizar_cliente::dobles::MockActualizarCliente;
+            use aplicacion_cliente::borrar_cliente::dobles::MockBorrarCliente;
+            use aplicacion_cliente::crear_cliente::dobles::MockCrearCliente;
+            use aplicacion_cliente::listar_clientes::dobles::MockListarClientes;
+            use aplicacion_cliente::obtener_cliente::dobles::MockObtenerCliente;
+            ApiCliente {
+                crear_cliente: Arc::new(MockCrearCliente::new()),
+                obtener_cliente: Arc::new(MockObtenerCliente::new()),
+                listar_clientes: Arc::new(MockListarClientes::new()),
+                actualizar_cliente: Arc::new(MockActualizarCliente::new()),
+                borrar_cliente: Arc::new(MockBorrarCliente::new()),
+            }
         };
-        let api_pedido = ApiPedido {
-            crear_pedido: Arc::new(aplicacion_pedido::crear_pedido::dobles::MockCrearPedido::new()),
-            obtener_pedido: Arc::new(
-                aplicacion_pedido::obtener_pedido::dobles::MockObtenerPedido::new(),
-            ),
-            listar_pedidos: Arc::new(
-                aplicacion_pedido::listar_pedidos::dobles::MockListarPedidos::new(),
-            ),
-            actualizar_pedido: Arc::new(
-                aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido::new(),
-            ),
-            borrar_pedido: Arc::new(
-                aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido::new(),
-            ),
+        let api_pedido = {
+            use aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido;
+            use aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido;
+            use aplicacion_pedido::crear_pedido::dobles::MockCrearPedido;
+            use aplicacion_pedido::listar_pedidos::dobles::MockListarPedidos;
+            use aplicacion_pedido::obtener_pedido::dobles::MockObtenerPedido;
+            ApiPedido {
+                crear_pedido: Arc::new(MockCrearPedido::new()),
+                obtener_pedido: Arc::new(MockObtenerPedido::new()),
+                listar_pedidos: Arc::new(MockListarPedidos::new()),
+                actualizar_pedido: Arc::new(MockActualizarPedido::new()),
+                borrar_pedido: Arc::new(MockBorrarPedido::new()),
+            }
         };
-        let api_envio = ApiEnvio {
-            crear_envio: Arc::new(aplicacion_envio::crear_envio::dobles::MockCrearEnvio::new()),
-            obtener_envio: Arc::new(
-                aplicacion_envio::obtener_envio::dobles::MockObtenerEnvio::new(),
-            ),
-            listar_envios: Arc::new(
-                aplicacion_envio::listar_envios::dobles::MockListarEnvios::new(),
-            ),
-            actualizar_envio: Arc::new(
-                aplicacion_envio::actualizar_envio::dobles::MockActualizarEnvio::new(),
-            ),
-            borrar_envio: Arc::new(aplicacion_envio::borrar_envio::dobles::MockBorrarEnvio::new()),
+        let api_envio = {
+            use aplicacion_envio::actualizar_envio::dobles::MockActualizarEnvio;
+            use aplicacion_envio::borrar_envio::dobles::MockBorrarEnvio;
+            use aplicacion_envio::crear_envio::dobles::MockCrearEnvio;
+            use aplicacion_envio::listar_envios::dobles::MockListarEnvios;
+            use aplicacion_envio::obtener_envio::dobles::MockObtenerEnvio;
+            ApiEnvio {
+                crear_envio: Arc::new(MockCrearEnvio::new()),
+                obtener_envio: Arc::new(MockObtenerEnvio::new()),
+                listar_envios: Arc::new(MockListarEnvios::new()),
+                actualizar_envio: Arc::new(MockActualizarEnvio::new()),
+                borrar_envio: Arc::new(MockBorrarEnvio::new()),
+            }
         };
         let spec =
             servicio_openapi((api_saludo, api_etiqueta, api_cliente, api_pedido, api_envio)).spec();

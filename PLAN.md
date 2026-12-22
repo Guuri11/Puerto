@@ -5844,8 +5844,9 @@ con el mismo nombre (`generar caso-de-uso A ver_muro` y `… B ver_muro`) o con 
 uno de `usuario` (`login`, `logout`, `registrar_usuario`…).
 
 - `bootstrap.rs` (y lo demás que genere imports de casos de uso de varios contextos) no depende de
-  que los nombres sean únicos: nombra cada doble por su ruta entera
-  (`aplicacion_perfil::actualizar_perfil::dobles::MockActualizarPerfil::new()`), sin `use`.
+  que los nombres sean únicos: cada API importa sus dobles dentro de su bloque (`let api_perfil = { use
+  …; ApiPerfil { … } };`). Por su ruta entera, sin `use`, un nombre largo no cabe en 100 columnas y
+  rustfmt deja la sentencia en una línea.
 - Repasar `cableado` y el registro del worker por el mismo choque. Repasados: `cableado` va por
   módulos y el registro ya rechaza dos tipos iguales; `--usa` cogía sin avisar el de la primera
   entidad, y ahora un nombre que declaran dos se rechaza diciendo cómo construirlo a mano.
@@ -5982,7 +5983,7 @@ caso-de-uso`, `scaffold` y `bootstrap`; una dependencia que falta se añade; una
 de Puerto se quita, y cambiada a mano, no; ejecutarlo dos veces no cambia nada; los snapshots no
 cambian.
 
-### 44.2 — El contrato de la API, también sin web
+### 44.2 — El contrato de la API, también sin web ✅
 
 `bootstrap.tera` escribe el test que exporta `docs/api/openapi.json` solo si `web`. Un proyecto
 `--sin-web` con clientes nativos se queda sin contrato: Radagast lo copió a mano
@@ -5990,8 +5991,8 @@ cambian.
 ese test ya se escriben sin web.
 
 - El test se genera siempre, con y sin `web/`.
-- Sin web, una tarea exporta la spec, y el mensaje del test y el «Siguiente» de `scaffold` y `campo`
-  la nombran a ella en vez de `task web:sync`.
+- Una tarea exporta la spec en todo proyecto (`web:sync` empieza por ella), y sin web el mensaje del
+  test y el «Siguiente» de `scaffold`, `campo` y `notificaciones` la nombran en vez de `task web:sync`.
 - La tarea se llama `task api:openapi`, como en Radagast (Sergio, 2026-12-22; al glosario).
 - En un proyecto que ya existe: el primer `cargo test` escribe el fichero si falta, un test copiado a
   mano sigue pasando, y si el `Taskfile.yml` no tiene la tarea, el mensaje del test dice también el

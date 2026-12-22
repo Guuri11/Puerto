@@ -333,6 +333,9 @@ task lint        # clippy --all-targets -D warnings: la toolchain está fijada e
 task format      # comprobación de rustfmt; `task format:fix` lo aplica
 ```
 
+- **Tras un scaffold o cualquier cambio de ruta o DTO:** `task api:openapi`, y commit de
+  `docs/api/openapi.json`, el contrato del que se genera un cliente de la API; hasta entonces
+  `task test` falla por el desfase.
 - **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
   necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.
@@ -489,6 +492,10 @@ tasks:
   generar:bootstrap:
     desc: Regenera el cableado (cableado, bootstrap.rs) desde puerto.toml
     cmd: puerto generar bootstrap
+
+  api:openapi:
+    desc: "Tras un cambio de ruta o de DTO: exporta la spec OpenAPI a docs/api/openapi.json (haz commit del diff)"
+    cmd: UPDATE_OPENAPI=1 cargo test -p api openapi
 
   docker-compose:up:
     desc: Arranca todos los contenedores (y espera a que estén sanos)
@@ -5736,9 +5743,75 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 }
 
 /// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
-/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+/// exportación) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// El contrato de la API, del que se genera un cliente (`task api:openapi`).
+    const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
+
+    /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
+    /// se escribe; si es distinto, falla: ejecuta `task api:openapi` (pone `UPDATE_OPENAPI=1`) y haz
+    /// commit del diff.
+    ///
+    /// Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un caso de uso.
+    #[test]
+    fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
+        let api_documento = {
+            use aplicacion_documento::actualizar_documento::dobles::MockActualizarDocumento;
+            use aplicacion_documento::borrar_documento::dobles::MockBorrarDocumento;
+            use aplicacion_documento::crear_documento::dobles::MockCrearDocumento;
+            use aplicacion_documento::listar_documentos::dobles::MockListarDocumentos;
+            use aplicacion_documento::obtener_documento::dobles::MockObtenerDocumento;
+            ApiDocumento {
+                crear_documento: Arc::new(MockCrearDocumento::new()),
+                obtener_documento: Arc::new(MockObtenerDocumento::new()),
+                listar_documentos: Arc::new(MockListarDocumentos::new()),
+                actualizar_documento: Arc::new(MockActualizarDocumento::new()),
+                borrar_documento: Arc::new(MockBorrarDocumento::new()),
+            }
+        };
+        let api_ficheros_documento = {
+            use aplicacion_documento::descargar_anexos_documento::dobles::MockDescargarAnexosDocumento;
+            use aplicacion_documento::descargar_portada_documento::dobles::MockDescargarPortadaDocumento;
+            use aplicacion_documento::quitar_anexos_documento::dobles::MockQuitarAnexosDocumento;
+            use aplicacion_documento::quitar_portada_documento::dobles::MockQuitarPortadaDocumento;
+            use aplicacion_documento::subir_anexos_documento::dobles::MockSubirAnexosDocumento;
+            use aplicacion_documento::subir_portada_documento::dobles::MockSubirPortadaDocumento;
+            ApiFicherosDocumento {
+                subir_portada_documento: Arc::new(MockSubirPortadaDocumento::new()),
+                descargar_portada_documento: Arc::new(MockDescargarPortadaDocumento::new()),
+                quitar_portada_documento: Arc::new(MockQuitarPortadaDocumento::new()),
+                subir_anexos_documento: Arc::new(MockSubirAnexosDocumento::new()),
+                descargar_anexos_documento: Arc::new(MockDescargarAnexosDocumento::new()),
+                quitar_anexos_documento: Arc::new(MockQuitarAnexosDocumento::new()),
+                tamano_maximo: 0,
+            }
+        };
+        let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
+        let spec = servicio_openapi(((api_documento, api_ficheros_documento), api_en_vivo)).spec();
+
+        let ruta = std::path::Path::new(OPENAPI_JSON);
+        if std::env::var_os("UPDATE_OPENAPI").is_some() || !ruta.exists() {
+            let directorio = ruta
+                .parent()
+                .expect("docs/api/openapi.json tiene directorio padre");
+            std::fs::create_dir_all(directorio).expect("crear docs/api");
+            std::fs::write(ruta, &spec).expect("escribir docs/api/openapi.json");
+            return;
+        }
+        let en_disco = std::fs::read_to_string(ruta).expect("leer docs/api/openapi.json");
+        assert!(
+            en_disco == spec,
+            "docs/api/openapi.json no es la API que sirve este código: ejecuta `task api:openapi` (o `UPDATE_OPENAPI=1 cargo test -p api openapi`)"
+        );
+    }
 }
 
 === presentacion/cableado/Cargo.toml ===

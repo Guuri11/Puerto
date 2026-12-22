@@ -574,8 +574,7 @@ pub fn apply_no_demo(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 const AGENTS_WEB_SECTION: &str = "## Frontend (`web/`)";
 
 /// Strip the web frontend from a freshly generated project (`puerto nuevo --sin-web`): the `web/`
-/// directory, `[proyecto] web`, the root `AGENTS.md` section that describes it and the spec export
-/// test in `bootstrap.rs`.
+/// directory, `[proyecto] web` and the root `AGENTS.md` section that describes it.
 pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     ignore_not_found(fs::remove_dir_all(base.join("web")))?;
 
@@ -593,30 +592,35 @@ pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The markers around the lines that only hold with `web/` — inside sections that stay, so
-/// [`without_section`] cannot drop them. In a YAML or nix file they are a comment (`# <!-- web -->`).
+/// The markers around the lines that only hold with `web/`, or only without it — inside sections
+/// that stay, so [`without_section`] cannot drop them. In a YAML or nix file they are a comment
+/// (`# <!-- web -->`).
 const WEB_BLOCK_START: &str = "<!-- web -->";
 const WEB_BLOCK_END: &str = "<!-- /web -->";
+const NO_WEB_BLOCK_START: &str = "<!-- sin-web -->";
+const NO_WEB_BLOCK_END: &str = "<!-- /sin-web -->";
 
-/// The project files with web-only blocks.
+/// The project files with those blocks.
 const WEB_BLOCK_FILES: [&str; 3] = ["AGENTS.md", "Taskfile.yml", "devenv.nix"];
 
-/// `text` with its web-only blocks kept (`web`) or dropped, and the marker lines gone.
+/// `text` with the blocks that hold in a project with `web/`, or in one without it, and the marker
+/// lines gone.
 fn web_blocks(text: &str, web: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut inside = false;
+    let mut keep = true;
     for line in text.split_inclusive('\n') {
         match line.trim().trim_start_matches('#').trim_start() {
-            WEB_BLOCK_START => inside = true,
-            WEB_BLOCK_END => inside = false,
-            _ if inside && !web => {}
+            WEB_BLOCK_START => keep = web,
+            NO_WEB_BLOCK_START => keep = !web,
+            WEB_BLOCK_END | NO_WEB_BLOCK_END => keep = true,
+            _ if !keep => {}
             _ => out.push_str(line),
         }
     }
     out
 }
 
-/// Keeps (`web`) or drops the web-only blocks of [`WEB_BLOCK_FILES`], without their markers.
+/// [`web_blocks`] over the [`WEB_BLOCK_FILES`].
 fn write_web_blocks(base: &Path, web: bool) -> Result<(), Box<dyn std::error::Error>> {
     for file in WEB_BLOCK_FILES {
         let path = base.join(file);

@@ -204,6 +204,19 @@ fn a_project_without_web_has_no_web_tasks() {
             "{name}: {with_web}"
         );
     }
+    // 44.2: the contract is exported with and without `web/`, in one place.
+    for project in [&taskfile, &with_web] {
+        assert!(
+            task_block(project, "api:openapi")
+                .contains("UPDATE_OPENAPI=1 cargo test -p api openapi"),
+            "{project}"
+        );
+        assert_eq!(project.matches("UPDATE_OPENAPI").count(), 1, "{project}");
+    }
+    assert!(
+        task_block(&with_web, "web:sync").contains("task: api:openapi"),
+        "{with_web}"
+    );
     assert!(
         task_block(&with_web, "test").contains("task: web:test"),
         "{with_web}"

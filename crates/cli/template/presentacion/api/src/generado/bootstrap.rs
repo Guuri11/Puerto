@@ -19,7 +19,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
 }
 
 /// El servicio de la API, construido en un solo sitio: cualquier otro que lea su spec (el test de
-/// exportación de un proyecto con `web/`) ve la API que responde el servidor.
+/// exportación) ve la API que responde el servidor.
 fn servicio_openapi<T: poem_openapi::OpenApi>(api: T) -> OpenApiService<T, ()> {
     OpenApiService::new(api, env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
 }
@@ -36,10 +36,13 @@ mod tests {
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
     ///
-    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
+    /// Cada API importa sus dobles en su bloque: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
-        let api_saludo = ApiSaludo { obtener_saludo: Arc::new(aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new()) };
+        let api_saludo = {
+            use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
+            ApiSaludo { obtener_saludo: Arc::new(MockObtenerSaludo::new()) }
+        };
         let spec = servicio_openapi(api_saludo).spec();
 
         let ruta = std::path::Path::new(OPENAPI_JSON);

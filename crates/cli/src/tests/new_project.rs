@@ -613,6 +613,8 @@ fn new_project_with_no_web_has_no_frontend_and_does_not_mention_one() {
     assert!(!manifest.contains("web ="), "{manifest}");
     let agents = fs::read_to_string(output.join("AGENTS.md")).unwrap();
     assert!(!agents.contains("web/"), "{agents}");
+    assert!(!agents.contains("<!--"), "{agents}");
+    assert!(agents.contains("`task api:openapi`"), "{agents}");
     // Only the frontend section goes: what follows it stays.
     assert!(agents.contains("## Convenciones"), "{agents}");
     cleanup(&dir);

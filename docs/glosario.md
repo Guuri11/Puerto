@@ -546,6 +546,15 @@ Decidido el 2026-12-02 con Sergio.
 | snippets | `worker-notify`, `worker-live-notice`, `scheduled-task`, `web-live` |
 | la TUI | el recuadro «Proyecto» de Contextos |
 
+## Fase 44 — lo que encontró Radagast
+
+Decidido el 2026-12-22: la tarea que exporta el contrato de la API, con el nombre que ya tenía en
+Radagast.
+
+| Dónde | Nombre |
+|---|---|
+| Taskfile | `task api:openapi` |
+
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.

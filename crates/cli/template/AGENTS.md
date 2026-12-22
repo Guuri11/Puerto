@@ -297,6 +297,11 @@ task format      # comprobación de rustfmt; `task format:fix` lo aplica
   que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
   pasan las comprobaciones del frontend.
 <!-- /web -->
+<!-- sin-web -->
+- **Tras un scaffold o cualquier cambio de ruta o DTO:** `task api:openapi`, y commit de
+  `docs/api/openapi.json`, el contrato del que se genera un cliente de la API; hasta entonces
+  `task test` falla por el desfase.
+<!-- /sin-web -->
 - **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
   necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
   de `.sqlx/`.

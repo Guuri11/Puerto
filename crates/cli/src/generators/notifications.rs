@@ -102,10 +102,11 @@ pub fn run_generate_notifications(base: &Path) -> Result<(), Box<dyn std::error:
     if config.project.web {
         println!(
             "  web/src/notificaciones/ es tuyo: la campana de la cabecera y la página \
-             /notificaciones. Siguiente: task web:sync"
+             /notificaciones."
         );
     }
     println!("  Aplica la migración: task sqlx:migrate");
+    println!("{}", crate::generators::bootstrap::api_changed(base));
     Ok(())
 }
 
