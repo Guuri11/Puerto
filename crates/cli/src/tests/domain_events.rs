@@ -338,6 +338,79 @@ fn scaffold_in_an_events_project_wires_the_unit_of_work_in_bootstrap() {
     cleanup(&dir);
 }
 
+/// `Producto` without its CRUD writes in puerto.toml: what an entity only its own use cases write is.
+fn without_crud_writes(output: &Path) {
+    let mut config = puerto_toml::read(output).unwrap();
+    let producto = config.entity.iter_mut().find(|e| e.name == "Producto");
+    producto.unwrap().use_cases.retain(|uc| {
+        !["crear_producto", "actualizar_producto", "borrar_producto"].contains(&uc.as_str())
+    });
+    puerto_toml::write(output, &config).unwrap();
+}
+
+/// 43.2: `generar bootstrap` took the unit of work away from the use case that saved with it, and
+/// the project stopped compiling with a valid manifest.
+#[test]
+fn an_entity_without_crud_writes_keeps_its_unit_of_work_and_its_events() {
+    let (dir, output) = events_project("events_no_crud_writes");
+    scaffold_producto(&output);
+    without_crud_writes(&output);
+
+    scaffold::run_use_case("Producto", "importar_producto", &output).unwrap();
+    crate::generators::bootstrap::run_bootstrap_command(&output, false).unwrap();
+
+    let import = read(
+        &output,
+        "contextos/producto/aplicacion/src/importar_producto.rs",
+    );
+    assert!(
+        import.contains("pub uow_factory: Arc<dyn UnitOfWorkFactoryProducto>,"),
+        "{import}"
+    );
+    let wiring = wiring(&output);
+    assert!(
+        wiring.contains("pub uow_factory: Arc<dyn UnitOfWorkFactoryProducto>,"),
+        "{wiring}"
+    );
+    assert!(
+        wiring.contains(
+            "uow_factory: Arc::new(UnitOfWorkFactoryProductoPostgres::new(pool.clone())),"
+        ),
+        "{wiring}"
+    );
+
+    scaffold::run_generate_event("Producto", "producto_importado", &output).unwrap();
+    let events = read(&output, "contextos/producto/dominio/src/eventos.rs");
+    assert!(events.contains("PRODUCTO_IMPORTADO"), "{events}");
+    let declared = crate::generators::worker::declared_events(&puerto_toml::read(&output).unwrap());
+    assert!(
+        declared
+            .iter()
+            .any(|e| e.event_type == "producto_importado")
+    );
+    cleanup(&dir);
+}
+
+/// 43.2: who took the unit of work out by hand keeps a project that compiles.
+#[test]
+fn an_entity_without_crud_writes_nor_unit_of_work_is_wired_without_one() {
+    let (dir, output) = events_project("events_no_uow_file");
+    scaffold_producto(&output);
+    without_crud_writes(&output);
+    for path in [
+        "contextos/producto/dominio/src/unit_of_work.rs",
+        "contextos/producto/infraestructura/src/unit_of_work.rs",
+    ] {
+        fs::remove_file(output.join(path)).unwrap();
+    }
+
+    scaffold::run_use_case("Producto", "importar_producto", &output).unwrap();
+
+    let wiring = wiring(&output);
+    assert!(!wiring.contains("UnitOfWorkFactoryProducto"), "{wiring}");
+    cleanup(&dir);
+}
+
 #[test]
 fn scaffold_without_events_writes_no_events_files() {
     let dir = temp_dir("events_absent");

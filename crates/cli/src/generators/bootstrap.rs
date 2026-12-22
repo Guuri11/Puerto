@@ -39,9 +39,11 @@ struct BootstrapEntity {
     files: Vec<BootstrapUseCase>,
 }
 
-/// Whether an entity's writes go through a unit of work: a CRUD entity of an `events` project.
+/// Whether an entity's writes go through a unit of work: in an `events` project, a CRUD entity, and
+/// one that lost some of those use cases but has its unit of work on disk (43.2).
 pub fn uses_unit_of_work(entity: &crate::puerto_toml::Entity, events: bool) -> bool {
-    events && entity.db && is_crud_entity(&pascal_to_snake(&entity.name), &entity.use_cases)
+    let crud = is_crud_entity(&pascal_to_snake(&entity.name), &entity.use_cases);
+    events && entity.db && (crud || entity.unit_of_work)
 }
 
 /// What the wiring templates know of each entity.

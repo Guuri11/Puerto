@@ -101,7 +101,9 @@ paths:
   (el `templates/infrastructure/outbox.sql` de la CLI), por cada entidad CRUD `eventos.rs`
   (GENERADO) y `unit_of_work.rs` en `dominio_<c>`, un puerto de repositorio de solo lectura,
   escrituras por `UnitOfWorkFactory<Entidad>Postgres` (`infra_<c>/src/unit_of_work.rs`), y una
-  sección del `AGENTS.md` raíz que dice que `eventos.rs` nunca se edita a mano
+  sección del `AGENTS.md` raíz que dice que `eventos.rs` nunca se edita a mano. Una entidad a la que
+  se le quitan casos CRUD conserva `uow_factory` y sus eventos mientras tenga los dos
+  `unit_of_work.rs` en disco (43.2)
 - `--eventos` también escribe `presentacion/worker` (ADR-0018 § 5): `main.rs` es
   `ConfigWorker::from_env()` + `Worker::new(config).intentar_ejecutar(construir_worker)`
   (`puerto-eventos`), `generado/registro.rs` (GENERADO desde `[[consumidor]]`: construye cada uno con

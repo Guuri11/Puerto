@@ -5855,7 +5855,7 @@ Escenarios: el compile matrix con una entidad `Perfil` en un proyecto `--auth lo
 compila y pasa sus tests, `task web:sync` incluido; dos entidades con el mismo caso de uso propio
 compilan.
 
-### 43.2 — Una entidad a la que le falta un caso de uso CRUD
+### 43.2 — Una entidad a la que le falta un caso de uso CRUD ✅ (la unidad de trabajo)
 
 `naming::is_crud_entity` exige los cinco casos de uso CRUD. Si se quita uno de `casos_de_uso` (una
 entidad que no se edita: un puppit, un seguimiento), `generar bootstrap` la trata como no CRUD sin
@@ -5888,8 +5888,10 @@ Escenarios (esa mitad): quitar los tres casos de escritura de `casos_de_uso` y e
 bootstrap` deja un proyecto que compila; un caso de uso propio de esa entidad recibe `uow_factory`;
 sus eventos siguen disponibles para `generar evento` y `generar consumidor`.
 
-Escenarios (a): quitar `actualizar_<e>` de `casos_de_uso` y ejecutar `generar bootstrap` falla con
-su mensaje y no escribe nada; `validar` da el mismo error.
+Hecho: `puerto_toml::read` mira si están los dos `unit_of_work.rs` (dominio e infraestructura) y
+`uses_unit_of_work` lo tiene en cuenta. Quien borró los suyos se cablea sin ella, como hasta ahora.
+Que compila se comprobó sobre una copia de Radagast: su `mensaje::Dependencias` gana `uow_factory`,
+su `casos.rs` compila tal cual, y también usando el campo en lugar de construir la suya.
 
 ### 43.3 — El test del formulario web de una entidad sin campos que se escriben
 

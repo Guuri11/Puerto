@@ -155,6 +155,10 @@ pub struct Entity {
     pub use_cases: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub db: bool,
+    /// Whether its unit of work is on disk, which [`read`] looks at (43.2): an entity that lost a
+    /// CRUD use case still writes through it.
+    #[serde(skip)]
+    pub unit_of_work: bool,
     /// Uniques over several fields (`--unico jugador_id,partido_id`): one partial unique index
     /// each, checked by the in-memory repository too. Values, so written before any table.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -660,6 +664,13 @@ pub fn read(base: &Path) -> Result<PuertoConfig, Box<dyn std::error::Error>> {
     let src = std::fs::read_to_string(&path)?;
     let mut config: PuertoConfig = toml::from_str(&src)?;
     for entity in &mut config.entity {
+        let snake = crate::generators::naming::pascal_to_snake(&entity.name);
+        entity.unit_of_work = [
+            crate::generators::layout::domain_file,
+            crate::generators::layout::infra_file,
+        ]
+        .iter()
+        .all(|file| base.join(file(&snake, "unit_of_work")).exists());
         give_examples(&mut entity.fields, &config.value_object);
         for field in &mut entity.fields {
             field.owner = entity.owner.as_deref() == Some(field.name.as_str());
