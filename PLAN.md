@@ -5817,3 +5817,216 @@ snapshots y la landing. Después, la 0.34.0 con el crate nuevo `puerto-ficheros`
 Una notificación a un `ref:opt:Usuario` o a varios (`vec:ref:Usuario`); el mensaje con datos del
 snapshot (es del usuario: edita su fichero); `ciclo-cuenta` con una fusión a tres bandas (no hay
 base de la 0.33 con la que fusionar: lo cambiado a mano se recupera del `git diff`).
+
+## Fase 43 — Lo que encontró Puppiter (la 0.34)
+
+**Estado:** por hacer. Puppiter-puerto (`~/dev/puppiter-puerto`, 2026-12-03) es el clon de Twitter
+de `~/dev/puppiter` (Laravel for Rust) rehecho con la `puerto 0.34.0` de crates.io: `puerto nuevo
+--db --eventos db --auth local --sin-demo --ruta-app /home`; Puppitero (el alias, `--propietario
+usuario_id`), Puppit (`texto:Texto:String`, ≤ 280), Seguimiento (`seguido_id:ref:Usuario`, nadie se
+sigue a sí mismo) y Favorito (`puppit_id:ref:Puppit`). Lo escrito a mano: el muro y las fichas
+(lecturas que cruzan contextos), el consumidor `avisar_nuevo_seguidor` (un correo) y la web
+(inicio, `/@alias`, búsqueda, a quién seguir). Pasa 385 tests de Rust y 192 de la web, y se probó
+en Chrome. La lista entera de lo que encontró, en `~/dev/puppiter-puerto/HUECOS-PUERTO.md`; esta
+fase arregla los bugs.
+
+Una pieza y un commit cada una. 43.1, 43.3 y 43.4 son arreglos sin cambio de forma (pueden salir
+como 0.34.1); 43.2 necesita una decisión y 43.5 cambia lo generado (`!`).
+
+### 43.1 — Dos casos de uso con el mismo nombre en dos contextos
+
+Una entidad `Perfil` en un proyecto `--auth local` genera `actualizar_perfil`, que ya tiene el
+contexto `usuario` (el nombre de la cuenta, Fase 39). El test de OpenAPI de `bootstrap.rs` importa
+los dobles por su nombre (`use aplicacion_perfil::actualizar_perfil::dobles::MockActualizarPerfil;`
+y el de `aplicacion_usuario`), así que no compila (E0252) y con él `task web:sync`. Ni `scaffold`
+ni `puerto validar` lo rechazan. Lo mismo pasa con dos entidades que tienen un caso de uso propio
+con el mismo nombre (`generar caso-de-uso A ver_muro` y `… B ver_muro`) o con uno que se llama como
+uno de `usuario` (`login`, `logout`, `registrar_usuario`…).
+
+- `bootstrap.rs` (y lo demás que genere imports de casos de uso de varios contextos) no depende de
+  que los nombres sean únicos: nombra cada doble por su ruta entera
+  (`aplicacion_perfil::actualizar_perfil::dobles::MockActualizarPerfil::new()`), sin `use`.
+- Repasar `cableado` y el registro del worker por el mismo choque.
+
+Escenarios: el compile matrix con una entidad `Perfil` en un proyecto `--auth local` (con web)
+compila y pasa sus tests, `task web:sync` incluido; dos entidades con el mismo caso de uso propio
+compilan.
+
+### 43.2 — Una entidad a la que le falta un caso de uso CRUD
+
+`naming::is_crud_entity` exige los cinco casos de uso CRUD. Si se quita uno de `casos_de_uso` (una
+entidad que no se edita: un puppit, un seguimiento), `generar bootstrap` la trata como no CRUD sin
+decir nada: quita `uow_factory` de sus `Dependencias` (el `casos.rs` de crear y borrar deja de
+compilar), deja de exponer sus eventos y quita sus rutas web, pero sus pantallas siguen en disco
+(y llaman al `PUT` que ya no existe). Además, `scaffold` no deja elegir qué casos CRUD genera.
+
+**Por decidir (Sergio):**
+
+- (a) Lo mínimo: `puerto validar` y `generar bootstrap` rechazan una entidad con código CRUD en
+  disco (`unit_of_work.rs`, `eventos.rs`) a la que le falta un caso CRUD, con el mensaje que dice
+  cuál y por qué.
+- (b) Entidades sin todos los casos: lo CRUD de una entidad sale de lo que tiene (la unidad de
+  trabajo y los eventos, si escribe: crear, actualizar, borrar o una transición; las pantallas, una
+  por caso de uso: sin `actualizar`, sin «Editar» ni el formulario de editar) y `scaffold --sin
+  actualizar` no lo genera.
+
+Recomendación: (a) ahora (es un bug: se rompe sin avisar) y (b) como funcionalidad cuando se
+repita en otra app.
+
+**Decidido (Sergio, 2026-12-22), con lo de Radagast.** Se ha repetido: su `Mensaje` no tiene crear,
+actualizar ni borrar, y `enviar_mensaje` guarda con la unidad de trabajo. (a) rechazaría ese
+`puerto.toml`, que hoy funciona porque construye la suya a mano en `casos.rs`. Se hace la primera
+mitad de (b) en lugar de (a): una entidad con `unit_of_work.rs` en disco conserva `uow_factory` y
+sus eventos, tenga los casos CRUD que tenga (`uses_unit_of_work`, `bootstrap.rs:43`, que también
+usan `use_case.rs`, `events.rs`, `transition.rs` y `worker.rs`). Las pantallas sin su caso de uso y
+`scaffold --sin`, después.
+
+Escenarios (esa mitad): quitar los tres casos de escritura de `casos_de_uso` y ejecutar `generar
+bootstrap` deja un proyecto que compila; un caso de uso propio de esa entidad recibe `uow_factory`;
+sus eventos siguen disponibles para `generar evento` y `generar consumidor`.
+
+Escenarios (a): quitar `actualizar_<e>` de `casos_de_uso` y ejecutar `generar bootstrap` falla con
+su mensaje y no escribe nada; `validar` da el mismo error.
+
+### 43.3 — El test del formulario web de una entidad sin campos que se escriben
+
+Con una entidad cuyos únicos campos son el propietario y referencias (`Favorito --propietario
+usuario_id -- usuario_id:Uuid puppit_id:ref:Puppit`), `formulario-<e>.test.tsx` declara
+`escribir` y no lo usa: `bun run typecheck` falla (TS6133) nada más hacer `scaffold`.
+
+- La plantilla escribe `escribir` solo si algún test lo usa.
+
+Escenarios: el compile matrix web con una entidad así pasa `typecheck`, `lint` y sus tests.
+
+### 43.4 — La web en otro puerto que el 5173: 403 en cada POST
+
+Con el 5173 ocupado, `puerto nuevo` avisa de que `task web:dev` usará el siguiente libre. El proxy
+de Vite conserva la cabecera `Origin` (`http://localhost:5174`), la API solo admite los de
+`CORS_ALLOWED_ORIGINS` (3000 y 5173) y responde 403 a cada petición que la lleva: el login dice
+«http.403».
+
+- El proxy de `vite.config.ts` quita `Origin` de lo que reenvía a `/api`: el navegador ve un solo
+  origen, así que en desarrollo no hace falta CORS. (Si no, el aviso de `puerto nuevo` dice que hay
+  que añadir el puerto a `CORS_ALLOWED_ORIGINS`.)
+
+Escenarios: con la API en marcha y Vite en otro puerto, `POST /api/auth/login` por el proxy
+responde 200; el test de la plantilla que lee `vite.config.ts` lo comprueba.
+
+### 43.5 — El plural de las palabras acabadas en consonante
+
+`pluralize` hace `-es` con cualquier consonante: `Puppit` → `puppites` (`listar_puppites`,
+`/puppites`, la tabla `puppites`). La RAE: las acabadas en `-l`, `-r`, `-n`, `-d`, `-j`, `-s`,
+`-x`, `-y` y `-ch` hacen `-es` (`papeles`, `ciudades`, `relojes`, `paises`, `leyes`); en `-z`,
+`-ces`; en cualquier otra consonante, `-s` (`robots`, `chats`, `clubs`, `tickets`, `blogs`).
+
+- `naming::pluralize` sigue esa regla; la tabla de invariables no cambia. Cambia el nombre de la
+  tabla y de las rutas de una entidad así: `!` en el changelog (no hay proyectos generados en uso).
+  **Ya hay uno en uso** (Radagast, 2026-12-22): sus siete entidades no cambian de plural, pero la guía
+  de migración tiene que decirlo.
+
+Escenarios: `puppit` → `puppits`, `chat` → `chats`, `club` → `clubs`, `ticket` → `tickets`;
+siguen `ciudad` → `ciudades`, `papel` → `papeles`, `ley` → `leyes`, `lapiz` → `lapices`, `reloj` →
+`relojes`, `linea_pedido` → `lineas_pedido`, `analisis` invariable. `make test/mutation` sobre
+`naming.rs` sin supervivientes.
+
+### Fuera de alcance (Fase 43)
+
+Los huecos de `HUECOS-PUERTO.md` que no son bugs, para decidir en otra fase: `--propietario` sobre
+`ref:Usuario` (con su clave foránea), `--ejemplo` con comas, `generar correo --para` a un
+`ref:Usuario` (como `generar notificacion`), la migración `correos_enviados` para un consumidor
+escrito a mano, `construir(pool)` que pueda fallar el arranque, `creadoEn` en los DTO, un sitio para
+las lecturas que cruzan contextos, el esqueleto de un caso de uso de lectura (sin `uow_factory` ni
+`todo!()`), reemplazar la raíz de la app y quitar una entidad de la web.
+
+## Fase 44 — Lo que encontró Radagast (la 0.34)
+
+**Estado:** por hacer. Radagast (`~/dev/radagast`) es el primer proyecto de Puerto desplegado y en uso: solo
+API (`--sin-web --db --eventos db --auth local`), con apps en Kotlin que generan su cliente de
+`docs/api/openapi.json`; siete entidades. Lo que falló está reproducido con la `puerto 0.34.0` de
+crates.io (2026-12-22), salvo 44.4, que es un aviso. El `uow_factory` que desaparece al quitar los
+casos CRUD es 43.2.
+
+Una pieza y un commit cada una. **Orden con la Fase 43:** 44.1 (pierde código del usuario sin
+avisar), 43.1, 44.2 (después de 43.1: lleva a los proyectos sin web el mismo test que allí no
+compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 43.4 y 44.4. Todo eso puede salir
+como 0.34.1; 43.5 (`!`), en la 0.35.
+
+**Subir de versión no puede doler (Sergio, 2026-12-22).** Radagast se va a mantener, así que cada pieza
+de las fases 43 y 44 se prueba también sobre una copia suya, con la CLI de este checkout:
+
+- `puerto generar bootstrap` no cambia nada que la pieza no diga. Con 44.1, no cambia ni un fichero.
+- Nada escrito a mano se pierde ni hay que rehacerlo.
+- La 0.34.1 no pide ningún paso a mano: `puerto actualizar` solo compara la minor (`update.rs`), así
+  que ni a un proyecto de la 0.34 ni a uno que salte a la 0.35 le enseña una guía de la 0.34.1. Lo que
+  la necesite va en la 0.35, o `actualizar` aprende antes a contar los parches.
+
+### 44.1 — `Cargo.toml` raíz: lo escrito a mano no se toca ✅
+
+`sync_workspace_dependencies` (`generators/crates.rs:342`) reescribe con su texto fijo
+(`THIRD_PARTY`) las doce dependencias que conoce y borra los comentarios del bloque. La ejecuta casi
+todo `generar`. Una `serde_json` con `features = ["preserve_order"]` vuelve a `"1"` sin decir nada: el
+proyecto compila y se comporta distinto.
+
+- Una dependencia que ya está se queda como está: versión, features y comentarios.
+- Se añade la que un miembro nombra y falta, en su sitio de la lista.
+- Se quita la que ningún miembro usa solo si su línea es la que escribió Puerto (con su comentario,
+  si es el de Puerto). Si está cambiada o tiene un comentario encima, se queda: Cargo avisa y decide
+  el usuario.
+- Lo que usa un miembro se lee como TOML: `serde_json.workspace = true` también es un uso.
+- Un cambio de versión en `THIRD_PARTY` ya no llega solo a un proyecto: va en la guía de la release.
+
+Escenarios: `serde_json` con `preserve_order` y un comentario encima sobrevive a `generar
+caso-de-uso`, `scaffold` y `bootstrap`; una dependencia que falta se añade; una sin usar con la línea
+de Puerto se quita, y cambiada a mano, no; ejecutarlo dos veces no cambia nada; los snapshots no
+cambian.
+
+### 44.2 — El contrato de la API, también sin web
+
+`bootstrap.tera` escribe el test que exporta `docs/api/openapi.json` solo si `web`. Un proyecto
+`--sin-web` con clientes nativos se queda sin contrato: Radagast lo copió a mano
+(`presentacion/api/tests/openapi.rs`) y lo amplía con cada entidad. Las dev-dependencies de `api` para
+ese test ya se escriben sin web.
+
+- El test se genera siempre, con y sin `web/`.
+- Sin web, una tarea exporta la spec, y el mensaje del test y el «Siguiente» de `scaffold` y `campo`
+  la nombran a ella en vez de `task web:sync`.
+- La tarea se llama `task api:openapi`, como en Radagast (Sergio, 2026-12-22; al glosario).
+- En un proyecto que ya existe: el primer `cargo test` escribe el fichero si falta, un test copiado a
+  mano sigue pasando, y si el `Taskfile.yml` no tiene la tarea, el mensaje del test dice también el
+  comando (`UPDATE_OPENAPI=1 cargo test -p api openapi`).
+
+Escenarios: el compile matrix sin web exporta `docs/api/openapi.json` con auth local, OIDC y sin auth;
+el test falla si la API cambia y no se exporta; la tarea lo actualiza.
+
+### 44.3 — El lint de una entidad que solo tiene propietario
+
+`scaffold Marca --propietario propietario_id -- propietario_id:Uuid` no pasa `clippy -D warnings`:
+los tests de crear y actualizar declaran `props` y no lo usan (6 errores con eventos, 5 sin ellos). Es
+43.3 en Rust.
+
+- `create.tera`, `create_events.tera`, `update.tera`, `update_events.tera` y `owner_tests`
+  (`macros.tera`) escriben `props` solo si hay campos que se piden (`asked`).
+
+Escenarios: el compile matrix con una entidad así, con y sin eventos, pasa `clippy` y sus tests.
+
+### 44.4 — `--rol` con propietario: decir quién pasa
+
+Con `--propietario`, `--rol actualizar_mensaje=admin` deja pasar al propietario **o** a un admin; solo
+al admin, `--solo-rol`. Está en la ayuda, pero en Radagast se usó lo primero queriendo lo segundo, y el
+dueño podía reescribir los mensajes del asistente. Las dos formas son válidas, así que `validar` no
+puede rechazarlo.
+
+- `scaffold` y `transicion` terminan con una línea por caso de uso con rol y propietario sin
+  `solo_rol`: «actualizar_mensaje: su propietario o admin (solo admin: --solo-rol
+  actualizar_mensaje)».
+
+Escenarios: la línea sale con `--rol` y propietario; no sale con `--solo-rol` ni sin propietario.
+
+### Fuera de alcance (Fase 44)
+
+- `--auth local` sin registro, correo ni restablecer (una casa, una herramienta interna): Radagast los
+  quitó a mano. Es una funcionalidad; se decide cuando lo pida otra app.
+- `scaffold --sin <caso>`: es 43.2 (b). A favor: unas 13 de las 51 operaciones de Radagast no las usa
+  ninguna app, y `Recuerdo` (un texto) son unas 3.100 líneas, la mitad tests.
+- El tiempo y el tamaño de compilación (37 crates, `target/` de 75 GB): la forma es la ADR-0023, y lo
+  acumulado lo libera `cargo clean`. Sin medir cuánto es de Puerto.
