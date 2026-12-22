@@ -380,7 +380,8 @@ pub(super) const MULTI_ENTITY: Scenario = Scenario {
     no_web: false,
     shared_vos: &[],
     mails: &[],
-    use_cases: &[],
+    // 43.1: the same use case name in two contexts.
+    use_cases: &[("Producto", "ver_muro"), ("Categoria", "ver_muro")],
     transitions: &[],
     entity_events: &[],
     internal_use_cases: &[],
@@ -1107,6 +1108,18 @@ pub(super) const FILES_EVENTS_DB: Scenario = Scenario {
     ..FILES
 };
 
+const AUTH_PRODUCTO: (&str, &[&str]) = (
+    "Producto",
+    &[
+        "name:Name:String",
+        "sku:String!",
+        "price:i64",
+        "status:Status:enum:Draft/Live",
+    ],
+);
+
+const AUTH_PEDIDO: (&str, &[&str]) = ("Pedido", &["total:i64", "comprador_id:Uuid"]);
+
 pub(super) const AUTH_OIDC: Scenario = Scenario {
     name: "auth_oidc",
     db: false,
@@ -1136,18 +1149,7 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     // 27.13: a use case only the backend calls — no caller, no field in ApiPedido.
     internal_use_cases: &[("Pedido", "close_pedido")],
     consumers: &[],
-    entities: &[
-        (
-            "Producto",
-            &[
-                "name:Name:String",
-                "sku:String!",
-                "price:i64",
-                "status:Status:enum:Draft/Live",
-            ],
-        ),
-        ("Pedido", &["total:i64", "comprador_id:Uuid"]),
-    ],
+    entities: &[AUTH_PRODUCTO, AUTH_PEDIDO],
     // Producto: public reads, two roles on one route, a protected route with no role. Pedido: every
     // route protected, its list and its detail for `admin` only (27.8: the menu hides it, creating
     // goes to the panel).
@@ -1278,6 +1280,9 @@ pub(super) const AUTH_LOCAL: Scenario = Scenario {
     name: "auth_local",
     auth: Some("local"),
     no_web: false,
+    // 43.1: `actualizar_perfil` and `logout` are also use cases of `usuario`.
+    entities: &[AUTH_PRODUCTO, AUTH_PEDIDO, ("Perfil", &["apodo:String"])],
+    use_cases: &[("Producto", "publish_producto"), ("Perfil", "logout")],
     ..AUTH_OIDC_DB
 };
 
@@ -1315,6 +1320,8 @@ pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &["acceso/centrado", "portada/producto"],
+    entities: AUTH_OIDC_DB.entities,
+    use_cases: AUTH_OIDC_DB.use_cases,
     ..AUTH_LOCAL
 };
 

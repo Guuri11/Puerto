@@ -2807,30 +2807,37 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_article::actualizar_article::dobles::MockActualizarArticle;
-    use aplicacion_article::borrar_article::dobles::MockBorrarArticle;
-    use aplicacion_article::crear_article::dobles::MockCrearArticle;
-    use aplicacion_article::listar_articles::dobles::MockListarArticles;
-    use aplicacion_article::obtener_article::dobles::MockObtenerArticle;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_article = ApiArticle {
-            crear_article: Arc::new(MockCrearArticle::new()),
-            obtener_article: Arc::new(MockObtenerArticle::new()),
-            listar_articles: Arc::new(MockListarArticles::new()),
-            actualizar_article: Arc::new(MockActualizarArticle::new()),
-            borrar_article: Arc::new(MockBorrarArticle::new()),
+            crear_article: Arc::new(
+                aplicacion_article::crear_article::dobles::MockCrearArticle::new(),
+            ),
+            obtener_article: Arc::new(
+                aplicacion_article::obtener_article::dobles::MockObtenerArticle::new(),
+            ),
+            listar_articles: Arc::new(
+                aplicacion_article::listar_articles::dobles::MockListarArticles::new(),
+            ),
+            actualizar_article: Arc::new(
+                aplicacion_article::actualizar_article::dobles::MockActualizarArticle::new(),
+            ),
+            borrar_article: Arc::new(
+                aplicacion_article::borrar_article::dobles::MockBorrarArticle::new(),
+            ),
         };
         let spec = servicio_openapi((api_saludo, api_article)).spec();
 

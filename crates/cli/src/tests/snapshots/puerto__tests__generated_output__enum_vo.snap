@@ -2786,30 +2786,35 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido;
-    use aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido;
-    use aplicacion_pedido::crear_pedido::dobles::MockCrearPedido;
-    use aplicacion_pedido::listar_pedidos::dobles::MockListarPedidos;
-    use aplicacion_pedido::obtener_pedido::dobles::MockObtenerPedido;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_pedido = ApiPedido {
-            crear_pedido: Arc::new(MockCrearPedido::new()),
-            obtener_pedido: Arc::new(MockObtenerPedido::new()),
-            listar_pedidos: Arc::new(MockListarPedidos::new()),
-            actualizar_pedido: Arc::new(MockActualizarPedido::new()),
-            borrar_pedido: Arc::new(MockBorrarPedido::new()),
+            crear_pedido: Arc::new(aplicacion_pedido::crear_pedido::dobles::MockCrearPedido::new()),
+            obtener_pedido: Arc::new(
+                aplicacion_pedido::obtener_pedido::dobles::MockObtenerPedido::new(),
+            ),
+            listar_pedidos: Arc::new(
+                aplicacion_pedido::listar_pedidos::dobles::MockListarPedidos::new(),
+            ),
+            actualizar_pedido: Arc::new(
+                aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido::new(),
+            ),
+            borrar_pedido: Arc::new(
+                aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido::new(),
+            ),
         };
         let spec = servicio_openapi((api_saludo, api_pedido)).spec();
 

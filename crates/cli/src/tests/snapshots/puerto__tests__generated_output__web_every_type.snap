@@ -3251,30 +3251,29 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_case::actualizar_case::dobles::MockActualizarCase;
-    use aplicacion_case::borrar_case::dobles::MockBorrarCase;
-    use aplicacion_case::crear_case::dobles::MockCrearCase;
-    use aplicacion_case::listar_cases::dobles::MockListarCases;
-    use aplicacion_case::obtener_case::dobles::MockObtenerCase;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_case = ApiCase {
-            crear_case: Arc::new(MockCrearCase::new()),
-            obtener_case: Arc::new(MockObtenerCase::new()),
-            listar_cases: Arc::new(MockListarCases::new()),
-            actualizar_case: Arc::new(MockActualizarCase::new()),
-            borrar_case: Arc::new(MockBorrarCase::new()),
+            crear_case: Arc::new(aplicacion_case::crear_case::dobles::MockCrearCase::new()),
+            obtener_case: Arc::new(aplicacion_case::obtener_case::dobles::MockObtenerCase::new()),
+            listar_cases: Arc::new(aplicacion_case::listar_cases::dobles::MockListarCases::new()),
+            actualizar_case: Arc::new(
+                aplicacion_case::actualizar_case::dobles::MockActualizarCase::new(),
+            ),
+            borrar_case: Arc::new(aplicacion_case::borrar_case::dobles::MockBorrarCase::new()),
         };
         let spec = servicio_openapi((api_saludo, api_case)).spec();
 

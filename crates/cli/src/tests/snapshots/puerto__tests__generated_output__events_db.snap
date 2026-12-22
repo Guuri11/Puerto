@@ -4535,32 +4535,40 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto;
-    use aplicacion_producto::borrar_producto::dobles::MockBorrarProducto;
-    use aplicacion_producto::crear_producto::dobles::MockCrearProducto;
-    use aplicacion_producto::listar_productos::dobles::MockListarProductos;
-    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
-    use aplicacion_producto::publish_producto::dobles::MockPublishProducto;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_producto = ApiProducto {
-            crear_producto: Arc::new(MockCrearProducto::new()),
-            obtener_producto: Arc::new(MockObtenerProducto::new()),
-            listar_productos: Arc::new(MockListarProductos::new()),
-            actualizar_producto: Arc::new(MockActualizarProducto::new()),
-            borrar_producto: Arc::new(MockBorrarProducto::new()),
-            publish_producto: Arc::new(MockPublishProducto::new()),
+            crear_producto: Arc::new(
+                aplicacion_producto::crear_producto::dobles::MockCrearProducto::new(),
+            ),
+            obtener_producto: Arc::new(
+                aplicacion_producto::obtener_producto::dobles::MockObtenerProducto::new(),
+            ),
+            listar_productos: Arc::new(
+                aplicacion_producto::listar_productos::dobles::MockListarProductos::new(),
+            ),
+            actualizar_producto: Arc::new(
+                aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto::new(),
+            ),
+            borrar_producto: Arc::new(
+                aplicacion_producto::borrar_producto::dobles::MockBorrarProducto::new(),
+            ),
+            publish_producto: Arc::new(
+                aplicacion_producto::publish_producto::dobles::MockPublishProducto::new(),
+            ),
         };
         let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
         let spec = servicio_openapi((api_saludo, api_producto, api_en_vivo)).spec();

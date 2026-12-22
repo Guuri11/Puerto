@@ -6084,37 +6084,46 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_encargo::actualizar_encargo::dobles::MockActualizarEncargo;
-    use aplicacion_encargo::borrar_encargo::dobles::MockBorrarEncargo;
-    use aplicacion_encargo::crear_encargo::dobles::MockCrearEncargo;
-    use aplicacion_encargo::listar_encargos::dobles::MockListarEncargos;
-    use aplicacion_encargo::listar_mis_encargos::dobles::MockListarMisEncargos;
-    use aplicacion_encargo::obtener_encargo::dobles::MockObtenerEncargo;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_encargo = ApiEncargo {
-            crear_encargo: Arc::new(MockCrearEncargo::new()),
-            obtener_encargo: Arc::new(MockObtenerEncargo::new()),
-            listar_encargos: Arc::new(MockListarEncargos::new()),
-            actualizar_encargo: Arc::new(MockActualizarEncargo::new()),
-            borrar_encargo: Arc::new(MockBorrarEncargo::new()),
-            listar_mis_encargos: Arc::new(MockListarMisEncargos::new()),
+            crear_encargo: Arc::new(
+                aplicacion_encargo::crear_encargo::dobles::MockCrearEncargo::new(),
+            ),
+            obtener_encargo: Arc::new(
+                aplicacion_encargo::obtener_encargo::dobles::MockObtenerEncargo::new(),
+            ),
+            listar_encargos: Arc::new(
+                aplicacion_encargo::listar_encargos::dobles::MockListarEncargos::new(),
+            ),
+            actualizar_encargo: Arc::new(
+                aplicacion_encargo::actualizar_encargo::dobles::MockActualizarEncargo::new(),
+            ),
+            borrar_encargo: Arc::new(
+                aplicacion_encargo::borrar_encargo::dobles::MockBorrarEncargo::new(),
+            ),
+            listar_mis_encargos: Arc::new(
+                aplicacion_encargo::listar_mis_encargos::dobles::MockListarMisEncargos::new(),
+            ),
         };
         let api_me = ApiMe;
         let api_usuario = ApiUsuario {
-            listar_usuarios: Arc::new(MockListarUsuarios::new()),
+            listar_usuarios: Arc::new(
+                aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios::new(),
+            ),
         };
         let api_en_vivo =
             puerto_web::en_vivo::ApiEnVivoConSesion::new(puerto_web::en_vivo::canal());

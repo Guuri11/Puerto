@@ -7261,43 +7261,53 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_equipo::actualizar_equipo::dobles::MockActualizarEquipo;
-    use aplicacion_equipo::borrar_equipo::dobles::MockBorrarEquipo;
-    use aplicacion_equipo::crear_equipo::dobles::MockCrearEquipo;
-    use aplicacion_equipo::listar_equipos::dobles::MockListarEquipos;
-    use aplicacion_equipo::obtener_equipo::dobles::MockObtenerEquipo;
-    use aplicacion_jugador::actualizar_jugador::dobles::MockActualizarJugador;
-    use aplicacion_jugador::borrar_jugador::dobles::MockBorrarJugador;
-    use aplicacion_jugador::crear_jugador::dobles::MockCrearJugador;
-    use aplicacion_jugador::listar_jugadores::dobles::MockListarJugadores;
-    use aplicacion_jugador::obtener_jugador::dobles::MockObtenerJugador;
-    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_equipo = ApiEquipo {
-            crear_equipo: Arc::new(MockCrearEquipo::new()),
-            obtener_equipo: Arc::new(MockObtenerEquipo::new()),
-            listar_equipos: Arc::new(MockListarEquipos::new()),
-            actualizar_equipo: Arc::new(MockActualizarEquipo::new()),
-            borrar_equipo: Arc::new(MockBorrarEquipo::new()),
+            crear_equipo: Arc::new(aplicacion_equipo::crear_equipo::dobles::MockCrearEquipo::new()),
+            obtener_equipo: Arc::new(
+                aplicacion_equipo::obtener_equipo::dobles::MockObtenerEquipo::new(),
+            ),
+            listar_equipos: Arc::new(
+                aplicacion_equipo::listar_equipos::dobles::MockListarEquipos::new(),
+            ),
+            actualizar_equipo: Arc::new(
+                aplicacion_equipo::actualizar_equipo::dobles::MockActualizarEquipo::new(),
+            ),
+            borrar_equipo: Arc::new(
+                aplicacion_equipo::borrar_equipo::dobles::MockBorrarEquipo::new(),
+            ),
         };
         let api_jugador = ApiJugador {
-            crear_jugador: Arc::new(MockCrearJugador::new()),
-            obtener_jugador: Arc::new(MockObtenerJugador::new()),
-            listar_jugadores: Arc::new(MockListarJugadores::new()),
-            actualizar_jugador: Arc::new(MockActualizarJugador::new()),
-            borrar_jugador: Arc::new(MockBorrarJugador::new()),
+            crear_jugador: Arc::new(
+                aplicacion_jugador::crear_jugador::dobles::MockCrearJugador::new(),
+            ),
+            obtener_jugador: Arc::new(
+                aplicacion_jugador::obtener_jugador::dobles::MockObtenerJugador::new(),
+            ),
+            listar_jugadores: Arc::new(
+                aplicacion_jugador::listar_jugadores::dobles::MockListarJugadores::new(),
+            ),
+            actualizar_jugador: Arc::new(
+                aplicacion_jugador::actualizar_jugador::dobles::MockActualizarJugador::new(),
+            ),
+            borrar_jugador: Arc::new(
+                aplicacion_jugador::borrar_jugador::dobles::MockBorrarJugador::new(),
+            ),
         };
         let api_me = ApiMe;
         let api_usuario = ApiUsuario {
-            listar_usuarios: Arc::new(MockListarUsuarios::new()),
+            listar_usuarios: Arc::new(
+                aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios::new(),
+            ),
         };
         let spec = servicio_openapi((api_equipo, api_jugador, (api_me, api_usuario))).spec();
 

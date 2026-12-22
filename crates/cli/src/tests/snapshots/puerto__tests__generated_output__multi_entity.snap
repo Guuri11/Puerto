@@ -908,6 +908,7 @@ pub mod borrar_categoria;
 pub mod crear_categoria;
 pub mod listar_categorias;
 pub mod obtener_categoria;
+pub mod ver_muro;
 
 === contextos/categoria/aplicacion/src/listar_categorias.rs ===
 use async_trait::async_trait;
@@ -1155,6 +1156,80 @@ mod tests {
 
         assert!(resultado.is_err());
         assert_eq!(resultado.unwrap_err().to_string(), "categoria.repositorio");
+    }
+}
+
+=== contextos/categoria/aplicacion/src/ver_muro.rs ===
+use async_trait::async_trait;
+use dominio_categoria::errores::ErrorCategoria;
+use dominio_categoria::modelo::Categoria;
+use dominio_categoria::repositorio::RepositorioCategoria;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsVerMuro {
+    pub nombre: String,
+}
+
+#[async_trait]
+pub trait VerMuro: Send + Sync {
+    async fn ejecutar(&self, params: ParamsVerMuro) -> Result<Categoria, ErrorCategoria>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub VerMuro {}
+
+        #[async_trait]
+        impl VerMuro for VerMuro {
+            async fn ejecutar(&self, params: ParamsVerMuro) -> Result<Categoria, ErrorCategoria>;
+        }
+    }
+}
+
+pub struct VerMuroImpl {
+    pub repositorio: Arc<dyn RepositorioCategoria>,
+}
+
+#[async_trait]
+impl VerMuro for VerMuroImpl {
+    // El span da nombre a los logs de lo que llama y registra el error que devuelve; `skip_all`:
+    // los parámetros son datos del usuario y no van al log.
+    #[tracing::instrument(name = "ver_muro", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, _params: ParamsVerMuro) -> Result<Categoria, ErrorCategoria> {
+        todo!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_categoria::repositorio::dobles::MockRepositorioCategoria;
+
+    /// `VerMuroImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioCategoria) -> VerMuroImpl {
+        VerMuroImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "escribe este test"]
+    async fn deberia_ver_muro_cuando_los_parametros_son_validos() {
+        // Preparar
+        let repositorio_doble = MockRepositorioCategoria::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let _ = &caso_de_uso;
+
+        // Comprobar
+        todo!("llama a caso_de_uso.ejecutar(…) y comprueba el resultado")
     }
 }
 
@@ -1987,6 +2062,7 @@ impl RespuestaBorrarCategoria {
 }
 
 === contextos/categoria/rest/src/rutas.rs ===
+use aplicacion_categoria::ver_muro::VerMuro;
 use std::sync::Arc;
 
 use aplicacion_categoria::{
@@ -2026,6 +2102,9 @@ pub struct ApiCategoria {
     pub listar_categorias: Arc<dyn ListarCategorias>,
     pub actualizar_categoria: Arc<dyn ActualizarCategoria>,
     pub borrar_categoria: Arc<dyn BorrarCategoria>,
+    /// Lo cablea bootstrap.rs. Llámalo desde un endpoint en el impl `#[OpenApi]` de abajo.
+    #[allow(dead_code)]
+    pub ver_muro: Arc<dyn VerMuro>,
 }
 
 #[OpenApi]
@@ -2167,6 +2246,7 @@ mod tests {
         listar: MockListarCategorias,
         actualizar: MockActualizarCategoria,
         borrar: MockBorrarCategoria,
+        ver_muro: aplicacion_categoria::ver_muro::dobles::MockVerMuro,
     }
 
     impl Dobles {
@@ -2177,6 +2257,7 @@ mod tests {
                 listar_categorias: Arc::new(self.listar),
                 actualizar_categoria: Arc::new(self.actualizar),
                 borrar_categoria: Arc::new(self.borrar),
+                ver_muro: Arc::new(self.ver_muro),
             };
             TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
         }
@@ -2829,6 +2910,7 @@ pub mod borrar_producto;
 pub mod crear_producto;
 pub mod listar_productos;
 pub mod obtener_producto;
+pub mod ver_muro;
 
 === contextos/producto/aplicacion/src/listar_productos.rs ===
 use async_trait::async_trait;
@@ -3073,6 +3155,80 @@ mod tests {
 
         assert!(resultado.is_err());
         assert_eq!(resultado.unwrap_err().to_string(), "producto.repositorio");
+    }
+}
+
+=== contextos/producto/aplicacion/src/ver_muro.rs ===
+use async_trait::async_trait;
+use dominio_producto::errores::ErrorProducto;
+use dominio_producto::modelo::Producto;
+use dominio_producto::repositorio::RepositorioProducto;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsVerMuro {
+    pub nombre: String,
+}
+
+#[async_trait]
+pub trait VerMuro: Send + Sync {
+    async fn ejecutar(&self, params: ParamsVerMuro) -> Result<Producto, ErrorProducto>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub VerMuro {}
+
+        #[async_trait]
+        impl VerMuro for VerMuro {
+            async fn ejecutar(&self, params: ParamsVerMuro) -> Result<Producto, ErrorProducto>;
+        }
+    }
+}
+
+pub struct VerMuroImpl {
+    pub repositorio: Arc<dyn RepositorioProducto>,
+}
+
+#[async_trait]
+impl VerMuro for VerMuroImpl {
+    // El span da nombre a los logs de lo que llama y registra el error que devuelve; `skip_all`:
+    // los parámetros son datos del usuario y no van al log.
+    #[tracing::instrument(name = "ver_muro", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, _params: ParamsVerMuro) -> Result<Producto, ErrorProducto> {
+        todo!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_producto::repositorio::dobles::MockRepositorioProducto;
+
+    /// `VerMuroImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioProducto) -> VerMuroImpl {
+        VerMuroImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "escribe este test"]
+    async fn deberia_ver_muro_cuando_los_parametros_son_validos() {
+        // Preparar
+        let repositorio_doble = MockRepositorioProducto::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let _ = &caso_de_uso;
+
+        // Comprobar
+        todo!("llama a caso_de_uso.ejecutar(…) y comprueba el resultado")
     }
 }
 
@@ -3910,6 +4066,7 @@ impl RespuestaBorrarProducto {
 }
 
 === contextos/producto/rest/src/rutas.rs ===
+use aplicacion_producto::ver_muro::VerMuro;
 use std::sync::Arc;
 
 use aplicacion_producto::{
@@ -3949,6 +4106,9 @@ pub struct ApiProducto {
     pub listar_productos: Arc<dyn ListarProductos>,
     pub actualizar_producto: Arc<dyn ActualizarProducto>,
     pub borrar_producto: Arc<dyn BorrarProducto>,
+    /// Lo cablea bootstrap.rs. Llámalo desde un endpoint en el impl `#[OpenApi]` de abajo.
+    #[allow(dead_code)]
+    pub ver_muro: Arc<dyn VerMuro>,
 }
 
 #[OpenApi]
@@ -4086,6 +4246,7 @@ mod tests {
         listar: MockListarProductos,
         actualizar: MockActualizarProducto,
         borrar: MockBorrarProducto,
+        ver_muro: aplicacion_producto::ver_muro::dobles::MockVerMuro,
     }
 
     impl Dobles {
@@ -4096,6 +4257,7 @@ mod tests {
                 listar_productos: Arc::new(self.listar),
                 actualizar_producto: Arc::new(self.actualizar),
                 borrar_producto: Arc::new(self.borrar),
+                ver_muro: Arc::new(self.ver_muro),
             };
             TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
         }
@@ -4624,6 +4786,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         listar_productos: casos_producto.listar_productos,
         actualizar_producto: casos_producto.actualizar_producto,
         borrar_producto: casos_producto.borrar_producto,
+        ver_muro: casos_producto.ver_muro,
     };
 
     let casos_categoria = cableado::categoria::construir();
@@ -4633,6 +4796,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         listar_categorias: casos_categoria.listar_categorias,
         actualizar_categoria: casos_categoria.actualizar_categoria,
         borrar_categoria: casos_categoria.borrar_categoria,
+        ver_muro: casos_categoria.ver_muro,
     };
 
     let disponible = puerto_web::health::siempre_disponible();
@@ -4656,42 +4820,56 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_categoria::actualizar_categoria::dobles::MockActualizarCategoria;
-    use aplicacion_categoria::borrar_categoria::dobles::MockBorrarCategoria;
-    use aplicacion_categoria::crear_categoria::dobles::MockCrearCategoria;
-    use aplicacion_categoria::listar_categorias::dobles::MockListarCategorias;
-    use aplicacion_categoria::obtener_categoria::dobles::MockObtenerCategoria;
-    use aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto;
-    use aplicacion_producto::borrar_producto::dobles::MockBorrarProducto;
-    use aplicacion_producto::crear_producto::dobles::MockCrearProducto;
-    use aplicacion_producto::listar_productos::dobles::MockListarProductos;
-    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_producto = ApiProducto {
-            crear_producto: Arc::new(MockCrearProducto::new()),
-            obtener_producto: Arc::new(MockObtenerProducto::new()),
-            listar_productos: Arc::new(MockListarProductos::new()),
-            actualizar_producto: Arc::new(MockActualizarProducto::new()),
-            borrar_producto: Arc::new(MockBorrarProducto::new()),
+            crear_producto: Arc::new(
+                aplicacion_producto::crear_producto::dobles::MockCrearProducto::new(),
+            ),
+            obtener_producto: Arc::new(
+                aplicacion_producto::obtener_producto::dobles::MockObtenerProducto::new(),
+            ),
+            listar_productos: Arc::new(
+                aplicacion_producto::listar_productos::dobles::MockListarProductos::new(),
+            ),
+            actualizar_producto: Arc::new(
+                aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto::new(),
+            ),
+            borrar_producto: Arc::new(
+                aplicacion_producto::borrar_producto::dobles::MockBorrarProducto::new(),
+            ),
+            ver_muro: Arc::new(aplicacion_producto::ver_muro::dobles::MockVerMuro::new()),
         };
         let api_categoria = ApiCategoria {
-            crear_categoria: Arc::new(MockCrearCategoria::new()),
-            obtener_categoria: Arc::new(MockObtenerCategoria::new()),
-            listar_categorias: Arc::new(MockListarCategorias::new()),
-            actualizar_categoria: Arc::new(MockActualizarCategoria::new()),
-            borrar_categoria: Arc::new(MockBorrarCategoria::new()),
+            crear_categoria: Arc::new(
+                aplicacion_categoria::crear_categoria::dobles::MockCrearCategoria::new(),
+            ),
+            obtener_categoria: Arc::new(
+                aplicacion_categoria::obtener_categoria::dobles::MockObtenerCategoria::new(),
+            ),
+            listar_categorias: Arc::new(
+                aplicacion_categoria::listar_categorias::dobles::MockListarCategorias::new(),
+            ),
+            actualizar_categoria: Arc::new(
+                aplicacion_categoria::actualizar_categoria::dobles::MockActualizarCategoria::new(),
+            ),
+            borrar_categoria: Arc::new(
+                aplicacion_categoria::borrar_categoria::dobles::MockBorrarCategoria::new(),
+            ),
+            ver_muro: Arc::new(aplicacion_categoria::ver_muro::dobles::MockVerMuro::new()),
         };
         let spec = servicio_openapi((api_saludo, api_producto, api_categoria)).spec();
 
@@ -4787,6 +4965,12 @@ pub fn borrar_categoria(
     })
 }
 
+pub fn ver_muro(dependencias: &Dependencias) -> Arc<dyn aplicacion::ver_muro::VerMuro> {
+    Arc::new(aplicacion::ver_muro::VerMuroImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
 === presentacion/cableado/src/lib.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 //! Los repositorios, unidades de trabajo y casos de uso de cada contexto, construidos para los
@@ -4831,6 +5015,7 @@ pub mod producto {
     use aplicacion_producto::crear_producto::CrearProducto;
     use aplicacion_producto::listar_productos::ListarProductos;
     use aplicacion_producto::obtener_producto::ObtenerProducto;
+    use aplicacion_producto::ver_muro::VerMuro;
     use dominio_producto::repositorio::RepositorioProducto;
     use infra_producto::repositorio::RepositorioProductoEnMemoria;
 
@@ -4849,6 +5034,7 @@ pub mod producto {
         pub listar_productos: Arc<dyn ListarProductos>,
         pub actualizar_producto: Arc<dyn ActualizarProducto>,
         pub borrar_producto: Arc<dyn BorrarProducto>,
+        pub ver_muro: Arc<dyn VerMuro>,
     }
 
     pub fn construir() -> CasosDeUso {
@@ -4861,6 +5047,7 @@ pub mod producto {
             listar_productos: casos::listar_productos(&dependencias),
             actualizar_producto: casos::actualizar_producto(&dependencias),
             borrar_producto: casos::borrar_producto(&dependencias),
+            ver_muro: casos::ver_muro(&dependencias),
         }
     }
 }
@@ -4873,6 +5060,7 @@ pub mod categoria {
     use aplicacion_categoria::crear_categoria::CrearCategoria;
     use aplicacion_categoria::listar_categorias::ListarCategorias;
     use aplicacion_categoria::obtener_categoria::ObtenerCategoria;
+    use aplicacion_categoria::ver_muro::VerMuro;
     use dominio_categoria::repositorio::RepositorioCategoria;
     use infra_categoria::repositorio::RepositorioCategoriaEnMemoria;
 
@@ -4891,6 +5079,7 @@ pub mod categoria {
         pub listar_categorias: Arc<dyn ListarCategorias>,
         pub actualizar_categoria: Arc<dyn ActualizarCategoria>,
         pub borrar_categoria: Arc<dyn BorrarCategoria>,
+        pub ver_muro: Arc<dyn VerMuro>,
     }
 
     pub fn construir() -> CasosDeUso {
@@ -4903,6 +5092,7 @@ pub mod categoria {
             listar_categorias: casos::listar_categorias(&dependencias),
             actualizar_categoria: casos::actualizar_categoria(&dependencias),
             borrar_categoria: casos::borrar_categoria(&dependencias),
+            ver_muro: casos::ver_muro(&dependencias),
         }
     }
 }
@@ -4963,6 +5153,12 @@ pub fn borrar_producto(
     })
 }
 
+pub fn ver_muro(dependencias: &Dependencias) -> Arc<dyn aplicacion::ver_muro::VerMuro> {
+    Arc::new(aplicacion::ver_muro::VerMuroImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
 === presentacion/cableado/src/saludo/casos.rs ===
 //! Cómo se construye cada caso de uso de `saludo`. Es tuyo: lo escribe una vez `puerto generar
 //! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
@@ -5005,6 +5201,7 @@ casos_de_uso = [
     "listar_productos",
     "actualizar_producto",
     "borrar_producto",
+    "ver_muro",
 ]
 
 [[entidad.campos]]
@@ -5023,6 +5220,7 @@ casos_de_uso = [
     "listar_categorias",
     "actualizar_categoria",
     "borrar_categoria",
+    "ver_muro",
 ]
 
 [[entidad.campos]]

@@ -62,12 +62,52 @@ fn web_bootstrap_exports_the_spec_from_mocked_use_cases() {
             .unwrap();
 
     assert!(content.contains("fn la_spec_openapi_coincide_con_docs_api_openapi_json()"));
-    assert!(
-        content.contains("use aplicacion_producto::listar_productos::dobles::MockListarProductos;")
-    );
-    assert!(content.contains("listar_productos: Arc::new(MockListarProductos::new())"));
+    assert!(content.contains(
+        "listar_productos: Arc::new(aplicacion_producto::listar_productos::dobles::MockListarProductos::new())"
+    ));
     assert!(content.contains("UPDATE_OPENAPI"));
     assert!(content.contains("docs/api/openapi.json"));
+}
+
+/// 43.1: two contexts can name a use case the same, `usuario` included; imported, their doubles
+/// were one name twice (E0252).
+#[test]
+fn spec_test_imports_no_double_so_two_contexts_can_name_a_use_case_the_same() {
+    let entity = |name: &str, use_cases: &[&str]| puerto_toml::Entity {
+        name: name.to_string(),
+        use_cases: use_cases.iter().map(|uc| uc.to_string()).collect(),
+        db: true,
+        ..Default::default()
+    };
+    let project = puerto_toml::Project {
+        web: true,
+        db: true,
+        auth: Some("local".into()),
+        ..Default::default()
+    };
+
+    let content = crate::generators::bootstrap::generate_bootstrap_for(
+        &[
+            entity("Perfil", &["actualizar_perfil", "ver_muro"]),
+            entity("Muro", &["ver_muro"]),
+        ],
+        &project,
+    )
+    .unwrap();
+
+    let (_, tests) = content.split_once("mod tests {").unwrap();
+    assert!(!tests.contains("    use aplicacion_"), "{tests}");
+    for double in [
+        "aplicacion_perfil::actualizar_perfil::dobles::MockActualizarPerfil",
+        "aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil",
+        "aplicacion_perfil::ver_muro::dobles::MockVerMuro",
+        "aplicacion_muro::ver_muro::dobles::MockVerMuro",
+    ] {
+        assert!(
+            tests.contains(&format!("Arc::new({double}::new())")),
+            "{tests}"
+        );
+    }
 }
 
 #[test]

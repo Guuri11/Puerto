@@ -237,29 +237,6 @@ mod tests {
 {%- if wraps_mocks %}
     use std::sync::Arc;
 {%- endif %}
-{% for entity in entities -%}
-{% for uc in entity.api_use_cases | concat(with=entity.transitions) | concat(with=entity.files) %}
-    use aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
-{%- endfor %}
-{%- endfor %}
-{%- if auth %}
-    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
-{%- endif %}
-{%- if cuenta %}
-    use aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil;
-    use aplicacion_usuario::cambiar_contrasena::dobles::MockCambiarContrasena;
-    use aplicacion_usuario::enviar_verificacion::dobles::MockEnviarVerificacion;
-{%- endif %}
-{%- if local %}
-    use aplicacion_usuario::login::dobles::MockLogin;
-    use aplicacion_usuario::logout::dobles::MockLogout;
-    use aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario;
-{%- endif %}
-{%- if cuenta %}
-    use aplicacion_usuario::restablecer_contrasena::dobles::MockRestablecerContrasena;
-    use aplicacion_usuario::solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento;
-    use aplicacion_usuario::verificar_email::dobles::MockVerificarEmail;
-{%- endif %}
 
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
@@ -267,33 +244,35 @@ mod tests {
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
 {%- for entity in entities %}
-        let api_{{ entity.snake }} = Api{{ entity.pascal }} {% if entity.api_use_cases %}{ {% for uc in entity.api_use_cases %}{{ uc.action }}: Arc::new(Mock{{ uc.uc_pascal }}::new()){% if not loop.last %}, {% endif %}{% endfor %} }{% else %}{}{% endif %};
+        let api_{{ entity.snake }} = Api{{ entity.pascal }} {% if entity.api_use_cases %}{ {% for uc in entity.api_use_cases %}{{ uc.action }}: Arc::new(aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }}::new()){% if not loop.last %}, {% endif %}{% endfor %} }{% else %}{}{% endif %};
 {%- for t in entity.transitions %}
-        let api_{{ t.action }} = Api{{ t.uc_pascal }} { {{ t.action }}: Arc::new(Mock{{ t.uc_pascal }}::new()) };
+        let api_{{ t.action }} = Api{{ t.uc_pascal }} { {{ t.action }}: Arc::new(aplicacion_{{ entity.snake }}::{{ t.action }}::dobles::Mock{{ t.uc_pascal }}::new()) };
 {%- endfor %}
 {%- if entity.files %}
-        let api_ficheros_{{ entity.snake }} = ApiFicheros{{ entity.pascal }} { {% for uc in entity.files %}{{ uc.action }}: Arc::new(Mock{{ uc.uc_pascal }}::new()), {% endfor %}tamano_maximo: 0 };
+        let api_ficheros_{{ entity.snake }} = ApiFicheros{{ entity.pascal }} { {% for uc in entity.files %}{{ uc.action }}: Arc::new(aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }}::new()), {% endfor %}tamano_maximo: 0 };
 {%- endif %}
 {%- endfor %}
 {%- if auth %}
         let api_me = ApiMe;
-        let api_usuario = ApiUsuario { listar_usuarios: Arc::new(MockListarUsuarios::new()) };
+        let api_usuario = ApiUsuario { listar_usuarios: Arc::new(aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios::new()) };
 {%- endif %}
 {%- if local %}
         let api_auth = ApiAuth {
-            registrar_usuario: Arc::new(MockRegistrarUsuario::new()),
-            login: Arc::new(MockLogin::new()),
-            logout: Arc::new(MockLogout::new()),
+            registrar_usuario: Arc::new(aplicacion_usuario::registrar_usuario::dobles::MockRegistrarUsuario::new()),
+            login: Arc::new(aplicacion_usuario::login::dobles::MockLogin::new()),
+            logout: Arc::new(aplicacion_usuario::logout::dobles::MockLogout::new()),
 {%- if cuenta %}
-            solicitar_restablecimiento: Arc::new(MockSolicitarRestablecimiento::new()),
-            restablecer_contrasena: Arc::new(MockRestablecerContrasena::new()),
-            cambiar_contrasena: Arc::new(MockCambiarContrasena::new()),
-            enviar_verificacion: Arc::new(MockEnviarVerificacion::new()),
-            verificar_email: Arc::new(MockVerificarEmail::new()),
-            actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
+            solicitar_restablecimiento: Arc::new(aplicacion_usuario::solicitar_restablecimiento::dobles::MockSolicitarRestablecimiento::new()),
+            restablecer_contrasena: Arc::new(aplicacion_usuario::restablecer_contrasena::dobles::MockRestablecerContrasena::new()),
+            cambiar_contrasena: Arc::new(aplicacion_usuario::cambiar_contrasena::dobles::MockCambiarContrasena::new()),
+            enviar_verificacion: Arc::new(aplicacion_usuario::enviar_verificacion::dobles::MockEnviarVerificacion::new()),
+            verificar_email: Arc::new(aplicacion_usuario::verificar_email::dobles::MockVerificarEmail::new()),
+            actualizar_perfil: Arc::new(aplicacion_usuario::actualizar_perfil::dobles::MockActualizarPerfil::new()),
 {%- endif %}
         };
 {%- endif %}

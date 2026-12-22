@@ -29,17 +29,17 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
-        let api_saludo = ApiSaludo { obtener_saludo: Arc::new(MockObtenerSaludo::new()) };
+        let api_saludo = ApiSaludo { obtener_saludo: Arc::new(aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new()) };
         let spec = servicio_openapi(api_saludo).spec();
 
         let ruta = std::path::Path::new(OPENAPI_JSON);

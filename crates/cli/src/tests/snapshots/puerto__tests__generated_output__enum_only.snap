@@ -2660,30 +2660,37 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_billete::actualizar_billete::dobles::MockActualizarBillete;
-    use aplicacion_billete::borrar_billete::dobles::MockBorrarBillete;
-    use aplicacion_billete::crear_billete::dobles::MockCrearBillete;
-    use aplicacion_billete::listar_billetes::dobles::MockListarBilletes;
-    use aplicacion_billete::obtener_billete::dobles::MockObtenerBillete;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_billete = ApiBillete {
-            crear_billete: Arc::new(MockCrearBillete::new()),
-            obtener_billete: Arc::new(MockObtenerBillete::new()),
-            listar_billetes: Arc::new(MockListarBilletes::new()),
-            actualizar_billete: Arc::new(MockActualizarBillete::new()),
-            borrar_billete: Arc::new(MockBorrarBillete::new()),
+            crear_billete: Arc::new(
+                aplicacion_billete::crear_billete::dobles::MockCrearBillete::new(),
+            ),
+            obtener_billete: Arc::new(
+                aplicacion_billete::obtener_billete::dobles::MockObtenerBillete::new(),
+            ),
+            listar_billetes: Arc::new(
+                aplicacion_billete::listar_billetes::dobles::MockListarBilletes::new(),
+            ),
+            actualizar_billete: Arc::new(
+                aplicacion_billete::actualizar_billete::dobles::MockActualizarBillete::new(),
+            ),
+            borrar_billete: Arc::new(
+                aplicacion_billete::borrar_billete::dobles::MockBorrarBillete::new(),
+            ),
         };
         let spec = servicio_openapi((api_saludo, api_billete)).spec();
 

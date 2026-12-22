@@ -5833,7 +5833,7 @@ fase arregla los bugs.
 Una pieza y un commit cada una. 43.1, 43.3 y 43.4 son arreglos sin cambio de forma (pueden salir
 como 0.34.1); 43.2 necesita una decisión y 43.5 cambia lo generado (`!`).
 
-### 43.1 — Dos casos de uso con el mismo nombre en dos contextos
+### 43.1 — Dos casos de uso con el mismo nombre en dos contextos ✅
 
 Una entidad `Perfil` en un proyecto `--auth local` genera `actualizar_perfil`, que ya tiene el
 contexto `usuario` (el nombre de la cuenta, Fase 39). El test de OpenAPI de `bootstrap.rs` importa
@@ -5846,7 +5846,9 @@ uno de `usuario` (`login`, `logout`, `registrar_usuario`…).
 - `bootstrap.rs` (y lo demás que genere imports de casos de uso de varios contextos) no depende de
   que los nombres sean únicos: nombra cada doble por su ruta entera
   (`aplicacion_perfil::actualizar_perfil::dobles::MockActualizarPerfil::new()`), sin `use`.
-- Repasar `cableado` y el registro del worker por el mismo choque.
+- Repasar `cableado` y el registro del worker por el mismo choque. Repasados: `cableado` va por
+  módulos y el registro ya rechaza dos tipos iguales; `--usa` cogía sin avisar el de la primera
+  entidad, y ahora un nombre que declaran dos se rechaza diciendo cómo construirlo a mano.
 
 Escenarios: el compile matrix con una entidad `Perfil` en un proyecto `--auth local` (con web)
 compila y pasa sus tests, `task web:sync` incluido; dos entidades con el mismo caso de uso propio
@@ -5948,7 +5950,7 @@ casos CRUD es 43.2.
 
 Una pieza y un commit cada una. **Orden con la Fase 43:** 44.1 (pierde código del usuario sin
 avisar), 43.1, 44.2 (después de 43.1: lleva a los proyectos sin web el mismo test que allí no
-compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 43.4 y 44.4. Todo eso puede salir
+compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 43.4, 44.4 y 44.5. Todo eso puede salir
 como 0.34.1; 43.5 (`!`), en la 0.35.
 
 **Subir de versión no puede doler (Sergio, 2026-12-22).** Radagast se va a mantener, así que cada pieza
@@ -6021,6 +6023,23 @@ puede rechazarlo.
   actualizar_mensaje)».
 
 Escenarios: la línea sale con `--rol` y propietario; no sale con `--solo-rol` ni sin propietario.
+
+### 44.5 — Una entidad cuya tabla ya es de Puerto
+
+Visto al hacer 43.1: `scaffold Sesion` en un proyecto `--auth local` pasa `puerto validar`, y
+`sqlx migrate run` falla porque la tabla `sesiones` ya la crea la auth. Lo mismo con las demás tablas
+de Puerto: `credenciales`, `tokens`, `notificaciones`, `bandejas`, `outbox`, `descartados`,
+`entregas_eventos`, `eventos_procesados`, `ejecuciones_programadas` y `correos_enviados`.
+
+- `scaffold` y `validar` rechazan, con `--db`, una entidad cuya tabla es una de esas, y dicen de quién
+  es. `sesiones`, `credenciales` y `tokens`, solo con `--auth local`; las demás, siempre: `generar` las
+  añade después.
+- Un proyecto que ya tiene una (y funciona, porque no usa esa pieza) no se rompe al subir: `validar` lo
+  dice como aviso, no como error.
+
+Escenarios: `scaffold Sesion` con auth local se rechaza y no escribe nada; con OIDC o sin auth, no;
+`scaffold Notificacion` con `--db` se rechaza; `validar` sobre un proyecto que ya la tiene avisa y
+termina bien.
 
 ### Fuera de alcance (Fase 44)
 

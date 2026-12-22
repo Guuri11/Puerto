@@ -662,6 +662,30 @@ fn generate_consumer_with_use_cases_holds_builds_and_doubles_them() {
     cleanup(&dir);
 }
 
+/// 43.1: it took the first entity that declares the name, whichever the user meant.
+#[test]
+fn generate_consumer_refuses_a_use_case_two_entities_declare() {
+    let (dir, output) = producto_project("consumer_uses_ambiguous");
+    scaffold::run_scaffold("Categoria", &output, &[], OverwritePolicy::Ask).unwrap();
+    scaffold::run_use_case("Producto", "ver_muro", &output).unwrap();
+    scaffold::run_use_case("Categoria", "ver_muro", &output).unwrap();
+
+    let err = scaffold::run_generate_consumer_with(
+        "control_stock",
+        &on(&["producto_creado"]),
+        &on(&["ver_muro"]),
+        &output,
+    )
+    .unwrap_err()
+    .to_string();
+
+    assert!(err.contains("'ver_muro'"), "{err}");
+    assert!(err.contains("cableado::producto::construir"), "{err}");
+    assert!(err.contains("cableado::categoria::construir"), "{err}");
+    assert!(!output.join(CONTROL_STOCK).exists());
+    cleanup(&dir);
+}
+
 /// The migrations of `output` whose name ends with `suffix`.
 fn migrations_named(output: &Path, suffix: &str) -> Vec<String> {
     fs::read_dir(output.join("migraciones"))

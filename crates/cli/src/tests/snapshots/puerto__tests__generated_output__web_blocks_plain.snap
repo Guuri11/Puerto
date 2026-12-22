@@ -3023,31 +3023,22 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_linea_pedido::actualizar_linea_pedido::dobles::MockActualizarLineaPedido;
-    use aplicacion_linea_pedido::borrar_linea_pedido::dobles::MockBorrarLineaPedido;
-    use aplicacion_linea_pedido::crear_linea_pedido::dobles::MockCrearLineaPedido;
-    use aplicacion_linea_pedido::listar_lineas_pedido::dobles::MockListarLineasPedido;
-    use aplicacion_linea_pedido::obtener_linea_pedido::dobles::MockObtenerLineaPedido;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
-        let api_linea_pedido = ApiLineaPedido {
-            crear_linea_pedido: Arc::new(MockCrearLineaPedido::new()),
-            obtener_linea_pedido: Arc::new(MockObtenerLineaPedido::new()),
-            listar_lineas_pedido: Arc::new(MockListarLineasPedido::new()),
-            actualizar_linea_pedido: Arc::new(MockActualizarLineaPedido::new()),
-            borrar_linea_pedido: Arc::new(MockBorrarLineaPedido::new()),
-        };
+        let api_linea_pedido = ApiLineaPedido { crear_linea_pedido: Arc::new(aplicacion_linea_pedido::crear_linea_pedido::dobles::MockCrearLineaPedido::new()), obtener_linea_pedido: Arc::new(aplicacion_linea_pedido::obtener_linea_pedido::dobles::MockObtenerLineaPedido::new()), listar_lineas_pedido: Arc::new(aplicacion_linea_pedido::listar_lineas_pedido::dobles::MockListarLineasPedido::new()), actualizar_linea_pedido: Arc::new(aplicacion_linea_pedido::actualizar_linea_pedido::dobles::MockActualizarLineaPedido::new()), borrar_linea_pedido: Arc::new(aplicacion_linea_pedido::borrar_linea_pedido::dobles::MockBorrarLineaPedido::new()) };
         let spec = servicio_openapi((api_saludo, api_linea_pedido)).spec();
 
         let ruta = std::path::Path::new(OPENAPI_JSON);

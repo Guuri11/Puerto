@@ -10905,54 +10905,69 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_compra::actualizar_compra::dobles::MockActualizarCompra;
-    use aplicacion_compra::borrar_compra::dobles::MockBorrarCompra;
-    use aplicacion_compra::crear_compra::dobles::MockCrearCompra;
-    use aplicacion_compra::listar_compras::dobles::MockListarCompras;
-    use aplicacion_compra::obtener_compra::dobles::MockObtenerCompra;
-    use aplicacion_entrega::actualizar_entrega::dobles::MockActualizarEntrega;
-    use aplicacion_entrega::borrar_entrega::dobles::MockBorrarEntrega;
-    use aplicacion_entrega::crear_entrega::dobles::MockCrearEntrega;
-    use aplicacion_entrega::listar_entregas::dobles::MockListarEntregas;
-    use aplicacion_entrega::obtener_entrega::dobles::MockObtenerEntrega;
-    use aplicacion_proveedor::actualizar_proveedor::dobles::MockActualizarProveedor;
-    use aplicacion_proveedor::borrar_proveedor::dobles::MockBorrarProveedor;
-    use aplicacion_proveedor::crear_proveedor::dobles::MockCrearProveedor;
-    use aplicacion_proveedor::listar_proveedores::dobles::MockListarProveedores;
-    use aplicacion_proveedor::obtener_proveedor::dobles::MockObtenerProveedor;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_proveedor = ApiProveedor {
-            crear_proveedor: Arc::new(MockCrearProveedor::new()),
-            obtener_proveedor: Arc::new(MockObtenerProveedor::new()),
-            listar_proveedores: Arc::new(MockListarProveedores::new()),
-            actualizar_proveedor: Arc::new(MockActualizarProveedor::new()),
-            borrar_proveedor: Arc::new(MockBorrarProveedor::new()),
+            crear_proveedor: Arc::new(
+                aplicacion_proveedor::crear_proveedor::dobles::MockCrearProveedor::new(),
+            ),
+            obtener_proveedor: Arc::new(
+                aplicacion_proveedor::obtener_proveedor::dobles::MockObtenerProveedor::new(),
+            ),
+            listar_proveedores: Arc::new(
+                aplicacion_proveedor::listar_proveedores::dobles::MockListarProveedores::new(),
+            ),
+            actualizar_proveedor: Arc::new(
+                aplicacion_proveedor::actualizar_proveedor::dobles::MockActualizarProveedor::new(),
+            ),
+            borrar_proveedor: Arc::new(
+                aplicacion_proveedor::borrar_proveedor::dobles::MockBorrarProveedor::new(),
+            ),
         };
         let api_compra = ApiCompra {
-            crear_compra: Arc::new(MockCrearCompra::new()),
-            obtener_compra: Arc::new(MockObtenerCompra::new()),
-            listar_compras: Arc::new(MockListarCompras::new()),
-            actualizar_compra: Arc::new(MockActualizarCompra::new()),
-            borrar_compra: Arc::new(MockBorrarCompra::new()),
+            crear_compra: Arc::new(aplicacion_compra::crear_compra::dobles::MockCrearCompra::new()),
+            obtener_compra: Arc::new(
+                aplicacion_compra::obtener_compra::dobles::MockObtenerCompra::new(),
+            ),
+            listar_compras: Arc::new(
+                aplicacion_compra::listar_compras::dobles::MockListarCompras::new(),
+            ),
+            actualizar_compra: Arc::new(
+                aplicacion_compra::actualizar_compra::dobles::MockActualizarCompra::new(),
+            ),
+            borrar_compra: Arc::new(
+                aplicacion_compra::borrar_compra::dobles::MockBorrarCompra::new(),
+            ),
         };
         let api_entrega = ApiEntrega {
-            crear_entrega: Arc::new(MockCrearEntrega::new()),
-            obtener_entrega: Arc::new(MockObtenerEntrega::new()),
-            listar_entregas: Arc::new(MockListarEntregas::new()),
-            actualizar_entrega: Arc::new(MockActualizarEntrega::new()),
-            borrar_entrega: Arc::new(MockBorrarEntrega::new()),
+            crear_entrega: Arc::new(
+                aplicacion_entrega::crear_entrega::dobles::MockCrearEntrega::new(),
+            ),
+            obtener_entrega: Arc::new(
+                aplicacion_entrega::obtener_entrega::dobles::MockObtenerEntrega::new(),
+            ),
+            listar_entregas: Arc::new(
+                aplicacion_entrega::listar_entregas::dobles::MockListarEntregas::new(),
+            ),
+            actualizar_entrega: Arc::new(
+                aplicacion_entrega::actualizar_entrega::dobles::MockActualizarEntrega::new(),
+            ),
+            borrar_entrega: Arc::new(
+                aplicacion_entrega::borrar_entrega::dobles::MockBorrarEntrega::new(),
+            ),
         };
         let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
         let spec = servicio_openapi((

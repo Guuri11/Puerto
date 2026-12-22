@@ -3207,30 +3207,37 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_cliente::actualizar_cliente::dobles::MockActualizarCliente;
-    use aplicacion_cliente::borrar_cliente::dobles::MockBorrarCliente;
-    use aplicacion_cliente::crear_cliente::dobles::MockCrearCliente;
-    use aplicacion_cliente::listar_clientes::dobles::MockListarClientes;
-    use aplicacion_cliente::obtener_cliente::dobles::MockObtenerCliente;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_cliente = ApiCliente {
-            crear_cliente: Arc::new(MockCrearCliente::new()),
-            obtener_cliente: Arc::new(MockObtenerCliente::new()),
-            listar_clientes: Arc::new(MockListarClientes::new()),
-            actualizar_cliente: Arc::new(MockActualizarCliente::new()),
-            borrar_cliente: Arc::new(MockBorrarCliente::new()),
+            crear_cliente: Arc::new(
+                aplicacion_cliente::crear_cliente::dobles::MockCrearCliente::new(),
+            ),
+            obtener_cliente: Arc::new(
+                aplicacion_cliente::obtener_cliente::dobles::MockObtenerCliente::new(),
+            ),
+            listar_clientes: Arc::new(
+                aplicacion_cliente::listar_clientes::dobles::MockListarClientes::new(),
+            ),
+            actualizar_cliente: Arc::new(
+                aplicacion_cliente::actualizar_cliente::dobles::MockActualizarCliente::new(),
+            ),
+            borrar_cliente: Arc::new(
+                aplicacion_cliente::borrar_cliente::dobles::MockBorrarCliente::new(),
+            ),
         };
         let spec = servicio_openapi((api_saludo, api_cliente)).spec();
 

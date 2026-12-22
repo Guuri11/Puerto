@@ -62,10 +62,29 @@ pub(crate) fn used_use_cases(
 ) -> Result<Vec<UsedUseCase>, String> {
     let mut used = vec![];
     for name in names {
-        let Some(entity) = config.entity.iter().find(|e| e.use_cases.contains(name)) else {
-            return Err(format!(
-                "--usa: ningún [[entidad]] de puerto.toml declara el caso de uso '{name}'"
-            ));
+        let declaring: Vec<_> = config
+            .entity
+            .iter()
+            .filter(|e| e.use_cases.contains(name))
+            .collect();
+        let entity = match declaring[..] {
+            [entity] => entity,
+            [] => {
+                return Err(format!(
+                    "--usa: ningún [[entidad]] de puerto.toml declara el caso de uso '{name}'"
+                ));
+            }
+            _ => {
+                let builders: Vec<String> = declaring
+                    .iter()
+                    .map(|e| format!("`cableado::{}::construir`", pascal_to_snake(&e.name)))
+                    .collect();
+                return Err(format!(
+                    "--usa: '{name}' es un caso de uso de más de una entidad, y aquí no se puede \
+                     decir de cuál. Genéralo sin él y constrúyelo a mano en su fichero, con {}",
+                    builders.join(" o ")
+                ));
+            }
         };
         let snake = pascal_to_snake(&entity.name);
         if used.iter().any(|u: &UsedUseCase| &u.uc == name) {

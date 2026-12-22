@@ -8621,63 +8621,77 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido;
-    use aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido;
-    use aplicacion_pedido::crear_pedido::dobles::MockCrearPedido;
-    use aplicacion_pedido::listar_mis_pedidos::dobles::MockListarMisPedidos;
-    use aplicacion_pedido::listar_pedidos::dobles::MockListarPedidos;
-    use aplicacion_pedido::obtener_pedido::dobles::MockObtenerPedido;
-    use aplicacion_pedido::pagar_pedido::dobles::MockPagarPedido;
-    use aplicacion_pedido::reembolsar_pedido::dobles::MockReembolsarPedido;
-    use aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto;
-    use aplicacion_producto::borrar_producto::dobles::MockBorrarProducto;
-    use aplicacion_producto::crear_producto::dobles::MockCrearProducto;
-    use aplicacion_producto::listar_productos::dobles::MockListarProductos;
-    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
-    use aplicacion_producto::publish_producto::dobles::MockPublishProducto;
-    use aplicacion_producto::retirar_producto::dobles::MockRetirarProducto;
-    use aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo;
-    use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
-
     /// El contrato de la API del que se generan los tipos del frontend (`task web:sync`).
     const OPENAPI_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/api/openapi.json");
 
     /// Se construye con casos de uso dobles: sin servidor ni base de datos. Si falta el fichero,
     /// se escribe; si es distinto, falla: ejecuta `task web:sync` (pone `UPDATE_OPENAPI=1`) y haz
     /// commit del diff.
+    ///
+    /// Los dobles van por su ruta: dos contextos pueden llamar igual a un caso de uso.
     #[test]
     fn la_spec_openapi_coincide_con_docs_api_openapi_json() {
         let api_saludo = ApiSaludo {
-            obtener_saludo: Arc::new(MockObtenerSaludo::new()),
+            obtener_saludo: Arc::new(
+                aplicacion_saludo::obtener_saludo::dobles::MockObtenerSaludo::new(),
+            ),
         };
         let api_producto = ApiProducto {
-            crear_producto: Arc::new(MockCrearProducto::new()),
-            obtener_producto: Arc::new(MockObtenerProducto::new()),
-            listar_productos: Arc::new(MockListarProductos::new()),
-            actualizar_producto: Arc::new(MockActualizarProducto::new()),
-            borrar_producto: Arc::new(MockBorrarProducto::new()),
-            publish_producto: Arc::new(MockPublishProducto::new()),
+            crear_producto: Arc::new(
+                aplicacion_producto::crear_producto::dobles::MockCrearProducto::new(),
+            ),
+            obtener_producto: Arc::new(
+                aplicacion_producto::obtener_producto::dobles::MockObtenerProducto::new(),
+            ),
+            listar_productos: Arc::new(
+                aplicacion_producto::listar_productos::dobles::MockListarProductos::new(),
+            ),
+            actualizar_producto: Arc::new(
+                aplicacion_producto::actualizar_producto::dobles::MockActualizarProducto::new(),
+            ),
+            borrar_producto: Arc::new(
+                aplicacion_producto::borrar_producto::dobles::MockBorrarProducto::new(),
+            ),
+            publish_producto: Arc::new(
+                aplicacion_producto::publish_producto::dobles::MockPublishProducto::new(),
+            ),
         };
         let api_retirar_producto = ApiRetirarProducto {
-            retirar_producto: Arc::new(MockRetirarProducto::new()),
+            retirar_producto: Arc::new(
+                aplicacion_producto::retirar_producto::dobles::MockRetirarProducto::new(),
+            ),
         };
         let api_pedido = ApiPedido {
-            crear_pedido: Arc::new(MockCrearPedido::new()),
-            obtener_pedido: Arc::new(MockObtenerPedido::new()),
-            listar_pedidos: Arc::new(MockListarPedidos::new()),
-            actualizar_pedido: Arc::new(MockActualizarPedido::new()),
-            borrar_pedido: Arc::new(MockBorrarPedido::new()),
-            listar_mis_pedidos: Arc::new(MockListarMisPedidos::new()),
+            crear_pedido: Arc::new(aplicacion_pedido::crear_pedido::dobles::MockCrearPedido::new()),
+            obtener_pedido: Arc::new(
+                aplicacion_pedido::obtener_pedido::dobles::MockObtenerPedido::new(),
+            ),
+            listar_pedidos: Arc::new(
+                aplicacion_pedido::listar_pedidos::dobles::MockListarPedidos::new(),
+            ),
+            actualizar_pedido: Arc::new(
+                aplicacion_pedido::actualizar_pedido::dobles::MockActualizarPedido::new(),
+            ),
+            borrar_pedido: Arc::new(
+                aplicacion_pedido::borrar_pedido::dobles::MockBorrarPedido::new(),
+            ),
+            listar_mis_pedidos: Arc::new(
+                aplicacion_pedido::listar_mis_pedidos::dobles::MockListarMisPedidos::new(),
+            ),
         };
         let api_pagar_pedido = ApiPagarPedido {
-            pagar_pedido: Arc::new(MockPagarPedido::new()),
+            pagar_pedido: Arc::new(aplicacion_pedido::pagar_pedido::dobles::MockPagarPedido::new()),
         };
         let api_reembolsar_pedido = ApiReembolsarPedido {
-            reembolsar_pedido: Arc::new(MockReembolsarPedido::new()),
+            reembolsar_pedido: Arc::new(
+                aplicacion_pedido::reembolsar_pedido::dobles::MockReembolsarPedido::new(),
+            ),
         };
         let api_me = ApiMe;
         let api_usuario = ApiUsuario {
-            listar_usuarios: Arc::new(MockListarUsuarios::new()),
+            listar_usuarios: Arc::new(
+                aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios::new(),
+            ),
         };
         let spec = servicio_openapi((
             api_saludo,
