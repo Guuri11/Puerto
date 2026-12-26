@@ -212,6 +212,16 @@ fn api_expression(
     } else if en_vivo {
         apis.push("api_en_vivo".into());
     }
+    // poem implements `OpenApi` for tuples of up to 16: past that, tuples of tuples.
+    while apis.len() > 16 {
+        apis = apis
+            .chunks(16)
+            .map(|c| match c {
+                [single] => single.clone(),
+                _ => format!("({})", c.join(", ")),
+            })
+            .collect();
+    }
     match apis.as_slice() {
         [single] => single.clone(),
         _ => format!("({})", apis.join(", ")),

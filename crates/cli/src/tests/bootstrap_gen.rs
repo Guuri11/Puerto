@@ -240,3 +240,22 @@ fn web_project_syncs_the_spec_into_typescript_types() {
     assert!(json["devDependencies"]["openapi-typescript"].is_string());
     cleanup(&dir);
 }
+
+/// Radagast, 0.34: a 17th API did not compile (E0277), because poem implements `OpenApi` for
+/// tuples of up to 16.
+#[test]
+fn more_than_16_apis_nest_in_tuples_poem_implements_openapi_for() {
+    let entities: Vec<_> = ('a'..='q')
+        .map(|c| puerto_toml::Entity {
+            name: format!("Cosa{}", c.to_ascii_uppercase()),
+            ..Default::default()
+        })
+        .collect();
+
+    let content =
+        crate::generators::bootstrap::generate_bootstrap_content(&entities, false).unwrap();
+
+    let first_16: Vec<_> = ('a'..='p').map(|c| format!("api_cosa_{c}")).collect();
+    let nested = format!("(({}), api_cosa_q)", first_16.join(", "));
+    assert!(content.contains(&nested), "{content}");
+}

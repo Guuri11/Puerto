@@ -5953,7 +5953,7 @@ casos CRUD es 43.2.
 
 Una pieza y un commit cada una. **Orden con la Fase 43:** 44.1 (pierde código del usuario sin
 avisar), 43.1, 44.2 (después de 43.1: lleva a los proyectos sin web el mismo test que allí no
-compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 43.4, 44.4 y 44.5. Todo eso puede salir
+compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 43.4, 44.4, 44.5 y 44.7. Todo eso puede salir
 como 0.34.1; 43.5 (`!`), en la 0.35.
 
 **Subir de versión no puede doler (Sergio, 2026-12-22).** Radagast se va a mantener, así que cada pieza
@@ -6055,6 +6055,19 @@ primer intento, como debe, pero Bun escribe el DOM entero en ese error: entre 43
   sitio: los demás `waitFor` con `toBeNull` van negados y reciben `null`.
 
 Un proyecto que ya tiene el test (es suyo) lo cambia si le falla; nada de lo generado depende de ello.
+
+### 44.7 — Más de 16 API no compilan ✅
+
+Visto en Radagast el 2026-12-25, al ir a añadir su entidad 14: `api_expression`
+(`generators/bootstrap.rs`) junta en una tupla una API por entidad (las de sus transiciones y sus
+ficheros, ya agrupadas), `(api_me, api_usuario)`, `api_auth` y `api_en_vivo`. Radagast lleva 16, y
+poem implementa `OpenApi` para tuplas de hasta 16: la 17 es un E0277 en `bootstrap.rs`, que el
+proyecto no puede tocar.
+
+- Pasadas las 16, se agrupan de 16 en 16, en tuplas de tuplas (una tupla de API también es una
+  `OpenApi`). Con 16 o menos, la misma expresión que antes: `generar bootstrap` no cambia nada.
+
+Escenario: 17 entidades sin casos de uso dan `((api_cosa_a, …, api_cosa_p), api_cosa_q)`.
 
 ### Fuera de alcance (Fase 44)
 
