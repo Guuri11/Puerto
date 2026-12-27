@@ -7,7 +7,7 @@ es una raíz de composición.
 
 ```
 presentacion/
-├── cableado/                 # crate GENERADO, `Cargo.toml` incluido — no lo edites a mano, salvo `casos.rs`
+├── cableado/                 # la raíz de composición; en su `Cargo.toml`, los crates de cada contexto y los tuyos
 │   └── src/
 │       ├── lib.rs            # GENERADO: por contexto, sus `Dependencias` (repositorio, unidad de trabajo, pool) y `construir`
 │       └── <contexto>/casos.rs   # Tuyo: una función por caso de uso que construye su `Impl` con las `Dependencias`
@@ -23,12 +23,13 @@ presentacion/
 ## Reglas críticas
 
 - **El cableado se genera**: `puerto generar bootstrap` (y cada scaffold) reescribe
-  `cableado/src/lib.rs`, su `Cargo.toml` y `generado/bootstrap.rs` desde `puerto.toml` — nunca los
-  edites a mano. Los mismos comandos añaden a `api/Cargo.toml` el crate REST de un contexto nuevo.
+  `cableado/src/lib.rs` y `generado/bootstrap.rs` desde `puerto.toml` — nunca los edites a mano. Los
+  mismos comandos añaden los crates de un contexto nuevo al `Cargo.toml` de `cableado` y al de `api`.
 - **Cómo se construye cada caso de uso es tuyo**: `cableado/src/<contexto>/casos.rs`. Puerto lo
   escribe una vez y después solo añade al final la función de un caso de uso nuevo. Para darle a
   un caso de uso algo más (otro puerto, el repositorio de otro contexto con `dependencias.pool`):
-  el campo en su `Impl`, el adaptador en `infra_<c>` y la línea en su función de `casos.rs`.
+  el campo en su `Impl`, el adaptador en `infra_<c>` y la línea en su función de `casos.rs`. El crate
+  que pida esa línea lo añades tú a `cableado/Cargo.toml`: Puerto conserva lo que hay.
 - **`cableado` no sabe de HTTP**: construye los casos de uso; `api` monta las rutas sobre ellos.
 - **`Api<Entidad>` guarda puertos** — `Arc<dyn CrearProducto>`, nunca el `CrearProductoImpl`.
 - **Contrato de errores**: todo cuerpo de error es `RespuestaError { codigo, mensaje }`, construido

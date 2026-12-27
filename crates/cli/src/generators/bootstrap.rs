@@ -311,9 +311,9 @@ pub fn api_changed(base: &Path) -> String {
     format!("\nLa API cambió. Siguiente: {command}   ({does})")
 }
 
-/// Read puerto.toml and overwrite the generated wiring: `presentacion/cableado` (its `Cargo.toml`
-/// too), `presentacion/api/src/generado/bootstrap.rs` and, in a web project,
-/// `web/src/generado/*`. The `api` crate gains the REST crate of every context.
+/// Read puerto.toml and overwrite the generated wiring: `presentacion/cableado/src/lib.rs`,
+/// `presentacion/api/src/generado/bootstrap.rs` and, in a web project, `web/src/generado/*`. The
+/// `cableado` and `api` crates gain the crates of every context.
 ///
 /// Warns — rather than refuses — on manifest/filesystem drift: this runs inside `scaffold`, where
 /// the entity being generated is fine and it is some *other* declared entity that is missing.
@@ -346,10 +346,7 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         "cuenta",
         &(config.project.auth.as_deref() == Some("local") && base.join(cycle).exists()),
     );
-    write_file(
-        &base.join(layout::CABLEADO_MANIFEST),
-        &render("bootstrap/cableado_cargo.tera", &ctx)?,
-    )?;
+    sync_cableado_manifest(base, &render("bootstrap/cableado_cargo.tera", &ctx)?)?;
     write_file(
         &base.join(layout::CABLEADO_LIB),
         &render("bootstrap/cableado.tera", &ctx)?,
@@ -393,6 +390,39 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
     crate::generators::worker::regenerate_registry(base, &config)?;
     crate::generators::web::regenerate_web(base, &config)?;
 
+    Ok(())
+}
+
+/// `presentacion/cableado/Cargo.toml` gains the crates of `generated` it lacks and keeps the rest:
+/// `casos.rs` is the user's, and so is what it needs (44.8). Only a crate of a context that is no
+/// longer there goes: with it, Cargo does not load the workspace.
+fn sync_cableado_manifest(base: &Path, generated: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(layout::CABLEADO_MANIFEST);
+    if !path.exists() {
+        return Ok(write_file(&path, generated)?);
+    }
+    let src = fs::read_to_string(&path)?;
+    let is_gone = |line: &str| {
+        let Some(name) = line.trim_end().strip_suffix(" = { workspace = true }") else {
+            return false;
+        };
+        !generated.contains(line)
+            && Layer::ALL.into_iter().any(|layer| {
+                name.strip_prefix(&layout::crate_name("", layer))
+                    .is_some_and(|c| !base.join(layout::crate_manifest(c, layer)).exists())
+            })
+    };
+    let kept: String = src
+        .split_inclusive('\n')
+        .filter(|line| !is_gone(line))
+        .collect();
+    if kept != src {
+        fs::write(&path, kept)?;
+    }
+    let (_, dependencies) = generated.split_once("[dependencies]\n").unwrap_or_default();
+    for (name, value) in dependencies.lines().filter_map(|l| l.split_once(" = ")) {
+        add_crate_dependency(base, layout::CABLEADO_MANIFEST, "dependencies", name, value)?;
+    }
     Ok(())
 }
 
@@ -486,18 +516,17 @@ pub fn add_crate_dependency(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = base.join(manifest);
     let src = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // As Cargo reads it: `name.workspace = true` and `[section.name]` are there too.
+    let declared = crate::generators::crates::parse_manifest(&path, &src)?;
+    if declared.get(section).is_some_and(|s| s.get(name).is_some()) {
+        return Ok(());
+    }
     let header = format!("[{section}]\n");
     let line = format!("{name} = {value}\n");
     let out = match src.find(&header) {
         Some(at) => {
             let body = at + header.len();
             let end = src[body..].find("\n[").map_or(src.len(), |i| body + i + 1);
-            if src[body..end]
-                .lines()
-                .any(|l| l.starts_with(&format!("{name} = ")))
-            {
-                return Ok(());
-            }
             let end = body + src[body..end].trim_end().len();
             let sep = if end > body { "\n" } else { "" };
             format!("{}{sep}{}{}", &src[..end], line.trim_end(), &src[end..])

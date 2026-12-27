@@ -395,7 +395,7 @@ pub fn sync_workspace_dependencies(base: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn parse_manifest(path: &Path, src: &str) -> std::io::Result<toml::Table> {
+pub(crate) fn parse_manifest(path: &Path, src: &str) -> std::io::Result<toml::Table> {
     src.parse()
         .map_err(|e| std::io::Error::other(format!("{}: {e}", path.display())))
 }

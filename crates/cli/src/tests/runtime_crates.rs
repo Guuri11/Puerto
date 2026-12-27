@@ -634,6 +634,72 @@ fn notifications_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_wit
     assert!(runtime_lib.contains(r#"include_str!("../migrations/notifications.sql")"#));
 }
 
+/// Fase 44.8: every `generar` rewrote the wiring's manifest whole, so what the user's `casos.rs`
+/// needs was gone and `cableado` no longer compiled.
+#[test]
+fn generators_keep_what_the_user_wrote_in_the_wiring_manifest() {
+    let manifest = "presentacion/cableado/Cargo.toml";
+    let (dir, output) = new_project("wiring-user-manifest");
+    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
+    let mine = "# El almacén de las fotos, para `producto/casos.rs`.\n\
+                puerto-ficheros = { workspace = true, features = [\"s3\"] }\n\
+                puerto-nucleo.workspace = true\n\
+                \n\
+                [dev-dependencies]\n\
+                tokio = { workspace = true }\n";
+    let edited = format!("{}{mine}", read(&output, manifest));
+    fs::write(output.join(manifest), &edited).unwrap();
+
+    scaffold::run_use_case("Producto", "publicar_producto", &output).unwrap();
+    crate::generators::bootstrap::run_bootstrap_command(&output, false).unwrap();
+    assert_eq!(read(&output, manifest), edited);
+
+    // A context with a file also names `puerto-nucleo`, which is there in another form.
+    let photo = [puerto_toml::parse_field_arg("foto:fichero").unwrap()];
+    scaffold::run_scaffold("Cliente", &output, &photo, OverwritePolicy::Ask).unwrap();
+    let after = read(&output, manifest);
+    let parsed: toml::Table = after.parse().unwrap();
+    assert!(
+        parsed["dependencies"].get("infra_cliente").is_some(),
+        "{after}"
+    );
+    for line in mine.lines() {
+        assert!(after.contains(line), "{line} is gone:\n{after}");
+    }
+
+    cleanup(&dir);
+}
+
+/// Fase 44.8: Cargo does not load a workspace where a member names a crate that is not there.
+#[test]
+fn the_wiring_manifest_drops_only_the_crates_of_a_deleted_context() {
+    let manifest = "presentacion/cableado/Cargo.toml";
+    let (dir, output) = new_project("wiring-deleted-context");
+    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
+    // The mails' context is no entity: a `casos.rs` that sends one names it by hand.
+    let mails = output.join("contextos/correo/infraestructura");
+    fs::create_dir_all(&mails).unwrap();
+    fs::write(mails.join("Cargo.toml"), "[package]\n").unwrap();
+    let edited = format!(
+        "{}infra_correo = {{ workspace = true }}\n",
+        read(&output, manifest)
+    );
+    fs::write(output.join(manifest), edited).unwrap();
+
+    fs::remove_dir_all(output.join("contextos/producto")).unwrap();
+    let mut config = puerto_toml::read(&output).unwrap();
+    config.entity.retain(|e| e.name != "Producto");
+    puerto_toml::write(&output, &config).unwrap();
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+
+    let after = read(&output, manifest);
+    assert!(!after.contains("_producto"), "{after}");
+    assert!(after.contains("infra_saludo = "), "{after}");
+    assert!(after.contains("infra_correo = "), "{after}");
+
+    cleanup(&dir);
+}
+
 /// Fase 44.1: every `generar` put the line of Puerto back over the user's and dropped its comment.
 #[test]
 fn generators_keep_what_the_user_wrote_in_the_root_manifest() {

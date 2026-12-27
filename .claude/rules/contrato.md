@@ -22,7 +22,7 @@ paths:
   `app::configurar` del usuario. En un proyecto `--db`, los `infra_*` y `api` dependen de
   `puerto-sqlx`; `api` arranca con `crear_pool_postgres` + `ejecutar_migraciones(&pool,
   &migrador::MIGRADOR)`
-- `cableado` (GENERADO, `Cargo.toml` incluido) construye, a partir del pool, las `Dependencias` de
+- `cableado` (su `lib.rs`, GENERADO; su `Cargo.toml`, parcheado: 44.8) construye, a partir del pool, las `Dependencias` de
   cada contexto (repositorio, unidad de trabajo, pool) y con ellas sus casos de uso:
   `cableado::<c>::construir(…)` devuelve sus `CasosDeUso`, y cada uno sale de una función de
   `cableado/src/<c>/casos.rs`, del usuario (ADR-0029: ahí se le da a un caso de uso una dependencia

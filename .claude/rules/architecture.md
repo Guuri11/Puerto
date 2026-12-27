@@ -197,9 +197,10 @@ de uso que necesita el cliente se lo pide a su repositorio.
 
 ## Presentación (`presentacion/`)
 
-- **`cableado`** (GENERADO, `Cargo.toml` incluido, así que ningún fichero del usuario se parchea
-  para añadir un `infra_*`): `cableado::<c>::construir(…)` construye una vez las `Dependencias`
-  del contexto (repositorio, unidad de trabajo, pool) y devuelve sus `CasosDeUso`. No conoce poem
+- **`cableado`** (`lib.rs`, GENERADO): `cableado::<c>::construir(…)` construye una vez las
+  `Dependencias` del contexto (repositorio, unidad de trabajo, pool) y devuelve sus `CasosDeUso`. No
+  conoce poem. Su `Cargo.toml` solo gana los crates que le faltan: lo que añade el usuario para un
+  `casos.rs` se conserva (44.8)
 - **`cableado/src/<c>/casos.rs` es del usuario** (ADR-0029): una función por caso de uso que
   construye su `Impl`; ningún fichero generado nombra un `Impl`. Para darle una dependencia más: el
   campo en su `Impl`, el adaptador en `infra_<c>` y la línea en su función. La regeneración lo
@@ -209,8 +210,8 @@ de uso que necesita el cliente se lo pide a su repositorio.
   pide configuración, así que se queda aquí), el OpenAPI y las rutas, y termina en
   `crate::app::configurar(puerto_web::rutas(…))`. `app.rs` es del usuario: ningún generador lo
   escribe. `api` tiene `lib.rs`: un binario sin él compila más lento
-- `cableado` y `bootstrap.rs` los regeneran `scaffold` y `generar bootstrap`; nunca se editan a
-  mano (salvo `casos.rs`)
+- El `lib.rs` de `cableado` y `bootstrap.rs` los regeneran `scaffold` y `generar bootstrap`; nunca se
+  editan a mano
 - `/health` es solo vida; `/health/ready` sondea las dependencias (`puerto_sqlx::ping` con `--db`)
   y responde 503 si una cae; SIGTERM drena durante `PLAZO_APAGADO` (ADR-0008). `Config::from_env()`
   lee `SERVICE_PORT`, `CORS_ALLOWED_ORIGINS` y `PUERTO_BANNER` tras `.env`: un valor puesto pero

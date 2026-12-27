@@ -293,7 +293,8 @@ Cada crate tiene su `Cargo.toml` y su `lib.rs` plano; no hay `mod.rs`.
 `presentacion/cableado/` y `presentacion/api/src/generado/bootstrap.rs` se generan desde la lista
 entera de entidades:
 
-1. `cableado/Cargo.toml` depende de `dominio_<c>`, `aplicacion_<c>` e `infra_<c>` de cada contexto
+1. `cableado/Cargo.toml` depende de `dominio_<c>`, `aplicacion_<c>` e `infra_<c>` de cada contexto: se
+   añaden los que faltan y se conserva lo demás; solo se quitan los de un contexto borrado (44.8)
 2. `cableado/src/lib.rs`, un módulo por contexto: `pub mod casos;`, `pub struct Dependencias`,
    `pub struct CasosDeUso { pub <uc>: Arc<dyn <UcPascal>>, … }` y `pub fn construir(…) ->
    CasosDeUso`, que construye las `Dependencias` una vez y llama a `casos::<uc>(&dependencias)` por

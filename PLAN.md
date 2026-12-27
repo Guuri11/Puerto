@@ -5956,8 +5956,8 @@ casos CRUD es 43.2.
 
 Una pieza y un commit cada una. **Orden con la Fase 43:** 44.1 (pierde código del usuario sin
 avisar), 43.1, 44.2 (después de 43.1: lleva a los proyectos sin web el mismo test que allí no
-compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 43.4, 44.4, 44.5 y 44.7. Todo eso puede salir
-como 0.34.1; 43.5 (`!`), en la 0.35.
+compila), 43.2, 44.3 con 43.3 (el mismo fallo, en Rust y en la web), 44.8 (pierde código del usuario, como
+44.1), 43.4, 44.4, 44.5 y 44.7. Todo eso puede salir como 0.34.1; 43.5 (`!`), en la 0.35.
 
 **Subir de versión no puede doler (Sergio, 2026-12-22).** Radagast se va a mantener, así que cada pieza
 de las fases 43 y 44 se prueba también sobre una copia suya, con la CLI de este checkout:
@@ -6073,6 +6073,29 @@ proyecto no puede tocar.
   `OpenApi`). Con 16 o menos, la misma expresión que antes: `generar bootstrap` no cambia nada.
 
 Escenario: 17 entidades sin casos de uso dan `((api_cosa_a, …, api_cosa_p), api_cosa_q)`.
+
+### 44.8 — `cableado/Cargo.toml`: lo escrito a mano no se toca ✅
+
+Visto el 2026-12-27, al probar 44.3 sobre una copia de Radagast: `regenerate_bootstrap` reescribe
+entero `presentacion/cableado/Cargo.toml`. Lo ejecuta casi todo `generar`. `casos.rs` es del usuario
+(ADR-0029), pero lo que necesita no cabe en su manifiesto: Radagast pierde `puerto-ficheros`,
+`async-trait` y `tracing` (`grabacion/casos.rs`) y `cableado` deja de compilar (E0433). Es 44.1 en otro
+fichero, y su `AGENTS.md` lo lleva como un paso a mano tras cada `generar`.
+
+- El manifiesto se parchea, como los de `api` y `worker`: se añade el crate que nombra el `lib.rs`
+  generado y falta, al final de `[dependencies]`; lo demás (dependencias, features, comentarios, otras
+  secciones) se queda como está. Si no existe, se escribe entero.
+- Se quita solo la línea de un crate de un contexto que ya no está en disco ni en `puerto.toml`
+  (`--sin-demo`, una entidad borrada): con ella Cargo no carga el workspace.
+- Lo que ya está se lee como TOML (`add_crate_dependency`, también para `api` y `worker`):
+  `puerto-nucleo.workspace = true` cuenta, y no se añade otra vez.
+- La cabecera deja de decir que es GENERADO; los `AGENTS.md` lo pasan a «Parcheados». Un proyecto que ya
+  existe conserva la suya.
+
+Escenarios: `puerto-ficheros` con un comentario encima, una dependencia con features y un
+`[dev-dependencies]` sobreviven a `bootstrap`, `scaffold` y `generar caso-de-uso`; un contexto nuevo se
+añade; los crates de uno borrado se van, y los de `correo`, que no es una entidad, no; ejecutarlo dos
+veces no cambia nada; sobre la copia de Radagast, `generar bootstrap` no cambia ni un fichero.
 
 ### Fuera de alcance (Fase 44)
 

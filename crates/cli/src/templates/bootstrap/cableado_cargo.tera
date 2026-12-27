@@ -1,4 +1,4 @@
-# GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
+# Puerto añade aquí los crates de cada contexto. Lo que necesite un `casos.rs`, añádelo tú: se conserva.
 [package]
 name = "cableado"
 version = "0.1.0"

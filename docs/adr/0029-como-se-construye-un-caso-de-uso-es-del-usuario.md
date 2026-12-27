@@ -46,3 +46,9 @@ infraestructura: `cableado`.
   que hacía el cableado de antes.
 - Queda fuera un `construir` que falla (`Result`), en los casos de uso y en los consumidores: un
   adaptador que necesita configuración aún no puede devolver un error de arranque.
+- **El `Cargo.toml` de `cableado` también es del usuario** (2026-12-27, `PLAN.md` § 44.8; cambia la
+  ADR-0023 § 7, que lo generaba entero para no parchear ningún fichero del usuario). Una línea de
+  `casos.rs` que construye un adaptador nuevo pide su crate, y la regeneración lo quitaba: `cableado`
+  dejaba de compilar. Ahora se parchea como los de `api` y `worker`. El precio: los crates de un contexto
+  nuevo van al final y no en el orden de `puerto.toml`, y la cabecera de un proyecto que ya existe sigue
+  diciendo GENERADO.

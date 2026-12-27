@@ -359,13 +359,14 @@ fn template_bootstrap_is_exactly_what_the_generator_writes() {
         .unwrap(),
         "template/presentacion/api/src/generado/bootstrap.rs is stale — regenerate it"
     );
-    // `presentacion/cableado` is copied verbatim too, and `puerto generar bootstrap` must not
-    // change it.
+    // `presentacion/cableado` is copied verbatim too: what the generator would write.
     let cableado = |file: &str| fs::read_to_string(output.join("presentacion/cableado").join(file));
     let (manifest, lib) = (
         cableado("Cargo.toml").unwrap(),
         cableado("src/lib.rs").unwrap(),
     );
+    // The manifest is written whole only when missing (44.8).
+    fs::remove_file(output.join("presentacion/cableado/Cargo.toml")).unwrap();
     crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
     assert_eq!(
         manifest,
