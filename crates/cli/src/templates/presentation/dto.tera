@@ -46,13 +46,13 @@ impl Dto{{ pascal }} {
 pub struct {{ f.dto_type }} {
 {% for c in f.columns %}    pub {{ c.part }}: {{ c.field_type }},
 {% endfor %}}
-{% endfor %}
+{% endfor %}{% if crud.create %}
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
 pub struct PeticionCrear{{ pascal }} {
 {% for f in create_fields %}    pub {{ f.name }}: {{ f.dto_type }},
 {% endfor %}}
-{% if is_crud %}
+{% endif %}{% if is_crud %}
 
 /// Una página de {{ plural_pascal }}: `total` es el recuento completo y `limite`, el que aplicó
 /// la API.
@@ -83,10 +83,10 @@ impl DtoPagina{{ pascal }} {
         }
     }
 {% endif %}}
-
+{% if crud.update %}
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
 pub struct PeticionActualizar{{ pascal }} {
 {% for f in update_fields %}    pub {{ f.name }}: {{ f.dto_type }},
 {% endfor %}}
-{% endif %}
+{% endif %}{% endif %}

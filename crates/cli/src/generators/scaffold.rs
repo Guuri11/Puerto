@@ -7,14 +7,15 @@ use crate::generators::{
     domain::write_domain_files,
     infrastructure::write_repository_files,
     migration::run_create_table_migration,
-    naming::{crud_use_cases, pascal_to_snake, to_pascal_case},
+    naming::{CrudWrites, crud_use_case, crud_verb, pascal_to_snake, to_pascal_case},
     presentation::write_presentation_files,
     web::write_web_files,
 };
 use crate::puerto_toml::{Field, ValueObjectDefinition};
 
 /// Low-level scaffold: the four crates of the entity's context (ADR-0023), its web slice, its
-/// `[[entidad]]` block and the regenerated wiring. Always the five CRUD use cases.
+/// `[[entidad]]` block and the regenerated wiring. The CRUD use cases its block says (46.2), the five
+/// when it has none yet.
 pub fn run(
     name: &str,
     base: &Path,
@@ -34,17 +35,26 @@ pub fn run(
     };
     let dir = layout::context_dir(&snake);
     println!("✓ {dir}/dominio/         modelo, errores, puerto del repositorio, Madre{pascal}");
-    println!("✓ {dir}/aplicacion/      crear, obtener, listar, actualizar, borrar");
+    let crud = CrudWrites::of(base, &pascal);
+    println!("✓ {dir}/aplicacion/      {}", verbs(crud));
     println!("✓ {dir}/infraestructura/ {repo_name}");
     println!("✓ {dir}/rest/            rutas, dto, errores");
     if web {
         let width = format!("{dir}/infraestructura/").len();
-        println!(
-            "✓ {:<width$} pantallas de lista, detalle y formulario",
-            "web/"
-        );
+        let screens = if crud.create || crud.update {
+            "lista, detalle y formulario"
+        } else {
+            "lista y detalle"
+        };
+        println!("✓ {:<width$} pantallas de {screens}", "web/");
     }
     Ok(())
+}
+
+/// The CRUD use cases of an entity, as the commands name them: `crear, obtener, listar`.
+pub(crate) fn verbs(crud: CrudWrites) -> String {
+    let verbs: Vec<&str> = crud.actions().into_iter().map(crud_verb).collect();
+    verbs.join(", ")
 }
 
 /// The end of a scaffold's output, after its migration line (36.6).
@@ -82,7 +92,7 @@ pub fn write_entity(
         write_web_files(&pascal, base, fields)?;
     }
 
-    let mut use_cases = crud_use_cases(&snake);
+    let mut use_cases = CrudWrites::of(base, &pascal).use_cases(&snake);
     // 27.18: an owned entity also lists its caller's rows.
     if fields.iter().any(|f| f.owner) {
         use_cases.push(crate::generators::naming::mine_use_case(&snake));
@@ -154,6 +164,8 @@ pub struct EntityShape {
     pub examples: Vec<(String, String)>,
     /// `--textos 'estado.AlaVenta=A la venta'` (28.4), as the CLI got them.
     pub texts: Vec<String>,
+    /// `--sin actualizar,borrar` (46.2), as the CLI got it: the verb or the whole use case.
+    pub left_out: Vec<String>,
 }
 
 impl EntityShape {
@@ -198,6 +210,57 @@ impl EntityShape {
         self
     }
 
+    /// `--sin <use cases>` (46.2) as the CLI got it.
+    pub fn with_left_out(mut self, left_out: &[String]) -> Self {
+        self.left_out = left_out.iter().map(|uc| uc.trim().to_string()).collect();
+        self
+    }
+
+    /// The CRUD use cases to scaffold: those `block` says, or the five, without `--sin`'s. One the
+    /// entity already has is refused: its files may hold hand-written code.
+    fn crud(
+        &self,
+        pascal: &str,
+        block: Option<&crate::puerto_toml::Entity>,
+    ) -> Result<CrudWrites, String> {
+        let snake = pascal_to_snake(pascal);
+        let declared = block.map(|e| e.use_cases.as_slice()).unwrap_or_default();
+        let mut crud = CrudWrites::among(&snake, declared);
+        for name in &self.left_out {
+            let Some(action) = ["create", "get", "list", "update", "delete"]
+                .into_iter()
+                .find(|a| name == crud_verb(a) || *name == crud_use_case(a, &snake))
+            else {
+                return Err(format!(
+                    "--sin: '{name}' no es uno de los casos de uso que se pueden quitar: crear, \
+                     actualizar y borrar"
+                ));
+            };
+            let has = match action {
+                "create" => &mut crud.create,
+                "update" => &mut crud.update,
+                "delete" => &mut crud.delete,
+                _ => {
+                    return Err(format!(
+                        "--sin: '{name}' se genera siempre: de obtener y listar cuelgan la lista, \
+                         el detalle y las referencias. Se pueden quitar crear, actualizar y borrar"
+                    ));
+                }
+            };
+            *has = false;
+            let uc = crud_use_case(action, &snake);
+            if declared.contains(&uc) {
+                return Err(format!(
+                    "--sin: {pascal} ya tiene {uc}, y Puerto no borra ficheros que has podido \
+                     cambiar. Si lo acabas de generar, `puerto deshacer` y repite el scaffold con \
+                     --sin; si no, quítalo a mano: sus ficheros, su ruta y su entrada en \
+                     `casos_de_uso`, y después `puerto generar bootstrap`"
+                ));
+            }
+        }
+        Ok(crud)
+    }
+
     /// [`Self::texts`] as `(field, variant, text)`; a malformed one is refused.
     fn parsed_texts(&self) -> Result<Vec<(String, String, String)>, String> {
         self.texts
@@ -232,7 +295,10 @@ impl EntityShape {
     }
 
     fn is_empty(&self) -> bool {
-        self.uniques.is_empty() && self.order.is_empty() && self.owner.is_none()
+        self.uniques.is_empty()
+            && self.order.is_empty()
+            && self.owner.is_none()
+            && self.left_out.is_empty()
     }
 
     /// `fields` with `--privado` applied: the named ones private. Without `--privado`, a field keeps
@@ -340,12 +406,11 @@ pub(crate) fn check_shape(
     pascal: &str,
     fields: &[Field],
     shape: &EntityShape,
+    crud: CrudWrites,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let errors = crate::validation::validate_entity_shape(&crate::puerto_toml::Entity {
         name: pascal.to_string(),
-        use_cases: crate::generators::naming::crud_use_cases(
-            &crate::generators::naming::pascal_to_snake(pascal),
-        ),
+        use_cases: crud.use_cases(&pascal_to_snake(pascal)),
         fields: fields.to_vec(),
         uniques: shape.uniques.clone(),
         order: shape.order.clone(),
@@ -366,6 +431,7 @@ pub(crate) fn record_shape(
     db: bool,
     fields: &[Field],
     shape: &EntityShape,
+    crud: CrudWrites,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if shape.is_empty() {
         return Ok(());
@@ -386,7 +452,7 @@ pub(crate) fn record_shape(
         }
         None => config.entity.push(crate::puerto_toml::Entity {
             name: pascal.to_string(),
-            use_cases: crud_use_cases(&pascal_to_snake(pascal)),
+            use_cases: crud.use_cases(&pascal_to_snake(pascal)),
             db,
             fields: fields.to_vec(),
             uniques: shape.uniques.clone(),
@@ -407,6 +473,7 @@ fn record_access(
     db: bool,
     fields: &[Field],
     access: &ScaffoldAccess,
+    writes: CrudWrites,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut config = crate::puerto_toml::read(base)?;
     if !config.project.has_auth() {
@@ -420,7 +487,7 @@ fn record_access(
         return Ok(());
     }
     let snake = pascal_to_snake(pascal);
-    let crud = crud_use_cases(&snake);
+    let crud = writes.use_cases(&snake);
     let block = config.entity.iter().find(|e| e.name == pascal);
     // What the flags say of the CRUD use cases, next to what the block says of the rest (its
     // transitions'), which a scaffold does not write.
@@ -525,12 +592,9 @@ pub fn run_scaffold_with_options(
     let db = config.project.db;
     let shared_vos = config.value_object.clone();
     let pascal = to_pascal_case(name);
-    let declared = config
-        .entity
-        .iter()
-        .find(|e| e.name == pascal)
-        .map(|e| e.fields.clone())
-        .unwrap_or_default();
+    let block = config.entity.iter().find(|e| e.name == pascal);
+    let crud = shape.crud(&pascal, block)?;
+    let declared = block.map(|e| e.fields.clone()).unwrap_or_default();
     let fields = if !cli_fields.is_empty() {
         cli_fields.to_vec()
     } else {
@@ -586,7 +650,7 @@ pub fn run_scaffold_with_options(
         overwrite,
     )?;
     // Checked before the access is written: a refused shape leaves nothing behind.
-    check_shape(&pascal, &fields, shape)?;
+    check_shape(&pascal, &fields, shape, crud)?;
     if let Some(owner) = fields.iter().find(|f| f.owner) {
         let public = if access.is_empty() {
             config
@@ -605,8 +669,8 @@ pub fn run_scaffold_with_options(
             &public,
         )?;
     }
-    record_access(base, &pascal, db, &fields, access)?;
-    record_shape(base, &pascal, db, &fields, shape)?;
+    record_access(base, &pascal, db, &fields, access, crud)?;
+    record_shape(base, &pascal, db, &fields, shape, crud)?;
 
     run(name, base, db, &fields, &shared_vos)?;
     let entity = crate::puerto_toml::read(base)?

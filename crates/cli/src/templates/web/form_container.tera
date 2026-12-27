@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Link, useLocation{% if references %}, useSearch{% endif %} } from "wouter";
+import { Link, useLocation{% if crud.create and references %}, useSearch{% endif %} } from "wouter";
+{% if crud.update -%}
 import type { Esquemas } from "../../../api/cliente";
+{% endif -%}
 import { desenvolver{% if targets %}, LIMITE_PAGINA_MAXIMO{% endif %} } from "../../../api/http";
 {%- if access.get_roles %}
 import { useAuth } from "../../../auth/auth";
@@ -9,18 +11,23 @@ import { useAuth } from "../../../auth/auth";
 import { opcionesReferencia } from "../../../compartido/formularios";
 {%- endif %}
 import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+{% if crud.update or targets -%}
 import { useCarga } from "../../../compartido/use-carga";
+{% endif -%}
 import { useDependencias } from "../../../dependencias";
 import { aProblema } from "../mensajes";
 import { aFormulario{{ pascal }}, aPeticion{{ pascal }}, VistaFormulario{{ pascal }} } from "../vistas/formulario-{{ kebab }}";
+{%- if crud.update %}
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
+{%- endif %}
 {%- if targets %}
 
 /** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
 const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 {%- endif %}
 
+{% if crud.create and crud.update -%}
 /** Crear, o editar con `id`: el formulario de {{ words_plural }}. */
 export function ContenedorFormulario{{ pascal }}({ id }: { id?: string }) {
   const { api } = useDependencias();
@@ -85,6 +92,71 @@ function Formulario{{ pascal }}({
   existente: {{ pascal }} | null;
 }) {
 {%- endfilter %}
+{%- elif crud.create -%}
+/** Crear: el formulario de {{ words_plural }}. */
+export function ContenedorFormulario{{ pascal }}() {
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Crear {{ words }}</h1>
+      <Formulario{{ pascal }} />
+      <Link href="/{{ plural }}" className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+function Formulario{{ pascal }}() {
+{%- else -%}
+/** Editar: el formulario de {{ words_plural }}. */
+{% filter first_that_fits %}
+export function ContenedorFormulario{{ pascal }}({ id }: { id: string }) {
+<or>
+export function ContenedorFormulario{{ pascal }}({
+  id,
+}: {
+  id: string;
+}) {
+{%- endfilter %}
+  const { api } = useDependencias();
+{% filter first_that_fits %}
+  const existente = useCarga(() => desenvolver(api.GET("/{{ plural }}/{id}", { params: { path: { id } } })), [api, id]);
+<or>
+  const existente = useCarga(
+    () => desenvolver(api.GET("/{{ plural }}/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+{%- endfilter %}
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Editar {{ words }}</h1>
+      {existente.estado === "cargando" && <span className="loading loading-spinner" />}
+      {existente.estado === "error" && <AlertaError error={existente.error} />}
+{% filter first_that_fits %}
+      {existente.estado === "listo" && <Formulario{{ pascal }} existente={existente.datos} />}
+<or>
+      {existente.estado === "listo" && (
+        <Formulario{{ pascal }} existente={existente.datos} />
+      )}
+{%- endfilter %}
+      <Link href={`/{{ plural }}/${id}`} className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+{% filter first_that_fits %}
+function Formulario{{ pascal }}({ existente }: { existente: {{ pascal }} }) {
+<or>
+function Formulario{{ pascal }}({
+  existente,
+}: {
+  existente: {{ pascal }};
+}) {
+{%- endfilter %}
+{%- endif %}
   const { api } = useDependencias();
 {%- if access.get_roles %}
   const { puede } = useAuth();
@@ -100,12 +172,14 @@ function Formulario{{ pascal }}({
 {%- endfilter %}
 {%- endfor %}
   const [, navegar] = useLocation();
-{%- if references %}
+{%- if crud.create and references %}
   // 27.19: al crear, la referencia que trae la URL (`?{{ references.0.camel }}=…`) llega elegida.
   const desdeUrl = new URLSearchParams(useSearch());
   const [valores, setValores] = useState(() => {
-    const iniciales = aFormulario{{ pascal }}(existente);
+    const iniciales = aFormulario{{ pascal }}({% if crud.update %}existente{% else %}null{% endif %});
+{%- if crud.update %}
     if (existente !== null) return iniciales;
+{%- endif %}
     return {
       ...iniciales,
 {%- for r in references %}
@@ -127,7 +201,7 @@ function Formulario{{ pascal }}({
     };
   });
 {%- else %}
-  const [valores, setValores] = useState(aFormulario{{ pascal }}(existente));
+  const [valores, setValores] = useState(aFormulario{{ pascal }}({% if crud.update %}existente{% else %}null{% endif %}));
 {%- endif %}
   const [guardando, setGuardando] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
@@ -138,6 +212,7 @@ function Formulario{{ pascal }}({
     setFallo(null);
     try {
       const cuerpo = aPeticion{{ pascal }}(valores);
+{%- if crud.create and crud.update %}
       const guardado = await desenvolver(
         existente === null
           ? api.POST("/{{ plural }}", { body: {% if create_fields %}cuerpo{% else %}{}{% endif %} })
@@ -150,9 +225,31 @@ function Formulario{{ pascal }}({
             }),
 {%- endif %}
       );
+{%- elif crud.create %}
+{% filter first_that_fits %}
+      const guardado = await desenvolver(api.POST("/{{ plural }}", { body: {% if create_fields %}cuerpo{% else %}{}{% endif %} }));
+<or>
+      const guardado = await desenvolver(
+        api.POST("/{{ plural }}", { body: {% if create_fields %}cuerpo{% else %}{}{% endif %} }),
+      );
+{%- endfilter %}
+{%- else %}
+{% filter first_that_fits %}
+      const guardado = await desenvolver(
+        api.PUT("/{{ plural }}/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
+      );
+<or>
+      const guardado = await desenvolver(
+        api.PUT("/{{ plural }}/{id}", {
+          params: { path: { id: existente.id } },
+          body: cuerpo,
+        }),
+      );
+{%- endfilter %}
+{%- endif %}
 {%- if access.get_roles %}
       // Lo creado se ve con {% for r in access.get_roles %}`{{ r }}`{% if not loop.last %} y {% endif %}{% endfor %}: sin ese rol, su detalle daría un 403.
-      if (existente !== null || {% for r in access.get_roles %}puede("{{ r }}"){% if not loop.last %} && {% endif %}{% endfor %}) {
+      if ({% if crud.update %}existente !== null || {% endif %}{% for r in access.get_roles %}puede("{{ r }}"){% if not loop.last %} && {% endif %}{% endfor %}) {
         navegar(`/{{ plural }}/${guardado.id}`);
 {%- if access.list_roles and access.list_reachable %}
       } else if ({% for r in access.list_roles %}puede("{{ r }}"){% if not loop.last %} && {% endif %}{% endfor %}) {
@@ -196,11 +293,11 @@ function Formulario{{ pascal }}({
 {%- if targets %}
           opciones={{ "{{" }}
 {%- for t in targets %}{% for o in t.option_lines %}{% set c = o.camel %}
-{%- if t.is_self and t.options_inline %}
+{%- if crud.update and t.is_self and t.options_inline %}
             {{ c }}: opcionesReferencia({{ t.plural_ident }}, ({{ t.ident }}) => {{ t.ident }}.{{ t.label }}).filter(
-              (opcion) => opcion.id !== existente?.id,
+              (opcion) => opcion.id !== {% if crud.create %}existente?.id{% else %}existente.id{% endif %},
             ),
-{%- elif t.is_self %}
+{%- elif crud.update and t.is_self %}
             {{ c }}: opcionesReferencia(
               {{ t.plural_ident }},
 {% filter first_that_fits %}
@@ -209,7 +306,7 @@ function Formulario{{ pascal }}({
               ({{ t.ident }}) =>
                 {{ t.ident }}.{{ t.label }},
 {%- endfilter %}
-            ).filter((opcion) => opcion.id !== existente?.id),
+            ).filter((opcion) => opcion.id !== {% if crud.create %}existente?.id{% else %}existente.id{% endif %}),
 {%- elif o.inline %}
             {{ c }}: opcionesReferencia({{ t.plural_ident }}, ({{ t.ident }}) => {{ t.label_of }}),
 {%- else %}

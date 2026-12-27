@@ -26,7 +26,9 @@ notificaciones = true    # la bandeja de cada usuario (Fase 41.4, `puerto genera
 
 [[entidad]]
 nombre = "Producto"      # nombre de la entidad en PascalCase
-casos_de_uso = ["crear_producto", "listar_productos"]   # acciones en snake_case
+casos_de_uso = ["obtener_producto", "listar_productos"]   # acciones en snake_case. Con esos dos es una
+                         # entidad CRUD (46.2); crear/actualizar/borrar, los que diga esta lista
+                         # (`scaffold --sin borrar` lo deja fuera; se recupera añadiéndolo y --forzar)
 db = true                # opcional — omitido: en memoria; true: SQLx/Postgres
 eventos = ["producto_publicado"]   # opcional, proyectos con eventos: eventos propios además de los
                                    # CRUD creado/actualizado/borrado — snake_case, únicos, no CRUD
@@ -329,7 +331,7 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | Comando | En `puerto.toml` |
 | ------- | ---------------- |
 | `puerto nuevo` | Lo crea desde la plantilla, con el Saludo salvo `--sin-demo`; `[proyecto]` `db`, `web` (salvo `--sin-web`), `eventos` (necesita `db`), `auth` (`local` necesita `db`; el caso de uso del Saludo, en `publicos`), `portada` y `ruta_app` (`/panel`; necesita web) |
-| `generar scaffold`, `generar dominio` | Inserta o actualiza el `[[entidad]]` con sus campos (`dominio` también, para que las capas siguientes los vean), y las opciones: `publicos`, `roles`, `propietario`, `solo_rol`, `unicos`, `orden`; por campo, `unico`, `por_defecto`, `generado`, `privado`, `ejemplo`, `textos`. Un re-scaffold sin ellas conserva las del bloque |
+| `generar scaffold`, `generar dominio` | Inserta o actualiza el `[[entidad]]` con sus campos (`dominio` también, para que las capas siguientes los vean), y las opciones: `publicos`, `roles`, `propietario`, `solo_rol`, `unicos`, `orden`; por campo, `unico`, `por_defecto`, `generado`, `privado`, `ejemplo`, `textos`. `--sin` deja casos fuera de `casos_de_uso`. Un re-scaffold sin ellas conserva lo del bloque |
 | `generar campo` | Los campos nuevos, al bloque de una entidad CRUD con código |
 | `generar caso-de-uso` | La acción en `casos_de_uso` (con `--interno`, también en `internos`) |
 | `generar transicion` | El verbo en `transiciones`, su caso de uso en `casos_de_uso`, `--evento` en `eventos`, `--rol` en `roles`, `--solo-rol` en `solo_rol`, `--interno` en `internos` |

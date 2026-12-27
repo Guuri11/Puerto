@@ -22,10 +22,10 @@ import type { Problema{{ pascal }} } from "../mensajes";
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
 {% filter first_that_fits %}
-type Peticion{{ pascal }} = Esquemas["{% if defaulted %}PeticionActualizar{% else %}PeticionCrear{% endif %}{{ pascal }}"];
+type Peticion{{ pascal }} = Esquemas["{{ form_request }}{{ pascal }}"];
 <or>
 type Peticion{{ pascal }} =
-  Esquemas["{% if defaulted %}PeticionActualizar{% else %}PeticionCrear{% endif %}{{ pascal }}"];
+  Esquemas["{{ form_request }}{{ pascal }}"];
 {%- endfilter %}
 
 {% if form_fields -%}
@@ -81,7 +81,7 @@ export interface OpcionesFormulario{{ pascal }} {
 }
 
 {% endif -%}
-/** Lo que mandan crear y actualizar: los mismos campos en los dos. */
+/** {% if crud.create and crud.update %}Lo que mandan crear y actualizar: los mismos campos en los dos.{% elif crud.create %}Lo que manda crear.{% else %}Lo que manda actualizar.{% endif %} */
 {% if to_request_inline -%}
 export function aPeticion{{ pascal }}({{ unused }}valores: ValoresFormulario{{ pascal }}): Peticion{{ pascal }} {
 {%- else -%}

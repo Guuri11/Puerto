@@ -20,7 +20,9 @@ import type { EntradaMenu } from "../compartido/ui/marco";
 {% endif -%}
 {% for e in entities -%}
 import { ContenedorDetalle{{ e.pascal }} } from "../contextos/{{ e.kebab }}/contenedores/detalle-{{ e.kebab }}";
+{% if e.crud.create or e.crud.update -%}
 import { ContenedorFormulario{{ e.pascal }} } from "../contextos/{{ e.kebab }}/contenedores/formulario-{{ e.kebab }}";
+{% endif -%}
 import { ContenedorLista{{ e.pascal }} } from "../contextos/{{ e.kebab }}/contenedores/lista-{{ e.kebab }}";
 {% endfor -%}
 {% if notificaciones -%}
@@ -168,6 +170,7 @@ export function RutasApp() {
         <ContenedorLista{{ e.pascal }} />
 {%- endif %}
       </Route>
+{%- if e.crud.create %}
       <Route path="/{{ e.plural }}/nuevo">
 {%- if e.new_guarded %}
         <RequiereAuth>
@@ -177,7 +180,9 @@ export function RutasApp() {
         <ContenedorFormulario{{ e.pascal }} />
 {%- endif %}
       </Route>
-{%- if e.edit_guarded %}
+{%- endif %}
+{%- if not e.crud.update %}
+{%- elif e.edit_guarded %}
       <Route path="/{{ e.plural }}/:id/editar">
         {(params) => (
           <RequiereAuth>

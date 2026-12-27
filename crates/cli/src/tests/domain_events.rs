@@ -347,10 +347,12 @@ fn crud_events_are_past_tense_and_named_after_the_entity() {
 }
 
 #[test]
-fn an_entity_is_crud_only_with_all_five_scaffolded_use_cases() {
+fn an_entity_is_crud_with_its_reads_whatever_writes_it_lacks() {
     let crud: Vec<String> = crate::generators::naming::crud_use_cases("producto");
     assert!(is_crud_entity("producto", &crud));
-    assert!(!is_crud_entity("producto", &crud[..4]));
+    // crear, obtener, listar (46.2); crear, obtener.
+    assert!(is_crud_entity("producto", &crud[..3]));
+    assert!(!is_crud_entity("producto", &crud[..2]));
     assert!(!is_crud_entity("producto", &["obtener_saludo".to_string()]));
 }
 

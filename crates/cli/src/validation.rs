@@ -954,7 +954,7 @@ pub fn validate_references(
             Some(entity) if !is_crud_entity(&pascal_to_snake(target), &entity.use_cases) => errors
                 .push(format!(
                     "el campo '{name}' referencia {target}, que no es una entidad CRUD: solo una \
-                     entidad con sus cinco casos de uso del scaffold tiene un tipo de id y una tabla"
+                     del scaffold, con sus casos de uso obtener y listar, tiene un tipo de id y una tabla"
                 )),
             Some(_) => {}
         }
@@ -1260,10 +1260,10 @@ pub fn validate_role_name(role: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// An entity's `fichero` fields (Fase 38): only on a CRUD entity (their routes take the permissions
-/// of `obtener` and `actualizar`), and no use case of the entity is named like the three each brings.
+/// An entity's `fichero` fields (Fase 38): only on one with `obtener` and `actualizar` (their routes
+/// take those permissions), and no use case of the entity is named like the three each brings.
 fn validate_entity_files(entity: &crate::puerto_toml::Entity) -> Vec<String> {
-    use crate::generators::naming::{file_use_cases, is_crud_entity, pascal_to_snake};
+    use crate::generators::naming::{crud_use_case, file_use_cases, pascal_to_snake};
 
     let snake = pascal_to_snake(&entity.name);
     let mut errors = vec![];
@@ -1272,10 +1272,13 @@ fn validate_entity_files(entity: &crate::puerto_toml::Entity) -> Vec<String> {
         .iter()
         .filter(|f| crate::generators::types::is_file(f))
     {
-        if !is_crud_entity(&snake, &entity.use_cases) {
+        if !["update", "get"]
+            .iter()
+            .all(|action| entity.use_cases.contains(&crud_use_case(action, &snake)))
+        {
             errors.push(format!(
-                "el campo '{}' es un fichero, y {} no es una entidad CRUD: un fichero se sube con los \
-                 permisos de actualizar_{snake} y se descarga con los de obtener_{snake}",
+                "el campo '{}' es un fichero, y {} no tiene actualizar y obtener: un fichero se sube con \
+                 los permisos de actualizar_{snake} y se descarga con los de obtener_{snake}",
                 field.name, entity.name
             ));
         }

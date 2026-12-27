@@ -180,7 +180,7 @@ pub fn run_generate_transition(
     }
     let has_screens = !internal
         && base
-            .join(crate::generators::web::web_required_files(&snake)[1].clone())
+            .join(crate::generators::web::detail_container(&snake))
             .exists();
     if config.project.web && has_screens {
         let config = crate::puerto_toml::read(base)?;

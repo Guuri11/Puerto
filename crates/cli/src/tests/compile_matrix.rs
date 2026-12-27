@@ -32,6 +32,8 @@ pub(super) struct Scenario<'a> {
     pub(super) access: &'a [Access<'a>],
     /// Auth projects: `(PascalName, --solo-rol use cases)` of a scaffold (28.2).
     pub(super) role_only: &'a [(&'a str, &'a [&'a str])],
+    /// `(PascalName, --sin)` of a scaffold (46.2).
+    pub(super) left_out: &'a [(&'a str, &'a [&'a str])],
     /// `(PascalName, --unico groups, --orden keys, --privado fields)` of a scaffold (Phase 20.7–20.9).
     pub(super) shapes: &'a [Shape<'a>],
     /// Custom use cases added after scaffolding: `(PascalEntity, snake_action)`.
@@ -212,17 +214,23 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
                 "labels:Label:vec:String",
             ],
         ),
+        // 46.2: a form that only creates, and one that only edits, what the server makes up too.
+        ("Voto", &["title:String", "urgent:bool"]),
+        ("Ajuste", &["title:String", "code:String!"]),
     ],
     // 27.17: the server sets them — `status` on create, `sku` made up by the domain.
-    shapes: &[(
-        "Cuenta",
-        &[],
-        &[],
-        &[],
-        &["status=Archived"],
-        &["sku"],
-        None,
-    )],
+    shapes: &[
+        (
+            "Cuenta",
+            &[],
+            &[],
+            &[],
+            &["status=Archived"],
+            &["sku"],
+            None,
+        ),
+        ("Ajuste", &[], &[], &[], &[], &["code"], None),
+    ],
     role_only: &[],
     portada: Some("/app"),
     notifications: &[],
@@ -233,6 +241,7 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
         "tema/pizarra",
         "portada/producto",
     ],
+    left_out: &[("Voto", &["actualizar", "borrar"]), ("Ajuste", &["crear"])],
 };
 
 /// Phase 18 (ADR-0022): references — required, optional, two to one target, a chain
@@ -272,6 +281,16 @@ const REFERENCE_ENTITIES: &[(&str, &[&str])] = &[
             "anteriores:vec:ref:EnvioCertificado",
         ],
     ),
+    // 46.2: without `actualizar`, no row to leave out of its own select; without `borrar`, no dialog.
+    (
+        "Comentario",
+        &[
+            "pedido_id:ref:Pedido",
+            "texto:String",
+            "padre_id:ref:opt:Comentario",
+        ],
+    ),
+    ("Nota", &["pedido_id:ref:Pedido", "texto:String"]),
 ];
 
 pub(super) const REFERENCES: Scenario = Scenario {
@@ -296,6 +315,7 @@ pub(super) const REFERENCES: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[("Comentario", &["actualizar"]), ("Nota", &["borrar"])],
 };
 
 pub(super) const REFERENCES_DB: Scenario = Scenario {
@@ -422,6 +442,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
         &["listar_recordatorios"],
     )],
     blocks: &[],
+    left_out: &[],
 };
 
 const EVENTS_PRODUCTO: (&str, &[&str]) = (
@@ -472,6 +493,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[],
 };
 
 /// [`EVENTS_DB`] in an auth project (Phase 16.4): the unit-of-work writes take the caller too,
@@ -569,20 +591,27 @@ pub(super) const EVENTS_MAIL_KAFKA: Scenario = Scenario {
 /// And a transition with an event of its own, without auth.
 pub(super) const EVENTS_ALL: Scenario = Scenario {
     name: "events_all",
-    transitions: &[(
-        "Producto",
-        "cancelar",
-        Some("producto_cancelado"),
-        &[],
-        false,
-        false,
-    )],
+    transitions: &[
+        (
+            "Producto",
+            "cancelar",
+            Some("producto_cancelado"),
+            &[],
+            false,
+            false,
+        ),
+        ("Aviso", "leer", Some("aviso_leido"), &[], false, false),
+    ],
+    // 46.2: an entity only its own use case and its transition write, with the unit of work.
+    use_cases: &[("Producto", "publish_producto"), ("Aviso", "enviar_aviso")],
+    left_out: &[("Aviso", &["crear", "actualizar", "borrar"])],
     entities: &[
         EVENTS_PRODUCTO,
         SUPPLY_PROVEEDOR,
         SUPPLY_COMPRA,
         SUPPLY_ENTREGA,
         DOCUMENTO,
+        ("Aviso", &["texto:String"]),
     ],
     ..EVENTS_MAIL
 };
@@ -679,6 +708,7 @@ pub(super) const MAIL: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[],
 };
 
 /// Fase 38: one file and a list of them.
@@ -715,6 +745,7 @@ pub(super) const FILES: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[],
 };
 
 const AUTH_PRODUCTO: (&str, &[&str]) = (
@@ -790,6 +821,7 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[],
 };
 
 /// Phase 20.6: what canasta has — references on a web slice of an auth project. The detail screen
@@ -805,14 +837,17 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     shared_vos: &[],
     mails: &[],
     use_cases: &[],
-    transitions: &[(
-        "PresupuestoReparacion",
-        "reabrir",
-        None,
-        &["admin"],
-        false,
-        false,
-    )],
+    transitions: &[
+        (
+            "PresupuestoReparacion",
+            "reabrir",
+            None,
+            &["admin"],
+            false,
+            false,
+        ),
+        ("Anuncio", "archivar", None, &[], false, false),
+    ],
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
@@ -865,6 +900,26 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             ],
         ),
         DOCUMENTO,
+        // 46.2: written once by its owner; only edited, by a role; and one only its transition writes.
+        (
+            "Valoracion",
+            &[
+                "equipo_id:ref:Equipo",
+                "texto:String",
+                "estado:Estado:enum:Publicada/Oculta",
+                "autor_id:Uuid",
+            ],
+        ),
+        (
+            "AjusteEquipo",
+            &[
+                "equipo_id:ref:Equipo",
+                "tema:String",
+                "avisos:bool",
+                "origen_id:ref:opt:AjusteEquipo",
+            ],
+        ),
+        ("Anuncio", &["equipo_id:ref:Equipo", "titulo:String"]),
     ],
     // Equipo's detail for `admin` only (27.8): creating one goes to its list.
     access: &[
@@ -890,6 +945,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             &["listar_documentos", "obtener_documento"],
             &["actualizar_documento=editor"],
         ),
+        ("AjusteEquipo", &[], &["actualizar_ajuste_equipo=admin"]),
     ],
     // canasta: one shirt number per team, listed by number; a player's email for signed-in callers.
     shapes: &[
@@ -922,12 +978,27 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             &[],
             Some("propietario_id"),
         ),
+        (
+            "Valoracion",
+            &[],
+            &[],
+            &[],
+            &["estado=Publicada"],
+            &[],
+            Some("autor_id"),
+        ),
+        ("AjusteEquipo", &[], &[], &[], &["avisos=true"], &[], None),
     ],
     role_only: &[],
     portada: None,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[
+        ("Valoracion", &["actualizar"]),
+        ("AjusteEquipo", &["crear", "borrar"]),
+        ("Anuncio", &["crear", "actualizar", "borrar"]),
+    ],
 };
 
 /// [`AUTH_OIDC`] with a database: `PgUserRepository` over runtime-checked queries (no query cache
@@ -1177,7 +1248,15 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
                 .with_server_set(&strings(defaults), &strings(generated))
                 .with_owner(owner.map(str::to_string))
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .with_left_out(
+                &scenario
+                    .left_out
+                    .iter()
+                    .find(|(name, _)| name == entity)
+                    .map(|(_, verbs)| verbs.iter().map(|v| v.to_string()).collect::<Vec<_>>())
+                    .unwrap_or_default(),
+            );
         scaffold::run_scaffold_with_options(
             entity,
             output,
@@ -1546,6 +1625,7 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     notifications: &[],
     scheduled: &[],
     blocks: &[],
+    left_out: &[],
 };
 
 /// `Lote` in Postgres, and `Almacen` for the optional reference `generar campo` adds.

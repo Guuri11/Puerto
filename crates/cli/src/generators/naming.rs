@@ -248,12 +248,68 @@ pub fn crud_use_cases(snake: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether an entity has the five scaffolded use cases — the ones that get a unit of work, an
-/// `events.rs` and a frontend slice. A simple entity (`obtener_saludo`) has none of them.
+/// Whether an entity came from a scaffold, whatever writes `--sin` left out of it (46.2): it reads
+/// one row and lists them, which is what its references, its screens and its transitions need. A
+/// simple entity (`obtener_saludo`) does not.
 pub fn is_crud_entity(snake: &str, use_cases: &[String]) -> bool {
-    crud_use_cases(snake)
+    ["get", "list"]
         .iter()
-        .all(|uc| use_cases.contains(uc))
+        .all(|action| use_cases.contains(&crud_use_case(action, snake)))
+}
+
+/// The CRUD writes an entity has: all three, unless `scaffold --sin` left some out (46.2). Its
+/// block in `puerto.toml` says which; the templates read it as `crud`.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct CrudWrites {
+    pub create: bool,
+    pub update: bool,
+    pub delete: bool,
+}
+
+impl CrudWrites {
+    /// Those of an entity with `use_cases`; all three for one that is not a CRUD entity yet.
+    pub fn among(snake: &str, use_cases: &[String]) -> Self {
+        let has = |action: &str| {
+            !is_crud_entity(snake, use_cases) || use_cases.contains(&crud_use_case(action, snake))
+        };
+        Self {
+            create: has("create"),
+            update: has("update"),
+            delete: has("delete"),
+        }
+    }
+
+    /// Those of the block of `pascal` in the project at `base`.
+    pub fn of(base: &std::path::Path, pascal: &str) -> Self {
+        let use_cases = crate::puerto_toml::read(base)
+            .ok()
+            .and_then(|config| config.entity.into_iter().find(|e| e.name == pascal))
+            .map(|entity| entity.use_cases)
+            .unwrap_or_default();
+        Self::among(&pascal_to_snake(pascal), &use_cases)
+    }
+
+    /// The CRUD actions of the entity, the reads included.
+    pub fn actions(self) -> Vec<&'static str> {
+        [
+            ("create", self.create),
+            ("get", true),
+            ("list", true),
+            ("update", self.update),
+            ("delete", self.delete),
+        ]
+        .into_iter()
+        .filter_map(|(action, has)| has.then_some(action))
+        .collect()
+    }
+
+    /// The use cases of [`Self::actions`].
+    pub fn use_cases(self, snake: &str) -> Vec<String> {
+        self.actions()
+            .iter()
+            .map(|action| crud_use_case(action, snake))
+            .collect()
+    }
 }
 
 /// The events every CRUD write records (ADR-0018 § 3): `(variant, event_type)`, past tense.

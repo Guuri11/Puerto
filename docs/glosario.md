@@ -568,6 +568,7 @@ se decidieron por el camino (Sergio puede cambiarlos).
 | el login | `INTENTOS_MAXIMOS`, `VENTANA_INTENTOS`; el campo `intentos` de `LoginImpl` |
 | códigos y REST | `auth.demasiados_intentos` (`ErrorUsuario::DemasiadosIntentos`), la variante de respuesta `DemasiadosIntentos` (429) |
 | web (runtime) | `puerto_web::respuestas`: `Creado<T>`, `SinContenido`, `ErrorCrear`, `ErrorObtener`, `ErrorBorrar`, `ErrorListar`, `ErrorActualizar`, con las variantes de respuesta de siempre |
+| CLI | `scaffold --sin <casos>`: los casos CRUD (`crear`, `actualizar`, `borrar`) que la entidad no tiene |
 | textos | «Demasiados intentos; prueba otra vez dentro de unos minutos» |
 
 ## Pendiente

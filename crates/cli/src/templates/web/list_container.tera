@@ -1,4 +1,4 @@
-import { Link, useLocation, useSearch } from "wouter";
+import { {% if crud.create %}Link, {% endif %}useLocation, useSearch } from "wouter";
 import { desenvolver{% if targets %}, LIMITE_PAGINA_MAXIMO{% endif %}, TAMANO_PAGINA } from "../../../api/http";
 {% if access.create_roles -%}
 import { useAuth } from "../../../auth/auth";
@@ -98,7 +98,8 @@ export function ContenedorLista{{ pascal }}() {
 {%- else %}
         <h1 className="text-2xl font-bold">{{ label_plural }}</h1>
 {%- endif %}
-{%- if access.create_roles %}
+{%- if not crud.create %}
+{%- elif access.create_roles %}
         {{ "{" }}{% for r in access.create_roles %}puede("{{ r }}") && {% endfor %}(
           <Link href="/{{ plural }}/nuevo" className="btn btn-primary">
             Crear {{ words }}

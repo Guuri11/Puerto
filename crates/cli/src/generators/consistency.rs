@@ -71,9 +71,7 @@ fn has_generated_tree(base: &Path) -> bool {
 pub fn required_files(entity: &Entity, web: bool) -> Vec<PathBuf> {
     let mut files = bootstrap_required_files(entity);
     if web && crate::generators::web::has_web_slice(entity) {
-        files.extend(crate::generators::web::web_required_files(
-            &pascal_to_snake(&entity.name),
-        ));
+        files.extend(crate::generators::web::web_required_files(entity));
     }
     files
 }

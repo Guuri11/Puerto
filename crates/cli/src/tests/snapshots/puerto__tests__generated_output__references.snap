@@ -70,7 +70,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 
 | Comando | Qué escribe |
 |---|---|
-| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db` |
+| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db`. Con `--sin actualizar,borrar`, sin los casos que nadie va a usar (de `crear`, `actualizar` y `borrar`) ni sus rutas y botones; el dominio los conserva para tus casos de uso |
 | `puerto generar dominio <Nombre> [-- campos…]` | solo la capa de dominio, y la entidad en `puerto.toml`; después `puerto generar aplicacion <Nombre>`, `puerto generar repositorio <Nombre>`, `puerto generar presentacion <Nombre>`: una capa cada vez, y cada una comprueba la anterior |
 | `puerto generar campo <Entidad> -- <campo:Tipo> …` | campos nuevos en una entidad que ya tiene código, en todas sus capas, sin pisar lo que escribiste (ver «Cambiar los campos de una entidad»); con `db`, la migración que los añade |
 | `puerto generar caso-de-uso <Entidad> <accion> [--interno]` | un caso de uso más: su fichero (trait + doble, la impl por rellenar; ver más abajo) y un campo en `Api<Entidad>`; con `--interno`, sin campo ni `actor`: lo llama el worker u otro caso de uso (`[[entidad]] internos`) |
@@ -374,6 +374,14 @@ dominio_envio_certificado = { path = "contextos/envio_certificado/dominio" }
 aplicacion_envio_certificado = { path = "contextos/envio_certificado/aplicacion" }
 infra_envio_certificado = { path = "contextos/envio_certificado/infraestructura" }
 rest_envio_certificado = { path = "contextos/envio_certificado/rest" }
+dominio_comentario = { path = "contextos/comentario/dominio" }
+aplicacion_comentario = { path = "contextos/comentario/aplicacion" }
+infra_comentario = { path = "contextos/comentario/infraestructura" }
+rest_comentario = { path = "contextos/comentario/rest" }
+dominio_nota = { path = "contextos/nota/dominio" }
+aplicacion_nota = { path = "contextos/nota/aplicacion" }
+infra_nota = { path = "contextos/nota/infraestructura" }
+rest_nota = { path = "contextos/nota/rest" }
 
 === Taskfile.yml ===
 # Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
@@ -2573,6 +2581,1874 @@ mod tests {
             .borrar
             .expect_ejecutar()
             .returning(|_| Err(ErrorCliente::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+}
+
+=== contextos/comentario/aplicacion/Cargo.toml ===
+[package]
+name = "aplicacion_comentario"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_comentario = { workspace = true }
+puerto-nucleo = { workspace = true }
+dominio_pedido = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall", "dominio_comentario/pruebas"]
+
+[dev-dependencies]
+dominio_comentario = { workspace = true, features = ["pruebas"] }
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/comentario/aplicacion/src/borrar_comentario.rs ===
+use async_trait::async_trait;
+use dominio_comentario::errores::ErrorComentario;
+use dominio_comentario::modelo::IdComentario;
+use dominio_comentario::repositorio::RepositorioComentario;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsBorrarComentario {
+    pub id: IdComentario,
+}
+
+#[async_trait]
+pub trait BorrarComentario: Send + Sync {
+    async fn ejecutar(&self, params: ParamsBorrarComentario) -> Result<(), ErrorComentario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub BorrarComentario {}
+
+        #[async_trait]
+        impl BorrarComentario for BorrarComentario {
+            async fn ejecutar(&self, params: ParamsBorrarComentario) -> Result<(), ErrorComentario>;
+        }
+    }
+}
+
+pub struct BorrarComentarioImpl {
+    pub repositorio: Arc<dyn RepositorioComentario>,
+}
+
+#[async_trait]
+impl BorrarComentario for BorrarComentarioImpl {
+    #[tracing::instrument(name = "borrar_comentario", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsBorrarComentario) -> Result<(), ErrorComentario> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorComentario::NoEncontrado)?;
+        entidad.borrar();
+        self.repositorio.guardar(&entidad).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_comentario::{
+        modelo::IdComentario, pruebas::madres::MadreComentario,
+        repositorio::dobles::MockRepositorioComentario,
+    };
+
+    /// `BorrarComentarioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioComentario) -> BorrarComentarioImpl {
+        BorrarComentarioImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_hacer_borrado_logico_de_comentario_cuando_el_id_existe() {
+        let entidad = MadreComentario::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarComentario { id: id_entidad })
+            .await;
+
+        assert!(resultado.is_ok());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_comentario_no_existe() {
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarComentario {
+                id: IdComentario::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.no_encontrado"
+        );
+    }
+}
+
+=== contextos/comentario/aplicacion/src/crear_comentario.rs ===
+use async_trait::async_trait;
+use dominio_comentario::errores::ErrorComentario;
+use dominio_comentario::modelo::{Comentario, IdComentario, PropsComentario};
+use dominio_comentario::repositorio::RepositorioComentario;
+use dominio_pedido::modelo::IdPedido;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsCrearComentario {
+    pub pedido_id: IdPedido,
+    pub texto: String,
+    pub padre_id: Option<IdComentario>,
+}
+
+#[async_trait]
+pub trait CrearComentario: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCrearComentario) -> Result<Comentario, ErrorComentario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CrearComentario {}
+
+        #[async_trait]
+        impl CrearComentario for CrearComentario {
+            async fn ejecutar(&self, params: ParamsCrearComentario) -> Result<Comentario, ErrorComentario>;
+        }
+    }
+}
+
+pub struct CrearComentarioImpl {
+    pub repositorio: Arc<dyn RepositorioComentario>,
+}
+
+#[async_trait]
+impl CrearComentario for CrearComentarioImpl {
+    #[tracing::instrument(name = "crear_comentario", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCrearComentario) -> Result<Comentario, ErrorComentario> {
+        let entidad = Comentario::new(PropsComentario {
+            pedido_id: params.pedido_id,
+            texto: params.texto,
+            padre_id: params.padre_id,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_comentario::pruebas::madres::MadreComentario;
+    use dominio_comentario::repositorio::dobles::MockRepositorioComentario;
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `CrearComentarioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioComentario) -> CrearComentarioImpl {
+        CrearComentarioImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_crear_comentario_cuando_los_campos_son_validos() {
+        // Preparar
+        let props = MadreComentario::new().construir_props();
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearComentario {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+                padre_id: props.padre_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+        assert_eq!(
+            resultado.unwrap().texto,
+            MadreComentario::new().construir_props().texto
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_duplicado_cuando_el_almacen_rechaza_un_duplicado() {
+        // Preparar
+        let props = MadreComentario::new().construir_props();
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::Duplicado));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearComentario {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+                padre_id: props.padre_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "comentario.duplicado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_pedido_id_no_existe() {
+        // Preparar: en el almacén no hay Pedido con ese id.
+        let props = MadreComentario::new().construir_props();
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("pedido_id")));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearComentario {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+                padre_id: props.padre_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.validacion.pedido_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_padre_id_no_existe() {
+        // Preparar: en el almacén no hay Comentario con ese id.
+        let props = MadreComentario::new().construir_props();
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("padre_id")));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearComentario {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+                padre_id: props.padre_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.validacion.padre_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_texto_es_una_cadena_vacia() {
+        // Preparar
+        let props = MadreComentario::new().construir_props();
+        let repositorio_doble = MockRepositorioComentario::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearComentario {
+                pedido_id: props.pedido_id,
+                texto: "".to_string(),
+                padre_id: props.padre_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.validacion.texto_vacio"
+        );
+    }
+}
+
+=== contextos/comentario/aplicacion/src/lib.rs ===
+pub mod borrar_comentario;
+pub mod crear_comentario;
+pub mod listar_comentarios;
+pub mod obtener_comentario;
+
+=== contextos/comentario/aplicacion/src/listar_comentarios.rs ===
+use async_trait::async_trait;
+use dominio_comentario::errores::ErrorComentario;
+use dominio_comentario::modelo::{Comentario, IdComentario};
+use dominio_comentario::repositorio::{FiltroComentario, RepositorioComentario};
+use dominio_pedido::modelo::IdPedido;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarComentarios {
+    pub pagina: PeticionPagina,
+    /// Si se indica, solo comentarios con este `pedido_id`.
+    pub pedido_id: Option<IdPedido>,
+    /// Si se indica, solo comentarios con este `padre_id`.
+    pub padre_id: Option<IdComentario>,
+}
+
+#[async_trait]
+pub trait ListarComentarios: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsListarComentarios,
+    ) -> Result<Pagina<Comentario>, ErrorComentario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarComentarios {}
+
+        #[async_trait]
+        impl ListarComentarios for ListarComentarios {
+            async fn ejecutar(&self, params: ParamsListarComentarios) -> Result<Pagina<Comentario>, ErrorComentario>;
+        }
+    }
+}
+
+pub struct ListarComentariosImpl {
+    pub repositorio: Arc<dyn RepositorioComentario>,
+}
+
+#[async_trait]
+impl ListarComentarios for ListarComentariosImpl {
+    #[tracing::instrument(name = "listar_comentarios", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarComentarios,
+    ) -> Result<Pagina<Comentario>, ErrorComentario> {
+        self.repositorio
+            .buscar_todos(
+                params.pagina,
+                FiltroComentario {
+                    pedido_id: params.pedido_id,
+                    padre_id: params.padre_id,
+                },
+            )
+            .await
+            .map_err(ErrorComentario::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_comentario::modelo::IdComentario;
+    use dominio_comentario::{
+        pruebas::madres::MadreComentario, repositorio::dobles::MockRepositorioComentario,
+    };
+    use dominio_pedido::modelo::IdPedido;
+    use puerto_nucleo::PeticionPagina;
+
+    /// `ListarComentariosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioComentario) -> ListarComentariosImpl {
+        ListarComentariosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_comentarios() {
+        let entidades = MadreComentario::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarComentarios {
+                pagina: PeticionPagina::default(),
+                pedido_id: None,
+                padre_id: None,
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert_eq!(pagina.elementos.len(), 2);
+        assert_eq!(pagina.total, 2);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_comentarios() {
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarComentarios {
+                pagina: PeticionPagina::default(),
+                pedido_id: None,
+                padre_id: None,
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert!(pagina.elementos.is_empty());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarComentarios {
+                pagina: PeticionPagina::new(Some(5), Some(10)),
+                pedido_id: None,
+                padre_id: None,
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_al_repositorio() {
+        let filtro = FiltroComentario {
+            pedido_id: Some(IdPedido::generar()),
+            padre_id: Some(IdComentario::generar()),
+        };
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, f| *f == filtro)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarComentarios {
+                pagina: PeticionPagina::default(),
+                pedido_id: filtro.pedido_id,
+                padre_id: filtro.padre_id,
+            })
+            .await;
+
+        assert!(resultado.is_ok());
+    }
+}
+
+=== contextos/comentario/aplicacion/src/obtener_comentario.rs ===
+use async_trait::async_trait;
+use dominio_comentario::errores::ErrorComentario;
+use dominio_comentario::modelo::{Comentario, IdComentario};
+use dominio_comentario::repositorio::RepositorioComentario;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsObtenerComentario {
+    pub id: IdComentario,
+}
+
+#[async_trait]
+pub trait ObtenerComentario: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsObtenerComentario,
+    ) -> Result<Comentario, ErrorComentario>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ObtenerComentario {}
+
+        #[async_trait]
+        impl ObtenerComentario for ObtenerComentario {
+            async fn ejecutar(&self, params: ParamsObtenerComentario) -> Result<Comentario, ErrorComentario>;
+        }
+    }
+}
+
+pub struct ObtenerComentarioImpl {
+    pub repositorio: Arc<dyn RepositorioComentario>,
+}
+
+#[async_trait]
+impl ObtenerComentario for ObtenerComentarioImpl {
+    #[tracing::instrument(name = "obtener_comentario", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsObtenerComentario,
+    ) -> Result<Comentario, ErrorComentario> {
+        self.repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorComentario::NoEncontrado)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_comentario::{
+        modelo::IdComentario, pruebas::madres::MadreComentario,
+        repositorio::dobles::MockRepositorioComentario,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `ObtenerComentarioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioComentario) -> ObtenerComentarioImpl {
+        ObtenerComentarioImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_comentario_cuando_el_id_existe() {
+        let entidad = MadreComentario::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerComentario { id: id_entidad })
+            .await;
+
+        assert_eq!(resultado.unwrap().id, id_entidad);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerComentario {
+                id: IdComentario::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
+        let mut repositorio_doble = MockRepositorioComentario::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerComentario {
+                id: IdComentario::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "comentario.repositorio");
+    }
+}
+
+=== contextos/comentario/dominio/Cargo.toml ===
+[package]
+name = "dominio_comentario"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+dominio_pedido = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles (`mock!`) y la madre de objetos, para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/comentario/dominio/src/errores.rs ===
+use puerto_nucleo::ErrorRepositorio;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorComentario {
+    #[error("comentario.validacion.{0}")]
+    Validacion(String),
+    #[error("comentario.no_encontrado")]
+    NoEncontrado,
+    #[error("comentario.duplicado")]
+    Duplicado,
+    #[error("comentario.repositorio")]
+    Repositorio,
+    #[error("comentario.desconocido")]
+    Desconocido,
+}
+
+impl From<ErrorRepositorio> for ErrorComentario {
+    /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
+    /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
+    /// hasta que tenga aquí un significado.
+    fn from(err: ErrorRepositorio) -> Self {
+        match err {
+            ErrorRepositorio::Duplicado => Self::Duplicado,
+            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
+            ErrorRepositorio::ReferenciaInexistente(campo) => {
+                Self::Validacion(format!("{campo}_no_encontrado"))
+            }
+            ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
+            _ => Self::Repositorio,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
+        let err = ErrorComentario::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "comentario.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
+        let err = ErrorComentario::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "comentario.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_una_referencia_inexistente_en_una_validacion_de_su_campo() {
+        let err = ErrorComentario::from(ErrorRepositorio::ReferenciaInexistente("pedido_id"));
+        assert_eq!(
+            err.to_string(),
+            "comentario.validacion.pedido_id_no_encontrado"
+        );
+    }
+
+    #[test]
+    fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
+        let err = ErrorComentario::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "comentario.repositorio");
+    }
+}
+
+=== contextos/comentario/dominio/src/lib.rs ===
+pub mod errores;
+pub mod modelo;
+pub mod repositorio;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod madres;
+}
+
+=== contextos/comentario/dominio/src/modelo.rs ===
+use chrono::{DateTime, Utc};
+use dominio_pedido::modelo::IdPedido;
+use uuid::Uuid;
+
+use crate::errores::ErrorComentario;
+
+/// El id de cada `Comentario`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdComentario(Uuid);
+
+impl IdComentario {
+    /// Un id nuevo y aleatorio — para una entidad que se está creando.
+    pub fn generar() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Un id leído de fuera (un parámetro de ruta, una fila) — sin validar: cualquier `Uuid` es un
+    /// id.
+    pub fn from_uuid(valor: Uuid) -> Self {
+        Self(valor)
+    }
+
+    pub fn valor(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for IdComentario {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PropsComentario {
+    pub pedido_id: IdPedido,
+    pub texto: String,
+    pub padre_id: Option<IdComentario>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Comentario {
+    pub id: IdComentario,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub pedido_id: IdPedido,
+    pub texto: String,
+    pub padre_id: Option<IdComentario>,
+}
+
+impl Comentario {
+    pub fn new(props: PropsComentario) -> Result<Self, ErrorComentario> {
+        Self::validar(&props)?;
+        let ahora = chrono::Utc::now();
+        Ok(Self {
+            id: IdComentario::generar(),
+            creado_en: ahora,
+            actualizado_en: ahora,
+            borrado: false,
+            borrado_en: None,
+            pedido_id: props.pedido_id,
+            texto: props.texto,
+            padre_id: props.padre_id,
+        })
+    }
+
+    /// Cambia los campos propios, con las mismas reglas que `new`.
+    pub fn actualizar(&mut self, props: PropsComentario) -> Result<(), ErrorComentario> {
+        Self::validar(&props)?;
+        self.pedido_id = props.pedido_id;
+        self.texto = props.texto;
+        self.padre_id = props.padre_id;
+        self.actualizado_en = chrono::Utc::now();
+        Ok(())
+    }
+
+    /// El borrado lógico: la fila se queda, marcada como borrada.
+    pub fn borrar(&mut self) {
+        let ahora = chrono::Utc::now();
+        self.borrado = true;
+        self.borrado_en = Some(ahora);
+        self.actualizado_en = ahora;
+    }
+
+    pub fn from_repositorio(datos: Comentario) -> Self {
+        datos
+    }
+
+    /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
+    /// se escribe solo aquí.
+    fn validar(props: &PropsComentario) -> Result<(), ErrorComentario> {
+        if props.texto.trim().is_empty() {
+            return Err(ErrorComentario::Validacion("texto_vacio".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreComentario;
+
+    #[test]
+    fn deberia_crear_comentario_cuando_los_campos_son_validos() {
+        let resultado = Comentario::new(MadreComentario::new().construir_props());
+        assert_eq!(
+            resultado.unwrap().texto,
+            MadreComentario::new().construir_props().texto
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_comentario_cuando_texto_es_una_cadena_vacia() {
+        let resultado = Comentario::new(MadreComentario::new().con_texto_vacio().construir_props());
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.validacion.texto_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_comentario_cuando_texto_solo_tiene_espacios() {
+        let resultado = Comentario::new(MadreComentario::new().con_texto("   ").construir_props());
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn deberia_rechazar_actualizar_comentario_cuando_texto_es_una_cadena_vacia() {
+        let mut entidad = MadreComentario::aleatorio();
+        let resultado =
+            entidad.actualizar(MadreComentario::new().con_texto_vacio().construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "comentario.validacion.texto_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_marcar_comentario_como_borrado_cuando_se_borra() {
+        // Preparar
+        let mut entidad = MadreComentario::aleatorio();
+
+        // Actuar
+        entidad.borrar();
+
+        // Comprobar
+        assert!(entidad.borrado);
+        assert!(entidad.borrado_en.is_some());
+    }
+}
+
+=== contextos/comentario/dominio/src/pruebas/madres.rs ===
+use crate::modelo::Comentario;
+use crate::modelo::IdComentario;
+use crate::modelo::PropsComentario;
+use dominio_pedido::modelo::IdPedido;
+
+pub struct MadreComentario {
+    pedido_id: Option<IdPedido>,
+    texto: Option<String>,
+    padre_id: Option<IdComentario>,
+}
+
+impl MadreComentario {
+    pub fn new() -> Self {
+        Self {
+            pedido_id: None,
+            texto: None,
+            padre_id: None,
+        }
+    }
+
+    pub fn con_pedido_id(mut self, pedido_id: IdPedido) -> Self {
+        self.pedido_id = Some(pedido_id);
+        self
+    }
+
+    pub fn con_texto(mut self, texto: &str) -> Self {
+        self.texto = Some(texto.to_string());
+        self
+    }
+
+    pub fn con_padre_id(mut self, padre_id: IdComentario) -> Self {
+        self.padre_id = Some(padre_id);
+        self
+    }
+
+    pub fn con_texto_vacio(mut self) -> Self {
+        self.texto = Some(String::new());
+        self
+    }
+
+    pub fn construir(self) -> Comentario {
+        Comentario::new(PropsComentario {
+            pedido_id: self.pedido_id.unwrap_or_else(IdPedido::generar),
+            texto: self.texto.unwrap_or_else(|| "example".to_string()),
+            padre_id: self.padre_id,
+        })
+        .expect("MadreComentario: Comentario::new rechazó los props")
+    }
+
+    pub fn construir_props(self) -> PropsComentario {
+        PropsComentario {
+            pedido_id: self.pedido_id.unwrap_or_else(IdPedido::generar),
+            texto: self.texto.unwrap_or_else(|| "example".to_string()),
+            padre_id: self.padre_id,
+        }
+    }
+
+    pub fn aleatorio() -> Comentario {
+        Self::new().construir()
+    }
+
+    pub fn aleatorios(n: usize) -> Vec<Comentario> {
+        (0..n).map(|_| Self::aleatorio()).collect()
+    }
+}
+
+impl Default for MadreComentario {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+=== contextos/comentario/dominio/src/repositorio.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{Comentario, IdComentario};
+use dominio_pedido::modelo::IdPedido;
+
+/// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FiltroComentario {
+    pub pedido_id: Option<IdPedido>,
+    pub padre_id: Option<IdComentario>,
+}
+
+#[async_trait]
+pub trait RepositorioComentario: Send + Sync {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+        filtro: FiltroComentario,
+    ) -> Result<Pagina<Comentario>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdComentario)
+    -> Result<Option<Comentario>, ErrorRepositorio>;
+    async fn guardar(&self, entidad: &Comentario) -> Result<(), ErrorRepositorio>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioComentario {}
+
+        #[async_trait]
+        impl RepositorioComentario for RepositorioComentario {
+            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroComentario) -> Result<Pagina<Comentario>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdComentario) -> Result<Option<Comentario>, ErrorRepositorio>;
+            async fn guardar(&self, entidad: &Comentario) -> Result<(), ErrorRepositorio>;
+        }
+    }
+}
+
+=== contextos/comentario/infraestructura/Cargo.toml ===
+[package]
+name = "infra_comentario"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_comentario = { workspace = true }
+puerto-nucleo = { workspace = true }
+dominio_pedido = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[features]
+pruebas = ["dominio_comentario/pruebas"]
+
+[dev-dependencies]
+dominio_comentario = { workspace = true, features = ["pruebas"] }
+tokio = { workspace = true }
+
+=== contextos/comentario/infraestructura/src/lib.rs ===
+pub mod repositorio;
+
+=== contextos/comentario/infraestructura/src/repositorio.rs ===
+use std::collections::HashMap;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use async_trait::async_trait;
+use dominio_comentario::{
+    modelo::{Comentario, IdComentario},
+    repositorio::{FiltroComentario, RepositorioComentario},
+};
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+/// Guarda comentarios en la memoria del proceso: se pierden cuando el proceso se para.
+/// Como el adaptador de Postgres, oculta las filas borradas y lista primero las más recientes.
+/// Cubre el hueco hasta que haya base de datos (`puerto nuevo --db` genera repositorios Postgres).
+#[derive(Default)]
+pub struct RepositorioComentarioEnMemoria {
+    filas: RwLock<HashMap<IdComentario, Comentario>>,
+}
+
+impl RepositorioComentarioEnMemoria {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // Un cerrojo envenenado significa que un escritor hizo panic; cada escritura es un solo
+    // insert, así que el mapa sigue entero y se usa tal cual.
+    fn leer(&self) -> RwLockReadGuard<'_, HashMap<IdComentario, Comentario>> {
+        self.filas.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn escribir(&self) -> RwLockWriteGuard<'_, HashMap<IdComentario, Comentario>> {
+        self.filas.write().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[async_trait]
+impl RepositorioComentario for RepositorioComentarioEnMemoria {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+        filtro: FiltroComentario,
+    ) -> Result<Pagina<Comentario>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        let filas = self.leer();
+        let mut vivos: Vec<&Comentario> = filas
+            .values()
+            .filter(|fila| !fila.borrado)
+            .filter(|fila| filtro.pedido_id.is_none_or(|id| fila.pedido_id == id))
+            .filter(|fila| filtro.padre_id.is_none_or(|id| fila.padre_id == Some(id)))
+            .collect();
+        vivos.sort_by(|a, b| {
+            b.creado_en
+                .cmp(&a.creado_en)
+                .then_with(|| a.id.valor().cmp(&b.id.valor()))
+        });
+        let total = vivos.len() as u64;
+        let elementos = vivos
+            .into_iter()
+            .skip(pagina.desplazamiento() as usize)
+            .take(pagina.limite() as usize)
+            .cloned()
+            .collect();
+        Ok(Pagina::new(elementos, total, pagina))
+    }
+
+    async fn buscar_por_id(
+        &self,
+        id: IdComentario,
+    ) -> Result<Option<Comentario>, ErrorRepositorio> {
+        tracing::debug!(%id, "buscar_por_id");
+        Ok(self.leer().get(&id).filter(|fila| !fila.borrado).cloned())
+    }
+
+    async fn guardar(&self, entidad: &Comentario) -> Result<(), ErrorRepositorio> {
+        tracing::debug!(id = %entidad.id, "guardar");
+        let mut filas = self.escribir();
+        filas.insert(entidad.id, entidad.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_comentario::modelo::IdComentario;
+    use dominio_comentario::pruebas::madres::MadreComentario;
+    use dominio_pedido::modelo::IdPedido;
+
+    /// Una entidad válida, con los valores de la madre.
+    fn nuevo_comentario() -> Comentario {
+        MadreComentario::aleatorio()
+    }
+
+    #[tokio::test]
+    async fn deberia_encontrar_comentario_por_id_tras_guardar() {
+        // Preparar
+        let repositorio = RepositorioComentarioEnMemoria::new();
+        let entidad = nuevo_comentario();
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Actuar
+        let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
+
+        // Comprobar
+        assert_eq!(encontrado.map(|fila| fila.id), Some(entidad.id));
+    }
+
+    #[tokio::test]
+    async fn deberia_actualizar_la_fila_cuando_se_guarda_de_nuevo() {
+        // Preparar
+        let repositorio = RepositorioComentarioEnMemoria::new();
+        let mut entidad = nuevo_comentario();
+        repositorio.guardar(&entidad).await.unwrap();
+        entidad.actualizado_en = chrono::Utc::now();
+
+        // Actuar
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Comprobar
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::default(), FiltroComentario::default())
+            .await
+            .unwrap();
+        assert_eq!(pagina.total, 1);
+        assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_encontrar_comentario_tras_su_borrado() {
+        // Preparar
+        let repositorio = RepositorioComentarioEnMemoria::new();
+        let mut entidad = nuevo_comentario();
+        entidad.borrado = true;
+        entidad.borrado_en = Some(entidad.actualizado_en);
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Actuar
+        let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::default(), FiltroComentario::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert!(encontrado.is_none());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor() {
+        // Preparar
+        let repositorio = RepositorioComentarioEnMemoria::new();
+        for _ in 0..3 {
+            repositorio.guardar(&nuevo_comentario()).await.unwrap();
+        }
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::new(Some(2), Some(2)),
+                FiltroComentario::default(),
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 3);
+        assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_solo_comentarios_con_ese_valor_de_pedido_id() {
+        // Preparar: una entidad comentario con este valor de pedido_id y otra sin él.
+        let repositorio = RepositorioComentarioEnMemoria::new();
+        let pedido_id = IdPedido::generar();
+        let mut esperado = nuevo_comentario();
+        esperado.pedido_id = pedido_id;
+        repositorio.guardar(&esperado).await.unwrap();
+        repositorio.guardar(&nuevo_comentario()).await.unwrap();
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroComentario {
+                    pedido_id: Some(pedido_id),
+                    padre_id: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_solo_comentarios_con_ese_valor_de_padre_id() {
+        // Preparar: una entidad comentario con este valor de padre_id y otra sin él.
+        let repositorio = RepositorioComentarioEnMemoria::new();
+        let padre_id = IdComentario::generar();
+        let mut esperado = nuevo_comentario();
+        esperado.padre_id = Some(padre_id);
+        repositorio.guardar(&esperado).await.unwrap();
+        repositorio.guardar(&nuevo_comentario()).await.unwrap();
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroComentario {
+                    pedido_id: None,
+                    padre_id: Some(padre_id),
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+}
+
+=== contextos/comentario/rest/Cargo.toml ===
+[package]
+name = "rest_comentario"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_comentario = { workspace = true }
+dominio_comentario = { workspace = true }
+dominio_pedido = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+aplicacion_comentario = { workspace = true, features = ["pruebas"] }
+dominio_comentario = { workspace = true, features = ["pruebas"] }
+dominio_pedido = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
+tokio = { workspace = true }
+
+=== contextos/comentario/rest/src/dto.rs ===
+use dominio_comentario::modelo::Comentario;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoComentario {
+    pub id: Uuid,
+    pub pedido_id: Uuid,
+    pub texto: String,
+    pub padre_id: Option<Uuid>,
+}
+
+impl DtoComentario {
+    pub fn from_dominio(entidad: &Comentario) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            pedido_id: entidad.pedido_id.valor(),
+            texto: entidad.texto.clone(),
+            padre_id: entidad.padre_id.map(|v| v.valor()),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionCrearComentario {
+    pub pedido_id: Uuid,
+    pub texto: String,
+    pub padre_id: Option<Uuid>,
+}
+
+/// Una página de Comentarios: `total` es el recuento completo y `limite`, el que aplicó
+/// la API.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaComentario {
+    pub elementos: Vec<DtoComentario>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaComentario {
+    pub fn from_dominio(pagina: &Pagina<Comentario>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoComentario::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
+=== contextos/comentario/rest/src/errores.rs ===
+use dominio_comentario::errores::ErrorComentario;
+use poem::http::StatusCode;
+use poem_openapi::payload::Json;
+use puerto_web::RespuestaError;
+
+/// Un error de comentario como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
+/// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
+/// una variante de error nueva no compila hasta que tiene un estado.
+pub fn a_respuesta_error(err: ErrorComentario) -> (StatusCode, Json<RespuestaError>) {
+    let status = match &err {
+        ErrorComentario::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorComentario::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorComentario::Duplicado => StatusCode::CONFLICT,
+        ErrorComentario::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorComentario::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(RespuestaError::from_codigo(err.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_mapear_validacion_a_422_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorComentario::Validacion("nombre_vacio".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cuerpo.codigo, "comentario.validacion.nombre_vacio");
+    }
+
+    #[test]
+    fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorComentario::NoEncontrado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "comentario.no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_duplicado_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorComentario::Duplicado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "comentario.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_repositorio_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorComentario::Repositorio);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "comentario.repositorio");
+    }
+
+    #[test]
+    fn deberia_mapear_desconocido_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorComentario::Desconocido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "comentario.desconocido");
+    }
+}
+
+=== contextos/comentario/rest/src/lib.rs ===
+pub mod dto;
+pub mod errores;
+pub mod rutas;
+
+=== contextos/comentario/rest/src/rutas.rs ===
+use std::sync::Arc;
+
+use aplicacion_comentario::{
+    borrar_comentario::{BorrarComentario, ParamsBorrarComentario},
+    crear_comentario::{CrearComentario, ParamsCrearComentario},
+    listar_comentarios::{ListarComentarios, ParamsListarComentarios},
+    obtener_comentario::{ObtenerComentario, ParamsObtenerComentario},
+};
+use dominio_comentario::modelo::IdComentario;
+use dominio_pedido::modelo::IdPedido;
+use poem_openapi::{
+    OpenApi, Tags,
+    param::{Path, Query},
+    payload::Json,
+};
+use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
+use uuid::Uuid;
+
+use crate::dto::{DtoComentario, DtoPaginaComentario, PeticionCrearComentario};
+use crate::errores::a_respuesta_error;
+
+#[derive(Tags)]
+enum ApiTags {
+    Comentario,
+}
+
+/// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
+pub struct ApiComentario {
+    pub crear_comentario: Arc<dyn CrearComentario>,
+    pub obtener_comentario: Arc<dyn ObtenerComentario>,
+    pub listar_comentarios: Arc<dyn ListarComentarios>,
+    pub borrar_comentario: Arc<dyn BorrarComentario>,
+}
+
+#[OpenApi]
+impl ApiComentario {
+    /// Crea: Comentario
+    #[oai(path = "/comentarios", method = "post", tag = "ApiTags::Comentario")]
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearComentario>,
+    ) -> Result<Creado<DtoComentario>, ErrorCrear> {
+        let entidad = self
+            .crear_comentario
+            .ejecutar(ParamsCrearComentario {
+                pedido_id: IdPedido::from_uuid(cuerpo.pedido_id),
+                texto: cuerpo.texto.clone(),
+                padre_id: cuerpo.padre_id.map(IdComentario::from_uuid),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoComentario::from_dominio(&entidad))))
+    }
+
+    /// Obtiene: Comentario por id
+    #[oai(path = "/comentarios/:id", method = "get", tag = "ApiTags::Comentario")]
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoComentario>, ErrorObtener> {
+        let entidad = self
+            .obtener_comentario
+            .ejecutar(ParamsObtenerComentario {
+                id: IdComentario::from_uuid(id.0),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoComentario::from_dominio(&entidad)))
+    }
+
+    /// Lista Comentarios, página a página (el dominio acota `limite`)
+    #[oai(path = "/comentarios", method = "get", tag = "ApiTags::Comentario")]
+    async fn listar(
+        &self,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+        #[oai(name = "pedidoId")] pedido_id: Query<Option<Uuid>>,
+        #[oai(name = "padreId")] padre_id: Query<Option<Uuid>>,
+    ) -> Result<Json<DtoPaginaComentario>, ErrorListar> {
+        let pagina = self
+            .listar_comentarios
+            .ejecutar(ParamsListarComentarios {
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+                pedido_id: pedido_id.0.map(IdPedido::from_uuid),
+                padre_id: padre_id.0.map(IdComentario::from_uuid),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaComentario::from_dominio(&pagina)))
+    }
+
+    /// Borra: Comentario
+    #[oai(
+        path = "/comentarios/:id",
+        method = "delete",
+        tag = "ApiTags::Comentario"
+    )]
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_comentario
+            .ejecutar(ParamsBorrarComentario {
+                id: IdComentario::from_uuid(id.0),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_comentario::{
+        borrar_comentario::dobles::MockBorrarComentario,
+        crear_comentario::dobles::MockCrearComentario,
+        listar_comentarios::dobles::MockListarComentarios,
+        obtener_comentario::dobles::MockObtenerComentario,
+    };
+    use dominio_comentario::errores::ErrorComentario;
+    use dominio_comentario::pruebas::madres::MadreComentario;
+    use poem::{Route, http::StatusCode, test::TestClient};
+    use poem_openapi::{OpenApiService, types::ToJSON};
+    use puerto_nucleo::Pagina;
+
+    use super::*;
+
+    /// Un doble por caso de uso. Cada test pone expectativas solo en el que su ruta debe llamar:
+    /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
+    #[derive(Default)]
+    struct Dobles {
+        crear: MockCrearComentario,
+        obtener: MockObtenerComentario,
+        listar: MockListarComentarios,
+        borrar: MockBorrarComentario,
+    }
+
+    impl Dobles {
+        fn cliente(self) -> TestClient<Route> {
+            let api = ApiComentario {
+                crear_comentario: Arc::new(self.crear),
+                obtener_comentario: Arc::new(self.obtener),
+                listar_comentarios: Arc::new(self.listar),
+                borrar_comentario: Arc::new(self.borrar),
+            };
+            TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+        }
+    }
+
+    fn peticion_crear() -> PeticionCrearComentario {
+        PeticionCrearComentario {
+            pedido_id: Uuid::new_v4(),
+            texto: "example".to_string(),
+            padre_id: None,
+        }
+    }
+
+    fn ruta_elemento() -> String {
+        format!("/comentarios/{}", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_201_cuando_se_crea_comentario() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreComentario::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/comentarios")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_comentario_no_supera_la_validacion() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorComentario::Validacion("invalid".to_string())));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/comentarios")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_pedido_id() {
+        // Preparar: en la base de datos no hay Pedido con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorComentario::Validacion(
+                "pedido_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/comentarios")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("comentario.validacion.pedido_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_padre_id() {
+        // Preparar: en la base de datos no hay Comentario con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorComentario::Validacion(
+                "padre_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/comentarios")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("comentario.validacion.padre_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_comentario_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreComentario::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_comentario_no_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorComentario::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_una_pagina_de_comentarios_cuando_se_listan() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles.listar.expect_ejecutar().returning(|params| {
+            Ok(Pagina::new(
+                MadreComentario::aleatorios(2),
+                7,
+                params.pagina,
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/comentarios").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let cuerpo = json.value().object();
+        cuerpo.get("elementos").array().assert_len(2);
+        cuerpo.get("total").assert_i64(7);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_limite_y_desplazamiento_al_caso_de_uso() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(|params| params.pagina == PeticionPagina::new(Some(5), Some(10)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get("/comentarios?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_pedido_id_al_caso_de_uso() {
+        // Preparar
+        let pedido_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.pedido_id == Some(IdPedido::from_uuid(pedido_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/comentarios?pedidoId={pedido_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_padre_id_al_caso_de_uso() {
+        // Preparar
+        let padre_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.padre_id == Some(IdComentario::from_uuid(padre_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/comentarios?padreId={padre_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_el_listado_falla_en_el_repositorio() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorComentario::Repositorio));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/comentarios").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_borra_comentario() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles.borrar.expect_ejecutar().returning(|_| Ok(()));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_borra_comentario_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorComentario::NoEncontrado));
 
         // Actuar
         let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
@@ -6767,6 +8643,1758 @@ mod tests {
     }
 }
 
+=== contextos/nota/aplicacion/Cargo.toml ===
+[package]
+name = "aplicacion_nota"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_nota = { workspace = true }
+puerto-nucleo = { workspace = true }
+dominio_pedido = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall", "dominio_nota/pruebas"]
+
+[dev-dependencies]
+dominio_nota = { workspace = true, features = ["pruebas"] }
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/nota/aplicacion/src/actualizar_nota.rs ===
+use async_trait::async_trait;
+use dominio_nota::errores::ErrorNota;
+use dominio_nota::modelo::{IdNota, Nota, PropsNota};
+use dominio_nota::repositorio::RepositorioNota;
+use dominio_pedido::modelo::IdPedido;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsActualizarNota {
+    pub id: IdNota,
+    pub pedido_id: IdPedido,
+    pub texto: String,
+}
+
+#[async_trait]
+pub trait ActualizarNota: Send + Sync {
+    async fn ejecutar(&self, params: ParamsActualizarNota) -> Result<Nota, ErrorNota>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarNota {}
+
+        #[async_trait]
+        impl ActualizarNota for ActualizarNota {
+            async fn ejecutar(&self, params: ParamsActualizarNota) -> Result<Nota, ErrorNota>;
+        }
+    }
+}
+
+pub struct ActualizarNotaImpl {
+    pub repositorio: Arc<dyn RepositorioNota>,
+}
+
+#[async_trait]
+impl ActualizarNota for ActualizarNotaImpl {
+    #[tracing::instrument(name = "actualizar_nota", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsActualizarNota) -> Result<Nota, ErrorNota> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorNota::NoEncontrado)?;
+        entidad.actualizar(PropsNota {
+            pedido_id: params.pedido_id,
+            texto: params.texto,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_nota::{
+        modelo::IdNota, pruebas::madres::MadreNota, repositorio::dobles::MockRepositorioNota,
+    };
+
+    /// `ActualizarNotaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioNota) -> ActualizarNotaImpl {
+        ActualizarNotaImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_actualizar_nota_cuando_los_parametros_son_validos() {
+        // Preparar
+        let props = MadreNota::new().construir_props();
+        let mut entidad = MadreNota::aleatorio();
+        // Lo que estaba guardado, distinto de lo que trae la actualización.
+        entidad.texto = "original".to_string();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarNota {
+                id: id_entidad,
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap().texto,
+            MadreNota::new().construir_props().texto
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_nota_no_existe() {
+        // Preparar
+        let props = MadreNota::new().construir_props();
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarNota {
+                id: IdNota::generar(),
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "nota.no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_texto_es_una_cadena_vacia() {
+        // Preparar
+        let props = MadreNota::new().construir_props();
+        let entidad = MadreNota::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarNota {
+                id: id_entidad,
+                pedido_id: props.pedido_id,
+                texto: "".to_string(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "nota.validacion.texto_vacio"
+        );
+    }
+}
+
+=== contextos/nota/aplicacion/src/crear_nota.rs ===
+use async_trait::async_trait;
+use dominio_nota::errores::ErrorNota;
+use dominio_nota::modelo::{Nota, PropsNota};
+use dominio_nota::repositorio::RepositorioNota;
+use dominio_pedido::modelo::IdPedido;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsCrearNota {
+    pub pedido_id: IdPedido,
+    pub texto: String,
+}
+
+#[async_trait]
+pub trait CrearNota: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCrearNota) -> Result<Nota, ErrorNota>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CrearNota {}
+
+        #[async_trait]
+        impl CrearNota for CrearNota {
+            async fn ejecutar(&self, params: ParamsCrearNota) -> Result<Nota, ErrorNota>;
+        }
+    }
+}
+
+pub struct CrearNotaImpl {
+    pub repositorio: Arc<dyn RepositorioNota>,
+}
+
+#[async_trait]
+impl CrearNota for CrearNotaImpl {
+    #[tracing::instrument(name = "crear_nota", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCrearNota) -> Result<Nota, ErrorNota> {
+        let entidad = Nota::new(PropsNota {
+            pedido_id: params.pedido_id,
+            texto: params.texto,
+        })?;
+        self.repositorio.guardar(&entidad).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_nota::pruebas::madres::MadreNota;
+    use dominio_nota::repositorio::dobles::MockRepositorioNota;
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `CrearNotaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioNota) -> CrearNotaImpl {
+        CrearNotaImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_crear_nota_cuando_los_campos_son_validos() {
+        // Preparar
+        let props = MadreNota::new().construir_props();
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble.expect_guardar().returning(|_| Ok(()));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearNota {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+        assert_eq!(
+            resultado.unwrap().texto,
+            MadreNota::new().construir_props().texto
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_duplicado_cuando_el_almacen_rechaza_un_duplicado() {
+        // Preparar
+        let props = MadreNota::new().construir_props();
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::Duplicado));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearNota {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "nota.duplicado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_pedido_id_no_existe() {
+        // Preparar: en el almacén no hay Pedido con ese id.
+        let props = MadreNota::new().construir_props();
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("pedido_id")));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearNota {
+                pedido_id: props.pedido_id,
+                texto: props.texto,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "nota.validacion.pedido_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_texto_es_una_cadena_vacia() {
+        // Preparar
+        let props = MadreNota::new().construir_props();
+        let repositorio_doble = MockRepositorioNota::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearNota {
+                pedido_id: props.pedido_id,
+                texto: "".to_string(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "nota.validacion.texto_vacio"
+        );
+    }
+}
+
+=== contextos/nota/aplicacion/src/lib.rs ===
+pub mod actualizar_nota;
+pub mod crear_nota;
+pub mod listar_notas;
+pub mod obtener_nota;
+
+=== contextos/nota/aplicacion/src/listar_notas.rs ===
+use async_trait::async_trait;
+use dominio_nota::errores::ErrorNota;
+use dominio_nota::modelo::Nota;
+use dominio_nota::repositorio::{FiltroNota, RepositorioNota};
+use dominio_pedido::modelo::IdPedido;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarNotas {
+    pub pagina: PeticionPagina,
+    /// Si se indica, solo notas con este `pedido_id`.
+    pub pedido_id: Option<IdPedido>,
+}
+
+#[async_trait]
+pub trait ListarNotas: Send + Sync {
+    async fn ejecutar(&self, params: ParamsListarNotas) -> Result<Pagina<Nota>, ErrorNota>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarNotas {}
+
+        #[async_trait]
+        impl ListarNotas for ListarNotas {
+            async fn ejecutar(&self, params: ParamsListarNotas) -> Result<Pagina<Nota>, ErrorNota>;
+        }
+    }
+}
+
+pub struct ListarNotasImpl {
+    pub repositorio: Arc<dyn RepositorioNota>,
+}
+
+#[async_trait]
+impl ListarNotas for ListarNotasImpl {
+    #[tracing::instrument(name = "listar_notas", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsListarNotas) -> Result<Pagina<Nota>, ErrorNota> {
+        self.repositorio
+            .buscar_todos(
+                params.pagina,
+                FiltroNota {
+                    pedido_id: params.pedido_id,
+                },
+            )
+            .await
+            .map_err(ErrorNota::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_nota::{pruebas::madres::MadreNota, repositorio::dobles::MockRepositorioNota};
+    use dominio_pedido::modelo::IdPedido;
+    use puerto_nucleo::PeticionPagina;
+
+    /// `ListarNotasImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioNota) -> ListarNotasImpl {
+        ListarNotasImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_notas() {
+        let entidades = MadreNota::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarNotas {
+                pagina: PeticionPagina::default(),
+                pedido_id: None,
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert_eq!(pagina.elementos.len(), 2);
+        assert_eq!(pagina.total, 2);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_notas() {
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarNotas {
+                pagina: PeticionPagina::default(),
+                pedido_id: None,
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert!(pagina.elementos.is_empty());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarNotas {
+                pagina: PeticionPagina::new(Some(5), Some(10)),
+                pedido_id: None,
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_al_repositorio() {
+        let filtro = FiltroNota {
+            pedido_id: Some(IdPedido::generar()),
+        };
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, f| *f == filtro)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarNotas {
+                pagina: PeticionPagina::default(),
+                pedido_id: filtro.pedido_id,
+            })
+            .await;
+
+        assert!(resultado.is_ok());
+    }
+}
+
+=== contextos/nota/aplicacion/src/obtener_nota.rs ===
+use async_trait::async_trait;
+use dominio_nota::errores::ErrorNota;
+use dominio_nota::modelo::{IdNota, Nota};
+use dominio_nota::repositorio::RepositorioNota;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsObtenerNota {
+    pub id: IdNota,
+}
+
+#[async_trait]
+pub trait ObtenerNota: Send + Sync {
+    async fn ejecutar(&self, params: ParamsObtenerNota) -> Result<Nota, ErrorNota>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ObtenerNota {}
+
+        #[async_trait]
+        impl ObtenerNota for ObtenerNota {
+            async fn ejecutar(&self, params: ParamsObtenerNota) -> Result<Nota, ErrorNota>;
+        }
+    }
+}
+
+pub struct ObtenerNotaImpl {
+    pub repositorio: Arc<dyn RepositorioNota>,
+}
+
+#[async_trait]
+impl ObtenerNota for ObtenerNotaImpl {
+    #[tracing::instrument(name = "obtener_nota", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsObtenerNota) -> Result<Nota, ErrorNota> {
+        self.repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorNota::NoEncontrado)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_nota::{
+        modelo::IdNota, pruebas::madres::MadreNota, repositorio::dobles::MockRepositorioNota,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `ObtenerNotaImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioNota) -> ObtenerNotaImpl {
+        ObtenerNotaImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_nota_cuando_el_id_existe() {
+        let entidad = MadreNota::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerNota { id: id_entidad })
+            .await;
+
+        assert_eq!(resultado.unwrap().id, id_entidad);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerNota {
+                id: IdNota::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "nota.no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
+        let mut repositorio_doble = MockRepositorioNota::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerNota {
+                id: IdNota::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "nota.repositorio");
+    }
+}
+
+=== contextos/nota/dominio/Cargo.toml ===
+[package]
+name = "dominio_nota"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+dominio_pedido = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles (`mock!`) y la madre de objetos, para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/nota/dominio/src/errores.rs ===
+use puerto_nucleo::ErrorRepositorio;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorNota {
+    #[error("nota.validacion.{0}")]
+    Validacion(String),
+    #[error("nota.no_encontrado")]
+    NoEncontrado,
+    #[error("nota.duplicado")]
+    Duplicado,
+    #[error("nota.repositorio")]
+    Repositorio,
+    #[error("nota.desconocido")]
+    Desconocido,
+}
+
+impl From<ErrorRepositorio> for ErrorNota {
+    /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
+    /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
+    /// hasta que tenga aquí un significado.
+    fn from(err: ErrorRepositorio) -> Self {
+        match err {
+            ErrorRepositorio::Duplicado => Self::Duplicado,
+            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
+            ErrorRepositorio::ReferenciaInexistente(campo) => {
+                Self::Validacion(format!("{campo}_no_encontrado"))
+            }
+            ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
+            _ => Self::Repositorio,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
+        let err = ErrorNota::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "nota.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
+        let err = ErrorNota::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "nota.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_una_referencia_inexistente_en_una_validacion_de_su_campo() {
+        let err = ErrorNota::from(ErrorRepositorio::ReferenciaInexistente("pedido_id"));
+        assert_eq!(err.to_string(), "nota.validacion.pedido_id_no_encontrado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
+        let err = ErrorNota::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "nota.repositorio");
+    }
+}
+
+=== contextos/nota/dominio/src/lib.rs ===
+pub mod errores;
+pub mod modelo;
+pub mod repositorio;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod madres;
+}
+
+=== contextos/nota/dominio/src/modelo.rs ===
+use chrono::{DateTime, Utc};
+use dominio_pedido::modelo::IdPedido;
+use uuid::Uuid;
+
+use crate::errores::ErrorNota;
+
+/// El id de cada `Nota`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdNota(Uuid);
+
+impl IdNota {
+    /// Un id nuevo y aleatorio — para una entidad que se está creando.
+    pub fn generar() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Un id leído de fuera (un parámetro de ruta, una fila) — sin validar: cualquier `Uuid` es un
+    /// id.
+    pub fn from_uuid(valor: Uuid) -> Self {
+        Self(valor)
+    }
+
+    pub fn valor(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for IdNota {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PropsNota {
+    pub pedido_id: IdPedido,
+    pub texto: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Nota {
+    pub id: IdNota,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub pedido_id: IdPedido,
+    pub texto: String,
+}
+
+impl Nota {
+    pub fn new(props: PropsNota) -> Result<Self, ErrorNota> {
+        Self::validar(&props)?;
+        let ahora = chrono::Utc::now();
+        Ok(Self {
+            id: IdNota::generar(),
+            creado_en: ahora,
+            actualizado_en: ahora,
+            borrado: false,
+            borrado_en: None,
+            pedido_id: props.pedido_id,
+            texto: props.texto,
+        })
+    }
+
+    /// Cambia los campos propios, con las mismas reglas que `new`.
+    pub fn actualizar(&mut self, props: PropsNota) -> Result<(), ErrorNota> {
+        Self::validar(&props)?;
+        self.pedido_id = props.pedido_id;
+        self.texto = props.texto;
+        self.actualizado_en = chrono::Utc::now();
+        Ok(())
+    }
+
+    /// El borrado lógico: la fila se queda, marcada como borrada.
+    pub fn borrar(&mut self) {
+        let ahora = chrono::Utc::now();
+        self.borrado = true;
+        self.borrado_en = Some(ahora);
+        self.actualizado_en = ahora;
+    }
+
+    pub fn from_repositorio(datos: Nota) -> Self {
+        datos
+    }
+
+    /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
+    /// se escribe solo aquí.
+    fn validar(props: &PropsNota) -> Result<(), ErrorNota> {
+        if props.texto.trim().is_empty() {
+            return Err(ErrorNota::Validacion("texto_vacio".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreNota;
+
+    #[test]
+    fn deberia_crear_nota_cuando_los_campos_son_validos() {
+        let resultado = Nota::new(MadreNota::new().construir_props());
+        assert_eq!(
+            resultado.unwrap().texto,
+            MadreNota::new().construir_props().texto
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_nota_cuando_texto_es_una_cadena_vacia() {
+        let resultado = Nota::new(MadreNota::new().con_texto_vacio().construir_props());
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "nota.validacion.texto_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_nota_cuando_texto_solo_tiene_espacios() {
+        let resultado = Nota::new(MadreNota::new().con_texto("   ").construir_props());
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn deberia_rechazar_actualizar_nota_cuando_texto_es_una_cadena_vacia() {
+        let mut entidad = MadreNota::aleatorio();
+        let resultado = entidad.actualizar(MadreNota::new().con_texto_vacio().construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "nota.validacion.texto_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_marcar_nota_como_borrado_cuando_se_borra() {
+        // Preparar
+        let mut entidad = MadreNota::aleatorio();
+
+        // Actuar
+        entidad.borrar();
+
+        // Comprobar
+        assert!(entidad.borrado);
+        assert!(entidad.borrado_en.is_some());
+    }
+}
+
+=== contextos/nota/dominio/src/pruebas/madres.rs ===
+use crate::modelo::Nota;
+use crate::modelo::PropsNota;
+use dominio_pedido::modelo::IdPedido;
+
+pub struct MadreNota {
+    pedido_id: Option<IdPedido>,
+    texto: Option<String>,
+}
+
+impl MadreNota {
+    pub fn new() -> Self {
+        Self {
+            pedido_id: None,
+            texto: None,
+        }
+    }
+
+    pub fn con_pedido_id(mut self, pedido_id: IdPedido) -> Self {
+        self.pedido_id = Some(pedido_id);
+        self
+    }
+
+    pub fn con_texto(mut self, texto: &str) -> Self {
+        self.texto = Some(texto.to_string());
+        self
+    }
+
+    pub fn con_texto_vacio(mut self) -> Self {
+        self.texto = Some(String::new());
+        self
+    }
+
+    pub fn construir(self) -> Nota {
+        Nota::new(PropsNota {
+            pedido_id: self.pedido_id.unwrap_or_else(IdPedido::generar),
+            texto: self.texto.unwrap_or_else(|| "example".to_string()),
+        })
+        .expect("MadreNota: Nota::new rechazó los props")
+    }
+
+    pub fn construir_props(self) -> PropsNota {
+        PropsNota {
+            pedido_id: self.pedido_id.unwrap_or_else(IdPedido::generar),
+            texto: self.texto.unwrap_or_else(|| "example".to_string()),
+        }
+    }
+
+    pub fn aleatorio() -> Nota {
+        Self::new().construir()
+    }
+
+    pub fn aleatorios(n: usize) -> Vec<Nota> {
+        (0..n).map(|_| Self::aleatorio()).collect()
+    }
+}
+
+impl Default for MadreNota {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+=== contextos/nota/dominio/src/repositorio.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{IdNota, Nota};
+use dominio_pedido::modelo::IdPedido;
+
+/// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FiltroNota {
+    pub pedido_id: Option<IdPedido>,
+}
+
+#[async_trait]
+pub trait RepositorioNota: Send + Sync {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+        filtro: FiltroNota,
+    ) -> Result<Pagina<Nota>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdNota) -> Result<Option<Nota>, ErrorRepositorio>;
+    async fn guardar(&self, entidad: &Nota) -> Result<(), ErrorRepositorio>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioNota {}
+
+        #[async_trait]
+        impl RepositorioNota for RepositorioNota {
+            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroNota) -> Result<Pagina<Nota>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdNota) -> Result<Option<Nota>, ErrorRepositorio>;
+            async fn guardar(&self, entidad: &Nota) -> Result<(), ErrorRepositorio>;
+        }
+    }
+}
+
+=== contextos/nota/infraestructura/Cargo.toml ===
+[package]
+name = "infra_nota"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_nota = { workspace = true }
+puerto-nucleo = { workspace = true }
+dominio_pedido = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[features]
+pruebas = ["dominio_nota/pruebas"]
+
+[dev-dependencies]
+dominio_nota = { workspace = true, features = ["pruebas"] }
+tokio = { workspace = true }
+
+=== contextos/nota/infraestructura/src/lib.rs ===
+pub mod repositorio;
+
+=== contextos/nota/infraestructura/src/repositorio.rs ===
+use std::collections::HashMap;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use async_trait::async_trait;
+use dominio_nota::{
+    modelo::{IdNota, Nota},
+    repositorio::{FiltroNota, RepositorioNota},
+};
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+/// Guarda notas en la memoria del proceso: se pierden cuando el proceso se para.
+/// Como el adaptador de Postgres, oculta las filas borradas y lista primero las más recientes.
+/// Cubre el hueco hasta que haya base de datos (`puerto nuevo --db` genera repositorios Postgres).
+#[derive(Default)]
+pub struct RepositorioNotaEnMemoria {
+    filas: RwLock<HashMap<IdNota, Nota>>,
+}
+
+impl RepositorioNotaEnMemoria {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // Un cerrojo envenenado significa que un escritor hizo panic; cada escritura es un solo
+    // insert, así que el mapa sigue entero y se usa tal cual.
+    fn leer(&self) -> RwLockReadGuard<'_, HashMap<IdNota, Nota>> {
+        self.filas.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn escribir(&self) -> RwLockWriteGuard<'_, HashMap<IdNota, Nota>> {
+        self.filas.write().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[async_trait]
+impl RepositorioNota for RepositorioNotaEnMemoria {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+        filtro: FiltroNota,
+    ) -> Result<Pagina<Nota>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        let filas = self.leer();
+        let mut vivos: Vec<&Nota> = filas
+            .values()
+            .filter(|fila| !fila.borrado)
+            .filter(|fila| filtro.pedido_id.is_none_or(|id| fila.pedido_id == id))
+            .collect();
+        vivos.sort_by(|a, b| {
+            b.creado_en
+                .cmp(&a.creado_en)
+                .then_with(|| a.id.valor().cmp(&b.id.valor()))
+        });
+        let total = vivos.len() as u64;
+        let elementos = vivos
+            .into_iter()
+            .skip(pagina.desplazamiento() as usize)
+            .take(pagina.limite() as usize)
+            .cloned()
+            .collect();
+        Ok(Pagina::new(elementos, total, pagina))
+    }
+
+    async fn buscar_por_id(&self, id: IdNota) -> Result<Option<Nota>, ErrorRepositorio> {
+        tracing::debug!(%id, "buscar_por_id");
+        Ok(self.leer().get(&id).filter(|fila| !fila.borrado).cloned())
+    }
+
+    async fn guardar(&self, entidad: &Nota) -> Result<(), ErrorRepositorio> {
+        tracing::debug!(id = %entidad.id, "guardar");
+        let mut filas = self.escribir();
+        filas.insert(entidad.id, entidad.clone());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_nota::pruebas::madres::MadreNota;
+    use dominio_pedido::modelo::IdPedido;
+
+    /// Una entidad válida, con los valores de la madre.
+    fn nuevo_nota() -> Nota {
+        MadreNota::aleatorio()
+    }
+
+    #[tokio::test]
+    async fn deberia_encontrar_nota_por_id_tras_guardar() {
+        // Preparar
+        let repositorio = RepositorioNotaEnMemoria::new();
+        let entidad = nuevo_nota();
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Actuar
+        let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
+
+        // Comprobar
+        assert_eq!(encontrado.map(|fila| fila.id), Some(entidad.id));
+    }
+
+    #[tokio::test]
+    async fn deberia_actualizar_la_fila_cuando_se_guarda_de_nuevo() {
+        // Preparar
+        let repositorio = RepositorioNotaEnMemoria::new();
+        let mut entidad = nuevo_nota();
+        repositorio.guardar(&entidad).await.unwrap();
+        entidad.actualizado_en = chrono::Utc::now();
+
+        // Actuar
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Comprobar
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::default(), FiltroNota::default())
+            .await
+            .unwrap();
+        assert_eq!(pagina.total, 1);
+        assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_encontrar_nota_tras_su_borrado() {
+        // Preparar
+        let repositorio = RepositorioNotaEnMemoria::new();
+        let mut entidad = nuevo_nota();
+        entidad.borrado = true;
+        entidad.borrado_en = Some(entidad.actualizado_en);
+        repositorio.guardar(&entidad).await.unwrap();
+
+        // Actuar
+        let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::default(), FiltroNota::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert!(encontrado.is_none());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor() {
+        // Preparar
+        let repositorio = RepositorioNotaEnMemoria::new();
+        for _ in 0..3 {
+            repositorio.guardar(&nuevo_nota()).await.unwrap();
+        }
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(PeticionPagina::new(Some(2), Some(2)), FiltroNota::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 3);
+        assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_solo_notas_con_ese_valor_de_pedido_id() {
+        // Preparar: una entidad nota con este valor de pedido_id y otra sin él.
+        let repositorio = RepositorioNotaEnMemoria::new();
+        let pedido_id = IdPedido::generar();
+        let mut esperado = nuevo_nota();
+        esperado.pedido_id = pedido_id;
+        repositorio.guardar(&esperado).await.unwrap();
+        repositorio.guardar(&nuevo_nota()).await.unwrap();
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroNota {
+                    pedido_id: Some(pedido_id),
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+}
+
+=== contextos/nota/rest/Cargo.toml ===
+[package]
+name = "rest_nota"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_nota = { workspace = true }
+dominio_nota = { workspace = true }
+dominio_pedido = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+aplicacion_nota = { workspace = true, features = ["pruebas"] }
+dominio_nota = { workspace = true, features = ["pruebas"] }
+dominio_pedido = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
+tokio = { workspace = true }
+
+=== contextos/nota/rest/src/dto.rs ===
+use dominio_nota::modelo::Nota;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoNota {
+    pub id: Uuid,
+    pub pedido_id: Uuid,
+    pub texto: String,
+}
+
+impl DtoNota {
+    pub fn from_dominio(entidad: &Nota) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            pedido_id: entidad.pedido_id.valor(),
+            texto: entidad.texto.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionCrearNota {
+    pub pedido_id: Uuid,
+    pub texto: String,
+}
+
+/// Una página de Notas: `total` es el recuento completo y `limite`, el que aplicó
+/// la API.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaNota {
+    pub elementos: Vec<DtoNota>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaNota {
+    pub fn from_dominio(pagina: &Pagina<Nota>) -> Self {
+        Self {
+            elementos: pagina.elementos.iter().map(DtoNota::from_dominio).collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionActualizarNota {
+    pub pedido_id: Uuid,
+    pub texto: String,
+}
+
+=== contextos/nota/rest/src/errores.rs ===
+use dominio_nota::errores::ErrorNota;
+use poem::http::StatusCode;
+use poem_openapi::payload::Json;
+use puerto_web::RespuestaError;
+
+/// Un error de nota como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
+/// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
+/// una variante de error nueva no compila hasta que tiene un estado.
+pub fn a_respuesta_error(err: ErrorNota) -> (StatusCode, Json<RespuestaError>) {
+    let status = match &err {
+        ErrorNota::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorNota::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorNota::Duplicado => StatusCode::CONFLICT,
+        ErrorNota::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorNota::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(RespuestaError::from_codigo(err.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_mapear_validacion_a_422_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorNota::Validacion("nombre_vacio".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cuerpo.codigo, "nota.validacion.nombre_vacio");
+    }
+
+    #[test]
+    fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorNota::NoEncontrado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "nota.no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_duplicado_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorNota::Duplicado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "nota.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_repositorio_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorNota::Repositorio);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "nota.repositorio");
+    }
+
+    #[test]
+    fn deberia_mapear_desconocido_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorNota::Desconocido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "nota.desconocido");
+    }
+}
+
+=== contextos/nota/rest/src/lib.rs ===
+pub mod dto;
+pub mod errores;
+pub mod rutas;
+
+=== contextos/nota/rest/src/rutas.rs ===
+use std::sync::Arc;
+
+use aplicacion_nota::{
+    actualizar_nota::{ActualizarNota, ParamsActualizarNota},
+    crear_nota::{CrearNota, ParamsCrearNota},
+    listar_notas::{ListarNotas, ParamsListarNotas},
+    obtener_nota::{ObtenerNota, ParamsObtenerNota},
+};
+use dominio_nota::modelo::IdNota;
+use dominio_pedido::modelo::IdPedido;
+use poem_openapi::{
+    OpenApi, Tags,
+    param::{Path, Query},
+    payload::Json,
+};
+use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{Creado, ErrorActualizar, ErrorCrear, ErrorListar, ErrorObtener};
+use uuid::Uuid;
+
+use crate::dto::{DtoNota, DtoPaginaNota, PeticionActualizarNota, PeticionCrearNota};
+use crate::errores::a_respuesta_error;
+
+#[derive(Tags)]
+enum ApiTags {
+    Nota,
+}
+
+/// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
+pub struct ApiNota {
+    pub crear_nota: Arc<dyn CrearNota>,
+    pub obtener_nota: Arc<dyn ObtenerNota>,
+    pub listar_notas: Arc<dyn ListarNotas>,
+    pub actualizar_nota: Arc<dyn ActualizarNota>,
+}
+
+#[OpenApi]
+impl ApiNota {
+    /// Crea: Nota
+    #[oai(path = "/notas", method = "post", tag = "ApiTags::Nota")]
+    async fn crear(&self, cuerpo: Json<PeticionCrearNota>) -> Result<Creado<DtoNota>, ErrorCrear> {
+        let entidad = self
+            .crear_nota
+            .ejecutar(ParamsCrearNota {
+                pedido_id: IdPedido::from_uuid(cuerpo.pedido_id),
+                texto: cuerpo.texto.clone(),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoNota::from_dominio(&entidad))))
+    }
+
+    /// Obtiene: Nota por id
+    #[oai(path = "/notas/:id", method = "get", tag = "ApiTags::Nota")]
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoNota>, ErrorObtener> {
+        let entidad = self
+            .obtener_nota
+            .ejecutar(ParamsObtenerNota {
+                id: IdNota::from_uuid(id.0),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoNota::from_dominio(&entidad)))
+    }
+
+    /// Lista Notas, página a página (el dominio acota `limite`)
+    #[oai(path = "/notas", method = "get", tag = "ApiTags::Nota")]
+    async fn listar(
+        &self,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+        #[oai(name = "pedidoId")] pedido_id: Query<Option<Uuid>>,
+    ) -> Result<Json<DtoPaginaNota>, ErrorListar> {
+        let pagina = self
+            .listar_notas
+            .ejecutar(ParamsListarNotas {
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+                pedido_id: pedido_id.0.map(IdPedido::from_uuid),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaNota::from_dominio(&pagina)))
+    }
+
+    /// Actualiza: Nota
+    #[oai(path = "/notas/:id", method = "put", tag = "ApiTags::Nota")]
+    async fn actualizar(
+        &self,
+        id: Path<Uuid>,
+        cuerpo: Json<PeticionActualizarNota>,
+    ) -> Result<Json<DtoNota>, ErrorActualizar> {
+        let entidad = self
+            .actualizar_nota
+            .ejecutar(ParamsActualizarNota {
+                id: IdNota::from_uuid(id.0),
+                pedido_id: IdPedido::from_uuid(cuerpo.pedido_id),
+                texto: cuerpo.texto.clone(),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoNota::from_dominio(&entidad)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_nota::{
+        actualizar_nota::dobles::MockActualizarNota, crear_nota::dobles::MockCrearNota,
+        listar_notas::dobles::MockListarNotas, obtener_nota::dobles::MockObtenerNota,
+    };
+    use dominio_nota::errores::ErrorNota;
+    use dominio_nota::pruebas::madres::MadreNota;
+    use poem::{Route, http::StatusCode, test::TestClient};
+    use poem_openapi::{OpenApiService, types::ToJSON};
+    use puerto_nucleo::Pagina;
+
+    use super::*;
+
+    /// Un doble por caso de uso. Cada test pone expectativas solo en el que su ruta debe llamar:
+    /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
+    #[derive(Default)]
+    struct Dobles {
+        crear: MockCrearNota,
+        obtener: MockObtenerNota,
+        listar: MockListarNotas,
+        actualizar: MockActualizarNota,
+    }
+
+    impl Dobles {
+        fn cliente(self) -> TestClient<Route> {
+            let api = ApiNota {
+                crear_nota: Arc::new(self.crear),
+                obtener_nota: Arc::new(self.obtener),
+                listar_notas: Arc::new(self.listar),
+                actualizar_nota: Arc::new(self.actualizar),
+            };
+            TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+        }
+    }
+
+    fn peticion_crear() -> PeticionCrearNota {
+        PeticionCrearNota {
+            pedido_id: Uuid::new_v4(),
+            texto: "example".to_string(),
+        }
+    }
+
+    fn peticion_actualizar() -> PeticionActualizarNota {
+        PeticionActualizarNota {
+            pedido_id: Uuid::new_v4(),
+            texto: "example".to_string(),
+        }
+    }
+
+    fn ruta_elemento() -> String {
+        format!("/notas/{}", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_201_cuando_se_crea_nota() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreNota::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/notas")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_nota_no_supera_la_validacion() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorNota::Validacion("invalid".to_string())));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/notas")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_pedido_id() {
+        // Preparar: en la base de datos no hay Pedido con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorNota::Validacion("pedido_id_no_encontrado".to_string())));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/notas")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("nota.validacion.pedido_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_nota_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreNota::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_nota_no_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorNota::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_una_pagina_de_notas_cuando_se_listan() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|params| Ok(Pagina::new(MadreNota::aleatorios(2), 7, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/notas").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let cuerpo = json.value().object();
+        cuerpo.get("elementos").array().assert_len(2);
+        cuerpo.get("total").assert_i64(7);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_limite_y_desplazamiento_al_caso_de_uso() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(|params| params.pagina == PeticionPagina::new(Some(5), Some(10)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get("/notas?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_pedido_id_al_caso_de_uso() {
+        // Preparar
+        let pedido_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.pedido_id == Some(IdPedido::from_uuid(pedido_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/notas?pedidoId={pedido_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_el_listado_falla_en_el_repositorio() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorNota::Repositorio));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/notas").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_actualiza_nota() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreNota::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_actualiza_nota_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorNota::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+}
+
 === contextos/pedido/aplicacion/Cargo.toml ===
 [package]
 name = "aplicacion_pedido"
@@ -9635,6 +13263,8 @@ rest_etiqueta = { workspace = true }
 rest_cliente = { workspace = true }
 rest_pedido = { workspace = true }
 rest_envio_certificado = { workspace = true }
+rest_comentario = { workspace = true }
+rest_nota = { workspace = true }
 
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
@@ -9643,14 +13273,18 @@ aplicacion_etiqueta = { workspace = true, features = ["pruebas"] }
 aplicacion_cliente = { workspace = true, features = ["pruebas"] }
 aplicacion_pedido = { workspace = true, features = ["pruebas"] }
 aplicacion_envio_certificado = { workspace = true, features = ["pruebas"] }
+aplicacion_comentario = { workspace = true, features = ["pruebas"] }
+aplicacion_nota = { workspace = true, features = ["pruebas"] }
 
 === presentacion/api/src/generado/bootstrap.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 use poem::Endpoint;
 use poem_openapi::OpenApiService;
 use rest_cliente::rutas::ApiCliente;
+use rest_comentario::rutas::ApiComentario;
 use rest_envio_certificado::rutas::ApiEnvioCertificado;
 use rest_etiqueta::rutas::ApiEtiqueta;
+use rest_nota::rutas::ApiNota;
 use rest_pedido::rutas::ApiPedido;
 use rest_saludo::rutas::ApiSaludo;
 
@@ -9697,6 +13331,22 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         borrar_envio_certificado: casos_envio_certificado.borrar_envio_certificado,
     };
 
+    let casos_comentario = cableado::comentario::construir();
+    let api_comentario = ApiComentario {
+        crear_comentario: casos_comentario.crear_comentario,
+        obtener_comentario: casos_comentario.obtener_comentario,
+        listar_comentarios: casos_comentario.listar_comentarios,
+        borrar_comentario: casos_comentario.borrar_comentario,
+    };
+
+    let casos_nota = cableado::nota::construir();
+    let api_nota = ApiNota {
+        crear_nota: casos_nota.crear_nota,
+        obtener_nota: casos_nota.obtener_nota,
+        listar_notas: casos_nota.listar_notas,
+        actualizar_nota: casos_nota.actualizar_nota,
+    };
+
     let disponible = puerto_web::health::siempre_disponible();
 
     // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
@@ -9707,6 +13357,8 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             api_cliente,
             api_pedido,
             api_envio_certificado,
+            api_comentario,
+            api_nota,
         )),
         &config,
         disponible,
@@ -9796,12 +13448,38 @@ mod tests {
                 borrar_envio_certificado: Arc::new(MockBorrarEnvioCertificado::new()),
             }
         };
+        let api_comentario = {
+            use aplicacion_comentario::borrar_comentario::dobles::MockBorrarComentario;
+            use aplicacion_comentario::crear_comentario::dobles::MockCrearComentario;
+            use aplicacion_comentario::listar_comentarios::dobles::MockListarComentarios;
+            use aplicacion_comentario::obtener_comentario::dobles::MockObtenerComentario;
+            ApiComentario {
+                crear_comentario: Arc::new(MockCrearComentario::new()),
+                obtener_comentario: Arc::new(MockObtenerComentario::new()),
+                listar_comentarios: Arc::new(MockListarComentarios::new()),
+                borrar_comentario: Arc::new(MockBorrarComentario::new()),
+            }
+        };
+        let api_nota = {
+            use aplicacion_nota::actualizar_nota::dobles::MockActualizarNota;
+            use aplicacion_nota::crear_nota::dobles::MockCrearNota;
+            use aplicacion_nota::listar_notas::dobles::MockListarNotas;
+            use aplicacion_nota::obtener_nota::dobles::MockObtenerNota;
+            ApiNota {
+                crear_nota: Arc::new(MockCrearNota::new()),
+                obtener_nota: Arc::new(MockObtenerNota::new()),
+                listar_notas: Arc::new(MockListarNotas::new()),
+                actualizar_nota: Arc::new(MockActualizarNota::new()),
+            }
+        };
         let spec = servicio_openapi((
             api_saludo,
             api_etiqueta,
             api_cliente,
             api_pedido,
             api_envio_certificado,
+            api_comentario,
+            api_nota,
         ))
         .spec();
 
@@ -9845,6 +13523,12 @@ infra_pedido = { workspace = true }
 aplicacion_envio_certificado = { workspace = true }
 dominio_envio_certificado = { workspace = true }
 infra_envio_certificado = { workspace = true }
+aplicacion_comentario = { workspace = true }
+dominio_comentario = { workspace = true }
+infra_comentario = { workspace = true }
+aplicacion_nota = { workspace = true }
+dominio_nota = { workspace = true }
+infra_nota = { workspace = true }
 
 
 === presentacion/cableado/src/cliente/casos.rs ===
@@ -9899,6 +13583,54 @@ pub fn borrar_cliente(
     dependencias: &Dependencias,
 ) -> Arc<dyn aplicacion::borrar_cliente::BorrarCliente> {
     Arc::new(aplicacion::borrar_cliente::BorrarClienteImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+=== presentacion/cableado/src/comentario/casos.rs ===
+//! Cómo se construye cada caso de uso de `comentario`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::comentario::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_comentario`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
+
+use std::sync::Arc;
+
+use aplicacion_comentario as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_comentario(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_comentario::CrearComentario> {
+    Arc::new(aplicacion::crear_comentario::CrearComentarioImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_comentario(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_comentario::ObtenerComentario> {
+    Arc::new(aplicacion::obtener_comentario::ObtenerComentarioImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_comentarios(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_comentarios::ListarComentarios> {
+    Arc::new(aplicacion::listar_comentarios::ListarComentariosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn borrar_comentario(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_comentario::BorrarComentario> {
+    Arc::new(aplicacion::borrar_comentario::BorrarComentarioImpl {
         repositorio: Arc::clone(&dependencias.repositorio),
     })
 }
@@ -10229,6 +13961,126 @@ pub mod envio_certificado {
     }
 }
 
+pub mod comentario {
+    use std::sync::Arc;
+
+    use aplicacion_comentario::borrar_comentario::BorrarComentario;
+    use aplicacion_comentario::crear_comentario::CrearComentario;
+    use aplicacion_comentario::listar_comentarios::ListarComentarios;
+    use aplicacion_comentario::obtener_comentario::ObtenerComentario;
+    use dominio_comentario::repositorio::RepositorioComentario;
+    use infra_comentario::repositorio::RepositorioComentarioEnMemoria;
+
+    /// Cómo se construye cada caso de uso de `comentario`: tuyo, en `src/comentario/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `comentario`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioComentario>,
+    }
+
+    /// Los casos de uso de `comentario`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_comentario: Arc<dyn CrearComentario>,
+        pub obtener_comentario: Arc<dyn ObtenerComentario>,
+        pub listar_comentarios: Arc<dyn ListarComentarios>,
+        pub borrar_comentario: Arc<dyn BorrarComentario>,
+    }
+
+    pub fn construir() -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioComentarioEnMemoria::new()),
+        };
+        CasosDeUso {
+            crear_comentario: casos::crear_comentario(&dependencias),
+            obtener_comentario: casos::obtener_comentario(&dependencias),
+            listar_comentarios: casos::listar_comentarios(&dependencias),
+            borrar_comentario: casos::borrar_comentario(&dependencias),
+        }
+    }
+}
+
+pub mod nota {
+    use std::sync::Arc;
+
+    use aplicacion_nota::actualizar_nota::ActualizarNota;
+    use aplicacion_nota::crear_nota::CrearNota;
+    use aplicacion_nota::listar_notas::ListarNotas;
+    use aplicacion_nota::obtener_nota::ObtenerNota;
+    use dominio_nota::repositorio::RepositorioNota;
+    use infra_nota::repositorio::RepositorioNotaEnMemoria;
+
+    /// Cómo se construye cada caso de uso de `nota`: tuyo, en `src/nota/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `nota`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioNota>,
+    }
+
+    /// Los casos de uso de `nota`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_nota: Arc<dyn CrearNota>,
+        pub obtener_nota: Arc<dyn ObtenerNota>,
+        pub listar_notas: Arc<dyn ListarNotas>,
+        pub actualizar_nota: Arc<dyn ActualizarNota>,
+    }
+
+    pub fn construir() -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioNotaEnMemoria::new()),
+        };
+        CasosDeUso {
+            crear_nota: casos::crear_nota(&dependencias),
+            obtener_nota: casos::obtener_nota(&dependencias),
+            listar_notas: casos::listar_notas(&dependencias),
+            actualizar_nota: casos::actualizar_nota(&dependencias),
+        }
+    }
+}
+
+=== presentacion/cableado/src/nota/casos.rs ===
+//! Cómo se construye cada caso de uso de `nota`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::nota::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_nota`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
+
+use std::sync::Arc;
+
+use aplicacion_nota as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_nota(dependencias: &Dependencias) -> Arc<dyn aplicacion::crear_nota::CrearNota> {
+    Arc::new(aplicacion::crear_nota::CrearNotaImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn obtener_nota(dependencias: &Dependencias) -> Arc<dyn aplicacion::obtener_nota::ObtenerNota> {
+    Arc::new(aplicacion::obtener_nota::ObtenerNotaImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_notas(dependencias: &Dependencias) -> Arc<dyn aplicacion::listar_notas::ListarNotas> {
+    Arc::new(aplicacion::listar_notas::ListarNotasImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_nota(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_nota::ActualizarNota> {
+    Arc::new(aplicacion::actualizar_nota::ActualizarNotaImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
 === presentacion/cableado/src/pedido/casos.rs ===
 //! Cómo se construye cada caso de uso de `pedido`. Es tuyo: lo escribe una vez `puerto generar
 //! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
@@ -10424,6 +14276,47 @@ tipo = "String"
 nombre = "anteriores"
 tipo = "Vec<Uuid>"
 referencia = "EnvioCertificado"
+
+[[entidad]]
+nombre = "Comentario"
+casos_de_uso = [
+    "crear_comentario",
+    "obtener_comentario",
+    "listar_comentarios",
+    "borrar_comentario",
+]
+
+[[entidad.campos]]
+nombre = "pedido_id"
+tipo = "Uuid"
+referencia = "Pedido"
+
+[[entidad.campos]]
+nombre = "texto"
+tipo = "String"
+
+[[entidad.campos]]
+nombre = "padre_id"
+tipo = "Option<Uuid>"
+referencia = "Comentario"
+
+[[entidad]]
+nombre = "Nota"
+casos_de_uso = [
+    "crear_nota",
+    "obtener_nota",
+    "listar_notas",
+    "actualizar_nota",
+]
+
+[[entidad.campos]]
+nombre = "pedido_id"
+tipo = "Uuid"
+referencia = "Pedido"
+
+[[entidad.campos]]
+nombre = "texto"
+tipo = "String"
 
 === web/src/api/cliente.ts ===
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
@@ -11198,6 +15091,864 @@ export function VistaListaCliente({
               </td>
               <td className="text-right">
                 <Link href={`/clientes/${cliente.id}`} className="link">
+                  Ver
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+=== web/src/contextos/comentario/contenedores/detalle-comentario.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionComentario, MadreComentario } from "../../../pruebas/comentario";
+import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorDetalleComentario } from "./detalle-comentario";
+
+describe("ContenedorDetalleComentario", () => {
+  test("debería mostrar el detalle cuando existe", async () => {
+    // Preparar
+    const sembrado = MadreComentario.aleatorio();
+    const api = apiFalsa([coleccionComentario([sembrado])]);
+
+    const pantalla = <ContenedorDetalleComentario id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Pedido", { selector: "dt" })).toBeTruthy();
+  });
+
+  test("debería enlazar Pedido con su página y su etiqueta", async () => {
+    // Preparar
+    const sembrado = MadreComentario.aleatorio();
+    const objetivo = MadrePedido.aleatorio({ id: sembrado.pedidoId });
+    const api = apiFalsa([coleccionComentario([sembrado]), coleccionPedido([objetivo])]);
+    const pantalla = <ContenedorDetalleComentario id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería enlazar Padre con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreComentario.aleatorio();
+    const sembrado = MadreComentario.aleatorio({ padreId: objetivo.id });
+    const api = apiFalsa([coleccionComentario([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetalleComentario id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/comentarios/${sembrado.padreId}"]`;
+    expect(await screen.findByText(objetivo.texto, { selector })).toBeTruthy();
+  });
+
+  test("debería mostrar el código de no encontrado cuando no existe", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionComentario()]);
+    const pantalla = <ContenedorDetalleComentario id={crypto.randomUUID()} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("comentario.no_encontrado");
+  });
+
+  test("debería borrar solo tras confirmar el borrado", async () => {
+    // Preparar
+    const sembrado = MadreComentario.aleatorio();
+    const guardados = coleccionComentario([sembrado]);
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorDetalleComentario id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
+    expect(guardados.elementos.has(sembrado.id)).toBe(true);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe("/comentarios"));
+    expect(guardados.elementos.has(sembrado.id)).toBe(false);
+  });
+});
+
+=== web/src/contextos/comentario/contenedores/detalle-comentario.tsx ===
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { desenvolver } from "../../../api/http";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaDetalleComentario } from "../vistas/detalle-comentario";
+
+export function ContenedorDetalleComentario({ id }: { id: string }) {
+  const { api } = useDependencias();
+  const comentario = useCarga(
+    () => desenvolver(api.GET("/comentarios/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const [, navegar] = useLocation();
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const borrar = async () => {
+    setConfirmando(false);
+    try {
+      await desenvolver(api.DELETE("/comentarios/{id}", { params: { path: { id } } }));
+      navegar("/comentarios");
+    } catch (error) {
+      setFallo(error);
+    }
+  };
+  const etiquetaPedido = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/pedidos/{id}", { params }));
+    return encontrado.id;
+  };
+  const etiquetaComentario = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/comentarios/{id}", { params }));
+    return encontrado.texto;
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Comentario</h1>
+      {fallo !== null && <AlertaError error={fallo} />}
+      {comentario.estado === "cargando" && <span className="loading loading-spinner" />}
+      {comentario.estado === "error" && <AlertaError error={comentario.error} />}
+      {comentario.estado === "listo" && (
+        <div className="card bg-base-100">
+          <div className="card-body">
+            <VistaDetalleComentario
+              comentario={comentario.datos}
+              etiquetaPedido={etiquetaPedido}
+              etiquetaComentario={etiquetaComentario}
+            />
+            <div className="card-actions justify-end">
+              <button type="button" className="btn btn-error" onClick={() => setConfirmando(true)}>
+                Borrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <Link href="/comentarios" className="link">
+        Volver a comentarios
+      </Link>
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Borrar comentario?"
+        alConfirmar={borrar}
+        alCancelar={() => setConfirmando(false)}
+      />
+    </section>
+  );
+}
+
+=== web/src/contextos/comentario/contenedores/enlace-crear-comentario.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearComentario } from "./enlace-crear-comentario";
+
+describe("EnlaceCrearComentario", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearComentario campo="pedidoId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/comentarios/nuevo?pedidoId=${id}`;
+    expect((await screen.findByText("Crear comentario")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/comentario/contenedores/enlace-crear-comentario.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear comentario» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearComentario({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "pedidoId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/comentarios/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear comentario
+    </Link>
+  );
+}
+
+=== web/src/contextos/comentario/contenedores/formulario-comentario.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Esquemas } from "../../../api/cliente";
+import { textoDe } from "../../../compartido/formularios";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionComentario, MadreComentario } from "../../../pruebas/comentario";
+import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { aProblema } from "../mensajes";
+import { ContenedorFormularioComentario } from "./formulario-comentario";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+/** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
+async function elegir(etiqueta: string, id: string) {
+  const select = screen.getByLabelText(etiqueta);
+  await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull());
+  fireEvent.change(select, { target: { value: id } });
+}
+
+/** Las colecciones que leen los selects, con lo que referencia `dueno`. */
+function referenciadosPor(dueno: Partial<Esquemas["DtoComentario"]>) {
+  return [coleccionPedido([MadrePedido.aleatorio({ id: dueno.pedidoId ?? crypto.randomUUID() })])];
+}
+
+/** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
+async function rellenar(peticion: Esquemas["PeticionCrearComentario"]) {
+  await screen.findByText("Guardar");
+  await elegir("Pedido", peticion.pedidoId);
+  escribir("Texto", peticion.texto);
+  await elegir("Padre", textoDe(peticion.padreId));
+}
+
+describe("ContenedorFormularioComentario", () => {
+  test("debería crear con lo escrito e ir a su detalle", async () => {
+    // Preparar
+    const peticion = MadreComentario.peticion();
+    const guardados = coleccionComentario();
+    const api = apiFalsa([guardados, ...referenciadosPor(peticion)]);
+    const pantalla = <ContenedorFormularioComentario />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toStartWith("/comentarios/"));
+    const [creado] = guardados.elementos.values();
+    expect(creado).toMatchObject(peticion);
+    expect(historial.at(-1)).toBe(`/comentarios/${creado?.id}`);
+  });
+
+  test("debería mostrar el propio código cuando la API responde uno que el formulario no conoce", async () => {
+    // Preparar
+    const peticion = MadreComentario.peticion();
+    const codigo = "comentario.validacion.invalido";
+    const fallos = { "POST /comentarios": codigo };
+    const api = apiFalsa([coleccionComentario(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioComentario />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(codigo);
+  });
+
+  test("debería decir que los valores ya están en uso cuando la API responde un duplicado", async () => {
+    // Preparar
+    const peticion = MadreComentario.peticion();
+    const codigo = "comentario.duplicado";
+    const fallos = { "POST /comentarios": codigo };
+    const api = apiFalsa([coleccionComentario(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioComentario />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(aProblema(codigo).texto);
+  });
+
+  test("debería ofrecer cada pedido en sus selects", async () => {
+    // Preparar
+    const pedido = MadrePedido.aleatorio();
+    const api = apiFalsa([coleccionPedido([pedido])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioComentario />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: pedido.id });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería ofrecer cada comentario en sus selects", async () => {
+    // Preparar
+    const comentario = MadreComentario.aleatorio();
+    const api = apiFalsa([coleccionComentario([comentario])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioComentario />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: comentario.texto });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
+    // Preparar
+    const peticion = MadreComentario.peticion();
+    const codigo = "comentario.validacion.pedido_id_no_encontrado";
+    const fallos = { "POST /comentarios": codigo };
+    const api = apiFalsa([coleccionComentario(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioComentario />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect(await screen.findByText(aProblema(codigo).texto)).toBeTruthy();
+    const campo = screen.getByLabelText("Pedido");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("debería dejar elegido Pedido cuando la URL lo trae", async () => {
+    // Preparar: «Comprar» desde Pedido lleva a `/comentarios/nuevo?pedidoId=…`
+    const peticion = MadreComentario.peticion();
+    const api = apiFalsa([coleccionComentario(), ...referenciadosPor(peticion)]);
+    const ruta = `/comentarios/nuevo?pedidoId=${peticion.pedidoId}`;
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioComentario />, { api }, ruta);
+
+    // Comprobar
+    const select = (await screen.findByLabelText("Pedido")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe(peticion.pedidoId));
+  });
+});
+
+=== web/src/contextos/comentario/contenedores/formulario-comentario.tsx ===
+import { useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, LIMITE_PAGINA_MAXIMO } from "../../../api/http";
+import { opcionesReferencia } from "../../../compartido/formularios";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+import {
+  aFormularioComentario,
+  aPeticionComentario,
+  VistaFormularioComentario,
+} from "../vistas/formulario-comentario";
+
+/** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+/** Crear: el formulario de comentarios. */
+export function ContenedorFormularioComentario() {
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Crear comentario</h1>
+      <FormularioComentario />
+      <Link href="/comentarios" className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+function FormularioComentario() {
+  const { api } = useDependencias();
+  const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
+  const comentarios = useCarga(() => desenvolver(api.GET("/comentarios", PRIMERA_PAGINA)), [api]);
+  const [, navegar] = useLocation();
+  // 27.19: al crear, la referencia que trae la URL (`?pedidoId=…`) llega elegida.
+  const desdeUrl = new URLSearchParams(useSearch());
+  const [valores, setValores] = useState(() => {
+    const iniciales = aFormularioComentario(null);
+    return {
+      ...iniciales,
+      pedidoId: desdeUrl.get("pedidoId") ?? iniciales.pedidoId,
+      padreId: desdeUrl.get("padreId") ?? iniciales.padreId,
+    };
+  });
+  const [guardando, setGuardando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblema(codigoError(fallo));
+
+  const guardar = async () => {
+    setGuardando(true);
+    setFallo(null);
+    try {
+      const cuerpo = aPeticionComentario(valores);
+      const guardado = await desenvolver(api.POST("/comentarios", { body: cuerpo }));
+      navegar(`/comentarios/${guardado.id}`);
+    } catch (error) {
+      setFallo(error);
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body">
+        {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        {pedidos.estado === "error" && <AlertaError error={pedidos.error} />}
+        {comentarios.estado === "error" && <AlertaError error={comentarios.error} />}
+        <VistaFormularioComentario
+          valores={valores}
+          opciones={{
+            pedidoId: opcionesReferencia(pedidos, (pedido) => pedido.id),
+            padreId: opcionesReferencia(comentarios, (comentario) => comentario.texto),
+          }}
+          guardando={guardando}
+          problema={problema}
+          alCambiar={setValores}
+          alEnviar={guardar}
+        />
+      </div>
+    </div>
+  );
+}
+
+=== web/src/contextos/comentario/contenedores/lista-comentario.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionComentario, MadreComentario } from "../../../pruebas/comentario";
+import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorListaComentario } from "./lista-comentario";
+
+describe("ContenedorListaComentario", () => {
+  test("debería mostrar una fila por cada comentario", async () => {
+    // Preparar
+    const semilla = [MadreComentario.aleatorio(), MadreComentario.aleatorio()];
+    const api = apiFalsa([coleccionComentario(semilla)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+
+    // Comprobar
+    expect(await screen.findAllByText("Ver")).toHaveLength(2);
+  });
+
+  test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreComentario.aleatorio());
+    const api = apiFalsa([coleccionComentario(semilla)]);
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+    expect(await screen.findAllByText("Ver")).toHaveLength(20);
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+    expect(screen.getAllByText("Ver")).toHaveLength(5);
+  });
+
+  test("debería abrir la página que nombra la URL", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreComentario.aleatorio());
+    const api = apiFalsa([coleccionComentario(semilla)]);
+    const ruta = "/comentarios?pagina=2";
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api }, ruta);
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando no hay comentarios", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionComentario()]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Todavía no hay comentarios.")).toBeTruthy();
+  });
+
+  test("debería mostrar el código del error cuando la API no da la lista", async () => {
+    // Preparar
+    const fallos = { "GET /comentarios": "comentario.repositorio" };
+    const api = apiFalsa([coleccionComentario()], fallos);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("comentario.repositorio");
+  });
+
+  test("debería nombrar Pedido por su etiqueta", async () => {
+    // Preparar
+    const sembrado = MadreComentario.aleatorio();
+    const objetivo = MadrePedido.aleatorio({ id: sembrado.pedidoId });
+    const api = apiFalsa([coleccionComentario([sembrado]), coleccionPedido([objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Padre por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreComentario.aleatorio();
+    const sembrado = MadreComentario.aleatorio({ padreId: objetivo.id });
+    const api = apiFalsa([coleccionComentario([sembrado, objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/comentarios/${sembrado.padreId}"]`;
+    expect(await screen.findByText(objetivo.texto, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Pedido por su id cuando no se puede cargar", async () => {
+    // Preparar: sin Pedido en la API falsa, su lista responde un 404.
+    const sembrado = MadreComentario.aleatorio();
+    const api = apiFalsa([coleccionComentario([sembrado])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaComentario />, { api });
+
+    // Comprobar
+    const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
+    expect(await screen.findByText(`${sembrado.pedidoId}`, { selector })).toBeTruthy();
+  });
+});
+
+=== web/src/contextos/comentario/contenedores/lista-comentario.tsx ===
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, LIMITE_PAGINA_MAXIMO, TAMANO_PAGINA } from "../../../api/http";
+import { etiquetasReferencia } from "../../../compartido/formularios";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
+import { SinElementos } from "../../../compartido/ui/sin-elementos";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaListaComentario } from "../vistas/lista-comentario";
+
+/** La primera página de cada entidad referenciada: las etiquetas de sus enlaces. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+/** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
+export function ContenedorListaComentario() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const comentarios = useCarga(
+    () => desenvolver(api.GET("/comentarios", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+  const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
+  const etiquetasPedido = etiquetasReferencia(pedidos, "id");
+  const objetivos = useCarga(() => desenvolver(api.GET("/comentarios", PRIMERA_PAGINA)), [api]);
+  const etiquetasComentario = etiquetasReferencia(objetivos, "texto");
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Comentarios</h1>
+        <Link href="/comentarios/nuevo" className="btn btn-primary">
+          Crear comentario
+        </Link>
+      </div>
+      {comentarios.estado === "cargando" && <span className="loading loading-spinner" />}
+      {comentarios.estado === "error" && <AlertaError error={comentarios.error} />}
+      {comentarios.estado === "listo" &&
+        (comentarios.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay comentarios." />
+        ) : (
+          <>
+            <VistaListaComentario
+              comentarios={comentarios.datos.elementos}
+              etiquetasPedido={etiquetasPedido}
+              etiquetasComentario={etiquetasComentario}
+            />
+            <Paginacion
+              total={comentarios.datos.total}
+              limite={comentarios.datos.limite}
+              desplazamiento={comentarios.datos.desplazamiento}
+              alCambiarDesplazamiento={irA}
+            />
+          </>
+        ))}
+    </section>
+  );
+}
+
+=== web/src/contextos/comentario/mensajes.ts ===
+/** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
+export interface ProblemaComentario {
+  campo: string | null;
+  texto: string;
+}
+
+/**
+ * Los mensajes de los códigos de `errores.rs` del backend, generados de la misma lista. Un código que
+ * no está aquí se muestra tal cual.
+ */
+const TEXTOS: Record<string, string> = {
+  "comentario.validacion.pedido_id_no_encontrado": "Pedido: no existe",
+  "comentario.validacion.texto_vacio": "Texto: campo obligatorio",
+  "comentario.validacion.padre_id_no_encontrado": "Padre: no existe",
+  "comentario.duplicado": "Estos valores ya están en uso",
+  "comentario.no_encontrado": "Ya no existe",
+  "comentario.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "comentario.desconocido": "Algo ha ido mal",
+};
+
+/** El input del que trata el código de cada campo. */
+const CAMPOS: Record<string, string> = {
+  "comentario.validacion.pedido_id_no_encontrado": "pedidoId",
+  "comentario.validacion.texto_vacio": "texto",
+  "comentario.validacion.padre_id_no_encontrado": "padreId",
+};
+
+export function aProblema(codigo: string): ProblemaComentario {
+  return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
+}
+
+=== web/src/contextos/comentario/vistas/detalle-comentario.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
+
+type Comentario = Esquemas["DtoComentario"];
+
+/** `comentario`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
+export function VistaDetalleComentario({
+  comentario,
+  etiquetaPedido,
+  etiquetaComentario,
+}: {
+  comentario: Comentario;
+  etiquetaPedido: (id: string) => Promise<string>;
+  etiquetaComentario: (id: string) => Promise<string>;
+}) {
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+      <dt className="font-semibold">Pedido</dt>
+      <dd>
+        <EnlaceReferencia ruta="/pedidos" id={comentario.pedidoId} cargar={etiquetaPedido} />
+      </dd>
+      <dt className="font-semibold">Texto</dt>
+      <dd>{comentario.texto}</dd>
+      <dt className="font-semibold">Padre</dt>
+      <dd>
+        <EnlaceReferencia ruta="/comentarios" id={comentario.padreId} cargar={etiquetaComentario} />
+      </dd>
+    </dl>
+  );
+}
+
+=== web/src/contextos/comentario/vistas/formulario-comentario.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { type OpcionReferencia, textoDe, textoOpcional } from "../../../compartido/formularios";
+import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import type { ProblemaComentario } from "../mensajes";
+
+type Comentario = Esquemas["DtoComentario"];
+type PeticionComentario = Esquemas["PeticionCrearComentario"];
+
+/** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
+export interface ValoresFormularioComentario {
+  pedidoId: string;
+  texto: string;
+  padreId: string;
+}
+
+/** Los inputs de `comentario`, vacíos cuando todavía no hay ninguno. */
+export function aFormularioComentario(comentario: Comentario | null): ValoresFormularioComentario {
+  if (comentario === null) {
+    return {
+      pedidoId: "",
+      texto: "",
+      padreId: "",
+    };
+  }
+  return {
+    pedidoId: comentario.pedidoId,
+    texto: comentario.texto,
+    padreId: textoDe(comentario.padreId),
+  };
+}
+
+/** Lo que ofrece el select de cada referencia. */
+export interface OpcionesFormularioComentario {
+  pedidoId: OpcionReferencia[];
+  padreId: OpcionReferencia[];
+}
+
+/** Lo que manda crear. */
+export function aPeticionComentario(valores: ValoresFormularioComentario): PeticionComentario {
+  return {
+    pedidoId: valores.pedidoId,
+    texto: valores.texto,
+    padreId: textoOpcional(valores.padreId),
+  };
+}
+
+export function VistaFormularioComentario({
+  valores,
+  opciones,
+  guardando,
+  problema,
+  alCambiar,
+  alEnviar,
+}: {
+  valores: ValoresFormularioComentario;
+  opciones: OpcionesFormularioComentario;
+  guardando: boolean;
+  /** Lo que dijo la API del último envío: se muestra bajo su input. */
+  problema: ProblemaComentario | null;
+  alCambiar: (valores: ValoresFormularioComentario) => void;
+  alEnviar: () => void;
+}) {
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        alEnviar();
+      }}
+    >
+      <label className="fieldset">
+        <span className="fieldset-legend">Pedido</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "pedidoId"}
+          required
+          value={valores.pedidoId}
+          onChange={(event) => alCambiar({ ...valores, pedidoId: event.target.value })}
+        >
+          <option value="">Elige una opción</option>
+          {opciones.pedidoId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="pedidoId" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Texto</span>
+        <input
+          className="input w-full"
+          type="text"
+          aria-invalid={problema?.campo === "texto"}
+          required
+          value={valores.texto}
+          onChange={(event) => alCambiar({ ...valores, texto: event.target.value })}
+        />
+      </label>
+      <ErrorCampo problema={problema} campo="texto" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Padre</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "padreId"}
+          value={valores.padreId}
+          onChange={(event) => alCambiar({ ...valores, padreId: event.target.value })}
+        >
+          <option value="">—</option>
+          {opciones.padreId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="padreId" />
+      <button type="submit" className="btn btn-primary" disabled={guardando}>
+        Guardar
+      </button>
+    </form>
+  );
+}
+
+=== web/src/contextos/comentario/vistas/lista-comentario.tsx ===
+import { Link } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
+
+type Comentario = Esquemas["DtoComentario"];
+
+/** Los `comentarios`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
+export function VistaListaComentario({
+  comentarios,
+  etiquetasPedido,
+  etiquetasComentario,
+}: {
+  comentarios: Comentario[];
+  etiquetasPedido: Map<string, string>;
+  etiquetasComentario: Map<string, string>;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-box bg-base-100">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Pedido</th>
+            <th>Texto</th>
+            <th>Padre</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {comentarios.map((comentario) => (
+            <tr key={comentario.id}>
+              <td>
+                <EnlaceReferencia
+                  ruta="/pedidos"
+                  id={comentario.pedidoId}
+                  etiquetas={etiquetasPedido}
+                />
+              </td>
+              <td>{comentario.texto}</td>
+              <td>
+                <EnlaceReferencia
+                  ruta="/comentarios"
+                  id={comentario.padreId}
+                  etiquetas={etiquetasComentario}
+                />
+              </td>
+              <td className="text-right">
+                <Link href={`/comentarios/${comentario.id}`} className="link">
                   Ver
                 </Link>
               </td>
@@ -12850,6 +17601,754 @@ export function VistaListaEtiqueta({ etiquetas }: { etiquetas: Etiqueta[] }) {
   );
 }
 
+=== web/src/contextos/nota/contenedores/detalle-nota.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionNota, MadreNota } from "../../../pruebas/nota";
+import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorDetalleNota } from "./detalle-nota";
+
+describe("ContenedorDetalleNota", () => {
+  test("debería mostrar el detalle cuando existe", async () => {
+    // Preparar
+    const sembrado = MadreNota.aleatorio();
+    const api = apiFalsa([coleccionNota([sembrado])]);
+
+    const pantalla = <ContenedorDetalleNota id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Editar")).toBeTruthy();
+  });
+
+  test("debería enlazar Pedido con su página y su etiqueta", async () => {
+    // Preparar
+    const sembrado = MadreNota.aleatorio();
+    const objetivo = MadrePedido.aleatorio({ id: sembrado.pedidoId });
+    const api = apiFalsa([coleccionNota([sembrado]), coleccionPedido([objetivo])]);
+    const pantalla = <ContenedorDetalleNota id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería mostrar el código de no encontrado cuando no existe", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionNota()]);
+    const pantalla = <ContenedorDetalleNota id={crypto.randomUUID()} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("nota.no_encontrado");
+  });
+});
+
+=== web/src/contextos/nota/contenedores/detalle-nota.tsx ===
+import { Link } from "wouter";
+import { desenvolver } from "../../../api/http";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaDetalleNota } from "../vistas/detalle-nota";
+
+export function ContenedorDetalleNota({ id }: { id: string }) {
+  const { api } = useDependencias();
+  const nota = useCarga(
+    () => desenvolver(api.GET("/notas/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const etiquetaPedido = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/pedidos/{id}", { params }));
+    return encontrado.id;
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Nota</h1>
+      {nota.estado === "cargando" && <span className="loading loading-spinner" />}
+      {nota.estado === "error" && <AlertaError error={nota.error} />}
+      {nota.estado === "listo" && (
+        <div className="card bg-base-100">
+          <div className="card-body">
+            <VistaDetalleNota nota={nota.datos} etiquetaPedido={etiquetaPedido} />
+            <div className="card-actions justify-end">
+              <Link href={`/notas/${id}/editar`} className="btn">
+                Editar
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+      <Link href="/notas" className="link">
+        Volver a notas
+      </Link>
+    </section>
+  );
+}
+
+=== web/src/contextos/nota/contenedores/enlace-crear-nota.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { EnlaceCrearNota } from "./enlace-crear-nota";
+
+describe("EnlaceCrearNota", () => {
+  test("debería llevar al formulario con lo que referencia ya elegido", async () => {
+    // Preparar
+    const id = crypto.randomUUID();
+    const pantalla = <EnlaceCrearNota campo="pedidoId" id={id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, {});
+
+    // Comprobar
+    const ruta = `/notas/nuevo?pedidoId=${id}`;
+    expect((await screen.findByText("Crear nota")).getAttribute("href")).toBe(ruta);
+  });
+});
+
+=== web/src/contextos/nota/contenedores/enlace-crear-nota.tsx ===
+import { Link } from "wouter";
+
+/**
+ * «Crear nota» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
+ */
+export function EnlaceCrearNota({
+  campo,
+  id,
+  base = "",
+}: {
+  campo: "pedidoId";
+  id: string;
+  base?: string;
+}) {
+  return (
+    <Link href={`${base}/notas/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear nota
+    </Link>
+  );
+}
+
+=== web/src/contextos/nota/contenedores/formulario-nota.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Esquemas } from "../../../api/cliente";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionNota, MadreNota } from "../../../pruebas/nota";
+import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { aProblema } from "../mensajes";
+import { ContenedorFormularioNota } from "./formulario-nota";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+/** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
+async function elegir(etiqueta: string, id: string) {
+  const select = screen.getByLabelText(etiqueta);
+  await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull());
+  fireEvent.change(select, { target: { value: id } });
+}
+
+/** Las colecciones que leen los selects, con lo que referencia `dueno`. */
+function referenciadosPor(dueno: Partial<Esquemas["DtoNota"]>) {
+  return [coleccionPedido([MadrePedido.aleatorio({ id: dueno.pedidoId ?? crypto.randomUUID() })])];
+}
+
+/** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
+async function rellenar(peticion: Esquemas["PeticionCrearNota"]) {
+  await screen.findByText("Guardar");
+  await elegir("Pedido", peticion.pedidoId);
+  escribir("Texto", peticion.texto);
+}
+
+describe("ContenedorFormularioNota", () => {
+  test("debería crear con lo escrito e ir a su detalle", async () => {
+    // Preparar
+    const peticion = MadreNota.peticion();
+    const guardados = coleccionNota();
+    const api = apiFalsa([guardados, ...referenciadosPor(peticion)]);
+    const pantalla = <ContenedorFormularioNota />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toStartWith("/notas/"));
+    const [creado] = guardados.elementos.values();
+    expect(creado).toMatchObject(peticion);
+    expect(historial.at(-1)).toBe(`/notas/${creado?.id}`);
+  });
+
+  test("debería guardar la edición cuando se envía el formulario", async () => {
+    // Preparar
+    const sembrado = MadreNota.aleatorio();
+    const guardados = coleccionNota([sembrado]);
+    const api = apiFalsa([guardados, ...referenciadosPor(sembrado)]);
+    const pantalla = <ContenedorFormularioNota id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    // Un select obligatorio sin la opción de lo que referencia no deja enviar el formulario.
+    await screen.findByText("Guardar");
+    await elegir("Pedido", sembrado.pedidoId);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe(`/notas/${sembrado.id}`));
+    expect(guardados.elementos.get(sembrado.id)).toEqual(sembrado);
+  });
+
+  test("debería mostrar el propio código cuando la API responde uno que el formulario no conoce", async () => {
+    // Preparar
+    const peticion = MadreNota.peticion();
+    const codigo = "nota.validacion.invalido";
+    const fallos = { "POST /notas": codigo };
+    const api = apiFalsa([coleccionNota(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioNota />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(codigo);
+  });
+
+  test("debería decir que los valores ya están en uso cuando la API responde un duplicado", async () => {
+    // Preparar
+    const peticion = MadreNota.peticion();
+    const codigo = "nota.duplicado";
+    const fallos = { "POST /notas": codigo };
+    const api = apiFalsa([coleccionNota(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioNota />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(aProblema(codigo).texto);
+  });
+
+  test("debería ofrecer cada pedido en sus selects", async () => {
+    // Preparar
+    const pedido = MadrePedido.aleatorio();
+    const api = apiFalsa([coleccionPedido([pedido])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioNota />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", { name: pedido.id });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
+    // Preparar
+    const peticion = MadreNota.peticion();
+    const codigo = "nota.validacion.pedido_id_no_encontrado";
+    const fallos = { "POST /notas": codigo };
+    const api = apiFalsa([coleccionNota(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioNota />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect(await screen.findByText(aProblema(codigo).texto)).toBeTruthy();
+    const campo = screen.getByLabelText("Pedido");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("debería dejar elegido Pedido cuando la URL lo trae", async () => {
+    // Preparar: «Comprar» desde Pedido lleva a `/notas/nuevo?pedidoId=…`
+    const peticion = MadreNota.peticion();
+    const api = apiFalsa([coleccionNota(), ...referenciadosPor(peticion)]);
+    const ruta = `/notas/nuevo?pedidoId=${peticion.pedidoId}`;
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioNota />, { api }, ruta);
+
+    // Comprobar
+    const select = (await screen.findByLabelText("Pedido")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe(peticion.pedidoId));
+  });
+});
+
+=== web/src/contextos/nota/contenedores/formulario-nota.tsx ===
+import { useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { desenvolver, LIMITE_PAGINA_MAXIMO } from "../../../api/http";
+import { opcionesReferencia } from "../../../compartido/formularios";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+import { aFormularioNota, aPeticionNota, VistaFormularioNota } from "../vistas/formulario-nota";
+
+type Nota = Esquemas["DtoNota"];
+
+/** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+/** Crear, o editar con `id`: el formulario de notas. */
+export function ContenedorFormularioNota({ id }: { id?: string }) {
+  const { api } = useDependencias();
+  const existente = useCarga(
+    () =>
+      id === undefined
+        ? Promise.resolve(null)
+        : desenvolver(api.GET("/notas/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const titulo = id === undefined ? "Crear nota" : "Editar nota";
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">{titulo}</h1>
+      {existente.estado === "cargando" && <span className="loading loading-spinner" />}
+      {existente.estado === "error" && <AlertaError error={existente.error} />}
+      {existente.estado === "listo" && <FormularioNota existente={existente.datos} />}
+      <Link href={id === undefined ? "/notas" : `/notas/${id}`} className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+function FormularioNota({ existente }: { existente: Nota | null }) {
+  const { api } = useDependencias();
+  const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
+  const [, navegar] = useLocation();
+  // 27.19: al crear, la referencia que trae la URL (`?pedidoId=…`) llega elegida.
+  const desdeUrl = new URLSearchParams(useSearch());
+  const [valores, setValores] = useState(() => {
+    const iniciales = aFormularioNota(existente);
+    if (existente !== null) return iniciales;
+    return {
+      ...iniciales,
+      pedidoId: desdeUrl.get("pedidoId") ?? iniciales.pedidoId,
+    };
+  });
+  const [guardando, setGuardando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblema(codigoError(fallo));
+
+  const guardar = async () => {
+    setGuardando(true);
+    setFallo(null);
+    try {
+      const cuerpo = aPeticionNota(valores);
+      const guardado = await desenvolver(
+        existente === null
+          ? api.POST("/notas", { body: cuerpo })
+          : api.PUT("/notas/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
+      );
+      navegar(`/notas/${guardado.id}`);
+    } catch (error) {
+      setFallo(error);
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body">
+        {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        {pedidos.estado === "error" && <AlertaError error={pedidos.error} />}
+        <VistaFormularioNota
+          valores={valores}
+          opciones={{
+            pedidoId: opcionesReferencia(pedidos, (pedido) => pedido.id),
+          }}
+          guardando={guardando}
+          problema={problema}
+          alCambiar={setValores}
+          alEnviar={guardar}
+        />
+      </div>
+    </div>
+  );
+}
+
+=== web/src/contextos/nota/contenedores/lista-nota.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionNota, MadreNota } from "../../../pruebas/nota";
+import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorListaNota } from "./lista-nota";
+
+describe("ContenedorListaNota", () => {
+  test("debería mostrar una fila por cada nota", async () => {
+    // Preparar
+    const semilla = [MadreNota.aleatorio(), MadreNota.aleatorio()];
+    const api = apiFalsa([coleccionNota(semilla)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaNota />, { api });
+
+    // Comprobar
+    expect(await screen.findAllByText("Ver")).toHaveLength(2);
+  });
+
+  test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreNota.aleatorio());
+    const api = apiFalsa([coleccionNota(semilla)]);
+    renderizarPantalla(<ContenedorListaNota />, { api });
+    expect(await screen.findAllByText("Ver")).toHaveLength(20);
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+    expect(screen.getAllByText("Ver")).toHaveLength(5);
+  });
+
+  test("debería abrir la página que nombra la URL", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreNota.aleatorio());
+    const api = apiFalsa([coleccionNota(semilla)]);
+    const ruta = "/notas?pagina=2";
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaNota />, { api }, ruta);
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando no hay notas", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionNota()]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaNota />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Todavía no hay notas.")).toBeTruthy();
+  });
+
+  test("debería mostrar el código del error cuando la API no da la lista", async () => {
+    // Preparar
+    const fallos = { "GET /notas": "nota.repositorio" };
+    const api = apiFalsa([coleccionNota()], fallos);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaNota />, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("nota.repositorio");
+  });
+
+  test("debería nombrar Pedido por su etiqueta", async () => {
+    // Preparar
+    const sembrado = MadreNota.aleatorio();
+    const objetivo = MadrePedido.aleatorio({ id: sembrado.pedidoId });
+    const api = apiFalsa([coleccionNota([sembrado]), coleccionPedido([objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaNota />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
+    expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Pedido por su id cuando no se puede cargar", async () => {
+    // Preparar: sin Pedido en la API falsa, su lista responde un 404.
+    const sembrado = MadreNota.aleatorio();
+    const api = apiFalsa([coleccionNota([sembrado])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaNota />, { api });
+
+    // Comprobar
+    const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
+    expect(await screen.findByText(`${sembrado.pedidoId}`, { selector })).toBeTruthy();
+  });
+});
+
+=== web/src/contextos/nota/contenedores/lista-nota.tsx ===
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, LIMITE_PAGINA_MAXIMO, TAMANO_PAGINA } from "../../../api/http";
+import { etiquetasReferencia } from "../../../compartido/formularios";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
+import { SinElementos } from "../../../compartido/ui/sin-elementos";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaListaNota } from "../vistas/lista-nota";
+
+/** La primera página de cada entidad referenciada: las etiquetas de sus enlaces. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+/** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
+export function ContenedorListaNota() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const notas = useCarga(
+    () => desenvolver(api.GET("/notas", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+  const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
+  const etiquetasPedido = etiquetasReferencia(pedidos, "id");
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Notas</h1>
+        <Link href="/notas/nuevo" className="btn btn-primary">
+          Crear nota
+        </Link>
+      </div>
+      {notas.estado === "cargando" && <span className="loading loading-spinner" />}
+      {notas.estado === "error" && <AlertaError error={notas.error} />}
+      {notas.estado === "listo" &&
+        (notas.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay notas." />
+        ) : (
+          <>
+            <VistaListaNota notas={notas.datos.elementos} etiquetasPedido={etiquetasPedido} />
+            <Paginacion
+              total={notas.datos.total}
+              limite={notas.datos.limite}
+              desplazamiento={notas.datos.desplazamiento}
+              alCambiarDesplazamiento={irA}
+            />
+          </>
+        ))}
+    </section>
+  );
+}
+
+=== web/src/contextos/nota/mensajes.ts ===
+/** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
+export interface ProblemaNota {
+  campo: string | null;
+  texto: string;
+}
+
+/**
+ * Los mensajes de los códigos de `errores.rs` del backend, generados de la misma lista. Un código que
+ * no está aquí se muestra tal cual.
+ */
+const TEXTOS: Record<string, string> = {
+  "nota.validacion.pedido_id_no_encontrado": "Pedido: no existe",
+  "nota.validacion.texto_vacio": "Texto: campo obligatorio",
+  "nota.duplicado": "Estos valores ya están en uso",
+  "nota.no_encontrado": "Ya no existe",
+  "nota.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "nota.desconocido": "Algo ha ido mal",
+};
+
+/** El input del que trata el código de cada campo. */
+const CAMPOS: Record<string, string> = {
+  "nota.validacion.pedido_id_no_encontrado": "pedidoId",
+  "nota.validacion.texto_vacio": "texto",
+};
+
+export function aProblema(codigo: string): ProblemaNota {
+  return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
+}
+
+=== web/src/contextos/nota/vistas/detalle-nota.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
+
+type Nota = Esquemas["DtoNota"];
+
+/** `nota`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
+export function VistaDetalleNota({
+  nota,
+  etiquetaPedido,
+}: {
+  nota: Nota;
+  etiquetaPedido: (id: string) => Promise<string>;
+}) {
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+      <dt className="font-semibold">Pedido</dt>
+      <dd>
+        <EnlaceReferencia ruta="/pedidos" id={nota.pedidoId} cargar={etiquetaPedido} />
+      </dd>
+      <dt className="font-semibold">Texto</dt>
+      <dd>{nota.texto}</dd>
+    </dl>
+  );
+}
+
+=== web/src/contextos/nota/vistas/formulario-nota.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import type { OpcionReferencia } from "../../../compartido/formularios";
+import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import type { ProblemaNota } from "../mensajes";
+
+type Nota = Esquemas["DtoNota"];
+type PeticionNota = Esquemas["PeticionCrearNota"];
+
+/** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
+export interface ValoresFormularioNota {
+  pedidoId: string;
+  texto: string;
+}
+
+/** Los inputs de `nota`, vacíos cuando todavía no hay ninguno. */
+export function aFormularioNota(nota: Nota | null): ValoresFormularioNota {
+  if (nota === null) {
+    return {
+      pedidoId: "",
+      texto: "",
+    };
+  }
+  return {
+    pedidoId: nota.pedidoId,
+    texto: nota.texto,
+  };
+}
+
+/** Lo que ofrece el select de cada referencia. */
+export interface OpcionesFormularioNota {
+  pedidoId: OpcionReferencia[];
+}
+
+/** Lo que mandan crear y actualizar: los mismos campos en los dos. */
+export function aPeticionNota(valores: ValoresFormularioNota): PeticionNota {
+  return {
+    pedidoId: valores.pedidoId,
+    texto: valores.texto,
+  };
+}
+
+export function VistaFormularioNota({
+  valores,
+  opciones,
+  guardando,
+  problema,
+  alCambiar,
+  alEnviar,
+}: {
+  valores: ValoresFormularioNota;
+  opciones: OpcionesFormularioNota;
+  guardando: boolean;
+  /** Lo que dijo la API del último envío: se muestra bajo su input. */
+  problema: ProblemaNota | null;
+  alCambiar: (valores: ValoresFormularioNota) => void;
+  alEnviar: () => void;
+}) {
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        alEnviar();
+      }}
+    >
+      <label className="fieldset">
+        <span className="fieldset-legend">Pedido</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "pedidoId"}
+          required
+          value={valores.pedidoId}
+          onChange={(event) => alCambiar({ ...valores, pedidoId: event.target.value })}
+        >
+          <option value="">Elige una opción</option>
+          {opciones.pedidoId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="pedidoId" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Texto</span>
+        <input
+          className="input w-full"
+          type="text"
+          aria-invalid={problema?.campo === "texto"}
+          required
+          value={valores.texto}
+          onChange={(event) => alCambiar({ ...valores, texto: event.target.value })}
+        />
+      </label>
+      <ErrorCampo problema={problema} campo="texto" />
+      <button type="submit" className="btn btn-primary" disabled={guardando}>
+        Guardar
+      </button>
+    </form>
+  );
+}
+
+=== web/src/contextos/nota/vistas/lista-nota.tsx ===
+import { Link } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
+
+type Nota = Esquemas["DtoNota"];
+
+/** Los `notas`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
+export function VistaListaNota({
+  notas,
+  etiquetasPedido,
+}: {
+  notas: Nota[];
+  etiquetasPedido: Map<string, string>;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-box bg-base-100">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Pedido</th>
+            <th>Texto</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {notas.map((nota) => (
+            <tr key={nota.id}>
+              <td>
+                <EnlaceReferencia ruta="/pedidos" id={nota.pedidoId} etiquetas={etiquetasPedido} />
+              </td>
+              <td>{nota.texto}</td>
+              <td className="text-right">
+                <Link href={`/notas/${nota.id}`} className="link">
+                  Ver
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 === web/src/contextos/pedido/contenedores/detalle-pedido.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -12984,7 +18483,9 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
+import { EnlaceCrearComentario } from "../../comentario/contenedores/enlace-crear-comentario";
 import { EnlaceCrearEnvioCertificado } from "../../envio-certificado/contenedores/enlace-crear-envio-certificado";
+import { EnlaceCrearNota } from "../../nota/contenedores/enlace-crear-nota";
 import { VistaDetallePedido } from "../vistas/detalle-pedido";
 
 export function ContenedorDetallePedido({ id }: { id: string }) {
@@ -13039,6 +18540,8 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
             />
             <div className="card-actions justify-end">
               <EnlaceCrearEnvioCertificado campo="pedidoId" id={id} />
+              <EnlaceCrearComentario campo="pedidoId" id={id} />
+              <EnlaceCrearNota campo="pedidoId" id={id} />
               <Link href={`/pedidos/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -14084,12 +19587,18 @@ import type { EntradaMenu } from "../compartido/ui/marco";
 import { ContenedorDetalleCliente } from "../contextos/cliente/contenedores/detalle-cliente";
 import { ContenedorFormularioCliente } from "../contextos/cliente/contenedores/formulario-cliente";
 import { ContenedorListaCliente } from "../contextos/cliente/contenedores/lista-cliente";
+import { ContenedorDetalleComentario } from "../contextos/comentario/contenedores/detalle-comentario";
+import { ContenedorFormularioComentario } from "../contextos/comentario/contenedores/formulario-comentario";
+import { ContenedorListaComentario } from "../contextos/comentario/contenedores/lista-comentario";
 import { ContenedorDetalleEnvioCertificado } from "../contextos/envio-certificado/contenedores/detalle-envio-certificado";
 import { ContenedorFormularioEnvioCertificado } from "../contextos/envio-certificado/contenedores/formulario-envio-certificado";
 import { ContenedorListaEnvioCertificado } from "../contextos/envio-certificado/contenedores/lista-envio-certificado";
 import { ContenedorDetalleEtiqueta } from "../contextos/etiqueta/contenedores/detalle-etiqueta";
 import { ContenedorFormularioEtiqueta } from "../contextos/etiqueta/contenedores/formulario-etiqueta";
 import { ContenedorListaEtiqueta } from "../contextos/etiqueta/contenedores/lista-etiqueta";
+import { ContenedorDetalleNota } from "../contextos/nota/contenedores/detalle-nota";
+import { ContenedorFormularioNota } from "../contextos/nota/contenedores/formulario-nota";
+import { ContenedorListaNota } from "../contextos/nota/contenedores/lista-nota";
 import { ContenedorDetallePedido } from "../contextos/pedido/contenedores/detalle-pedido";
 import { ContenedorFormularioPedido } from "../contextos/pedido/contenedores/formulario-pedido";
 import { ContenedorListaPedido } from "../contextos/pedido/contenedores/lista-pedido";
@@ -14107,6 +19616,11 @@ export const entradasMenu: EntradaMenu[] = [
     total: ({ api }) => contarTotal(api.GET("/clientes", PAGINA_DE_UNO)),
   },
   {
+    etiqueta: "Comentarios",
+    href: "/comentarios",
+    total: ({ api }) => contarTotal(api.GET("/comentarios", PAGINA_DE_UNO)),
+  },
+  {
     etiqueta: "Envios certificado",
     href: "/envios_certificado",
     total: ({ api }) => contarTotal(api.GET("/envios_certificado", PAGINA_DE_UNO)),
@@ -14115,6 +19629,11 @@ export const entradasMenu: EntradaMenu[] = [
     etiqueta: "Etiquetas",
     href: "/etiquetas",
     total: ({ api }) => contarTotal(api.GET("/etiquetas", PAGINA_DE_UNO)),
+  },
+  {
+    etiqueta: "Notas",
+    href: "/notas",
+    total: ({ api }) => contarTotal(api.GET("/notas", PAGINA_DE_UNO)),
   },
   {
     etiqueta: "Pedidos",
@@ -14140,6 +19659,15 @@ export function RutasApp() {
         {(params) => <ContenedorFormularioCliente id={params.id} />}
       </Route>
       <Route path="/clientes/:id">{(params) => <ContenedorDetalleCliente id={params.id} />}</Route>
+      <Route path="/comentarios">
+        <ContenedorListaComentario />
+      </Route>
+      <Route path="/comentarios/nuevo">
+        <ContenedorFormularioComentario />
+      </Route>
+      <Route path="/comentarios/:id">
+        {(params) => <ContenedorDetalleComentario id={params.id} />}
+      </Route>
       <Route path="/envios_certificado">
         <ContenedorListaEnvioCertificado />
       </Route>
@@ -14164,6 +19692,16 @@ export function RutasApp() {
       <Route path="/etiquetas/:id">
         {(params) => <ContenedorDetalleEtiqueta id={params.id} />}
       </Route>
+      <Route path="/notas">
+        <ContenedorListaNota />
+      </Route>
+      <Route path="/notas/nuevo">
+        <ContenedorFormularioNota />
+      </Route>
+      <Route path="/notas/:id/editar">
+        {(params) => <ContenedorFormularioNota id={params.id} />}
+      </Route>
+      <Route path="/notas/:id">{(params) => <ContenedorDetalleNota id={params.id} />}</Route>
       <Route path="/pedidos">
         <ContenedorListaPedido />
       </Route>
@@ -14402,6 +19940,33 @@ export function coleccionCliente(semilla: Cliente[] = []) {
   return coleccion("/clientes", "cliente", semilla);
 }
 
+=== web/src/pruebas/comentario.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Comentario = Esquemas["DtoComentario"];
+type PeticionComentario = Esquemas["PeticionCrearComentario"];
+
+/** Datos válidos de comentarios; en `cambios`, los campos de los que trata el test. */
+export const MadreComentario = {
+  peticion(cambios: Partial<PeticionComentario> = {}): PeticionComentario {
+    return {
+      pedidoId: crypto.randomUUID(),
+      texto: "example",
+      ...cambios,
+    };
+  },
+
+  aleatorio(cambios: Partial<Comentario> = {}): Comentario {
+    return { id: crypto.randomUUID(), ...MadreComentario.peticion(), ...cambios };
+  },
+};
+
+/** El `/comentarios` de la API falsa, con `semilla`. */
+export function coleccionComentario(semilla: Comentario[] = []) {
+  return coleccion("/comentarios", "comentario", semilla);
+}
+
 === web/src/pruebas/envio-certificado.ts ===
 import type { Esquemas } from "../api/cliente";
 import { coleccion } from "./api-falsa";
@@ -14455,6 +20020,33 @@ export const MadreEtiqueta = {
 /** El `/etiquetas` de la API falsa, con `semilla`. */
 export function coleccionEtiqueta(semilla: Etiqueta[] = []) {
   return coleccion("/etiquetas", "etiqueta", semilla);
+}
+
+=== web/src/pruebas/nota.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Nota = Esquemas["DtoNota"];
+type PeticionNota = Esquemas["PeticionCrearNota"];
+
+/** Datos válidos de notas; en `cambios`, los campos de los que trata el test. */
+export const MadreNota = {
+  peticion(cambios: Partial<PeticionNota> = {}): PeticionNota {
+    return {
+      pedidoId: crypto.randomUUID(),
+      texto: "example",
+      ...cambios,
+    };
+  },
+
+  aleatorio(cambios: Partial<Nota> = {}): Nota {
+    return { id: crypto.randomUUID(), ...MadreNota.peticion(), ...cambios };
+  },
+};
+
+/** El `/notas` de la API falsa, con `semilla`. */
+export function coleccionNota(semilla: Nota[] = []) {
+  return coleccion("/notas", "nota", semilla);
 }
 
 === web/src/pruebas/pedido.ts ===

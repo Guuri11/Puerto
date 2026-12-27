@@ -156,7 +156,7 @@ fn should_refuse_a_file_wrapped_in_a_value_object() {
 }
 
 #[test]
-fn should_refuse_a_file_on_an_entity_without_crud() {
+fn should_refuse_a_file_on_an_entity_without_actualizar() {
     let dir = temp_dir("files_validate_no_crud");
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -181,7 +181,7 @@ tipo = "Option<Fichero>"
     cleanup(&dir);
     let error = result.unwrap_err();
     assert!(error.contains("portada"), "{error}");
-    assert!(error.contains("CRUD"), "{error}");
+    assert!(error.contains("actualizar_documento"), "{error}");
 }
 
 #[test]

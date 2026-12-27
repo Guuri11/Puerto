@@ -13,7 +13,7 @@ use crate::generators::auth::Access;
 use crate::generators::conflict::{OverwritePolicy, guard_files_overwrite};
 use crate::generators::effective_fields;
 use crate::generators::naming::{
-    capitalize, crud_use_case, crud_use_cases, pascal_to_snake, pluralize, snake_to_camel,
+    CrudWrites, capitalize, crud_use_case, pascal_to_snake, pluralize, snake_to_camel,
     snake_to_kebab, snake_to_words, to_pascal_case, write_file,
 };
 use crate::generators::render::{RenderError, render};
@@ -43,18 +43,36 @@ pub fn web_entity_files(snake: &str) -> Vec<PathBuf> {
     .collect()
 }
 
+/// `contenedores/detalle-<entity>.tsx`, relative to the project root.
+pub fn detail_container(snake: &str) -> PathBuf {
+    let k = snake_to_kebab(snake);
+    PathBuf::from(format!(
+        "web/src/contextos/{k}/contenedores/detalle-{k}.tsx"
+    ))
+}
+
 /// The frontend files `generado/rutas.tsx` imports for one entity: without them
 /// `bun run typecheck` fails, the way a missing module fails `cargo build` (see `consistency.rs`).
-pub fn web_required_files(snake: &str) -> Vec<PathBuf> {
-    let k = snake_to_kebab(snake);
-    [
-        format!("web/src/contextos/{k}/contenedores/lista-{k}.tsx"),
-        format!("web/src/contextos/{k}/contenedores/detalle-{k}.tsx"),
-        format!("web/src/contextos/{k}/contenedores/formulario-{k}.tsx"),
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .collect()
+pub fn web_required_files(entity: &Entity) -> Vec<PathBuf> {
+    let snake = pascal_to_snake(&entity.name);
+    let k = snake_to_kebab(&snake);
+    let mut screens = vec!["lista", "detalle"];
+    if has_form(CrudWrites::among(&snake, &entity.use_cases)) {
+        screens.push("formulario");
+    }
+    screens
+        .into_iter()
+        .map(|screen| {
+            PathBuf::from(format!(
+                "web/src/contextos/{k}/contenedores/{screen}-{k}.tsx"
+            ))
+        })
+        .collect()
+}
+
+/// The form creates, edits or both; without either write (46.2) there is none.
+fn has_form(crud: CrudWrites) -> bool {
+    crud.create || crud.update
 }
 
 /// Written with the first entity, never overwritten: both import `api/esquema.d.ts`, which exists
@@ -110,8 +128,8 @@ const EN_VIVO_ONCE_FILES: [(&str, &str); 6] = [
     ),
 ];
 
-/// Whether `entity` gets a frontend slice: it has the five CRUD use cases, the endpoints the
-/// screens call. The Saludo demo and custom-only entities have none.
+/// Whether `entity` gets a frontend slice: a list and a detail, with what each CRUD write it has adds
+/// to them (46.2). The Saludo demo and custom-only entities have none.
 pub fn has_web_slice(entity: &Entity) -> bool {
     web_slice_refusal(entity).is_none()
 }
@@ -303,30 +321,45 @@ fn guard(access: &Access, use_case: &str) -> String {
     }
 }
 
-fn web_access_ctx(access: &Access, snake: &str) -> WebAccessCtx {
+/// Without a write (46.2), its fields are those of nobody asking for a role.
+fn web_access_ctx(access: &Access, snake: &str, crud: CrudWrites) -> WebAccessCtx {
     let uc = |action: &str| crud_use_case(action, snake);
+    let roles_of = |has: bool, action: &str| {
+        if has {
+            access.roles(&uc(action))
+        } else {
+            vec![]
+        }
+    };
+    let guard_of = |has: bool, action: &str| {
+        if has {
+            guard(access, &uc(action))
+        } else {
+            String::new()
+        }
+    };
     // 27.18: who creates a row owns it, so they always see its detail (unless `solo_rol`).
-    let get_roles = if access.checks_owner(&uc("get")) {
+    let get_roles = if !crud.create || access.checks_owner(&uc("get")) {
         vec![]
     } else {
         access.roles(&uc("get"))
     };
     WebAccessCtx {
         auth: access.is_auth(),
-        update_guard: guard(access, &uc("update")),
-        delete_guard: guard(access, &uc("delete")),
-        update_owner: access.checks_owner(&uc("update")),
-        delete_owner: access.checks_owner(&uc("delete")),
+        update_guard: guard_of(crud.update, "update"),
+        delete_guard: guard_of(crud.delete, "delete"),
+        update_owner: crud.update && access.checks_owner(&uc("update")),
+        delete_owner: crud.delete && access.checks_owner(&uc("delete")),
         get_roles: get_roles.clone(),
         // 36.2: an owned list is everyone's (their rows), so only a `solo_rol` one asks for its role.
         list_roles: access.route_roles(&uc("list")),
         list_reachable: !get_roles
             .iter()
             .all(|role| access.route_roles(&uc("list")).contains(role)),
-        create_roles: access.roles(&uc("create")),
-        update_roles: access.roles(&uc("update")),
-        delete_roles: access.roles(&uc("delete")),
-        delete_protected: access.is_protected(&uc("delete")),
+        create_roles: roles_of(crud.create, "create"),
+        update_roles: roles_of(crud.update, "update"),
+        delete_roles: roles_of(crud.delete, "delete"),
+        delete_protected: crud.delete && access.is_protected(&uc("delete")),
     }
 }
 
@@ -632,7 +665,12 @@ fn entity_template_ctx(
         .collect();
     // A self reference (Fase 29): the Mother's row is a first one, without a parent — left out,
     // as the form sends an empty select.
+    let declared = config.and_then(|c| c.entity.iter().find(|e| e.name == pascal));
+    let use_cases = declared.map(|e| e.use_cases.as_slice()).unwrap_or_default();
+    let crud = CrudWrites::among(&entity.snake, use_cases);
     for (field, web) in eff.iter().zip(&mut web_fields) {
+        // 46.2: with no `crear` to set a default, its field is one more of the form.
+        web.defaulted &= crud.create;
         if field.references.as_deref() == Some(pascal)
             && !crate::generators::types::is_vec_reference(field)
         {
@@ -654,7 +692,9 @@ fn entity_template_ctx(
         names
     };
     let mut ctx = tera::Context::from_serialize(&entity).unwrap_or_default();
-    ctx.insert("access", &web_access_ctx(access, &entity.snake));
+    ctx.insert("crud", &crud);
+    ctx.insert("has_form", &has_form(crud));
+    ctx.insert("access", &web_access_ctx(access, &entity.snake, crud));
     let targets = web_targets(&eff, pascal, config);
     let mut form_helpers = helpers(|f| &f.to_form_helpers);
     form_helpers.extend(helpers(|f| &f.from_form_helpers));
@@ -673,7 +713,6 @@ fn entity_template_ctx(
     ctx.insert("form_helpers_type_only", &form_helpers_type_only);
     ctx.insert("fill_helpers", &helpers(|f| &f.to_form_helpers));
     ctx.insert("display_helpers", &helpers(|f| &f.display_helpers));
-    let declared = config.and_then(|c| c.entity.iter().find(|e| e.name == pascal));
     let groups = declared.map(|e| e.uniques.clone()).unwrap_or_default();
     // 27.18: the owner's field, which the detail compares with who is using the app.
     let owner_camel = eff
@@ -711,6 +750,7 @@ fn entity_template_ctx(
         )
         .chain(files.iter().map(|f| f.camel.clone()))
         .collect();
+    let kept = if crud.update { kept } else { vec![] };
     ctx.insert("coleccion_body", &coleccion_body(&entity, &kept));
     // 28.6: what references it links to creating that child from its detail.
     let children: Vec<ChildLinkCtx> = config
@@ -860,13 +900,24 @@ fn entity_template_ctx(
             .collect::<Vec<_>>(),
     );
     // 27.17: what the form edits (not a generated field) and what creating sends.
-    let form_fields: Vec<&WebFieldCtx> = web_fields.iter().filter(|f| !f.generated).collect();
+    let form_fields: Vec<&WebFieldCtx> = web_fields
+        .iter()
+        .filter(|f| !f.generated && (crud.update || !f.defaulted))
+        .collect();
     let create_fields: Vec<&WebFieldCtx> = form_fields
         .iter()
         .copied()
         .filter(|f| !f.defaulted)
         .collect();
-    ctx.insert("defaulted", &web_fields.iter().any(|f| f.defaulted));
+    let defaulted = form_fields.iter().any(|f| f.defaulted);
+    ctx.insert("defaulted", &defaulted);
+    // The one of `actualizar` has every input; the one of `crear`, all but the defaulted.
+    let form_request = if defaulted || !crud.create {
+        "PeticionActualizar"
+    } else {
+        "PeticionCrear"
+    };
+    ctx.insert("form_request", form_request);
     ctx.insert("form_fields", &form_fields);
     ctx.insert("create_fields", &create_fields);
     // 43.3: what the form and its test declare, only if something uses it (`noUnusedLocals`).
@@ -1037,7 +1088,7 @@ fn insert_files(
 ) {
     let tag = format!("ContenedorFicheros{}", entity.pascal);
     let ident = &entity.ident;
-    let guard = web_access_ctx(access, &entity.snake).update_guard;
+    let guard = guard(access, &crud_use_case("update", &entity.snake));
     let editable = if guard.is_empty() {
         "editable".to_string()
     } else {
@@ -1574,6 +1625,12 @@ fn insert_action(src: &str, element: &str, after: &[&str]) -> Option<String> {
         return Some(src.to_string());
     }
     let anchor = "<div className=\"card-actions justify-end\">\n";
+    // 46.2: a detail without actions has it closed.
+    let closed = "            <div className=\"card-actions justify-end\" />\n";
+    if src.contains(closed) {
+        let open = format!("            {anchor}{element}\n            </div>\n");
+        return Some(src.replacen(closed, &open, 1));
+    }
     let mut at = src.find(anchor)? + anchor.len();
     // Past each of them, on one line or on several.
     loop {
@@ -1782,7 +1839,11 @@ pub fn write_web_files(
     let config = crate::puerto_toml::read(base).ok();
     let ctx = entity_template_ctx(pascal, fields, &Access::of(base, pascal), config.as_ref());
     let snake = pascal_to_snake(pascal);
+    let crud = CrudWrites::of(base, pascal);
     for (path, template) in web_entity_files(&snake).iter().zip(ENTITY_TEMPLATES) {
+        if template.starts_with("web/form_") && !has_form(crud) {
+            continue;
+        }
         write_file(&base.join(path), &render_ts(template, &ctx)?)?;
     }
     // Fase 38: the files of the detail, with their test; gone with the entity's last file.
@@ -1806,7 +1867,7 @@ pub fn write_web_files(
     if let Some(config) = &config {
         let entity = Entity {
             name: pascal.to_string(),
-            use_cases: crud_use_cases(&snake),
+            use_cases: crud.use_cases(&snake),
             fields: fields.to_vec(),
             ..Default::default()
         };
@@ -1837,9 +1898,13 @@ pub fn write_web_files(
 // ── 28.6: create a child from its target ─────────────────────────────────────
 
 /// The references of `entity` a link creates it from (28.6): one per target, the first — to
-/// another entity with screens, not a set (Fase 32), not the user (Fase 30).
+/// another entity with screens, not a set (Fase 32), not the user (Fase 30). None without `crear`
+/// (46.2).
 fn create_link_fields<'a>(config: &PuertoConfig, entity: &'a Entity) -> Vec<(&'a str, &'a str)> {
     let mut out: Vec<(&str, &str)> = vec![];
+    if !CrudWrites::among(&pascal_to_snake(&entity.name), &entity.use_cases).create {
+        return out;
+    }
     for field in &entity.fields {
         let Some(target) = field.references.as_deref() else {
             continue;
@@ -2083,6 +2148,8 @@ const USER_TEST_SUPPORT: &str = "web/src/pruebas/usuario.ts";
 struct RoutedEntityCtx {
     #[serde(flatten)]
     entity: WebEntityCtx,
+    /// The routes of its form: `/nuevo` with `crear`, `/:id/editar` with `actualizar` (46.2).
+    crud: CrudWrites,
     /// `<Route path="/…/:id/editar">{(params) => …}</Route>` fits on one line.
     edit_route_inline: bool,
     detail_route_inline: bool,
@@ -2118,6 +2185,7 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
         .map(|e| {
             let entity = web_entity_ctx(&e.name);
             let access = Access::in_config(config, &e.name);
+            let crud = CrudWrites::among(&entity.snake, &e.use_cases);
             let guarded = |action: &str| access.is_protected(&crud_use_case(action, &entity.snake));
             let route = |suffix: &str, container: &str| {
                 fits(&format!(
@@ -2126,6 +2194,7 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
                 ))
             };
             RoutedEntityCtx {
+                crud,
                 edit_route_inline: route("/editar", "Formulario"),
                 detail_route_inline: route("", "Detalle"),
                 total_inline: fits(&format!(
@@ -2138,12 +2207,13 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
                     entity.plural
                 )),
                 list_guarded: guarded("list"),
-                new_guarded: guarded("create"),
+                new_guarded: crud.create && guarded("create"),
                 // The form loads the entity, then saves it.
-                edit_guarded: guarded("get") || guarded("update"),
+                edit_guarded: crud.update && (guarded("get") || guarded("update")),
                 detail_guarded: guarded("get"),
                 list_roles: access.route_roles(&crud_use_case("list", &entity.snake)),
-                saved_notice: !access.checks_owner(&crud_use_case("get", &entity.snake))
+                saved_notice: crud.create
+                    && !access.checks_owner(&crud_use_case("get", &entity.snake))
                     && !access.roles(&crud_use_case("get", &entity.snake)).is_empty()
                     && !access
                         .route_roles(&crud_use_case("list", &entity.snake))
@@ -2310,17 +2380,18 @@ pub fn regenerate_web(
 /// Why `entity` gets no frontend slice in a web project, or `None` when it gets one.
 pub fn web_slice_refusal(entity: &Entity) -> Option<String> {
     let snake = pascal_to_snake(&entity.name);
-    let missing: Vec<String> = crud_use_cases(&snake)
-        .into_iter()
+    let missing: Vec<String> = ["get", "list"]
+        .iter()
+        .map(|action| crud_use_case(action, &snake))
         .filter(|uc| !entity.use_cases.contains(uc))
         .collect();
-    if !missing.is_empty() {
-        return Some(format!(
-            "no tiene endpoints CRUD a los que llamen las pantallas (faltan {})",
-            missing.join(", ")
-        ));
+    if missing.is_empty() {
+        return None;
     }
-    None
+    Some(format!(
+        "no tiene endpoints CRUD a los que llamen las pantallas (faltan {})",
+        missing.join(", ")
+    ))
 }
 
 /// `puerto generar web <Name>` — the frontend slice alone, plus the `generado/*` files.
@@ -2532,6 +2603,20 @@ mod tests {
         assert!(with_puede_in_mother("export {};\n", "C", "puedeAgotar").is_none());
     }
 
+    /// 46.2: the detail of an entity without writes has no action to go after.
+    #[test]
+    fn should_open_the_empty_actions_of_a_detail_for_its_first_button() {
+        let empty = "          <div>\n            <div className=\"card-actions justify-end\" />\n          </div>\n";
+        let button = "              <BotonLeerAviso aviso={aviso.datos} />";
+
+        assert_eq!(
+            insert_transition_element(empty, button).as_deref(),
+            Some(
+                "          <div>\n            <div className=\"card-actions justify-end\">\n              <BotonLeerAviso aviso={aviso.datos} />\n            </div>\n          </div>\n"
+            )
+        );
+    }
+
     #[test]
     fn should_sort_relative_imports_by_distance_then_path() {
         let ts = "import { b } from \"./b\";\nimport { a } from \"../x/a\";\nimport { c } from \"../../c\";\nimport { Route } from \"wouter\";\nimport { test } from \"bun:test\";\n\nconst x = 1;\n";
@@ -2643,8 +2728,11 @@ mod tests {
     }
 
     #[test]
-    fn should_slice_only_crud_entities_whatever_their_fields() {
-        let crud = crud_use_cases("order_item");
+    fn should_slice_only_entities_with_a_detail_and_a_list_whatever_their_fields() {
+        let crud: Vec<String> = ["get", "list"]
+            .iter()
+            .map(|action| crud_use_case(action, "order_item"))
+            .collect();
         assert!(has_web_slice(&entity("OrderItem", crud.clone(), vec![])));
         assert!(!has_web_slice(&entity(
             "Saludo",
@@ -2659,7 +2747,7 @@ mod tests {
         assert!(has_web_slice(&entity("OrderItem", crud, vec![date])));
         assert!(
             web_slice_refusal(&entity("Saludo", vec!["obtener_saludo".into()], vec![]))
-                .is_some_and(|r| r.contains("crear_saludo"))
+                .is_some_and(|r| r.contains("faltan listar_saludos"))
         );
     }
 }

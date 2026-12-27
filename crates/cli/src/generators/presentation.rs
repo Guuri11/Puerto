@@ -7,7 +7,7 @@ use crate::generators::bootstrap::regenerate_bootstrap;
 use crate::generators::crates::ContextDeps;
 use crate::generators::effective_fields;
 use crate::generators::naming::{
-    crud_use_case, crud_use_cases, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
+    CrudWrites, crud_use_case, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
 };
 use crate::generators::render::render;
 use crate::generators::types::{FieldCtx, field_ctx, literal_import, resolve_type};
@@ -102,10 +102,16 @@ pub(crate) fn build_simple_ctx(pascal: &str, snake: &str) -> tera::Context {
 /// `bearer` when one route takes `BearerAuth`, `optional_auth` when one takes
 /// `BearerAuthOpcional`, `auth` when either does (the route tests sign in), `any_role` when one
 /// requires a role, and `caller_roles` — every role, held by the route tests' caller.
-fn insert_access(ctx: &mut tera::Context, snake: &str, access: &Access, private: bool) {
+fn insert_access(
+    ctx: &mut tera::Context,
+    snake: &str,
+    access: &Access,
+    private: bool,
+    crud: CrudWrites,
+) {
     let mut per_action = serde_json::Map::new();
     let mut optional_auth = false;
-    for action in ["create", "get", "list", "update", "delete"] {
+    for action in crud.actions() {
         let use_case = crud_use_case(action, snake);
         let protected = access.is_protected(&use_case);
         // A deletion answers no entity.
@@ -116,8 +122,9 @@ fn insert_access(ctx: &mut tera::Context, snake: &str, access: &Access, private:
             json!({ "protected": protected, "roles": access.route_roles(&use_case), "optional": optional }),
         );
     }
-    let use_cases = crud_use_cases(snake);
+    let use_cases = crud.use_cases(snake);
     let bearer = use_cases.iter().any(|uc| access.is_protected(uc));
+    ctx.insert("crud", &crud);
     ctx.insert("access", &per_action);
     ctx.insert("bearer", &bearer);
     ctx.insert("optional_auth", &optional_auth);
@@ -136,6 +143,7 @@ fn build_routes_crud_ctx(
     snake: &str,
     fields: &[Field],
     access: &Access,
+    crud: CrudWrites,
 ) -> tera::Context {
     let eff = effective_fields(fields);
     // The route tests build request bodies from the registry defaults (`Utc::now()`,
@@ -158,7 +166,8 @@ fn build_routes_crud_ctx(
     ctx.insert("owner", &owner);
     ctx.insert("test_imports", &test_imports);
     ctx.insert("reference_imports", &reference_imports);
-    insert_access(&mut ctx, snake, access, eff.iter().any(|f| f.private));
+    let private = eff.iter().any(|f| f.private);
+    insert_access(&mut ctx, snake, access, private, crud);
     let private_fields: Vec<String> = eff
         .iter()
         .filter(|f| f.private)
@@ -177,11 +186,13 @@ pub fn write_presentation_files(
     fields: &[Field],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let access = Access::of(base, pascal);
+    let crud = CrudWrites::of(base, pascal);
     let mut error_mapper_ctx = build_error_mapper_ctx(pascal, snake, fields);
     // `{Entity}Error::Forbidden` exists in every CRUD entity of an auth project.
     error_mapper_ctx.insert("auth", &access.is_auth());
     let mut dto_ctx = build_dto_ctx(pascal, snake, fields, true);
     dto_ctx.insert("transitions", &routed_transitions(base, pascal));
+    dto_ctx.insert("crud", &crud);
     write_file(
         &base.join(layout::rest_file(snake, "dto")),
         &render("presentation/dto.tera", &dto_ctx)?,
@@ -194,7 +205,7 @@ pub fn write_presentation_files(
         &base.join(layout::rest_file(snake, "rutas")),
         &render(
             "presentation/routes_crud.tera",
-            &build_routes_crud_ctx(pascal, snake, fields, &access),
+            &build_routes_crud_ctx(pascal, snake, fields, &access, crud),
         )?,
     )?;
     write_file_routes(pascal, snake, base, fields, &access)?;

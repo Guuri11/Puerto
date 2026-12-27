@@ -128,7 +128,7 @@ tras = ["cliente_creado"]
 | Clave | Tipo | La pone | Significa |
 |---|---|---|---|
 | `nombre` | string | `scaffold`, `dominio` | En PascalCase. Cada entidad es un contexto, `contextos/<snake>/` |
-| `casos_de_uso` | string[] | `scaffold`, `caso-de-uso` | Cada caso de uso que construye `cableado`. Con los cinco CRUD es una entidad CRUD, con rutas y pantallas |
+| `casos_de_uso` | string[] | `scaffold`, `caso-de-uso` | Cada caso de uso que construye `cableado`. Con `obtener_` y `listar_` es una entidad CRUD, con rutas y pantallas; tiene `crear_`, `actualizar_` y `borrar_` si están aquí (`scaffold --sin`) |
 | `db` | bool | `scaffold` en un proyecto `db` | Repositorio Postgres en lugar de en memoria |
 | `publicos` | string[] | `scaffold --publico` | Proyectos con auth: los casos de uso cuyas rutas no piden token |
 | `roles` | tabla | `scaffold --rol` | Proyectos con auth: `caso_de_uso = ["rol", …]`; quien llama necesita todos |

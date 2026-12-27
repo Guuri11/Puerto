@@ -2,11 +2,19 @@ import type { Esquemas } from "../api/cliente";
 import { coleccion } from "./api-falsa";
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
-type Peticion{{ pascal }} = Esquemas["PeticionCrear{{ pascal }}"];
+{%- if has_form %}
+{% filter first_that_fits %}
+type Peticion{{ pascal }} = Esquemas["{% if crud.create %}PeticionCrear{% else %}PeticionActualizar{% endif %}{{ pascal }}"];
+<or>
+type Peticion{{ pascal }} =
+  Esquemas["{% if crud.create %}PeticionCrear{% else %}PeticionActualizar{% endif %}{{ pascal }}"];
+{%- endfilter %}
+{%- endif %}
 
 /** Datos válidos de {{ words_plural }}; en `cambios`, los campos de los que trata el test. */
 export const Madre{{ pascal }} = {
-{%- if create_fields %}
+{%- if not has_form %}
+{%- elif create_fields %}
 {% filter first_that_fits %}
   peticion(cambios: Partial<Peticion{{ pascal }}> = {}): Peticion{{ pascal }} {
 <or>
@@ -26,14 +34,21 @@ export const Madre{{ pascal }} = {
     return {};
   },
 {%- endif %}
-
+{%- if has_form %}
+{% endif %}
   aleatorio(cambios: Partial<{{ pascal }}> = {}): {{ pascal }} {
 {%- set server_set = fields | filter(attribute="defaulted", value=true) | concat(with=fields | filter(attribute="generated", value=true)) %}
 {%- set file_lists = files | filter(attribute="list", value=true) %}
-{%- if server_set or transitions or file_lists %}
+{%- if server_set or transitions or file_lists or not has_form %}
     return {
       id: crypto.randomUUID(),
+{%- if has_form %}
       ...Madre{{ pascal }}.peticion(),
+{%- else %}
+{%- for f in create_fields %}{% if f.mother %}
+      {{ f.camel }}: {{ f.mother }},
+{%- endif %}{% endfor %}
+{%- endif %}
 {%- for f in server_set %}
       {{ f.camel }}: {{ f.mother }},
 {%- endfor %}

@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 use serde_json::json;
 
 use crate::generators::naming::{
-    crud_use_cases, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
+    CrudWrites, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
 };
 use crate::generators::render::{RenderError, render};
 use crate::generators::types::{
@@ -483,6 +483,8 @@ pub fn run_generate_domain_with(
 
     crate::validation::validate_entity_table(&pascal, &config.project)?;
 
+    // Refused above when its block exists: a new entity, with the five CRUD use cases.
+    let crud = CrudWrites::among(&snake, &[]);
     let fields = shape.mark_private(&pascal, cli_fields.to_vec(), &[])?;
     if !config.project.has_auth() && fields.iter().any(|f| f.private) {
         return Err("--privado necesita un proyecto con auth (`puerto nuevo --auth oidc`)".into());
@@ -501,7 +503,7 @@ pub fn run_generate_domain_with(
         return Err(vo_conflicts.join("\n  ").into());
     }
     crate::validation::validate_references_before_writing(&pascal, &fields, &config, base)?;
-    crate::generators::scaffold::check_shape(&pascal, &fields, shape)?;
+    crate::generators::scaffold::check_shape(&pascal, &fields, shape, crud)?;
 
     write_domain_files(&pascal, &snake, base, &fields, &shared_vos)?;
     let has_vo = fields.iter().any(is_value_object);
@@ -509,9 +511,16 @@ pub fn run_generate_domain_with(
         .iter()
         .any(|f| is_value_object(f) && !is_shared_vo(f, &shared_vos));
 
-    let use_cases = crud_use_cases(&snake);
+    let use_cases = crud.use_cases(&snake);
     crate::puerto_toml::add_entity(base, &pascal, use_cases, config.project.db, fields.clone())?;
-    crate::generators::scaffold::record_shape(base, &pascal, config.project.db, &fields, shape)?;
+    crate::generators::scaffold::record_shape(
+        base,
+        &pascal,
+        config.project.db,
+        &fields,
+        shape,
+        crud,
+    )?;
 
     let dir = layout::crate_dir(&snake, Layer::Domain);
     if has_local_vo {

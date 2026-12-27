@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { {% if crud.delete %}fireEvent, screen, waitFor{% else %}screen{% endif %} } from "@testing-library/react";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 {% if access.update_roles or access.delete_roles or owner_camel -%}
 import { MadreUsuarioActual } from "../../../pruebas/auth";
@@ -28,7 +28,11 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     renderizarPantalla(pantalla, { api }{% if owner_camel %}, "/", { usuario: PROPIETARIO }{% endif %});
 
     // Comprobar
+{%- if crud.update %}
     expect(await screen.findByText("Editar")).toBeTruthy();
+{%- else %}
+    expect(await screen.findByText("{{ fields[0].label }}", { selector: "dt" })).toBeTruthy();
+{%- endif %}
   });
 {%- for r in references %}
 
@@ -120,6 +124,7 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     );
 {%- endfilter %}
   });
+{%- if crud.delete %}
 
   test("debería borrar solo tras confirmar el borrado", async () => {
     // Preparar
@@ -138,6 +143,7 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     await waitFor(() => expect(historial.at(-1)).toBe("/{{ plural }}"));
     expect(guardados.elementos.has(sembrado.id)).toBe(false);
   });
+{%- endif %}
 {%- for action in ["Editar", "Borrar"] %}
 {%- if action == "Editar" %}{% set guard = access.update_roles %}{% else %}{% set guard = access.delete_roles %}{% endif %}
 {%- if guard %}
@@ -176,9 +182,9 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("auth.prohibido");
   });
 {%- endif %}
-{%- if owner_camel %}
+{%- if owner_camel and (crud.update or crud.delete) %}
 
-  test("no debería ofrecer Editar ni Borrar a quien no es su propietario", async () => {
+  test("no debería ofrecer {% if crud.update and crud.delete %}Editar ni Borrar{% elif crud.update %}Editar{% else %}Borrar{% endif %} a quien no es su propietario", async () => {
     // Preparar
     const sembrado = Madre{{ pascal }}.aleatorio();
     const api = apiFalsa([coleccion{{ pascal }}([sembrado])]);
@@ -190,8 +196,12 @@ describe("ContenedorDetalle{{ pascal }}", () => {
 
     // Comprobar
     expect(await screen.findByText("{{ fields[0].label }}", { selector: "dt" })).toBeTruthy();
+{%- if crud.update %}
     expect(screen.queryByText("Editar", { selector: ".card-actions *" })).toBeNull();
+{%- endif %}
+{%- if crud.delete %}
     expect(screen.queryByText("Borrar", { selector: ".card-actions *" })).toBeNull();
+{%- endif %}
   });
 
 {%- if access.update_owner or access.delete_owner %}
@@ -212,12 +222,16 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     expect(screen.getByText("Borrar", { selector: ".card-actions *" })).toBeTruthy();
 {%- elif access.update_owner %}
     expect(await screen.findByText("Editar", { selector: ".card-actions *" })).toBeTruthy();
+{%- if crud.delete %}
     // Borrar es solo de su rol (`solo_rol`).
     expect(screen.queryByText("Borrar", { selector: ".card-actions *" })).toBeNull();
+{%- endif %}
 {%- else %}
     expect(await screen.findByText("Borrar", { selector: ".card-actions *" })).toBeTruthy();
+{%- if crud.update %}
     // Editar es solo de su rol (`solo_rol`).
     expect(screen.queryByText("Editar", { selector: ".card-actions *" })).toBeNull();
+{%- endif %}
 {%- endif %}
   });
 {%- endif %}

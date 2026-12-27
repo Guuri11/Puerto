@@ -2,7 +2,9 @@ use crate::generators::layout;
 use std::path::Path;
 
 use crate::generators::bootstrap::regenerate_bootstrap;
-use crate::generators::naming::{entity_ctx, pascal_to_snake, to_pascal_case, write_file};
+use crate::generators::naming::{
+    crud_use_cases, entity_ctx, is_crud_entity, pascal_to_snake, to_pascal_case, write_file,
+};
 use crate::generators::render::render;
 use crate::patchers::routes_rs::patch_routes_use_cases;
 
@@ -47,6 +49,16 @@ pub fn run_use_case_with(
         return Err(format!(
             "el caso de uso '{uc}' ya existe en {pascal}. Elige otro nombre, o borra antes sus \
              ficheros y su entrada en puerto.toml"
+        )
+        .into());
+    }
+
+    // 46.2: a stub under the name of a CRUD use case `--sin` left out would pass for it.
+    if is_crud_entity(&snake, &declared.use_cases) && crud_use_cases(&snake).contains(&uc) {
+        return Err(format!(
+            "'{uc}' es el nombre de un caso de uso CRUD, y {pascal} se generó sin él (`--sin`). \
+             Elige otro nombre; para tenerlo, añádelo a `casos_de_uso` en puerto.toml y ejecuta \
+             `puerto generar scaffold {pascal} --forzar`"
         )
         .into());
     }

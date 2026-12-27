@@ -1,5 +1,7 @@
+{% if crud.delete -%}
 import { useState } from "react";
-import { Link, useLocation } from "wouter";
+{% endif -%}
+import { Link{% if crud.delete %}, useLocation{% endif %} } from "wouter";
 {%- set user_targets = targets | filter(attribute="is_user", value=true) %}
 import { desenvolver{% if user_targets %}, LIMITE_PAGINA_MAXIMO{% endif %} } from "../../../api/http";
 {% if access.update_guard or access.delete_guard -%}
@@ -9,7 +11,9 @@ import { useAuth } from "../../../auth/auth";
 import { useEnVivo } from "../../../compartido/en-vivo";
 {% endif -%}
 import { AlertaError } from "../../../compartido/ui/alerta-error";
+{% if crud.delete -%}
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+{% endif -%}
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
 import { VistaDetalle{{ pascal }} } from "../vistas/detalle-{{ kebab }}";{% if files %}
@@ -56,6 +60,7 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
     usuario?.id === {{ ident }}.datos.{{ owner_camel }};
 {%- endfilter %}
 {%- endif %}
+{%- if crud.delete %}
   const [, navegar] = useLocation();
   const [confirmando, setConfirmando] = useState(false);
   const [fallo, setFallo] = useState<unknown>(null);
@@ -75,6 +80,7 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
       setFallo(error);
     }
   };
+{%- endif %}
 {%- for t in targets %}
   const etiqueta{{ t.pascal }} = async (objetivo: string) => {
 {%- if t.is_user %}
@@ -98,7 +104,9 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-bold">{{ label }}</h1>
+{%- if crud.delete %}
       {fallo !== null && <AlertaError error={fallo} />}
+{%- endif %}
 {% filter first_that_fits %}
       {{ "{" }}{{ ident }}.estado === "cargando" && <span className="loading loading-spinner" />}
 <or>
@@ -129,6 +137,9 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
 {%- if files %}
 {{ files_element }}
 {%- endif %}
+{%- if not transitions and not children and not crud.update and not crud.delete %}
+            <div className="card-actions justify-end" />
+{%- else %}
             <div className="card-actions justify-end">
 {%- for t in transitions %}
 {{ t.element }}
@@ -136,7 +147,8 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
 {%- for c in children %}
 {{ c.element }}
 {%- endfor %}
-{%- if access.update_guard %}
+{%- if not crud.update %}
+{%- elif access.update_guard %}
               {{ "{" }}{{ access.update_guard }} && (
                 <Link href={`/{{ plural }}/${id}/editar`} className="btn">
                   Editar
@@ -147,7 +159,8 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
                 Editar
               </Link>
 {%- endif %}
-{%- if access.delete_guard %}
+{%- if not crud.delete %}
+{%- elif access.delete_guard %}
               {{ "{" }}{{ access.delete_guard }} && (
                 <button
                   type="button"
@@ -163,18 +176,21 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
               </button>
 {%- endif %}
             </div>
+{%- endif %}
           </div>
         </div>
       )}
       <Link href="/{{ plural }}" className="link">
         Volver a {{ words_plural }}
       </Link>
+{%- if crud.delete %}
       <DialogoConfirmar
         abierto={confirmando}
         mensaje="¿Borrar {{ words }}?"
         alConfirmar={borrar}
         alCancelar={() => setConfirmando(false)}
       />
+{%- endif %}
     </section>
   );
 }

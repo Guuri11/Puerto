@@ -3,20 +3,20 @@
 use dominio_{{ snake }}::modelo::Id{{ pascal }};
 {% for import in reference_imports %}use {{ import }};
 {% endfor %}use aplicacion_{{ snake }}::{
-    crear_{{ snake }}::{ParamsCrear{{ pascal }}, Crear{{ pascal }}},
-    borrar_{{ snake }}::{ParamsBorrar{{ pascal }}, Borrar{{ pascal }}},
-    obtener_{{ snake }}::{ParamsObtener{{ pascal }}, Obtener{{ pascal }}},
+{% if crud.create %}    crear_{{ snake }}::{ParamsCrear{{ pascal }}, Crear{{ pascal }}},
+{% endif %}{% if crud.delete %}    borrar_{{ snake }}::{ParamsBorrar{{ pascal }}, Borrar{{ pascal }}},
+{% endif %}    obtener_{{ snake }}::{ParamsObtener{{ pascal }}, Obtener{{ pascal }}},
     listar_{{ plural }}::{ParamsListar{{ plural_pascal }}, Listar{{ plural_pascal }}},
 {% if owner %}    listar_mis_{{ plural }}::{ParamsListarMis{{ plural_pascal }}, ListarMis{{ plural_pascal }}},
-{% endif %}    actualizar_{{ snake }}::{ParamsActualizar{{ pascal }}, Actualizar{{ pascal }}},
-};
+{% endif %}{% if crud.update %}    actualizar_{{ snake }}::{ParamsActualizar{{ pascal }}, Actualizar{{ pascal }}},
+{% endif %}};
 use poem_openapi::{
     OpenApi, Tags,
     param::{Path, Query},
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
-use puerto_web::respuestas::{Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido};
+use puerto_web::respuestas::{ErrorListar, ErrorObtener{% if crud.create %}, Creado, ErrorCrear{% endif %}{% if crud.update %}, ErrorActualizar{% endif %}{% if crud.delete %}, ErrorBorrar, SinContenido{% endif %}};
 {% if bearer and optional_auth %}use puerto_web::auth::{BearerAuth, BearerAuthOpcional};
 {% elif bearer %}use puerto_web::auth::BearerAuth;
 {% elif optional_auth %}use puerto_web::auth::BearerAuthOpcional;
@@ -24,7 +24,7 @@ use puerto_web::respuestas::{Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, E
 {% endif %}use uuid::Uuid;
 
 use crate::dto::{
-    PeticionCrear{{ pascal }}, PeticionActualizar{{ pascal }}, Dto{{ pascal }}, DtoPagina{{ pascal }},
+    {% if crud.create %}PeticionCrear{{ pascal }}, {% endif %}{% if crud.update %}PeticionActualizar{{ pascal }}, {% endif %}Dto{{ pascal }}, DtoPagina{{ pascal }},
 };
 use crate::errores::a_respuesta_error;
 
@@ -35,17 +35,17 @@ enum ApiTags {
 
 /// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
 pub struct Api{{ pascal }} {
-    pub crear_{{ snake }}: Arc<dyn Crear{{ pascal }}>,
-    pub obtener_{{ snake }}: Arc<dyn Obtener{{ pascal }}>,
+{% if crud.create %}    pub crear_{{ snake }}: Arc<dyn Crear{{ pascal }}>,
+{% endif %}    pub obtener_{{ snake }}: Arc<dyn Obtener{{ pascal }}>,
     pub listar_{{ plural }}: Arc<dyn Listar{{ plural_pascal }}>,
 {% if owner %}    pub listar_mis_{{ plural }}: Arc<dyn ListarMis{{ plural_pascal }}>,
-{% endif %}    pub actualizar_{{ snake }}: Arc<dyn Actualizar{{ pascal }}>,
-    pub borrar_{{ snake }}: Arc<dyn Borrar{{ pascal }}>,
-}
+{% endif %}{% if crud.update %}    pub actualizar_{{ snake }}: Arc<dyn Actualizar{{ pascal }}>,
+{% endif %}{% if crud.delete %}    pub borrar_{{ snake }}: Arc<dyn Borrar{{ pascal }}>,
+{% endif %}}
 
 #[OpenApi]
 impl Api{{ pascal }} {
-    /// Crea: {{ pascal }}
+{% if crud.create %}    /// Crea: {{ pascal }}
     #[oai(path = "/{{ plural }}", method = "post", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.create.roles %}    #[requiere_rol("{{ role }}")]
 {% endfor %}    async fn crear(&self, {% if access.create.protected %}auth: BearerAuth, {% elif access.create.optional %}auth: BearerAuthOpcional, {% endif %}{% if not create_fields %}_{% endif %}cuerpo: Json<PeticionCrear{{ pascal }}>) -> Result<Creado<Dto{{ pascal }}>, ErrorCrear> {
@@ -61,7 +61,7 @@ impl Api{{ pascal }} {
         Ok(Creado::Creado(Json({% if access.create.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})))
     }
 
-    /// Obtiene: {{ pascal }} por id
+{% endif %}    /// Obtiene: {{ pascal }} por id
     #[oai(path = "/{{ plural }}/:id", method = "get", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.get.roles %}    #[requiere_rol("{{ role }}")]
 {% endfor %}    async fn obtener(&self, {% if access.get.protected %}auth: BearerAuth, {% elif access.get.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>) -> Result<Json<Dto{{ pascal }}>, ErrorObtener> {
@@ -109,7 +109,7 @@ impl Api{{ pascal }} {
         Ok(Json(DtoPagina{{ pascal }}::from_dominio(&pagina)))
     }
 
-{% endif %}    /// Actualiza: {{ pascal }}
+{% endif %}{% if crud.update %}    /// Actualiza: {{ pascal }}
     #[oai(path = "/{{ plural }}/:id", method = "put", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.update.roles %}    #[requiere_rol("{{ role }}")]
 {% endfor %}    async fn actualizar(&self, {% if access.update.protected %}auth: BearerAuth, {% elif access.update.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>, {% if not update_fields %}_{% endif %}cuerpo: Json<PeticionActualizar{{ pascal }}>) -> Result<Json<Dto{{ pascal }}>, ErrorActualizar> {
@@ -126,7 +126,7 @@ impl Api{{ pascal }} {
         Ok(Json({% if access.update.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %}))
     }
 
-    /// Borra: {{ pascal }}
+{% endif %}{% if crud.delete %}    /// Borra: {{ pascal }}
     #[oai(path = "/{{ plural }}/:id", method = "delete", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.delete.roles %}    #[requiere_rol("{{ role }}")]
 {% endfor %}    async fn borrar(&self, {% if access.delete.protected %}auth: BearerAuth, {% endif %}id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
@@ -137,7 +137,7 @@ impl Api{{ pascal }} {
             .map_err(a_respuesta_error)?;
         Ok(SinContenido::SinContenido)
     }
-}
+{% endif %}}
 
 {% if access.create.optional or access.get.optional or access.update.optional %}/// La entidad entera a quien tiene sesión; sin los campos privados a quien no la tiene.
 fn dto(auth: &BearerAuthOpcional, entidad: &dominio_{{ snake }}::modelo::{{ pascal }}) -> Dto{{ pascal }} {
@@ -152,21 +152,23 @@ fn dto(auth: &BearerAuthOpcional, entidad: &dominio_{{ snake }}::modelo::{{ pasc
 mod tests {
     use dominio_{{ snake }}::errores::Error{{ pascal }};
     use aplicacion_{{ snake }}::{
-        crear_{{ snake }}::dobles::MockCrear{{ pascal }}, borrar_{{ snake }}::dobles::MockBorrar{{ pascal }},
-        obtener_{{ snake }}::dobles::MockObtener{{ pascal }}, listar_{{ plural }}::dobles::MockListar{{ plural_pascal }},
+{% if crud.create %}        crear_{{ snake }}::dobles::MockCrear{{ pascal }},
+{% endif %}{% if crud.delete %}        borrar_{{ snake }}::dobles::MockBorrar{{ pascal }},
+{% endif %}        obtener_{{ snake }}::dobles::MockObtener{{ pascal }}, listar_{{ plural }}::dobles::MockListar{{ plural_pascal }},
 {% if owner %}        listar_mis_{{ plural }}::dobles::MockListarMis{{ plural_pascal }},
-{% endif %}        actualizar_{{ snake }}::dobles::MockActualizar{{ pascal }},
-    };
+{% endif %}{% if crud.update %}        actualizar_{{ snake }}::dobles::MockActualizar{{ pascal }},
+{% endif %}    };
     use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};{% if auth %}
     use puerto_nucleo::auth::dobles::MadrePrincipal;
     use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
     use puerto_nucleo::auth::dobles::MockAutenticador;
     use puerto_nucleo::auth::{ErrorAuth, Autenticador};{% else %}
-    use poem::{Route, http::StatusCode, test::TestClient};{% endif %}
+    use poem::{Route, http::StatusCode, test::TestClient};{% endif %}{% if crud.create or crud.update %}
     use poem_openapi::{OpenApiService, types::ToJSON};{% for f in fields | filter(attribute="is_composite", value=true) %}
-    use crate::dto::{{ f.dto_type }};{% endfor %}
-    use puerto_nucleo::Pagina;{% for import in test_imports %}
-    use {{ import }};{% endfor %}
+    use crate::dto::{{ f.dto_type }};{% endfor %}{% else %}
+    use poem_openapi::OpenApiService;{% endif %}
+    use puerto_nucleo::Pagina;{% if crud.create or crud.update %}{% for import in test_imports %}
+    use {{ import }};{% endfor %}{% endif %}
 
     use super::*;
 
@@ -174,13 +176,13 @@ mod tests {
     /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
     #[derive(Default)]
     struct Dobles {
-        crear: MockCrear{{ pascal }},
-        obtener: MockObtener{{ pascal }},
+{% if crud.create %}        crear: MockCrear{{ pascal }},
+{% endif %}        obtener: MockObtener{{ pascal }},
         listar: MockListar{{ plural_pascal }},
 {% if owner %}        listar_mis: MockListarMis{{ plural_pascal }},
-{% endif %}        actualizar: MockActualizar{{ pascal }},
-        borrar: MockBorrar{{ pascal }},
-    }
+{% endif %}{% if crud.update %}        actualizar: MockActualizar{{ pascal }},
+{% endif %}{% if crud.delete %}        borrar: MockBorrar{{ pascal }},
+{% endif %}    }
 
 {% if auth %}    /// Acepta `llamante` (con todos los roles que pide alguna ruta de esta API) y `nadie`
     /// (sin roles).
@@ -206,13 +208,13 @@ mod tests {
         fn cliente_con(self, autorizacion: Option<&str>) -> TestClient<impl poem::Endpoint> {
 {% else %}        fn cliente(self) -> TestClient<Route> {
 {% endif %}            let api = Api{{ pascal }} {
-                crear_{{ snake }}: Arc::new(self.crear),
-                obtener_{{ snake }}: Arc::new(self.obtener),
+{% if crud.create %}                crear_{{ snake }}: Arc::new(self.crear),
+{% endif %}                obtener_{{ snake }}: Arc::new(self.obtener),
                 listar_{{ plural }}: Arc::new(self.listar),
 {% if owner %}                listar_mis_{{ plural }}: Arc::new(self.listar_mis),
-{% endif %}                actualizar_{{ snake }}: Arc::new(self.actualizar),
-                borrar_{{ snake }}: Arc::new(self.borrar),
-            };
+{% endif %}{% if crud.update %}                actualizar_{{ snake }}: Arc::new(self.actualizar),
+{% endif %}{% if crud.delete %}                borrar_{{ snake }}: Arc::new(self.borrar),
+{% endif %}            };
 {% if auth %}            let cliente = TestClient::new(
                 Route::new()
                     .nest("/", OpenApiService::new(api, "test", "1.0"))
@@ -226,23 +228,23 @@ mod tests {
 {% endif %}        }
     }
 
-    fn peticion_crear() -> PeticionCrear{{ pascal }} {
+{% if crud.create %}    fn peticion_crear() -> PeticionCrear{{ pascal }} {
         PeticionCrear{{ pascal }} {
 {% for f in create_fields %}            {{ f.name }}: {{ f.default_literal }},
 {% endfor %}        }
     }
 
-    fn peticion_actualizar() -> PeticionActualizar{{ pascal }} {
+{% endif %}{% if crud.update %}    fn peticion_actualizar() -> PeticionActualizar{{ pascal }} {
         PeticionActualizar{{ pascal }} {
 {% for f in update_fields %}            {{ f.name }}: {{ f.default_literal }},
 {% endfor %}        }
     }
 
-    fn ruta_elemento() -> String {
+{% endif %}    fn ruta_elemento() -> String {
         format!("/{{ plural }}/{}", Uuid::new_v4())
     }
 
-    #[tokio::test]
+{% if crud.create %}    #[tokio::test]
     async fn deberia_responder_201_cuando_se_crea_{{ snake }}() {
         // Preparar
         let mut dobles = Dobles::default();
@@ -308,7 +310,7 @@ mod tests {
             .assert_string("{{ snake }}.validacion.{{ f.name }}_no_encontrado");
     }
 {% endfor %}
-    #[tokio::test]
+{% endif %}    #[tokio::test]
     async fn deberia_responder_200_cuando_{{ snake }}_existe() {
         // Preparar
         let mut dobles = Dobles::default();
@@ -460,7 +462,7 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
     }
-
+{% if crud.update %}
     #[tokio::test]
     async fn deberia_responder_200_cuando_se_actualiza_{{ snake }}() {
         // Preparar
@@ -496,7 +498,7 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
     }
-
+{% endif %}{% if crud.delete %}
     #[tokio::test]
     async fn deberia_responder_204_cuando_se_borra_{{ snake }}() {
         // Preparar
@@ -522,7 +524,7 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
     }
-{% if access.create.protected %}
+{% endif %}{% if access.create.protected %}
     #[tokio::test]
     async fn deberia_responder_401_cuando_se_crea_sin_token() {
         // Preparar — sin expectativas: nunca se llega al caso de uso

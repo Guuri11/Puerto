@@ -172,7 +172,8 @@ puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia
   ficheros `foto:fichero`, `anexos:vec:fichero` (sus rutas, en `.claude/rules/contrato.md`).
   La tabla entera, en `.claude/rules/value_objects.md`
 - **Opciones de `scaffold`**: `--unico a,b`, `--orden=-puntos,nombre`, `--por-defecto campo=valor`,
-  `--generado <campo>`, `--ejemplo campo=valor`, `--textos 'campo.Variante=texto'`; con auth,
+  `--generado <campo>`, `--ejemplo campo=valor`, `--textos 'campo.Variante=texto'`,
+  `--sin crear,actualizar,borrar` (los que la entidad no tendrá); con auth,
   `--publico <casos>`, `--rol caso=rol`, `--privado <campos>`, `--propietario <campo>`,
   `--solo-rol <casos>`. Un re-scaffold sin ellas conserva lo que dice el bloque
 

@@ -5,7 +5,7 @@ use crate::generators::crates::ContextDeps;
 use crate::generators::effective_fields;
 use crate::generators::merge::merge_use_case;
 use crate::generators::naming::{
-    crud_use_case, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
+    CrudWrites, crud_use_case, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
 };
 use crate::generators::render::{RenderError, render};
 use crate::generators::types::{FieldCtx, field_ctx, is_value_object, vo_import_path};
@@ -153,7 +153,7 @@ pub fn write_application_files(
     let access = crate::generators::auth::Access::of(base, pascal);
     let config = crate::puerto_toml::read(base).ok();
     let events = config.as_ref().is_some_and(|c| c.project.has_events());
-    for action in ["create", "get", "list", "update", "delete"] {
+    for action in CrudWrites::of(base, pascal).actions() {
         let use_case = crud_use_case(action, snake);
         let actor = access.is_protected(&use_case);
         let owner = match fields.iter().find(|f| f.owner) {
@@ -294,8 +294,9 @@ pub fn run_generate_application(
     write_application_files(&pascal, &snake, base, &fields, &shared_vos)?;
 
     println!(
-        "✓ {}/: 5 casos de uso (crear, obtener, listar, actualizar, borrar)",
-        layout::crate_dir(&snake, Layer::Application)
+        "✓ {}/: casos de uso ({})",
+        layout::crate_dir(&snake, Layer::Application),
+        crate::generators::scaffold::verbs(CrudWrites::of(base, &pascal))
     );
     println!();
     println!("  Siguiente: puerto generar repositorio {pascal}");

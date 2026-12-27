@@ -5820,8 +5820,8 @@ base de la 0.33 con la que fusionar: lo cambiado a mano se recupera del `git dif
 
 ## Fase 43 — Lo que encontró Puppiter (la 0.34)
 
-**Estado:** hecha el 2026-12-27, en la 0.34.1, menos 43.5 y lo que queda de 43.2 (las pantallas sin su
-caso de uso y `scaffold --sin`), que van en la 0.35. Puppiter-puerto (`~/dev/puppiter-puerto`, 2026-12-03) es el clon de Twitter
+**Estado:** hecha el 2026-12-27, en la 0.34.1; 43.5 y lo que quedaba de 43.2 (las pantallas sin su
+caso de uso y `scaffold --sin`), en la 0.35 (46.4 y 46.2). Puppiter-puerto (`~/dev/puppiter-puerto`, 2026-12-03) es el clon de Twitter
 de `~/dev/puppiter` (Laravel for Rust) rehecho con la `puerto 0.34.0` de crates.io: `puerto nuevo
 --db --eventos db --auth local --sin-demo --ruta-app /home`; Puppitero (el alias, `--propietario
 usuario_id`), Puppit (`texto:Texto:String`, ≤ 280), Seguimiento (`seguido_id:ref:Usuario`, nadie se
@@ -5856,7 +5856,7 @@ Escenarios: el compile matrix con una entidad `Perfil` en un proyecto `--auth lo
 compila y pasa sus tests, `task web:sync` incluido; dos entidades con el mismo caso de uso propio
 compilan.
 
-### 43.2 — Una entidad a la que le falta un caso de uso CRUD ✅ (la unidad de trabajo)
+### 43.2 — Una entidad a la que le falta un caso de uso CRUD ✅ (la unidad de trabajo; `--sin`, en 46.2)
 
 `naming::is_crud_entity` exige los cinco casos de uso CRUD. Si se quita uno de `casos_de_uso` (una
 entidad que no se edita: un puppit, un seguimiento), `generar bootstrap` la trata como no CRUD sin
@@ -6102,7 +6102,7 @@ veces no cambia nada; sobre la copia de Radagast, `generar bootstrap` no cambia 
 
 - `--auth local` sin registro, correo ni restablecer (una casa, una herramienta interna): Radagast los
   quitó a mano. Es una funcionalidad; se decide cuando lo pida otra app.
-- `scaffold --sin <caso>`: es 43.2 (b). A favor: unas 13 de las 51 operaciones de Radagast no las usa
+- `scaffold --sin <caso>`: es 43.2 (b), hecho en 46.2. A favor: unas 13 de las 51 operaciones de Radagast no las usa
   ninguna app, y `Recuerdo` (un texto) son unas 3.100 líneas, la mitad tests.
 - El tiempo y el tamaño de compilación (37 crates, `target/` de 75 GB): la forma es la ADR-0023, y lo
   acumulado lo libera `cargo clean`. Sin medir cuánto es de Puerto.
@@ -6244,7 +6244,7 @@ letras, donde Biome parte el `.map(` y sangra la tarjeta entera. `bun run format
 
 ## Fase 46 — Menos código por entidad y un límite en el login (la 0.35)
 
-**Estado:** en curso (aprobada por Sergio el 2026-12-27). Sale de repasar Puerto como marco: una entidad de dos
+**Estado:** hecha el 2026-12-27 (aprobada por Sergio ese día), sin publicar. Sale de repasar Puerto como marco: una entidad de dos
 campos escribe unas 2.800 líneas y toca 48 ficheros, y el login de `--auth local` admite tantos intentos como
 quepan. Cuatro piezas, un commit cada una. Las cuatro cambian lo generado, así que van en una minor con su
 guía de migración; ninguna obliga a tocar una entidad que ya existe.
@@ -6273,9 +6273,37 @@ entrar borra la cuenta y equivocarse no; con el almacén caído, 500 y no se com
 email, vuelve a 1 pasada la ventana, veinte a la vez suman veinte. `bootstrap.rs` no nombra los intentos en un
 proyecto cuyo `login.rs` no los usa. El e2e del proyecto local: diez contraseñas malas y la buena, 429.
 
-### 46.2 — `scaffold --sin <casos>`
+### 46.2 — `scaffold --sin <casos>` ✅
 
-La segunda mitad de 43.2 (b). La especificación, al llegar.
+La segunda mitad de 43.2 (b): `puerto generar scaffold <Entidad> --sin actualizar,borrar [-- <campos>]` no
+genera esos casos de uso.
+
+- Admite `crear`, `actualizar` y `borrar`, separados por comas, con el verbo o con el nombre entero
+  (`actualizar_producto`). `obtener` y `listar` se generan siempre: de ellos cuelgan la lista, el detalle, las
+  etiquetas de las referencias y los selects. Otro nombre se rechaza diciendo los tres que valen.
+- Lo que deja de escribir: `aplicacion/src/<caso>.rs`; su handler, su petición y sus tests en `rest_<c>`; su
+  línea en `casos_de_uso` y, con ella, su cableado. En la web: el enlace «Crear», el botón «Editar», el botón
+  «Borrar» con su diálogo, la ruta del formulario que ya no se usa y `EnlaceCrear<E>` si no hay `crear`. Sin
+  `actualizar`, el formulario solo crea (y no lleva los campos `por_defecto`); sin `crear`, solo edita; sin los
+  dos, no hay formulario.
+- El dominio y la infraestructura no cambian: `actualizar()`, `borrar()`, la unidad de trabajo y los eventos
+  son lo que usan los casos de uso propios y las transiciones que ocupan el sitio del CRUD (`enviar_mensaje`).
+- El bloque es la fuente de verdad: un re-scaffold, `generar campo` y las capas sueltas escriben los casos CRUD
+  que dice `casos_de_uso`. Para recuperar uno, se añade ahí y `scaffold --forzar`.
+- `--sin` sobre un caso que el bloque ya tiene se rechaza: Puerto no borra ficheros en los que has podido
+  escribir. El mensaje dice cómo: `puerto deshacer`, o quitarlo a mano.
+- `generar caso-de-uso` no admite el nombre de un caso CRUD que la entidad no tiene: dejaría en su sitio un caso
+  de uso sin la forma que esperan las rutas y la web.
+- «Entidad CRUD» pasa a ser la que tiene `obtener` y `listar`: se puede referenciar, admite transiciones y
+  campos nuevos, y tiene pantallas. Un campo `fichero` pide además `actualizar`: subir lleva sus permisos.
+- La unidad de trabajo sigue la regla de 43.2 (los cinco casos, o sus ficheros en disco): una entidad de antes sin
+  ella se cablea como hasta ahora.
+
+Escenarios: la matriz con entidades sin `actualizar`, sin `crear`, sin `borrar` y sin ninguno de los tres, con auth
+(propietario, roles), referencias, un campo `por_defecto` y una transición sobre la que no tiene ninguno, compila y
+pasa sus tests y los de la web; con eventos, un caso de uso propio de una entidad sin escrituras recibe
+`uow_factory`; un re-scaffold y `generar campo` no los devuelven; se rechazan `--sin obtener`, un nombre
+desconocido, uno que el bloque tiene y un `fichero` sin `actualizar`, sin dejar nada escrito.
 
 ### 46.3 — Las respuestas de la API, compartidas ✅
 

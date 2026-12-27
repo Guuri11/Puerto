@@ -91,7 +91,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 
 | Comando | Qué escribe |
 |---|---|
-| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db` |
+| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db`. Con `--sin actualizar,borrar`, sin los casos que nadie va a usar (de `crear`, `actualizar` y `borrar`) ni sus rutas y botones; el dominio los conserva para tus casos de uso |
 | `puerto generar dominio <Nombre> [-- campos…]` | solo la capa de dominio, y la entidad en `puerto.toml`; después `puerto generar aplicacion <Nombre>`, `puerto generar repositorio <Nombre>`, `puerto generar presentacion <Nombre>`: una capa cada vez, y cada una comprueba la anterior |
 | `puerto generar campo <Entidad> -- <campo:Tipo> …` | campos nuevos en una entidad que ya tiene código, en todas sus capas, sin pisar lo que escribiste (ver «Cambiar los campos de una entidad»); con `db`, la migración que los añade |
 | `puerto generar caso-de-uso <Entidad> <accion> [--interno]` | un caso de uso más: su fichero (trait + doble, la impl por rellenar; ver más abajo) y un campo en `Api<Entidad>`; con `--interno`, sin campo ni `actor`: lo llama el worker u otro caso de uso (`[[entidad]] internos`) |

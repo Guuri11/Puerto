@@ -121,7 +121,7 @@ mapa de sus referencias y un formulario por generador), y `puerto <comando> --he
 
 | Comando | Qué escribe |
 |---|---|
-| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db` |
+| `puerto generar scaffold <Nombre> [-- campos…]` | todas las capas de una entidad CRUD (crear, obtener, listar, actualizar, borrar) + la migración de su tabla con `db`. Con `--sin actualizar,borrar`, sin los casos que nadie va a usar (de `crear`, `actualizar` y `borrar`) ni sus rutas y botones; el dominio los conserva para tus casos de uso |
 | `puerto generar dominio <Nombre> [-- campos…]` | solo la capa de dominio, y la entidad en `puerto.toml`; después `puerto generar aplicacion <Nombre>`, `puerto generar repositorio <Nombre>`, `puerto generar presentacion <Nombre>`: una capa cada vez, y cada una comprueba la anterior |
 | `puerto generar campo <Entidad> -- <campo:Tipo> …` | campos nuevos en una entidad que ya tiene código, en todas sus capas, sin pisar lo que escribiste (ver «Cambiar los campos de una entidad»); con `db`, la migración que los añade |
 | `puerto generar caso-de-uso <Entidad> <accion> [--interno]` | un caso de uso más: su fichero (trait + doble, la impl por rellenar; ver más abajo) y un campo en `Api<Entidad>`; con `--interno`, sin campo ni `actor`: lo llama el worker u otro caso de uso (`[[entidad]] internos`) |
@@ -496,6 +496,10 @@ dominio_documento = { path = "contextos/documento/dominio" }
 aplicacion_documento = { path = "contextos/documento/aplicacion" }
 infra_documento = { path = "contextos/documento/infraestructura" }
 rest_documento = { path = "contextos/documento/rest" }
+dominio_aviso = { path = "contextos/aviso/dominio" }
+aplicacion_aviso = { path = "contextos/aviso/aplicacion" }
+infra_aviso = { path = "contextos/aviso/infraestructura" }
+rest_aviso = { path = "contextos/aviso/rest" }
 dominio_correo = { path = "contextos/correo/dominio" }
 infra_correo = { path = "contextos/correo/infraestructura" }
 
@@ -702,6 +706,2158 @@ tasks:
     dotenv: [".env"]
     silent: true
     cmd: 'echo "Mailpit: http://localhost:${MAILPIT_UI_PORT:-8025}"'
+
+=== contextos/aviso/aplicacion/Cargo.toml ===
+[package]
+name = "aplicacion_aviso"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_aviso = { workspace = true }
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall", "dominio_aviso/pruebas"]
+
+[dev-dependencies]
+dominio_aviso = { workspace = true, features = ["pruebas"] }
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/aviso/aplicacion/src/enviar_aviso.rs ===
+use async_trait::async_trait;
+use dominio_aviso::errores::ErrorAviso;
+use dominio_aviso::modelo::Aviso;
+use dominio_aviso::repositorio::RepositorioAviso;
+use dominio_aviso::unit_of_work::UnitOfWorkFactoryAviso;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsEnviarAviso {
+    pub nombre: String,
+}
+
+#[async_trait]
+pub trait EnviarAviso: Send + Sync {
+    async fn ejecutar(&self, params: ParamsEnviarAviso) -> Result<Aviso, ErrorAviso>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub EnviarAviso {}
+
+        #[async_trait]
+        impl EnviarAviso for EnviarAviso {
+            async fn ejecutar(&self, params: ParamsEnviarAviso) -> Result<Aviso, ErrorAviso>;
+        }
+    }
+}
+
+pub struct EnviarAvisoImpl {
+    pub repositorio: Arc<dyn RepositorioAviso>,
+    /// Las escrituras pasan por la unidad de trabajo: un método de la entidad emite el evento y
+    /// `uow_factory.guardar(&entidad, evento)` guarda los dos juntos. El repositorio solo lee.
+    pub uow_factory: Arc<dyn UnitOfWorkFactoryAviso>,
+}
+
+#[async_trait]
+impl EnviarAviso for EnviarAvisoImpl {
+    // El span da nombre a los logs de lo que llama y registra el error que devuelve; `skip_all`:
+    // los parámetros son datos del usuario y no van al log.
+    #[tracing::instrument(name = "enviar_aviso", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, _params: ParamsEnviarAviso) -> Result<Aviso, ErrorAviso> {
+        todo!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_aviso::repositorio::dobles::MockRepositorioAviso;
+    use dominio_aviso::unit_of_work::dobles::UnitOfWorkFactoryGrabadora;
+
+    /// `EnviarAvisoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioAviso,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> EnviarAvisoImpl {
+        EnviarAvisoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "escribe este test"]
+    async fn deberia_enviar_aviso_cuando_los_parametros_son_validos() {
+        // Preparar
+        let repositorio_doble = MockRepositorioAviso::new();
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
+
+        // Actuar
+        let _ = &caso_de_uso;
+
+        // Comprobar
+        todo!("llama a caso_de_uso.ejecutar(…) y comprueba el resultado")
+    }
+}
+
+=== contextos/aviso/aplicacion/src/leer_aviso.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use dominio_aviso::{
+    errores::ErrorAviso,
+    modelo::{Aviso, IdAviso},
+    repositorio::RepositorioAviso,
+    unit_of_work::UnitOfWorkFactoryAviso,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsLeerAviso {
+    pub id: IdAviso,
+}
+
+/// La transición `leer` de Aviso (`puerto generar transicion`): la regla está en
+/// `dominio_aviso::leer`.
+#[async_trait]
+pub trait LeerAviso: Send + Sync {
+    async fn ejecutar(&self, params: ParamsLeerAviso) -> Result<Aviso, ErrorAviso>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub LeerAviso {}
+
+        #[async_trait]
+        impl LeerAviso for LeerAviso {
+            async fn ejecutar(&self, params: ParamsLeerAviso) -> Result<Aviso, ErrorAviso>;
+        }
+    }
+}
+
+pub struct LeerAvisoImpl {
+    pub repositorio: Arc<dyn RepositorioAviso>,
+    /// Las escrituras pasan por la unidad de trabajo: el método de la entidad emite el evento y
+    /// `uow_factory.guardar(&entidad, evento)` guarda los dos juntos. El repositorio solo lee.
+    pub uow_factory: Arc<dyn UnitOfWorkFactoryAviso>,
+}
+
+#[async_trait]
+impl LeerAviso for LeerAvisoImpl {
+    #[tracing::instrument(name = "leer_aviso", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsLeerAviso) -> Result<Aviso, ErrorAviso> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorAviso::NoEncontrado)?;
+        let evento = entidad.leer()?;
+        self.uow_factory.guardar(&entidad, evento).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_aviso::{
+        pruebas::madres::MadreAviso, repositorio::dobles::MockRepositorioAviso,
+        unit_of_work::dobles::UnitOfWorkFactoryGrabadora,
+    };
+    use puerto_nucleo::EventoDominio;
+
+    /// El repositorio que encuentra `encontrado`.
+    fn repositorio(encontrado: Option<Aviso>) -> MockRepositorioAviso {
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble
+    }
+
+    /// `LeerAvisoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioAviso,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> LeerAvisoImpl {
+        LeerAvisoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
+    fn params(id: IdAviso) -> ParamsLeerAviso {
+        ParamsLeerAviso { id }
+    }
+
+    #[tokio::test]
+    async fn deberia_leer_aviso_cuando_existe() {
+        // Preparar
+        let entidad = MadreAviso::para_leer();
+        let id = entidad.id;
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad)), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
+        let grabado = uow_factory.grabado();
+        assert!(grabado.confirmado);
+        assert_eq!(grabado.eventos.len(), 1);
+        assert_eq!(grabado.eventos[0].tipo_evento(), "aviso_leido");
+        assert_eq!(grabado.eventos[0].id_agregado(), id.valor());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_aviso_no_existe() {
+        // Preparar
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio(None), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(IdAviso::generar())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "aviso.no_encontrado"
+        );
+        assert!(uow_factory.grabado().eventos.is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "escribe la regla"]
+    async fn deberia_rechazar_sin_guardar_nada_cuando_aviso_no_se_puede_leer() {
+        // Preparar: aviso que la regla rechaza (`MadreAviso::new().con_…(…).construir()`)
+        let entidad = MadreAviso::aleatorio();
+        let id = entidad.id;
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad)), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "aviso.validacion.no_se_puede_leer"
+        );
+        assert!(uow_factory.grabado().guardados.is_empty());
+    }
+}
+
+=== contextos/aviso/aplicacion/src/lib.rs ===
+pub mod enviar_aviso;
+pub mod leer_aviso;
+pub mod listar_avisos;
+pub mod obtener_aviso;
+
+=== contextos/aviso/aplicacion/src/listar_avisos.rs ===
+use async_trait::async_trait;
+use dominio_aviso::errores::ErrorAviso;
+use dominio_aviso::modelo::Aviso;
+use dominio_aviso::repositorio::RepositorioAviso;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarAvisos {
+    pub pagina: PeticionPagina,
+}
+
+#[async_trait]
+pub trait ListarAvisos: Send + Sync {
+    async fn ejecutar(&self, params: ParamsListarAvisos) -> Result<Pagina<Aviso>, ErrorAviso>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarAvisos {}
+
+        #[async_trait]
+        impl ListarAvisos for ListarAvisos {
+            async fn ejecutar(&self, params: ParamsListarAvisos) -> Result<Pagina<Aviso>, ErrorAviso>;
+        }
+    }
+}
+
+pub struct ListarAvisosImpl {
+    pub repositorio: Arc<dyn RepositorioAviso>,
+}
+
+#[async_trait]
+impl ListarAvisos for ListarAvisosImpl {
+    #[tracing::instrument(name = "listar_avisos", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsListarAvisos) -> Result<Pagina<Aviso>, ErrorAviso> {
+        self.repositorio
+            .buscar_todos(params.pagina)
+            .await
+            .map_err(ErrorAviso::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_aviso::{pruebas::madres::MadreAviso, repositorio::dobles::MockRepositorioAviso};
+    use puerto_nucleo::PeticionPagina;
+
+    /// `ListarAvisosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioAviso) -> ListarAvisosImpl {
+        ListarAvisosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_avisos() {
+        let entidades = MadreAviso::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(move |pagina| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarAvisos {
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert_eq!(pagina.elementos.len(), 2);
+        assert_eq!(pagina.total, 2);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_avisos() {
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarAvisos {
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert!(pagina.elementos.is_empty());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|pagina| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarAvisos {
+                pagina: PeticionPagina::new(Some(5), Some(10)),
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+}
+
+=== contextos/aviso/aplicacion/src/obtener_aviso.rs ===
+use async_trait::async_trait;
+use dominio_aviso::errores::ErrorAviso;
+use dominio_aviso::modelo::{Aviso, IdAviso};
+use dominio_aviso::repositorio::RepositorioAviso;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsObtenerAviso {
+    pub id: IdAviso,
+}
+
+#[async_trait]
+pub trait ObtenerAviso: Send + Sync {
+    async fn ejecutar(&self, params: ParamsObtenerAviso) -> Result<Aviso, ErrorAviso>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ObtenerAviso {}
+
+        #[async_trait]
+        impl ObtenerAviso for ObtenerAviso {
+            async fn ejecutar(&self, params: ParamsObtenerAviso) -> Result<Aviso, ErrorAviso>;
+        }
+    }
+}
+
+pub struct ObtenerAvisoImpl {
+    pub repositorio: Arc<dyn RepositorioAviso>,
+}
+
+#[async_trait]
+impl ObtenerAviso for ObtenerAvisoImpl {
+    #[tracing::instrument(name = "obtener_aviso", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsObtenerAviso) -> Result<Aviso, ErrorAviso> {
+        self.repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorAviso::NoEncontrado)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_aviso::{
+        modelo::IdAviso, pruebas::madres::MadreAviso, repositorio::dobles::MockRepositorioAviso,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+
+    /// `ObtenerAvisoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioAviso) -> ObtenerAvisoImpl {
+        ObtenerAvisoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_aviso_cuando_el_id_existe() {
+        let entidad = MadreAviso::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerAviso { id: id_entidad })
+            .await;
+
+        assert_eq!(resultado.unwrap().id, id_entidad);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerAviso {
+                id: IdAviso::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "aviso.no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
+        let mut repositorio_doble = MockRepositorioAviso::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerAviso {
+                id: IdAviso::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "aviso.repositorio");
+    }
+}
+
+=== contextos/aviso/dominio/Cargo.toml ===
+[package]
+name = "dominio_aviso"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles (`mock!`) y la madre de objetos, para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/aviso/dominio/src/errores.rs ===
+use puerto_nucleo::ErrorRepositorio;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorAviso {
+    #[error("aviso.validacion.{0}")]
+    Validacion(String),
+    #[error("aviso.no_encontrado")]
+    NoEncontrado,
+    #[error("aviso.duplicado")]
+    Duplicado,
+    #[error("aviso.repositorio")]
+    Repositorio,
+    #[error("aviso.desconocido")]
+    Desconocido,
+}
+
+impl From<ErrorRepositorio> for ErrorAviso {
+    /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
+    /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
+    /// hasta que tenga aquí un significado.
+    fn from(err: ErrorRepositorio) -> Self {
+        match err {
+            ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
+            _ => Self::Repositorio,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
+        let err = ErrorAviso::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "aviso.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
+        let err = ErrorAviso::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "aviso.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
+        let err = ErrorAviso::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "aviso.repositorio");
+    }
+}
+
+=== contextos/aviso/dominio/src/eventos.rs ===
+// GENERADO por puerto desde puerto.toml — no lo edites a mano. El snapshot sigue los campos de la
+// entidad; añade un evento con `puerto generar evento Aviso <nombre>`.
+use puerto_nucleo::EventoDominio;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::modelo::Aviso;
+
+pub const AVISO_CREADO: &str = "aviso_creado";
+pub const AVISO_ACTUALIZADO: &str = "aviso_actualizado";
+pub const AVISO_BORRADO: &str = "aviso_borrado";
+pub const AVISO_LEIDO: &str = "aviso_leido";
+
+/// Lo que lleva cada evento de aviso: sus datos tal como los muestra la API — primitivos, con
+/// los objetos valor desenvueltos. Un contrato público: los consumidores lo decodifican con
+/// `evento.decodificar::<SnapshotAviso>()`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotAviso {
+    pub id: Uuid,
+    pub texto: String,
+}
+
+impl SnapshotAviso {
+    pub fn from_entidad(entidad: &Aviso) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            texto: entidad.texto.clone(),
+        }
+    }
+}
+
+/// Lo que le pasa a cada aviso. Lo emiten los métodos de `Aviso` (`crear`, `actualizar`,
+/// `borrar`, los tuyos) y lo guarda la unidad de trabajo junto a la entidad (ADR-0026 de Puerto).
+#[must_use = "un evento emitido se guarda con la entidad: `uow_factory.guardar(&entidad, evento)`"]
+#[derive(Debug, Clone, PartialEq)]
+pub enum EventoAviso {
+    Creado(SnapshotAviso),
+    Actualizado(SnapshotAviso),
+    Borrado(SnapshotAviso),
+    Leido(SnapshotAviso),
+}
+
+impl EventoAviso {
+    pub fn snapshot(&self) -> &SnapshotAviso {
+        match self {
+            Self::Creado(snapshot)
+            | Self::Actualizado(snapshot)
+            | Self::Borrado(snapshot)
+            | Self::Leido(snapshot) => snapshot,
+        }
+    }
+}
+
+impl EventoDominio for EventoAviso {
+    fn tipo_evento(&self) -> &'static str {
+        match self {
+            Self::Creado(_) => AVISO_CREADO,
+            Self::Actualizado(_) => AVISO_ACTUALIZADO,
+            Self::Borrado(_) => AVISO_BORRADO,
+            Self::Leido(_) => AVISO_LEIDO,
+        }
+    }
+
+    fn tipo_agregado(&self) -> &'static str {
+        "aviso"
+    }
+
+    fn id_agregado(&self) -> Uuid {
+        self.snapshot().id
+    }
+
+    fn version_esquema(&self) -> u16 {
+        1
+    }
+
+    fn payload(&self) -> serde_json::Value {
+        // Un snapshot solo tiene primitivos: serializarlo no puede fallar.
+        serde_json::to_value(self.snapshot()).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreAviso;
+
+    #[test]
+    fn deberia_describir_cada_evento_cuando_se_registra() {
+        // Preparar
+        let entidad = MadreAviso::aleatorio();
+        let snapshot = SnapshotAviso::from_entidad(&entidad);
+        let eventos = [
+            (EventoAviso::Creado(snapshot.clone()), "aviso_creado"),
+            (
+                EventoAviso::Actualizado(snapshot.clone()),
+                "aviso_actualizado",
+            ),
+            (EventoAviso::Borrado(snapshot.clone()), "aviso_borrado"),
+            (EventoAviso::Leido(snapshot.clone()), "aviso_leido"),
+        ];
+
+        for (evento, tipo_evento) in eventos {
+            // Actuar y comprobar
+            assert_eq!(evento.tipo_evento(), tipo_evento);
+            assert_eq!(evento.tipo_agregado(), "aviso");
+            assert_eq!(evento.id_agregado(), entidad.id.valor());
+            assert_eq!(evento.version_esquema(), 1);
+            assert_eq!(evento.snapshot(), &snapshot);
+        }
+    }
+
+    #[test]
+    fn deberia_mantener_el_contrato_json_cuando_se_serializa_el_snapshot() {
+        // Preparar
+        let snapshot = SnapshotAviso::from_entidad(&MadreAviso::aleatorio());
+
+        // Actuar
+        let payload = EventoAviso::Creado(snapshot.clone()).payload();
+
+        // Comprobar — una clave renombrada o quitada rompe a cada consumidor de estos eventos.
+        let mut claves: Vec<&str> = payload
+            .as_object()
+            .map(|object| object.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        claves.sort_unstable();
+        assert_eq!(claves, ["id", "texto"]);
+        assert_eq!(
+            serde_json::from_value::<SnapshotAviso>(payload).ok(),
+            Some(snapshot)
+        );
+    }
+}
+
+=== contextos/aviso/dominio/src/leer.rs ===
+use crate::errores::ErrorAviso;
+use crate::eventos::{EventoAviso, SnapshotAviso};
+use crate::modelo::Aviso;
+
+/// La transición `leer` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
+/// no cambia. La regla y el cambio son tuyos.
+impl Aviso {
+    /// La regla: si ahora se puede leer. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoAviso.puede_leer`).
+    pub fn puede_leer(&self) -> Result<(), ErrorAviso> {
+        // Cuándo no se puede leer:
+        // if <no se puede> {
+        //     return Err(ErrorAviso::Validacion("no_se_puede_leer".into()));
+        // }
+        Ok(())
+    }
+
+    pub fn leer(&mut self) -> Result<EventoAviso, ErrorAviso> {
+        self.puede_leer()?;
+        // El cambio: los campos que pasan a otro valor (p. ej. un estado).
+        self.actualizado_en = chrono::Utc::now();
+        Ok(EventoAviso::Leido(SnapshotAviso::from_entidad(self)))
+    }
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadreAviso {
+    /// De dónde parten los tests que hacen `leer`, aquí y en `leer_aviso`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_leer() -> Aviso {
+        Self::aleatorio()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::pruebas::madres::MadreAviso;
+    use puerto_nucleo::EventoDominio;
+
+    #[test]
+    fn deberia_leer_aviso_cuando_se_puede() {
+        // Preparar
+        let mut entidad = MadreAviso::para_leer();
+        assert!(entidad.puede_leer().is_ok());
+
+        // Actuar
+        let resultado = entidad.leer();
+
+        // Comprobar
+        match resultado {
+            Ok(evento) => {
+                assert_eq!(evento.tipo_evento(), "aviso_leido");
+                assert_eq!(evento.id_agregado(), entidad.id.valor());
+            }
+            Err(e) => panic!("leer falló: {e}"),
+        }
+    }
+
+    #[test]
+    #[ignore = "escribe la regla"]
+    fn deberia_rechazar_leer_aviso_cuando_no_se_puede() {
+        // Preparar: aviso que la regla rechaza (`MadreAviso::new().con_…(…).construir()`)
+        let mut entidad = MadreAviso::aleatorio();
+
+        // Actuar
+        let resultado = entidad.leer();
+
+        // Comprobar
+        assert!(entidad.puede_leer().is_err());
+        match resultado {
+            Err(e) => assert_eq!(e.to_string(), "aviso.validacion.no_se_puede_leer"),
+            Ok(_) => panic!("leer debería rechazarlo"),
+        }
+    }
+}
+
+=== contextos/aviso/dominio/src/lib.rs ===
+pub mod errores;
+pub mod eventos;
+pub mod leer;
+pub mod modelo;
+pub mod repositorio;
+pub mod unit_of_work;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod madres;
+}
+
+=== contextos/aviso/dominio/src/modelo.rs ===
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+use crate::errores::ErrorAviso;
+use crate::eventos::{EventoAviso, SnapshotAviso};
+
+/// El id de cada `Aviso`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdAviso(Uuid);
+
+impl IdAviso {
+    /// Un id nuevo y aleatorio — para una entidad que se está creando.
+    pub fn generar() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Un id leído de fuera (un parámetro de ruta, una fila) — sin validar: cualquier `Uuid` es un
+    /// id.
+    pub fn from_uuid(valor: Uuid) -> Self {
+        Self(valor)
+    }
+
+    pub fn valor(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for IdAviso {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PropsAviso {
+    pub texto: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Aviso {
+    pub id: IdAviso,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub texto: String,
+}
+
+impl Aviso {
+    pub fn new(props: PropsAviso) -> Result<Self, ErrorAviso> {
+        Self::validar(&props)?;
+        let ahora = chrono::Utc::now();
+        Ok(Self {
+            id: IdAviso::generar(),
+            creado_en: ahora,
+            actualizado_en: ahora,
+            borrado: false,
+            borrado_en: None,
+            texto: props.texto,
+        })
+    }
+
+    /// Crea aviso y emite `Creado` (ADR-0026 de Puerto). `new` construye sin emitir nada:
+    /// lo usan la madre y los tests.
+    pub fn crear(props: PropsAviso) -> Result<(Self, EventoAviso), ErrorAviso> {
+        let entidad = Self::new(props)?;
+        let evento = EventoAviso::Creado(SnapshotAviso::from_entidad(&entidad));
+        Ok((entidad, evento))
+    }
+
+    /// Cambia los campos propios, con las mismas reglas que `new`, y emite `Actualizado`.
+    pub fn actualizar(&mut self, props: PropsAviso) -> Result<EventoAviso, ErrorAviso> {
+        Self::validar(&props)?;
+        self.texto = props.texto;
+        self.actualizado_en = chrono::Utc::now();
+        Ok(EventoAviso::Actualizado(SnapshotAviso::from_entidad(self)))
+    }
+
+    /// El borrado lógico: la fila se queda, marcada como borrada, y emite `Borrado`.
+    pub fn borrar(&mut self) -> EventoAviso {
+        let ahora = chrono::Utc::now();
+        self.borrado = true;
+        self.borrado_en = Some(ahora);
+        self.actualizado_en = ahora;
+        EventoAviso::Borrado(SnapshotAviso::from_entidad(self))
+    }
+
+    pub fn from_repositorio(datos: Aviso) -> Self {
+        datos
+    }
+
+    /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
+    /// se escribe solo aquí.
+    fn validar(props: &PropsAviso) -> Result<(), ErrorAviso> {
+        if props.texto.trim().is_empty() {
+            return Err(ErrorAviso::Validacion("texto_vacio".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreAviso;
+    use puerto_nucleo::EventoDominio;
+
+    #[test]
+    fn deberia_crear_aviso_cuando_los_campos_son_validos() {
+        let resultado = Aviso::new(MadreAviso::new().construir_props());
+        assert_eq!(
+            resultado.unwrap().texto,
+            MadreAviso::new().construir_props().texto
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_aviso_cuando_texto_es_una_cadena_vacia() {
+        let resultado = Aviso::new(MadreAviso::new().con_texto_vacio().construir_props());
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "aviso.validacion.texto_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_aviso_cuando_texto_solo_tiene_espacios() {
+        let resultado = Aviso::new(MadreAviso::new().con_texto("   ").construir_props());
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn deberia_rechazar_actualizar_aviso_cuando_texto_es_una_cadena_vacia() {
+        let mut entidad = MadreAviso::aleatorio();
+        let resultado = entidad.actualizar(MadreAviso::new().con_texto_vacio().construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "aviso.validacion.texto_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_emitir_aviso_creado_cuando_se_crea() {
+        // Preparar
+        let props = MadreAviso::new().construir_props();
+
+        // Actuar
+        let resultado = Aviso::crear(props);
+
+        // Comprobar
+        let (entidad, evento) = match resultado {
+            Ok(creado) => creado,
+            Err(e) => panic!("la creación falló: {e}"),
+        };
+        assert_eq!(evento.tipo_evento(), "aviso_creado");
+        assert_eq!(evento.id_agregado(), entidad.id.valor());
+    }
+
+    #[test]
+    fn deberia_emitir_aviso_actualizado_cuando_se_actualiza() {
+        // Preparar
+        let mut entidad = MadreAviso::aleatorio();
+
+        // Actuar
+        let resultado = entidad.actualizar(MadreAviso::new().construir_props());
+
+        // Comprobar
+        let evento = match resultado {
+            Ok(evento) => evento,
+            Err(e) => panic!("la actualización falló: {e}"),
+        };
+        assert_eq!(evento.tipo_evento(), "aviso_actualizado");
+        assert_eq!(evento.id_agregado(), entidad.id.valor());
+    }
+
+    #[test]
+    fn deberia_marcar_aviso_como_borrado_cuando_se_borra() {
+        // Preparar
+        let mut entidad = MadreAviso::aleatorio();
+
+        // Actuar
+        let evento = entidad.borrar();
+
+        // Comprobar
+        assert!(entidad.borrado);
+        assert!(entidad.borrado_en.is_some());
+        assert_eq!(evento.tipo_evento(), "aviso_borrado");
+        assert_eq!(evento.id_agregado(), entidad.id.valor());
+    }
+}
+
+=== contextos/aviso/dominio/src/pruebas/madres.rs ===
+use crate::modelo::Aviso;
+use crate::modelo::PropsAviso;
+
+pub struct MadreAviso {
+    texto: Option<String>,
+}
+
+impl MadreAviso {
+    pub fn new() -> Self {
+        Self { texto: None }
+    }
+
+    pub fn con_texto(mut self, texto: &str) -> Self {
+        self.texto = Some(texto.to_string());
+        self
+    }
+
+    pub fn con_texto_vacio(mut self) -> Self {
+        self.texto = Some(String::new());
+        self
+    }
+
+    pub fn construir(self) -> Aviso {
+        Aviso::new(PropsAviso {
+            texto: self.texto.unwrap_or_else(|| "example".to_string()),
+        })
+        .expect("MadreAviso: Aviso::new rechazó los props")
+    }
+
+    pub fn construir_props(self) -> PropsAviso {
+        PropsAviso {
+            texto: self.texto.unwrap_or_else(|| "example".to_string()),
+        }
+    }
+
+    pub fn aleatorio() -> Aviso {
+        Self::new().construir()
+    }
+
+    pub fn aleatorios(n: usize) -> Vec<Aviso> {
+        (0..n).map(|_| Self::aleatorio()).collect()
+    }
+}
+
+impl Default for MadreAviso {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+=== contextos/aviso/dominio/src/repositorio.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{Aviso, IdAviso};
+
+#[async_trait]
+pub trait RepositorioAviso: Send + Sync {
+    async fn buscar_todos(&self, pagina: PeticionPagina)
+    -> Result<Pagina<Aviso>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdAviso) -> Result<Option<Aviso>, ErrorRepositorio>;
+    // Sin `guardar`: las escrituras pasan por `UnitOfWorkFactoryAviso`, que registra sus
+    // eventos.
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioAviso {}
+
+        #[async_trait]
+        impl RepositorioAviso for RepositorioAviso {
+            async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Aviso>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdAviso) -> Result<Option<Aviso>, ErrorRepositorio>;
+        }
+    }
+}
+
+=== contextos/aviso/dominio/src/unit_of_work.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::ErrorRepositorio;
+
+use crate::{eventos::EventoAviso, modelo::Aviso};
+
+/// Una transacción de aviso (ADR-0018 § 2): lo que guarda y los eventos que registra se
+/// escriben juntos en el `commit`, o no se escriben. Soltarla sin `commit` la deshace, así que un
+/// `?` temprano es el rollback.
+#[async_trait]
+pub trait UnitOfWorkAviso: Send {
+    async fn guardar(&mut self, entidad: &Aviso) -> Result<(), ErrorRepositorio>;
+    async fn registrar(&mut self, evento: EventoAviso) -> Result<(), ErrorRepositorio>;
+    async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio>;
+}
+
+/// Abre una [`UnitOfWorkAviso`]: por donde pasa toda escritura de aviso. El
+/// repositorio solo lee, así que una escritura que se salte el outbox no compila.
+#[async_trait]
+pub trait UnitOfWorkFactoryAviso: Send + Sync {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWorkAviso>, ErrorRepositorio>;
+
+    /// La escritura de siempre en una llamada (ADR-0026 de Puerto): guarda la entidad y registra el
+    /// evento que emitió, las dos cosas o ninguna. Para escribir más de una vez, `begin` y `commit`.
+    async fn guardar(&self, entidad: &Aviso, evento: EventoAviso) -> Result<(), ErrorRepositorio> {
+        let mut uow = self.begin().await?;
+        uow.guardar(entidad).await?;
+        uow.registrar(evento).await?;
+        uow.commit().await
+    }
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    use super::*;
+
+    /// Dónde falla una [`UnitOfWorkFactoryGrabadora`], si se le ha indicado.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum FallarEn {
+        Begin,
+        Guardar,
+        Commit,
+    }
+
+    /// Lo que se pidió a las unidades de trabajo de una [`UnitOfWorkFactoryGrabadora`].
+    #[derive(Debug, Clone, Default)]
+    pub struct Grabado {
+        pub guardados: Vec<Aviso>,
+        pub eventos: Vec<EventoAviso>,
+        pub confirmado: bool,
+    }
+
+    /// Un `UnitOfWorkFactoryAviso` falso para los tests de casos de uso: sus unidades de
+    /// trabajo apuntan lo que guardan y registran y si hicieron `commit`, y fallan donde se les
+    /// haya indicado.
+    #[derive(Clone, Default)]
+    pub struct UnitOfWorkFactoryGrabadora {
+        grabado: Arc<Mutex<Grabado>>,
+        fallo: Option<(FallarEn, ErrorRepositorio)>,
+    }
+
+    impl UnitOfWorkFactoryGrabadora {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        pub fn fallando_en(punto: FallarEn, error: ErrorRepositorio) -> Self {
+            Self {
+                fallo: Some((punto, error)),
+                ..Self::default()
+            }
+        }
+
+        pub fn grabado(&self) -> Grabado {
+            lock(&self.grabado).clone()
+        }
+
+        fn fallar_en(&self, punto: FallarEn) -> Result<(), ErrorRepositorio> {
+            match self.fallo {
+                Some((fallido, error)) if fallido == punto => Err(error),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    fn lock(grabado: &Mutex<Grabado>) -> MutexGuard<'_, Grabado> {
+        grabado
+            .lock()
+            .unwrap_or_else(|envenenado| envenenado.into_inner())
+    }
+
+    struct UnitOfWorkGrabadora {
+        factory: UnitOfWorkFactoryGrabadora,
+    }
+
+    #[async_trait]
+    impl UnitOfWorkAviso for UnitOfWorkGrabadora {
+        async fn guardar(&mut self, entidad: &Aviso) -> Result<(), ErrorRepositorio> {
+            self.factory.fallar_en(FallarEn::Guardar)?;
+            lock(&self.factory.grabado).guardados.push(entidad.clone());
+            Ok(())
+        }
+
+        async fn registrar(&mut self, evento: EventoAviso) -> Result<(), ErrorRepositorio> {
+            lock(&self.factory.grabado).eventos.push(evento);
+            Ok(())
+        }
+
+        async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio> {
+            self.factory.fallar_en(FallarEn::Commit)?;
+            lock(&self.factory.grabado).confirmado = true;
+            Ok(())
+        }
+    }
+
+    #[async_trait]
+    impl UnitOfWorkFactoryAviso for UnitOfWorkFactoryGrabadora {
+        async fn begin(&self) -> Result<Box<dyn UnitOfWorkAviso>, ErrorRepositorio> {
+            self.fallar_en(FallarEn::Begin)?;
+            Ok(Box::new(UnitOfWorkGrabadora {
+                factory: self.clone(),
+            }))
+        }
+    }
+}
+
+=== contextos/aviso/infraestructura/Cargo.toml ===
+[package]
+name = "infra_aviso"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_aviso = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-sqlx = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+# Las funciones de siembra de los tests de Postgres (`pruebas::siembra`), para los tests de los
+# contextos que referencian a este (ADR-0023 § 5 de Puerto).
+pruebas = ["dominio_aviso/pruebas"]
+
+[dev-dependencies]
+dominio_aviso = { workspace = true, features = ["pruebas"] }
+migrador = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/aviso/infraestructura/src/fila.rs ===
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use dominio_aviso::{
+    errores::ErrorAviso,
+    modelo::{Aviso, IdAviso},
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct FilaAviso {
+    pub id: Uuid,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub texto: String,
+}
+
+impl TryFrom<FilaAviso> for Aviso {
+    type Error = ErrorAviso;
+
+    fn try_from(fila: FilaAviso) -> Result<Self, Self::Error> {
+        Ok(Self::from_repositorio(Aviso {
+            id: IdAviso::from_uuid(fila.id),
+            creado_en: fila.creado_en,
+            actualizado_en: fila.actualizado_en,
+            borrado: fila.borrado,
+            borrado_en: fila.borrado_en,
+            texto: fila.texto,
+        }))
+    }
+}
+
+impl From<&Aviso> for FilaAviso {
+    fn from(entidad: &Aviso) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            creado_en: entidad.creado_en,
+            actualizado_en: entidad.actualizado_en,
+            borrado: entidad.borrado,
+            borrado_en: entidad.borrado_en,
+            texto: entidad.texto.clone(),
+        }
+    }
+}
+
+=== contextos/aviso/infraestructura/src/lib.rs ===
+pub mod fila;
+pub mod repositorio;
+pub mod unit_of_work;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod siembra;
+}
+
+=== contextos/aviso/infraestructura/src/pruebas/siembra.rs ===
+//! Las filas que necesitan los tests de Postgres —una entidad aviso válida y otra guardada—,
+//! para los tests de este crate y para los de los contextos que la referencian (ADR-0023 § 5 de
+//! Puerto).
+use dominio_aviso::modelo::Aviso;
+use dominio_aviso::pruebas::madres::MadreAviso;
+use dominio_aviso::unit_of_work::UnitOfWorkFactoryAviso;
+use sqlx::PgPool;
+
+use crate::unit_of_work::UnitOfWorkFactoryAvisoPostgres;
+
+/// Una entidad aviso válida, sin guardar, con los valores de la madre.
+pub fn construir() -> Aviso {
+    MadreAviso::aleatorio()
+}
+
+/// Guarda la entidad a través de la unidad de trabajo: el repositorio solo lee.
+pub async fn guardar(pool: &PgPool, entidad: &Aviso) {
+    let mut uow = UnitOfWorkFactoryAvisoPostgres::new(pool.clone())
+        .begin()
+        .await
+        .unwrap();
+    uow.guardar(entidad).await.unwrap();
+    uow.commit().await.unwrap();
+}
+
+/// Una entidad aviso guardada.
+pub async fn sembrar(pool: &PgPool) -> Aviso {
+    let entidad = construir();
+    guardar(pool, &entidad).await;
+    entidad
+}
+
+=== contextos/aviso/infraestructura/src/repositorio.rs ===
+use async_trait::async_trait;
+use sqlx::PgPool;
+
+use dominio_aviso::{
+    modelo::{Aviso, IdAviso},
+    repositorio::RepositorioAviso,
+};
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+use puerto_sqlx::mapear_error_sqlx;
+
+use crate::fila::FilaAviso;
+
+pub struct RepositorioAvisoPostgres {
+    pub pool: PgPool,
+}
+
+impl RepositorioAvisoPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// Una fila como entidad del dominio. Una fila que el dominio rechaza es un dato guardado que se ha
+/// estropeado, no culpa de quien llama: va al log con el motivo del dominio y se devuelve como
+/// `DatosInvalidos`.
+fn to_dominio(fila: FilaAviso) -> Result<Aviso, ErrorRepositorio> {
+    Aviso::try_from(fila).map_err(|e| {
+        tracing::error!(error = %e, "la fila guardada no es una entidad aviso válida");
+        ErrorRepositorio::DatosInvalidos
+    })
+}
+
+#[async_trait]
+impl RepositorioAviso for RepositorioAvisoPostgres {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+    ) -> Result<Pagina<Aviso>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        let filas = sqlx::query_as!(
+            FilaAviso,
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, texto
+             FROM avisos WHERE borrado = false
+             ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
+            i64::from(pagina.limite()),
+            i64::from(pagina.desplazamiento())
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_todos falló");
+            mapear_error_sqlx(&e)
+        })?;
+        let total =
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "total!" FROM avisos WHERE borrado = false"#)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| {
+                    tracing::error!(error = %e, "falló el COUNT de buscar_todos");
+                    mapear_error_sqlx(&e)
+                })?;
+
+        let elementos = filas
+            .into_iter()
+            .map(to_dominio)
+            .collect::<Result<Vec<_>, _>>()?;
+        // COUNT(*) nunca es negativo.
+        let total = u64::try_from(total).unwrap_or_default();
+        Ok(Pagina::new(elementos, total, pagina))
+    }
+
+    async fn buscar_por_id(&self, id: IdAviso) -> Result<Option<Aviso>, ErrorRepositorio> {
+        tracing::debug!(%id, "buscar_por_id");
+        let fila = sqlx::query_as!(
+            FilaAviso,
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, texto
+             FROM avisos WHERE id = $1 AND borrado = false",
+            id.valor()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_por_id falló");
+            mapear_error_sqlx(&e)
+        })?;
+
+        fila.map(to_dominio).transpose()
+    }
+}
+
+#[cfg(test)]
+mod pruebas_integracion {
+    use super::*;
+    use crate::pruebas::siembra::{guardar, sembrar};
+
+    fn repositorio_de_prueba(pool: PgPool) -> RepositorioAvisoPostgres {
+        RepositorioAvisoPostgres::new(pool)
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_guardar_y_recuperar_por_id(pool: PgPool) {
+        // Preparar
+        let entidad = sembrar(&pool).await;
+
+        // Actuar
+        let encontrado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(encontrado.id, entidad.id);
+        assert_eq!(encontrado.texto, entidad.texto);
+        assert!(!encontrado.borrado);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_devolver_none_cuando_el_id_no_existe(pool: PgPool) {
+        // Actuar
+        let resultado = repositorio_de_prueba(pool)
+            .buscar_por_id(IdAviso::generar())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert!(resultado.is_none());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_avisos_sin_las_filas_borradas(pool: PgPool) {
+        // Preparar
+        sembrar(&pool).await;
+        let mut borrado = sembrar(&pool).await;
+        borrado.borrado = true;
+        borrado.borrado_en = Some(borrado.actualizado_en);
+        guardar(&pool, &borrado).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(PeticionPagina::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor(pool: PgPool) {
+        // Preparar
+        for _ in 0..3 {
+            sembrar(&pool).await;
+        }
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(PeticionPagina::new(Some(2), Some(2)))
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 3);
+        assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+}
+
+=== contextos/aviso/infraestructura/src/unit_of_work.rs ===
+use async_trait::async_trait;
+use sqlx::PgPool;
+
+use dominio_aviso::{
+    eventos::EventoAviso,
+    modelo::Aviso,
+    unit_of_work::{UnitOfWorkAviso, UnitOfWorkFactoryAviso},
+};
+use puerto_nucleo::ErrorRepositorio;
+use puerto_sqlx::mapear_error_sqlx;
+use puerto_sqlx::uow::TransaccionPostgres;
+
+use crate::fila::FilaAviso;
+
+/// Abre una transacción de Postgres por escritura: la fila de aviso y su evento del outbox
+/// hacen commit juntos.
+pub struct UnitOfWorkFactoryAvisoPostgres {
+    pub pool: PgPool,
+}
+
+impl UnitOfWorkFactoryAvisoPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl UnitOfWorkFactoryAviso for UnitOfWorkFactoryAvisoPostgres {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWorkAviso>, ErrorRepositorio> {
+        let tx = TransaccionPostgres::begin(&self.pool).await?;
+        Ok(Box::new(UnitOfWorkAvisoPostgres { tx }))
+    }
+}
+
+struct UnitOfWorkAvisoPostgres {
+    tx: TransaccionPostgres,
+}
+
+#[async_trait]
+impl UnitOfWorkAviso for UnitOfWorkAvisoPostgres {
+    async fn guardar(&mut self, entidad: &Aviso) -> Result<(), ErrorRepositorio> {
+        tracing::debug!(id = %entidad.id, "guardar");
+        let db = FilaAviso::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx(&e);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
+        sqlx::query!(
+            "INSERT INTO avisos (id, creado_en, actualizado_en, borrado, borrado_en, texto)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (id) DO UPDATE
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, texto = $6",
+            db.id,
+            db.creado_en,
+            db.actualizado_en,
+            db.borrado,
+            db.borrado_en,
+            db.texto,
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
+        Ok(())
+    }
+
+    async fn registrar(&mut self, evento: EventoAviso) -> Result<(), ErrorRepositorio> {
+        self.tx.registrar(&evento).await
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio> {
+        self.tx.commit().await
+    }
+}
+
+#[cfg(test)]
+mod pruebas_integracion {
+    use super::*;
+    use dominio_aviso::{eventos::SnapshotAviso, repositorio::RepositorioAviso};
+
+    use crate::pruebas::siembra::construir;
+    use crate::repositorio::RepositorioAvisoPostgres;
+
+    /// Lo que hace un caso de uso de creación: guardar, registrar, commit.
+    async fn crear(pool: &PgPool, entidad: &Aviso) -> Result<(), ErrorRepositorio> {
+        let mut uow = UnitOfWorkFactoryAvisoPostgres::new(pool.clone())
+            .begin()
+            .await?;
+        uow.guardar(entidad).await?;
+        uow.registrar(EventoAviso::Creado(SnapshotAviso::from_entidad(entidad)))
+            .await?;
+        uow.commit().await
+    }
+
+    async fn contar(pool: &PgPool, sql: &str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_escribir_aviso_y_su_evento_cuando_hace_commit(pool: PgPool) {
+        // Preparar
+        let entidad = construir();
+
+        // Actuar
+        crear(&pool, &entidad).await.unwrap();
+
+        // Comprobar
+        let encontrado = RepositorioAvisoPostgres::new(pool.clone())
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert!(encontrado.is_some());
+        let (tipo_evento, id_agregado): (String, uuid::Uuid) =
+            sqlx::query_as("SELECT tipo_evento, id_agregado FROM outbox")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(tipo_evento, "aviso_creado");
+        assert_eq!(id_agregado, entidad.id.valor());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_escribir_nada_cuando_se_libera_sin_commit(pool: PgPool) {
+        // Preparar
+        let entidad = construir();
+
+        // Actuar
+        {
+            let mut uow = UnitOfWorkFactoryAvisoPostgres::new(pool.clone())
+                .begin()
+                .await
+                .unwrap();
+            uow.guardar(&entidad).await.unwrap();
+            uow.registrar(EventoAviso::Creado(SnapshotAviso::from_entidad(&entidad)))
+                .await
+                .unwrap();
+        }
+
+        // Comprobar
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM avisos").await, 0);
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_actualizar_aviso_cuando_se_guarda_de_nuevo(pool: PgPool) {
+        // Preparar
+        let mut entidad = construir();
+        crear(&pool, &entidad).await.unwrap();
+        entidad.texto = "updated".to_string();
+        entidad.actualizado_en = chrono::Utc::now();
+
+        // Actuar
+        let mut uow = UnitOfWorkFactoryAvisoPostgres::new(pool.clone())
+            .begin()
+            .await
+            .unwrap();
+        uow.guardar(&entidad).await.unwrap();
+        uow.commit().await.unwrap();
+
+        // Comprobar
+        let encontrado = RepositorioAvisoPostgres::new(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(encontrado.texto, "updated");
+    }
+}
+
+=== contextos/aviso/rest/Cargo.toml ===
+[package]
+name = "rest_aviso"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_aviso = { workspace = true }
+dominio_aviso = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+aplicacion_aviso = { workspace = true, features = ["pruebas"] }
+dominio_aviso = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
+tokio = { workspace = true }
+
+=== contextos/aviso/rest/src/dto.rs ===
+use dominio_aviso::modelo::Aviso;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoAviso {
+    pub id: Uuid,
+    pub texto: String,
+    /// Si ahora se puede leer (`Aviso::puede_leer`): la web oculta su botón si no.
+    pub puede_leer: bool,
+}
+
+impl DtoAviso {
+    pub fn from_dominio(entidad: &Aviso) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            texto: entidad.texto.clone(),
+            puede_leer: entidad.puede_leer().is_ok(),
+        }
+    }
+}
+
+/// Una página de Avisos: `total` es el recuento completo y `limite`, el que aplicó
+/// la API.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaAviso {
+    pub elementos: Vec<DtoAviso>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaAviso {
+    pub fn from_dominio(pagina: &Pagina<Aviso>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoAviso::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
+=== contextos/aviso/rest/src/errores.rs ===
+use dominio_aviso::errores::ErrorAviso;
+use poem::http::StatusCode;
+use poem_openapi::payload::Json;
+use puerto_web::RespuestaError;
+
+/// Un error de aviso como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
+/// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
+/// una variante de error nueva no compila hasta que tiene un estado.
+pub fn a_respuesta_error(err: ErrorAviso) -> (StatusCode, Json<RespuestaError>) {
+    let status = match &err {
+        ErrorAviso::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorAviso::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorAviso::Duplicado => StatusCode::CONFLICT,
+        ErrorAviso::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorAviso::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    (status, Json(RespuestaError::from_codigo(err.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_mapear_validacion_a_422_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorAviso::Validacion("nombre_vacio".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cuerpo.codigo, "aviso.validacion.nombre_vacio");
+    }
+
+    #[test]
+    fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorAviso::NoEncontrado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "aviso.no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_duplicado_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorAviso::Duplicado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "aviso.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_repositorio_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorAviso::Repositorio);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "aviso.repositorio");
+    }
+
+    #[test]
+    fn deberia_mapear_desconocido_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorAviso::Desconocido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "aviso.desconocido");
+    }
+}
+
+=== contextos/aviso/rest/src/leer_aviso.rs ===
+use std::sync::Arc;
+
+use aplicacion_aviso::leer_aviso::{LeerAviso, ParamsLeerAviso};
+use dominio_aviso::modelo::IdAviso;
+use poem_openapi::{OpenApi, Tags, param::Path, payload::Json};
+use puerto_web::respuestas::ErrorActualizar;
+use uuid::Uuid;
+
+use crate::dto::DtoAviso;
+use crate::errores::a_respuesta_error;
+
+/// La misma etiqueta que `rutas.rs`: poem-openapi junta las dos por su nombre.
+#[derive(Tags)]
+enum ApiTags {
+    Aviso,
+}
+
+/// La ruta de la transición `leer` (`puerto generar transicion`). Va en su propio `Api` para
+/// que `rutas.rs` no cambie; `generado/bootstrap.rs` la monta junto a `ApiAviso`.
+pub struct ApiLeerAviso {
+    pub leer_aviso: Arc<dyn LeerAviso>,
+}
+
+#[OpenApi]
+impl ApiLeerAviso {
+    /// Leer: Aviso
+    #[oai(path = "/avisos/:id/leer", method = "post", tag = "ApiTags::Aviso")]
+    async fn leer(&self, id: Path<Uuid>) -> Result<Json<DtoAviso>, ErrorActualizar> {
+        let entidad = self
+            .leer_aviso
+            .ejecutar(ParamsLeerAviso {
+                id: IdAviso::from_uuid(id.0),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoAviso::from_dominio(&entidad)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_aviso::leer_aviso::dobles::MockLeerAviso;
+    use dominio_aviso::errores::ErrorAviso;
+    use dominio_aviso::pruebas::madres::MadreAviso;
+    use poem::{Route, http::StatusCode, test::TestClient};
+    use poem_openapi::OpenApiService;
+
+    use super::*;
+
+    /// La ruta sobre `caso_de_uso`.
+    fn cliente(caso_de_uso: MockLeerAviso) -> TestClient<Route> {
+        let api = ApiLeerAviso {
+            leer_aviso: Arc::new(caso_de_uso),
+        };
+        TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+    }
+
+    fn ruta() -> String {
+        format!("/avisos/{}/leer", Uuid::new_v4())
+    }
+
+    /// El caso de uso, respondiendo `resultado`.
+    fn caso_de_uso(resultado: Result<(), ErrorAviso>) -> MockLeerAviso {
+        let mut doble = MockLeerAviso::new();
+        doble
+            .expect_ejecutar()
+            .return_once(move |_| resultado.map(|()| MadreAviso::aleatorio()));
+        doble
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_puede_leer_aviso() {
+        // Preparar
+        let cliente = cliente(caso_de_uso(Ok(())));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_aviso_no_existe() {
+        // Preparar
+        let cliente = cliente(caso_de_uso(Err(ErrorAviso::NoEncontrado)));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_aviso_no_se_puede_leer() {
+        // Preparar
+        let rechazo = ErrorAviso::Validacion("no_se_puede_leer".into());
+        let cliente = cliente(caso_de_uso(Err(rechazo)));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("aviso.validacion.no_se_puede_leer");
+    }
+}
+
+=== contextos/aviso/rest/src/lib.rs ===
+pub mod dto;
+pub mod errores;
+pub mod leer_aviso;
+pub mod rutas;
+
+=== contextos/aviso/rest/src/rutas.rs ===
+use aplicacion_aviso::enviar_aviso::EnviarAviso;
+use std::sync::Arc;
+
+use aplicacion_aviso::{
+    listar_avisos::{ListarAvisos, ParamsListarAvisos},
+    obtener_aviso::{ObtenerAviso, ParamsObtenerAviso},
+};
+use dominio_aviso::modelo::IdAviso;
+use poem_openapi::{
+    OpenApi, Tags,
+    param::{Path, Query},
+    payload::Json,
+};
+use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{ErrorListar, ErrorObtener};
+use uuid::Uuid;
+
+use crate::dto::{DtoAviso, DtoPaginaAviso};
+use crate::errores::a_respuesta_error;
+
+#[derive(Tags)]
+enum ApiTags {
+    Aviso,
+}
+
+/// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
+pub struct ApiAviso {
+    pub obtener_aviso: Arc<dyn ObtenerAviso>,
+    pub listar_avisos: Arc<dyn ListarAvisos>,
+    /// Lo cablea bootstrap.rs. Llámalo desde un endpoint en el impl `#[OpenApi]` de abajo.
+    #[allow(dead_code)]
+    pub enviar_aviso: Arc<dyn EnviarAviso>,
+}
+
+#[OpenApi]
+impl ApiAviso {
+    /// Obtiene: Aviso por id
+    #[oai(path = "/avisos/:id", method = "get", tag = "ApiTags::Aviso")]
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoAviso>, ErrorObtener> {
+        let entidad = self
+            .obtener_aviso
+            .ejecutar(ParamsObtenerAviso {
+                id: IdAviso::from_uuid(id.0),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoAviso::from_dominio(&entidad)))
+    }
+
+    /// Lista Avisos, página a página (el dominio acota `limite`)
+    #[oai(path = "/avisos", method = "get", tag = "ApiTags::Aviso")]
+    async fn listar(
+        &self,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> Result<Json<DtoPaginaAviso>, ErrorListar> {
+        let pagina = self
+            .listar_avisos
+            .ejecutar(ParamsListarAvisos {
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+            })
+            .await
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaAviso::from_dominio(&pagina)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_aviso::{
+        listar_avisos::dobles::MockListarAvisos, obtener_aviso::dobles::MockObtenerAviso,
+    };
+    use dominio_aviso::errores::ErrorAviso;
+    use dominio_aviso::pruebas::madres::MadreAviso;
+    use poem::{Route, http::StatusCode, test::TestClient};
+    use poem_openapi::OpenApiService;
+    use puerto_nucleo::Pagina;
+
+    use super::*;
+
+    /// Un doble por caso de uso. Cada test pone expectativas solo en el que su ruta debe llamar:
+    /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
+    #[derive(Default)]
+    struct Dobles {
+        obtener: MockObtenerAviso,
+        listar: MockListarAvisos,
+        enviar_aviso: aplicacion_aviso::enviar_aviso::dobles::MockEnviarAviso,
+    }
+
+    impl Dobles {
+        fn cliente(self) -> TestClient<Route> {
+            let api = ApiAviso {
+                obtener_aviso: Arc::new(self.obtener),
+                listar_avisos: Arc::new(self.listar),
+                enviar_aviso: Arc::new(self.enviar_aviso),
+            };
+            TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+        }
+    }
+
+    fn ruta_elemento() -> String {
+        format!("/avisos/{}", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_aviso_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreAviso::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_aviso_no_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorAviso::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_una_pagina_de_avisos_cuando_se_listan() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|params| Ok(Pagina::new(MadreAviso::aleatorios(2), 7, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/avisos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let cuerpo = json.value().object();
+        cuerpo.get("elementos").array().assert_len(2);
+        cuerpo.get("total").assert_i64(7);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_limite_y_desplazamiento_al_caso_de_uso() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(|params| params.pagina == PeticionPagina::new(Some(5), Some(10)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get("/avisos?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_el_listado_falla_en_el_repositorio() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorAviso::Repositorio));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/avisos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+}
 
 === contextos/compra/aplicacion/Cargo.toml ===
 [package]
@@ -19024,6 +21180,19 @@ CREATE TABLE correos_enviados (
     PRIMARY KEY (id_evento, correo)
 );
 
+=== migraciones/<version>_crear_tabla_aviso.sql ===
+-- Migración de Puerto: crear_tabla_aviso
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
+
+CREATE TABLE avisos (
+    id UUID PRIMARY KEY,
+    texto TEXT NOT NULL,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    borrado BOOLEAN NOT NULL DEFAULT FALSE,
+    borrado_en TIMESTAMPTZ
+);
+
 === migraciones/<version>_crear_tabla_compra.sql ===
 -- Migración de Puerto: crear_tabla_compra
 -- Ejecuta `task sqlx:prepare` después de editar este fichero.
@@ -19365,6 +21534,7 @@ rest_compra = { workspace = true }
 rest_entrega = { workspace = true }
 puerto-ficheros = { workspace = true, features = ["s3"] }
 rest_documento = { workspace = true }
+rest_aviso = { workspace = true }
 
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
@@ -19374,11 +21544,14 @@ aplicacion_proveedor = { workspace = true, features = ["pruebas"] }
 aplicacion_compra = { workspace = true, features = ["pruebas"] }
 aplicacion_entrega = { workspace = true, features = ["pruebas"] }
 aplicacion_documento = { workspace = true, features = ["pruebas"] }
+aplicacion_aviso = { workspace = true, features = ["pruebas"] }
 
 === presentacion/api/src/generado/bootstrap.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 use poem::Endpoint;
 use poem_openapi::OpenApiService;
+use rest_aviso::leer_aviso::ApiLeerAviso;
+use rest_aviso::rutas::ApiAviso;
 use rest_compra::rutas::ApiCompra;
 use rest_documento::ficheros::ApiFicherosDocumento;
 use rest_documento::rutas::ApiDocumento;
@@ -19473,6 +21646,16 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         tamano_maximo: config_ficheros.tamano_maximo,
     };
 
+    let casos_aviso = cableado::aviso::construir(&pool);
+    let api_aviso = ApiAviso {
+        obtener_aviso: casos_aviso.obtener_aviso,
+        listar_avisos: casos_aviso.listar_avisos,
+        enviar_aviso: casos_aviso.enviar_aviso,
+    };
+    let api_leer_aviso = ApiLeerAviso {
+        leer_aviso: casos_aviso.leer_aviso,
+    };
+
     // En vivo (ADR-0037 de Puerto): lo que cambia, a los navegadores conectados a este proceso.
     let en_vivo = puerto_web::en_vivo::canal();
     puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())
@@ -19494,6 +21677,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             api_compra,
             api_entrega,
             (api_documento, api_ficheros_documento),
+            (api_aviso, api_leer_aviso),
             api_en_vivo,
         )),
         &config,
@@ -19623,6 +21807,22 @@ mod tests {
                 tamano_maximo: 0,
             }
         };
+        let api_aviso = {
+            use aplicacion_aviso::enviar_aviso::dobles::MockEnviarAviso;
+            use aplicacion_aviso::listar_avisos::dobles::MockListarAvisos;
+            use aplicacion_aviso::obtener_aviso::dobles::MockObtenerAviso;
+            ApiAviso {
+                obtener_aviso: Arc::new(MockObtenerAviso::new()),
+                listar_avisos: Arc::new(MockListarAvisos::new()),
+                enviar_aviso: Arc::new(MockEnviarAviso::new()),
+            }
+        };
+        let api_leer_aviso = {
+            use aplicacion_aviso::leer_aviso::dobles::MockLeerAviso;
+            ApiLeerAviso {
+                leer_aviso: Arc::new(MockLeerAviso::new()),
+            }
+        };
         let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
         let spec = servicio_openapi((
             api_saludo,
@@ -19631,6 +21831,7 @@ mod tests {
             api_compra,
             api_entrega,
             (api_documento, api_ficheros_documento),
+            (api_aviso, api_leer_aviso),
             api_en_vivo,
         ))
         .spec();
@@ -19680,7 +21881,58 @@ aplicacion_documento = { workspace = true }
 dominio_documento = { workspace = true }
 infra_documento = { workspace = true }
 puerto-nucleo = { workspace = true }
+aplicacion_aviso = { workspace = true }
+dominio_aviso = { workspace = true }
+infra_aviso = { workspace = true }
 
+
+=== presentacion/cableado/src/aviso/casos.rs ===
+//! Cómo se construye cada caso de uso de `aviso`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::aviso::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_aviso`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_aviso as aplicacion;
+
+use super::Dependencias;
+
+pub fn obtener_aviso(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_aviso::ObtenerAviso> {
+    Arc::new(aplicacion::obtener_aviso::ObtenerAvisoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_avisos(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_avisos::ListarAvisos> {
+    Arc::new(aplicacion::listar_avisos::ListarAvisosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn enviar_aviso(dependencias: &Dependencias) -> Arc<dyn aplicacion::enviar_aviso::EnviarAviso> {
+    Arc::new(aplicacion::enviar_aviso::EnviarAvisoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+    })
+}
+
+pub fn leer_aviso(dependencias: &Dependencias) -> Arc<dyn aplicacion::leer_aviso::LeerAviso> {
+    Arc::new(aplicacion::leer_aviso::LeerAvisoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+    })
+}
 
 === presentacion/cableado/src/compra/casos.rs ===
 //! Cómo se construye cada caso de uso de `compra`. Es tuyo: lo escribe una vez `puerto generar
@@ -20265,6 +22517,51 @@ pub mod documento {
             quitar_anexos_documento: casos::quitar_anexos_documento(&dependencias, &almacen),
         };
         (casos_de_uso, ficheros)
+    }
+}
+
+pub mod aviso {
+    use std::sync::Arc;
+
+    use aplicacion_aviso::enviar_aviso::EnviarAviso;
+    use aplicacion_aviso::leer_aviso::LeerAviso;
+    use aplicacion_aviso::listar_avisos::ListarAvisos;
+    use aplicacion_aviso::obtener_aviso::ObtenerAviso;
+    use dominio_aviso::repositorio::RepositorioAviso;
+    use dominio_aviso::unit_of_work::UnitOfWorkFactoryAviso;
+    use infra_aviso::repositorio::RepositorioAvisoPostgres;
+    use infra_aviso::unit_of_work::UnitOfWorkFactoryAvisoPostgres;
+
+    /// Cómo se construye cada caso de uso de `aviso`: tuyo, en `src/aviso/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `aviso`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioAviso>,
+        pub uow_factory: Arc<dyn UnitOfWorkFactoryAviso>,
+        pub pool: sqlx::PgPool,
+    }
+
+    /// Los casos de uso de `aviso`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub obtener_aviso: Arc<dyn ObtenerAviso>,
+        pub listar_avisos: Arc<dyn ListarAvisos>,
+        pub enviar_aviso: Arc<dyn EnviarAviso>,
+        pub leer_aviso: Arc<dyn LeerAviso>,
+    }
+
+    pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioAvisoPostgres::new(pool.clone())),
+            uow_factory: Arc::new(UnitOfWorkFactoryAvisoPostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
+        CasosDeUso {
+            obtener_aviso: casos::obtener_aviso(&dependencias),
+            listar_avisos: casos::listar_avisos(&dependencias),
+            enviar_aviso: casos::enviar_aviso(&dependencias),
+            leer_aviso: casos::leer_aviso(&dependencias),
+        }
     }
 }
 
@@ -21515,6 +23812,22 @@ tipo = "Option<Fichero>"
 nombre = "anexos"
 tipo = "Vec<Fichero>"
 
+[[entidad]]
+nombre = "Aviso"
+casos_de_uso = [
+    "obtener_aviso",
+    "listar_avisos",
+    "enviar_aviso",
+    "leer_aviso",
+]
+db = true
+eventos = ["aviso_leido"]
+transiciones = ["leer"]
+
+[[entidad.campos]]
+nombre = "texto"
+tipo = "String"
+
 [[objeto_valor]]
 nombre = "Direccion"
 
@@ -22400,6 +24713,417 @@ export function CampoFicheros({
         </ul>
       )}
       {subir !== undefined && <Subir etiqueta={etiqueta} subir={subir} alFallar={alFallar} />}
+    </div>
+  );
+}
+
+=== web/src/contextos/aviso/contenedores/detalle-aviso.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionAviso, MadreAviso } from "../../../pruebas/aviso";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorDetalleAviso } from "./detalle-aviso";
+
+describe("ContenedorDetalleAviso", () => {
+  test("debería mostrar el detalle cuando existe", async () => {
+    // Preparar
+    const sembrado = MadreAviso.aleatorio();
+    const api = apiFalsa([coleccionAviso([sembrado])]);
+
+    const pantalla = <ContenedorDetalleAviso id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Texto", { selector: "dt" })).toBeTruthy();
+  });
+
+  test("debería mostrar el código de no encontrado cuando no existe", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionAviso()]);
+    const pantalla = <ContenedorDetalleAviso id={crypto.randomUUID()} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("aviso.no_encontrado");
+  });
+});
+
+=== web/src/contextos/aviso/contenedores/detalle-aviso.tsx ===
+import { Link } from "wouter";
+import { desenvolver } from "../../../api/http";
+import { useEnVivo } from "../../../compartido/en-vivo";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaDetalleAviso } from "../vistas/detalle-aviso";
+import { BotonLeerAviso } from "./leer-aviso";
+
+export function ContenedorDetalleAviso({ id }: { id: string }) {
+  const { api } = useDependencias();
+  const aviso = useCarga(
+    () => desenvolver(api.GET("/avisos/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  useEnVivo("aviso", aviso.refrescar, id);
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Aviso</h1>
+      {aviso.estado === "cargando" && <span className="loading loading-spinner" />}
+      {aviso.estado === "error" && <AlertaError error={aviso.error} />}
+      {aviso.estado === "listo" && (
+        <div className="card bg-base-100">
+          <div className="card-body">
+            <VistaDetalleAviso aviso={aviso.datos} />
+            <div className="card-actions justify-end">
+              <BotonLeerAviso aviso={aviso.datos} alTerminar={aviso.recargar} />
+            </div>
+          </div>
+        </div>
+      )}
+      <Link href="/avisos" className="link">
+        Volver a avisos
+      </Link>
+    </section>
+  );
+}
+
+=== web/src/contextos/aviso/contenedores/leer-aviso.test.tsx ===
+import { describe, expect, mock, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiFalsa, coleccion } from "../../../pruebas/api-falsa";
+import { MadreAviso } from "../../../pruebas/aviso";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { aProblema } from "../mensajes";
+import { BotonLeerAviso } from "./leer-aviso";
+
+/** El botón que abre el diálogo, y el que confirma dentro de él. */
+const ABRIR = { selector: ".card-actions > button" };
+const CONFIRMAR = { selector: ".modal-action button" };
+
+describe("BotonLeerAviso", () => {
+  test("debería leer aviso tras confirmarlo", async () => {
+    // Preparar
+    const sembrado = MadreAviso.aleatorio();
+    const api = apiFalsa([coleccion("/avisos", "aviso", [sembrado], { leer: {} })]);
+    const alTerminar = mock(() => {});
+    const pantalla = (
+      <div className="card-actions">
+        <BotonLeerAviso aviso={sembrado} alTerminar={alTerminar} />
+      </div>
+    );
+    renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Leer aviso", ABRIR));
+
+    // Actuar
+    fireEvent.click(screen.getByText("Leer aviso", CONFIRMAR));
+
+    // Comprobar
+    await waitFor(() => expect(alTerminar).toHaveBeenCalledTimes(1));
+  });
+
+  test("debería explicar el rechazo cuando no se puede leer", async () => {
+    // Preparar
+    const sembrado = MadreAviso.aleatorio();
+    const codigo = "aviso.validacion.no_se_puede_leer";
+    const fallos = { "POST /avisos/{id}/leer": codigo };
+    const api = apiFalsa([coleccion("/avisos", "aviso", [sembrado])], fallos);
+    const alTerminar = mock(() => {});
+    const pantalla = (
+      <div className="card-actions">
+        <BotonLeerAviso aviso={sembrado} alTerminar={alTerminar} />
+      </div>
+    );
+    renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Leer aviso", ABRIR));
+
+    // Actuar
+    fireEvent.click(screen.getByText("Leer aviso", CONFIRMAR));
+
+    // Comprobar
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toBe(aProblema(codigo).texto);
+    expect(alTerminar).not.toHaveBeenCalled();
+  });
+
+  test("no debería ofrecer leer aviso cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadreAviso.aleatorio({ puedeLeer: false });
+    const api = apiFalsa([coleccion("/avisos", "aviso", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonLeerAviso aviso={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Leer aviso")).toBeNull();
+  });
+});
+
+=== web/src/contextos/aviso/contenedores/leer-aviso.tsx ===
+import { useState } from "react";
+import type { Esquemas } from "../../../api/cliente";
+import { desenvolver } from "../../../api/http";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+
+type Aviso = Esquemas["DtoAviso"];
+
+/**
+ * «Leer aviso» de `aviso`, tras confirmarlo; si la API lo rechaza, el diálogo se queda
+ * abierto y dice por qué. `alTerminar`, cuando se hizo.
+ */
+export function BotonLeerAviso({ aviso, alTerminar }: { aviso: Aviso; alTerminar: () => void }) {
+  const { api } = useDependencias();
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const confirmar = async () => {
+    setFallo(null);
+    try {
+      await desenvolver(api.POST("/avisos/{id}/leer", { params: { path: { id: aviso.id } } }));
+      setConfirmando(false);
+      alTerminar();
+    } catch (error) {
+      setFallo(error);
+    }
+  };
+  const volver = () => {
+    setConfirmando(false);
+    setFallo(null);
+  };
+
+  // 28.5: la regla del dominio (`puede_leer`) dice si ahora se puede.
+  if (!aviso.puedeLeer) return null;
+
+  return (
+    <>
+      <button type="button" className="btn btn-warning" onClick={() => setConfirmando(true)}>
+        Leer aviso
+      </button>
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Leer aviso?"
+        textoConfirmar="Leer aviso"
+        textoCancelar="Volver"
+        alConfirmar={confirmar}
+        alCancelar={volver}
+      >
+        {fallo !== null && (
+          <AlertaError error={fallo} mensaje={aProblema(codigoError(fallo)).texto} />
+        )}
+      </DialogoConfirmar>
+    </>
+  );
+}
+
+=== web/src/contextos/aviso/contenedores/lista-aviso.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionAviso, MadreAviso } from "../../../pruebas/aviso";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { ContenedorListaAviso } from "./lista-aviso";
+
+describe("ContenedorListaAviso", () => {
+  test("debería mostrar una fila por cada aviso", async () => {
+    // Preparar
+    const semilla = [MadreAviso.aleatorio(), MadreAviso.aleatorio()];
+    const api = apiFalsa([coleccionAviso(semilla)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaAviso />, { api });
+
+    // Comprobar
+    expect(await screen.findAllByText("Ver")).toHaveLength(2);
+  });
+
+  test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreAviso.aleatorio());
+    const api = apiFalsa([coleccionAviso(semilla)]);
+    renderizarPantalla(<ContenedorListaAviso />, { api });
+    expect(await screen.findAllByText("Ver")).toHaveLength(20);
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+    expect(screen.getAllByText("Ver")).toHaveLength(5);
+  });
+
+  test("debería abrir la página que nombra la URL", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreAviso.aleatorio());
+    const api = apiFalsa([coleccionAviso(semilla)]);
+    const ruta = "/avisos?pagina=2";
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaAviso />, { api }, ruta);
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando no hay avisos", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionAviso()]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaAviso />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Todavía no hay avisos.")).toBeTruthy();
+  });
+
+  test("debería mostrar el código del error cuando la API no da la lista", async () => {
+    // Preparar
+    const fallos = { "GET /avisos": "aviso.repositorio" };
+    const api = apiFalsa([coleccionAviso()], fallos);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaAviso />, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("aviso.repositorio");
+  });
+});
+
+=== web/src/contextos/aviso/contenedores/lista-aviso.tsx ===
+import { useLocation, useSearch } from "wouter";
+import { desenvolver, TAMANO_PAGINA } from "../../../api/http";
+import { useEnVivo } from "../../../compartido/en-vivo";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
+import { SinElementos } from "../../../compartido/ui/sin-elementos";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaListaAviso } from "../vistas/lista-aviso";
+
+/** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
+export function ContenedorListaAviso() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const avisos = useCarga(
+    () => desenvolver(api.GET("/avisos", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+  useEnVivo("aviso", avisos.refrescar);
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Avisos</h1>
+      </div>
+      {avisos.estado === "cargando" && <span className="loading loading-spinner" />}
+      {avisos.estado === "error" && <AlertaError error={avisos.error} />}
+      {avisos.estado === "listo" &&
+        (avisos.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay avisos." />
+        ) : (
+          <>
+            <VistaListaAviso avisos={avisos.datos.elementos} />
+            <Paginacion
+              total={avisos.datos.total}
+              limite={avisos.datos.limite}
+              desplazamiento={avisos.datos.desplazamiento}
+              alCambiarDesplazamiento={irA}
+            />
+          </>
+        ))}
+    </section>
+  );
+}
+
+=== web/src/contextos/aviso/mensajes.ts ===
+/** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
+export interface ProblemaAviso {
+  campo: string | null;
+  texto: string;
+}
+
+/**
+ * Los mensajes de los códigos de `errores.rs` del backend, generados de la misma lista. Un código que
+ * no está aquí se muestra tal cual.
+ */
+const TEXTOS: Record<string, string> = {
+  "aviso.validacion.texto_vacio": "Texto: campo obligatorio",
+  "aviso.duplicado": "Estos valores ya están en uso",
+  "aviso.no_encontrado": "Ya no existe",
+  "aviso.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "aviso.desconocido": "Algo ha ido mal",
+  "aviso.validacion.no_se_puede_leer": "No se puede leer",
+};
+
+/** El input del que trata el código de cada campo. */
+const CAMPOS: Record<string, string> = {
+  "aviso.validacion.texto_vacio": "texto",
+};
+
+export function aProblema(codigo: string): ProblemaAviso {
+  return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
+}
+
+=== web/src/contextos/aviso/vistas/detalle-aviso.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+
+type Aviso = Esquemas["DtoAviso"];
+
+export function VistaDetalleAviso({ aviso }: { aviso: Aviso }) {
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+      <dt className="font-semibold">Texto</dt>
+      <dd>{aviso.texto}</dd>
+    </dl>
+  );
+}
+
+=== web/src/contextos/aviso/vistas/lista-aviso.tsx ===
+import { Link } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+
+type Aviso = Esquemas["DtoAviso"];
+
+export function VistaListaAviso({ avisos }: { avisos: Aviso[] }) {
+  return (
+    <div className="overflow-x-auto rounded-box bg-base-100">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Texto</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {avisos.map((aviso) => (
+            <tr key={aviso.id}>
+              <td>{aviso.texto}</td>
+              <td className="text-right">
+                <Link href={`/avisos/${aviso.id}`} className="link">
+                  Ver
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -27038,6 +29762,8 @@ import { Route, Switch } from "wouter";
 import { contarTotal, PAGINA_DE_UNO } from "../api/http";
 import { Avisos } from "../compartido/ui/avisos";
 import type { EntradaMenu } from "../compartido/ui/marco";
+import { ContenedorDetalleAviso } from "../contextos/aviso/contenedores/detalle-aviso";
+import { ContenedorListaAviso } from "../contextos/aviso/contenedores/lista-aviso";
 import { ContenedorDetalleCompra } from "../contextos/compra/contenedores/detalle-compra";
 import { ContenedorFormularioCompra } from "../contextos/compra/contenedores/formulario-compra";
 import { ContenedorListaCompra } from "../contextos/compra/contenedores/lista-compra";
@@ -27061,6 +29787,11 @@ import { rutasPropias } from "../rutas";
 export const rutaApp = "/";
 
 export const entradasMenu: EntradaMenu[] = [
+  {
+    etiqueta: "Avisos",
+    href: "/avisos",
+    total: ({ api }) => contarTotal(api.GET("/avisos", PAGINA_DE_UNO)),
+  },
   {
     etiqueta: "Compras",
     href: "/compras",
@@ -27105,6 +29836,10 @@ function Rutas() {
         <PaginaPanel entradas={entradasMenu} />
       </Route>
       {rutasPropias}
+      <Route path="/avisos">
+        <ContenedorListaAviso />
+      </Route>
+      <Route path="/avisos/:id">{(params) => <ContenedorDetalleAviso id={params.id} />}</Route>
       <Route path="/compras">
         <ContenedorListaCompra />
       </Route>
@@ -27388,6 +30123,29 @@ export function apiQueApunta(respuesta: unknown) {
     },
   });
   return { api, peticiones };
+}
+
+=== web/src/pruebas/aviso.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Aviso = Esquemas["DtoAviso"];
+
+/** Datos válidos de avisos; en `cambios`, los campos de los que trata el test. */
+export const MadreAviso = {
+  aleatorio(cambios: Partial<Aviso> = {}): Aviso {
+    return {
+      id: crypto.randomUUID(),
+      texto: "example",
+      puedeLeer: true,
+      ...cambios,
+    };
+  },
+};
+
+/** El `/avisos` de la API falsa, con `semilla`. */
+export function coleccionAviso(semilla: Aviso[] = []) {
+  return coleccion("/avisos", "aviso", semilla);
 }
 
 === web/src/pruebas/compra.ts ===

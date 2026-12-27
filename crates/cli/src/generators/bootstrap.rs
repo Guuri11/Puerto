@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 use serde::Serialize;
 
 use crate::generators::naming::{
-    crud_use_case, is_crud_entity, pascal_to_snake, to_pascal_case, write_file,
+    crud_use_case, crud_use_cases, pascal_to_snake, to_pascal_case, write_file,
 };
 use crate::generators::render::render;
 
@@ -39,11 +39,12 @@ struct BootstrapEntity {
     files: Vec<BootstrapUseCase>,
 }
 
-/// Whether an entity's writes go through a unit of work: in an `events` project, a CRUD entity, and
-/// one that lost some of those use cases but has its unit of work on disk (43.2).
+/// Whether an entity's writes go through a unit of work: in an `events` project, one with the five
+/// CRUD use cases, and one without some of them but with its unit of work on disk (43.2, 46.2).
 pub fn uses_unit_of_work(entity: &crate::puerto_toml::Entity, events: bool) -> bool {
-    let crud = is_crud_entity(&pascal_to_snake(&entity.name), &entity.use_cases);
-    events && entity.db && (crud || entity.unit_of_work)
+    let crud = crud_use_cases(&pascal_to_snake(&entity.name));
+    let whole = crud.iter().all(|uc| entity.use_cases.contains(uc));
+    events && entity.db && (whole || entity.unit_of_work)
 }
 
 /// What the wiring templates know of each entity.

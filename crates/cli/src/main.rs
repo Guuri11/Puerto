@@ -137,7 +137,7 @@ La sintaxis de los campos: puerto generar scaffold --help"
         #[arg(long = "simular", global = true)]
         simulate: bool,
         #[command(subcommand)]
-        action: GenerateAction,
+        action: Box<GenerateAction>,
     },
     /// Deshace el último `puerto generar …` (su ficha de .puerto/historial), sin pisar lo que
     /// cambiaste después: fusión a tres bandas, como `generar campo`. Otra vez, el anterior
@@ -244,6 +244,11 @@ enum GenerateAction {
         /// 'estado.AlaVenta=A la venta'). Se puede repetir
         #[arg(value_name = "CAMPO.VARIANTE=TEXTO", long = "textos")]
         texts: Vec<String>,
+        /// Los casos de uso que no genera, separados por comas: crear, actualizar o borrar (p. ej.
+        /// --sin actualizar,borrar), ni sus rutas ni lo suyo en las pantallas. Un re-scaffold no los
+        /// devuelve
+        #[arg(value_name = "CASOS", long = "sin", value_delimiter = ',')]
+        left_out: Vec<String>,
         /// Los campos, tras -- (p. ej. -- titulo:String precio:i64! nota:opt:String). La sintaxis
         /// entera, al final de --help
         #[arg(value_name = "CAMPOS", raw = true)]
@@ -828,11 +833,11 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                 // Its record for `puerto deshacer` (37.6), only inside a project: the photo reads
                 // the whole directory.
                 if !cwd.join("puerto.toml").is_file() {
-                    return run_generate(action, &cwd);
+                    return run_generate(*action, &cwd);
                 }
                 let args: Vec<String> = std::env::args().skip(1).collect();
                 return history::record(&cwd, &tui::forms::command_line(&args), || {
-                    run_generate(action, &cwd)
+                    run_generate(*action, &cwd)
                 });
             }
             commands::list::require_puerto_project(&cwd)?;
@@ -893,6 +898,7 @@ fn run_generate(
             role_only,
             examples,
             texts,
+            left_out,
             fields,
         } => {
             let policy = if force {
@@ -909,7 +915,8 @@ fn run_generate(
                         .with_server_set(&defaults, &generated)
                         .with_owner(owner)
                         .with_examples(&examples)
-                        .with_texts(&texts);
+                        .with_texts(&texts)
+                        .with_left_out(&left_out);
                     scaffold::run_scaffold_with_options(
                         &name, cwd, &parsed, policy, &access, &shape,
                     )

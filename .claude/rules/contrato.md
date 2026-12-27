@@ -95,6 +95,11 @@ paths:
   test; `generado/rutas.tsx` exporta `rutaApp` (`"/"` sin portada) y `main.tsx` (de
   `templates/web/main.tsx.tera`, que también escribe el de auth) monta la portada en `/` y la app
   con `<Route path={rutaApp} nest>`; el login vuelve a `rutaApp`
+- Una entidad CRUD tiene siempre `obtener` y `listar`; de `crear`, `actualizar` y `borrar`, los de su
+  `casos_de_uso` (`scaffold --sin borrar,…`, 46.2: `naming::CrudWrites`). El que falta no tiene caso de uso,
+  ruta, petición, ni su enlace, botón o formulario en la web; el dominio, el repositorio, la unidad de
+  trabajo y los eventos no cambian: son para los casos de uso propios y las transiciones. `--sin` no
+  quita un caso que la entidad ya tiene
 - Los formularios web dicen qué falló junto al campo: `contextos/<entidad>/mensajes.ts` (generado de
   los mismos códigos que `errores.rs`) asocia un código a un mensaje y un campo; `ErrorCampo` lo
   muestra bajo ese input, los demás códigos van a la alerta, los desconocidos se muestran tal cual

@@ -66,6 +66,23 @@ nunca más de 100. El tope es una regla del dominio (`PeticionPagina`), así que
 adaptador puede pedir más ([ADR-0016](/docs/decisions/adr/0016-lists-are-offset-pages/)). El
 borrado es lógico.
 
+### Una entidad sin alguno
+
+Un voto se da y no se edita; un mensaje lo crea un caso de uso tuyo, no un formulario. `--sin` deja
+fuera los que nadie va a llamar, de `crear`, `actualizar` y `borrar`:
+
+```bash
+puerto generar scaffold Voto --sin actualizar,borrar -- votante:String puntos:i64
+```
+
+No se escriben su caso de uso, su ruta, su petición ni su enlace, botón o formulario en la web.
+`obtener` y `listar` van siempre: de ellos cuelgan las pantallas y las referencias. El dominio
+tampoco cambia: `Voto::actualizar`, el repositorio y los eventos siguen ahí para los casos de uso
+que escribas tú.
+
+Manda `casos_de_uso`, en `puerto.toml`. Para recuperar uno, añádelo ahí y ejecuta el scaffold con
+`--forzar` (reescribe los ficheros de la entidad: revisa el diff).
+
 ## Las reglas van en el modelo
 
 `Producto::new` crea uno y `Producto::actualizar` lo cambia. Los dos ejecutan `validar`, así que

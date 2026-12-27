@@ -120,6 +120,7 @@ mod new_project;
 mod notification;
 mod owner;
 mod paged_lists;
+mod partial_crud;
 mod patchers;
 mod project_checks;
 mod references;
