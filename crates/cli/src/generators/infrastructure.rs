@@ -521,11 +521,6 @@ pub(crate) fn foreign_key_name(table: &str, field: &str) -> String {
     format!("{table}_{field}_fkey")
 }
 
-#[cfg(test)]
-pub fn create_table_sql(snake: &str, fields: &[Field]) -> String {
-    create_table_sql_with(snake, fields, &[])
-}
-
 /// The `CREATE TABLE` of an entity, with its indexes: one per unique field, one per unique group
 /// (`[[entidad]] unicos`), one per reference.
 pub fn create_table_sql_with(snake: &str, fields: &[Field], groups: &[Vec<String>]) -> String {
