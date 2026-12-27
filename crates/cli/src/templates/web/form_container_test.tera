@@ -1,3 +1,13 @@
+{%- macro api_con_fallos(pascal, referencia) -%}
+{% filter first_that_fits %}
+    const api = apiFalsa([coleccion{{ pascal }}(){% if referencia %}, ...referenciadosPor(peticion){% endif %}], fallos);
+<or>
+    const api = apiFalsa(
+      [coleccion{{ pascal }}(){% if referencia %}, ...referenciadosPor(peticion){% endif %}],
+      fallos,
+    );
+{%- endfilter %}
+{%- endmacro -%}
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
@@ -43,8 +53,8 @@ function referenciadosPor(dueno: Partial<Esquemas["Dto{{ pascal }}"]>) {
     coleccion{{ t.pascal }}([{{ t.seeds | join(sep=", ") }}]),
 {%- else %}
     coleccion{{ t.pascal }}([
-{%- for seed in t.seeds %}
-      {{ seed }},
+{%- for line in t.seed_lines %}
+{{ line }}
 {%- endfor %}
     ]),
 {%- endif %}
@@ -121,7 +131,14 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const [primero, segundo] = [crypto.randomUUID(), crypto.randomUUID()];
     const guardados = coleccion{{ pascal }}();
+{% filter first_that_fits %}
     const referenciados = referenciadosPor({ ...peticion, {{ s.camel }}: [primero, segundo] });
+<or>
+    const referenciados = referenciadosPor({
+      ...peticion,
+      {{ s.camel }}: [primero, segundo],
+    });
+{%- endfilter %}
     const api = apiFalsa([guardados, ...referenciados]);
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
@@ -198,7 +215,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ snake }}.validacion.invalido";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+{{ self::api_con_fallos(pascal=pascal, referencia=seeded_targets) }}
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -215,7 +232,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ snake }}.duplicado";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+{{ self::api_con_fallos(pascal=pascal, referencia=seeded_targets) }}
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -235,7 +252,7 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     const peticion = Madre{{ pascal }}.peticion();
     const codigo = "{{ snake }}.duplicado";
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+{{ self::api_con_fallos(pascal=pascal, referencia=seeded_targets) }}
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -283,7 +300,13 @@ describe("ContenedorFormulario{{ pascal }}", () => {
 {%- endif %}
 
     // Actuar
+{% filter first_that_fits %}
     renderizarPantalla(<ContenedorFormulario{{ pascal }} id={sembrado.id} />, { api });
+<or>
+    renderizarPantalla(<ContenedorFormulario{{ pascal }} id={sembrado.id} />, {
+      api,
+    });
+{%- endfilter %}
 
     // Comprobar
 {%- if r.is_set %}
@@ -304,9 +327,14 @@ describe("ContenedorFormulario{{ pascal }}", () => {
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
     // Preparar
     const peticion = Madre{{ pascal }}.peticion();
+{% filter first_that_fits %}
     const codigo = "{{ field_problem.code }}";
+<or>
+    const codigo =
+      "{{ field_problem.code }}";
+{%- endfilter %}
     const fallos = { "POST /{{ plural }}": codigo };
-    const api = apiFalsa([coleccion{{ pascal }}(){% if seeded_targets %}, ...referenciadosPor(peticion){% endif %}], fallos);
+{{ self::api_con_fallos(pascal=pascal, referencia=seeded_targets) }}
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api });
     await rellenar(peticion);
 
@@ -332,7 +360,13 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     renderizarPantalla(<ContenedorFormulario{{ pascal }} />, { api }, ruta);
 
     // Comprobar
+{% filter first_that_fits %}
     const select = (await screen.findByLabelText("{{ r.label }}")) as HTMLSelectElement;
+<or>
+    const select = (await screen.findByLabelText(
+      "{{ r.label }}",
+    )) as HTMLSelectElement;
+{%- endfilter %}
     await waitFor(() => expect(select.value).toBe(peticion.{{ r.camel }}));
   });
 {%- endif %}{% endfor %}

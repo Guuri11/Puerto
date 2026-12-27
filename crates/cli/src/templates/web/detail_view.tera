@@ -76,7 +76,7 @@ export function VistaDetalle{{ pascal }}({
       </dd>
 {%- endif %}{% endfor %}
 {%- else %}
-      <dd>{{ "{" }}{{ f.display }}}</dd>
+{{ f.display | cell(tag="dd", indent=6) }}
 {%- endif %}
 {%- endfor %}
     </dl>

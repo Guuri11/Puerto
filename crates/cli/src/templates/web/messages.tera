@@ -10,7 +10,12 @@ export interface Problema{{ pascal }} {
  */
 const TEXTOS: Record<string, string> = {
 {%- for p in problems %}
+{% filter first_that_fits %}
   "{{ p.code }}": "{{ p.text }}",
+<or>
+  "{{ p.code }}":
+    "{{ p.text }}",
+{%- endfilter %}
 {%- endfor %}
 };
 
@@ -18,7 +23,12 @@ const TEXTOS: Record<string, string> = {
 const CAMPOS: Record<string, string> = {
 {%- if field_problem %}
 {%- for p in problems %}{% if p.field %}
+{% filter first_that_fits %}
   "{{ p.code }}": "{{ p.field }}",
+<or>
+  "{{ p.code }}":
+    "{{ p.field }}",
+{%- endfilter %}
 {%- endif %}{% endfor %}
 {% endif %}};
 

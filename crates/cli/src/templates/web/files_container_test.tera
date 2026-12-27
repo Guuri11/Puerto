@@ -25,7 +25,13 @@ describe("ContenedorFicheros{{ pascal }}", () => {
     const [peticion] = peticiones;
     const url = new URL(peticion?.url ?? "");
     expect(peticion?.method).toBe("{% if first.list %}POST{% else %}PUT{% endif %}");
+{% filter first_that_fits %}
     expect(url.pathname).toBe(`/api/{{ plural }}/${sembrado.id}/{{ first.name }}`);
+<or>
+    expect(url.pathname).toBe(
+      `/api/{{ plural }}/${sembrado.id}/{{ first.name }}`,
+    );
+{%- endfilter %}
     expect(url.searchParams.get("nombre")).toBe("foto.png");
     expect(peticion?.headers.get("Content-Type")).toBe("image/png");
   });

@@ -88,7 +88,7 @@ export function VistaLista{{ pascal }}({
               </td>
 {%- endif %}{% endfor %}
 {%- else %}
-              <td>{{ "{" }}{{ f.display }}}</td>
+{{ f.display | cell(tag="td", indent=14) }}
 {%- endif %}
 {%- endfor %}
               <td className="text-right">

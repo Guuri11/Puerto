@@ -357,14 +357,15 @@ struct WebTargetCtx {
     /// What its list container calls it loaded: its plural, but `objetivos` for the entity itself,
     /// whose plural is the page.
     load_ident: String,
-    /// The `useCarga(…)` loading it fits on one line.
+    /// The list's `useCarga(…)` loading it fits on one line.
     load_inline: bool,
     /// The form's `opcionesReferencia(…).filter(` of the entity itself fits on one line.
     options_inline: bool,
     /// The form test's targets for `dueno`: one `Madre{Target}.aleatorio({ id })` per reference.
     seeds: Vec<String>,
-    /// `coleccion{Target}([…seeds]),` fits on one line.
+    /// `coleccion{Target}([…seeds]),` fits on one line; else, `seed_lines` go one by one.
     seeds_inline: bool,
+    seed_lines: Vec<String>,
     /// The list's `const etiquetas{Target} = etiquetasReferencia(…);` fits on one line.
     labels_inline: bool,
 }
@@ -418,11 +419,23 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
         let camel = snake_to_camel(&f.name);
         // A Mother's reference is present; `??` only satisfies `Partial`. A set (Fase 32), one per
         // id it holds.
-        let seed = if crate::generators::types::is_vec_reference(f) {
-            format!("...(dueno.{camel} ?? []).map((id) => Madre{target}.aleatorio({{ id }}))")
+        let (head, body, tail) = if crate::generators::types::is_vec_reference(f) {
+            (
+                format!("...(dueno.{camel} ?? []).map((id) =>"),
+                format!("Madre{target}.aleatorio({{ id }})"),
+                ")",
+            )
         } else {
-            format!("Madre{target}.aleatorio({{ id: dueno.{camel} ?? crypto.randomUUID() }})")
+            (
+                format!("Madre{target}.aleatorio({{"),
+                format!("id: dueno.{camel} ?? crypto.randomUUID()"),
+                " })",
+            )
         };
+        let seed = format!("{head} {body}{tail}");
+        let seed_line = Some(format!("      {seed},"))
+            .filter(|line| fits(line))
+            .unwrap_or_else(|| format!("      {head}\n        {body},\n      {},", tail.trim()));
         let option_line =
             |camel: &str, t_plural: &str, ident: &str, label_of: &str| OptionLineCtx {
                 camel: camel.to_string(),
@@ -440,6 +453,7 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
             known.fields.push(camel);
             known.selects += usize::from(!crate::generators::types::is_vec_reference(f));
             known.seeds.push(seed);
+            known.seed_lines.push(seed_line);
             continue;
         }
         let is_self = target == own;
@@ -509,6 +523,7 @@ fn web_targets(fields: &[Field], own: &str, config: Option<&PuertoConfig>) -> Ve
             options_inline,
             seeds: vec![seed],
             seeds_inline: false,
+            seed_lines: vec![seed_line],
             labels_inline,
         });
     }
@@ -1026,7 +1041,9 @@ fn insert_files(
     let editable = if guard.is_empty() {
         "editable".to_string()
     } else {
-        format!("editable={{{guard}}}")
+        // `(propio || …)`: its parentheses are for the `&&` of the buttons.
+        let bare = guard.strip_prefix('(').and_then(|g| g.strip_suffix(')'));
+        format!("editable={{{}}}", bare.unwrap_or(&guard))
     };
     ctx.insert(
         "files_element",
@@ -1269,8 +1286,6 @@ struct WebTransitionCtx {
     /// Its line(s) in the detail's `card-actions`, indented.
     element: String,
     signature_inline: bool,
-    post_inline: bool,
-    api_inline: bool,
 }
 
 fn web_transition_ctx(
@@ -1337,14 +1352,6 @@ fn web_transition_ctx(
         signature_inline: fits(&format!(
             "export function Boton{uc_pascal}({{ {ident}, alTerminar }}: {{ {ident}: {}; alTerminar: () => void }}) {{",
             entity.pascal
-        )),
-        post_inline: fits(&format!(
-            "      await desenvolver(api.POST(\"/{}/{{id}}/{verb}\", {{ params: {{ path: {{ id: {ident}.id }} }} }}));",
-            entity.plural
-        )),
-        api_inline: fits(&format!(
-            "    const api = apiFalsa([coleccion(\"/{}\", \"{}\", [sembrado], {{ {verb}: {{}} }})]);",
-            entity.plural, entity.snake
         )),
         label,
         uc_pascal,
@@ -1454,7 +1461,12 @@ pub fn add_transition_to_web(
     }
     let messages = base.join(format!("web/src/contextos/{k}/mensajes.ts"));
     let problem = transition_problem(&web.snake, verb);
-    let line = format!("  \"{}\": \"{}\",\n", problem.code, problem.text);
+    let line = format!("  \"{}\": \"{}\",", problem.code, problem.text);
+    let line = if fits(&line) {
+        format!("{line}\n")
+    } else {
+        format!("  \"{}\":\n    \"{}\",\n", problem.code, problem.text)
+    };
     if let Ok(src) = std::fs::read_to_string(&messages) {
         let close = src
             .find("const TEXTOS")

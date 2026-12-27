@@ -6222,6 +6222,22 @@ letras, Biome partía 24 líneas de las pantallas y sus tests: con `--propietari
 - `references_auth` gana `ReparacionElectrodomestico`, con propietario y rol para crear: el proyecto pasa
   por Biome. Los demás snapshots no cambian.
 
-Pendiente: lo que añaden una transición (el botón y su test), una referencia (el formulario, la lista y
-`EnlaceCrear`), un fichero (`mensajes.ts`) y un enum (`TEXTOS_…` en las vistas) tiene el mismo fallo con
-nombres de 15 letras o más. El mismo filtro sirve.
+Lo demás que alarga una línea (0.34.2), medido igual, de 5 a 27 letras: lo que añaden una transición, una
+referencia, un fichero y un enum, y además un nombre de campo largo o una fecha opcional. Tres fallos no
+pedían un nombre raro:
+
+- Con propietario, rol para actualizar y un fichero, el detalle escribía `editable={(propio || …)}`, con
+  unos paréntesis que Biome quita, se llame como se llame la entidad.
+- `fecha_prevista_de_entrega` partía el `onChange` de su input en cualquier entidad.
+- Una referencia a sí misma, de 11 a 14 letras: el formulario medía la carga de la lista, que la llama
+  `objetivos`.
+
+El arreglo:
+
+- `cell` (`render.rs`) escribe `<td>{…}</td>`: el valor de un enum o de un opcional se parte por su `??` o
+  su `? :`, no por la etiqueta.
+- `references_auth` gana `PresupuestoReparacion` (enum, fichero, referencia larga, transición, propietario
+  y rol) y `OrdenTrabajo` (referencia a sí misma, fecha opcional de nombre largo).
+
+Fuera de alcance: los nombres de más de 27 letras, y el bloque `escaparate/tarjetas` de una entidad de más de 20
+letras, donde Biome parte el `.map(` y sangra la tarjeta entera. `bun run format`, en `web/`, los arregla.

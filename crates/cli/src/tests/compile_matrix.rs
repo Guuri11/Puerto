@@ -805,7 +805,14 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     shared_vos: &[],
     mails: &[],
     use_cases: &[],
-    transitions: &[],
+    transitions: &[(
+        "PresupuestoReparacion",
+        "reabrir",
+        None,
+        &["admin"],
+        false,
+        false,
+    )],
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
@@ -837,6 +844,26 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             "ReparacionElectrodomestico",
             &["titulo:String", "propietario_id:Uuid"],
         ),
+        // The same for what an enum, a file, a long reference and a transition add to them.
+        (
+            "PresupuestoReparacion",
+            &[
+                "prioridad:Prioridad:enum:Alta/Baja",
+                "reparacion_electrodomestico_id:ref:ReparacionElectrodomestico",
+                "foto:fichero",
+                "propietario_id:Uuid",
+            ],
+        ),
+        // Shorter: its form's load is longer than its list's, which calls the targets `objetivos`.
+        (
+            "OrdenTrabajo",
+            &[
+                "titulo:String",
+                "prioridad:Prioridad:enum:Alta/Baja",
+                "origen_id:ref:opt:OrdenTrabajo",
+                "fecha_prevista_de_entrega:opt:DateTime",
+            ],
+        ),
         DOCUMENTO,
     ],
     // Equipo's detail for `admin` only (27.8): creating one goes to its list.
@@ -851,6 +878,11 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             "ReparacionElectrodomestico",
             &[],
             &["crear_reparacion_electrodomestico=admin"],
+        ),
+        (
+            "PresupuestoReparacion",
+            &[],
+            &["actualizar_presupuesto_reparacion=admin"],
         ),
         // Fase 38: anyone downloads, only `editor` uploads and removes.
         (
@@ -874,6 +906,15 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         ("Favorito", &[], &[], &[], &[], &[], Some("propietario_id")),
         (
             "ReparacionElectrodomestico",
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            Some("propietario_id"),
+        ),
+        (
+            "PresupuestoReparacion",
             &[],
             &[],
             &[],

@@ -90,14 +90,14 @@ function Formulario{{ pascal }}({
   const { puede } = useAuth();
 {%- endif %}
 {%- for t in targets %}
-{%- if t.load_inline %}
+{% filter first_that_fits %}
   const {{ t.plural_ident }} = useCarga(() => desenvolver(api.GET("/{{ t.plural }}", PRIMERA_PAGINA)), [api]);
-{%- else %}
+<or>
   const {{ t.plural_ident }} = useCarga(
     () => desenvolver(api.GET("/{{ t.plural }}", PRIMERA_PAGINA)),
     [api],
   );
-{%- endif %}
+{%- endfilter %}
 {%- endfor %}
   const [, navegar] = useLocation();
 {%- if references %}
@@ -112,7 +112,16 @@ function Formulario{{ pascal }}({
 {%- if r.is_set %}
       {{ r.camel }}: desdeUrl.getAll("{{ r.camel }}"),
 {%- else %}
+{% filter first_that_fits %}
       {{ r.camel }}: desdeUrl.get("{{ r.camel }}") ?? iniciales.{{ r.camel }},
+<or>
+      {{ r.camel }}:
+        desdeUrl.get("{{ r.camel }}") ?? iniciales.{{ r.camel }},
+<or>
+      {{ r.camel }}:
+        desdeUrl.get("{{ r.camel }}") ??
+        iniciales.{{ r.camel }},
+{%- endfilter %}
 {%- endif %}
 {%- endfor %}
     };
@@ -174,7 +183,13 @@ function Formulario{{ pascal }}({
       <div className="card-body">
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
 {%- for t in targets %}
+{% filter first_that_fits %}
         {{ "{" }}{{ t.plural_ident }}.estado === "error" && <AlertaError error={{ "{" }}{{ t.plural_ident }}.error} />}
+<or>
+        {{ "{" }}{{ t.plural_ident }}.estado === "error" && (
+          <AlertaError error={{ "{" }}{{ t.plural_ident }}.error} />
+        )}
+{%- endfilter %}
 {%- endfor %}
         <VistaFormulario{{ pascal }}
           valores={valores}
@@ -188,14 +203,24 @@ function Formulario{{ pascal }}({
 {%- elif t.is_self %}
             {{ c }}: opcionesReferencia(
               {{ t.plural_ident }},
+{% filter first_that_fits %}
               ({{ t.ident }}) => {{ t.ident }}.{{ t.label }},
+<or>
+              ({{ t.ident }}) =>
+                {{ t.ident }}.{{ t.label }},
+{%- endfilter %}
             ).filter((opcion) => opcion.id !== existente?.id),
 {%- elif o.inline %}
             {{ c }}: opcionesReferencia({{ t.plural_ident }}, ({{ t.ident }}) => {{ t.label_of }}),
 {%- else %}
             {{ c }}: opcionesReferencia(
               {{ t.plural_ident }},
+{% filter first_that_fits %}
               ({{ t.ident }}) => {{ t.label_of }},
+<or>
+              ({{ t.ident }}) =>
+                {{ t.label_of }},
+{%- endfilter %}
             ),
 {%- endif %}
 {%- endfor %}{% endfor %}

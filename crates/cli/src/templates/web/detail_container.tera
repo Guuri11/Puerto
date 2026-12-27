@@ -83,7 +83,13 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
     return pagina.elementos.find((elemento) => elemento.id === objetivo)?.email ?? objetivo;
 {%- else %}
     const params = { path: { id: objetivo } };
+{% filter first_that_fits %}
     const encontrado = await desenvolver(api.GET("/{{ t.plural }}/{id}", { params }));
+<or>
+    const encontrado = await desenvolver(
+      api.GET("/{{ t.plural }}/{id}", { params }),
+    );
+{%- endfilter %}
     return encontrado.{{ t.label }};
 {%- endif %}
   };

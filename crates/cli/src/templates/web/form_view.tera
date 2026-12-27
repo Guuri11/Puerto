@@ -1,3 +1,12 @@
+{%- macro al_cambiar(pad, campo, valor) -%}
+{% filter first_that_fits %}
+{{ pad }}onChange={(event) => alCambiar({ ...valores, {{ campo }}: event.target.{{ valor }} })}
+<or>
+{{ pad }}onChange={(event) =>
+{{ pad }}  alCambiar({ ...valores, {{ campo }}: event.target.{{ valor }} })
+{{ pad }}}
+{%- endfilter %}
+{%- endmacro -%}
 import type { Esquemas } from "../../../api/cliente";
 {%- if form_helpers %}
 import {% if form_helpers_type_only %}type {% endif %}{ {{ form_helpers | join(sep=", ") }} } from "../../../compartido/formularios";
@@ -12,7 +21,12 @@ import { {% for f in enums %}{{ f.texts_const }}{% if not loop.last %}, {% endif
 import type { Problema{{ pascal }} } from "../mensajes";
 
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
+{% filter first_that_fits %}
 type Peticion{{ pascal }} = Esquemas["{% if defaulted %}PeticionActualizar{% else %}PeticionCrear{% endif %}{{ pascal }}"];
+<or>
+type Peticion{{ pascal }} =
+  Esquemas["{% if defaulted %}PeticionActualizar{% else %}PeticionCrear{% endif %}{{ pascal }}"];
+{%- endfilter %}
 
 {% if form_fields -%}
 /** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
@@ -138,7 +152,7 @@ export function VistaFormulario{{ pascal }}({
             className="checkbox"
             type="checkbox"
             checked={valores.{{ p.camel }}}
-            onChange={(event) => alCambiar({ ...valores, {{ p.camel }}: event.target.checked })}
+{{ self::al_cambiar(pad="            ", campo=p.camel, valor="checked") }}
           />
           {{ p.label }}
         </label>
@@ -148,7 +162,7 @@ export function VistaFormulario{{ pascal }}({
           <select
             className="select w-full"
             value={valores.{{ p.camel }}}
-            onChange={(event) => alCambiar({ ...valores, {{ p.camel }}: event.target.value })}
+{{ self::al_cambiar(pad="            ", campo=p.camel, valor="value") }}
           >
             <option value="">{{ p.placeholder }}</option>
 {%- for o in p.options %}
@@ -170,7 +184,7 @@ export function VistaFormulario{{ pascal }}({
             required
 {%- endif %}
             value={valores.{{ p.camel }}}
-            onChange={(event) => alCambiar({ ...valores, {{ p.camel }}: event.target.value })}
+{{ self::al_cambiar(pad="            ", campo=p.camel, valor="value") }}
           />
         </label>
         <ErrorCampo problema={problema} campo="{{ p.camel }}" />
@@ -207,7 +221,7 @@ export function VistaFormulario{{ pascal }}({
           className="checkbox"
           type="checkbox"
           checked={valores.{{ f.camel }}}
-          onChange={(event) => alCambiar({ ...valores, {{ f.camel }}: event.target.checked })}
+{{ self::al_cambiar(pad="          ", campo=f.camel, valor="checked") }}
         />
         {{ f.label }}
       </label>
@@ -221,17 +235,27 @@ export function VistaFormulario{{ pascal }}({
           required
 {%- endif %}
           value={valores.{{ f.camel }}}
-          onChange={(event) => alCambiar({ ...valores, {{ f.camel }}: event.target.value })}
+{{ self::al_cambiar(pad="          ", campo=f.camel, valor="value") }}
         >
 {%- if not f.is_enum or not f.required %}
           <option value="">{{ f.placeholder }}</option>
 {%- endif %}
 {%- if f.is_enum %}
+{% filter first_that_fits %}
           {Object.entries({{ f.texts_const }}).map(([valor, texto]) => (
             <option key={valor} value={valor}>
               {texto}
             </option>
           ))}
+<or>
+          {Object.entries({{ f.texts_const }}).map(
+            ([valor, texto]) => (
+              <option key={valor} value={valor}>
+                {texto}
+              </option>
+            ),
+          )}
+{%- endfilter %}
 {%- else %}
 {%- for o in f.options %}
           <option value="{{ o.value }}">{{ o.label }}</option>
@@ -250,7 +274,7 @@ export function VistaFormulario{{ pascal }}({
           required
 {%- endif %}
           value={valores.{{ f.camel }}}
-          onChange={(event) => alCambiar({ ...valores, {{ f.camel }}: event.target.value })}
+{{ self::al_cambiar(pad="          ", campo=f.camel, valor="value") }}
         >
           <option value="">{{ f.placeholder }}</option>
           {opciones.{{ f.camel }}.map((opcion) => (
@@ -269,7 +293,7 @@ export function VistaFormulario{{ pascal }}({
           aria-invalid={problema?.campo === "{{ f.camel }}"}
           placeholder="clave=valor, una por línea"
           value={valores.{{ f.camel }}}
-          onChange={(event) => alCambiar({ ...valores, {{ f.camel }}: event.target.value })}
+{{ self::al_cambiar(pad="          ", campo=f.camel, valor="value") }}
         />
       </label>
       <ErrorCampo problema={problema} campo="{{ f.camel }}" />
@@ -287,7 +311,7 @@ export function VistaFormulario{{ pascal }}({
           required
 {%- endif %}
           value={valores.{{ f.camel }}}
-          onChange={(event) => alCambiar({ ...valores, {{ f.camel }}: event.target.value })}
+{{ self::al_cambiar(pad="          ", campo=f.camel, valor="value") }}
         />
       </label>
       <ErrorCampo problema={problema} campo="{{ f.camel }}" />

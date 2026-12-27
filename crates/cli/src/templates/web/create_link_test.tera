@@ -17,7 +17,17 @@ describe("EnlaceCrear{{ pascal }}", () => {
 
     // Comprobar
     const ruta = `/{{ plural }}/nuevo?{{ first }}=${id}`;
+{% filter first_that_fits %}
     expect((await screen.findByText("{{ label }}")).getAttribute("href")).toBe(ruta);
+<or>
+    expect((await screen.findByText("{{ label }}")).getAttribute("href")).toBe(
+      ruta,
+    );
+<or>
+    expect(
+      (await screen.findByText("{{ label }}")).getAttribute("href"),
+    ).toBe(ruta);
+{%- endfilter %}
   });
 {%- if roles %}
 

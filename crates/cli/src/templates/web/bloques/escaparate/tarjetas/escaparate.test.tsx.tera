@@ -8,7 +8,14 @@ import { SeccionEscaparate } from "./escaparate";
 describe("SeccionEscaparate", () => {
   test("debería enseñar una tarjeta por cada {{ words }} de la lista", async () => {
     // Preparar
+{% filter first_that_fits %}
     const semilla = [Madre{{ pascal }}.aleatorio(), Madre{{ pascal }}.aleatorio()];
+<or>
+    const semilla = [
+      Madre{{ pascal }}.aleatorio(),
+      Madre{{ pascal }}.aleatorio(),
+    ];
+{%- endfilter %}
     const api = apiFalsa([coleccion{{ pascal }}(semilla)]);
 
     // Actuar

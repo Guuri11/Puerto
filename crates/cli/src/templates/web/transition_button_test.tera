@@ -22,17 +22,30 @@ describe("Boton{{ uc_pascal }}", () => {
   test("debería {{ verb_words }} {{ words }} tras confirmarlo", async () => {
     // Preparar
     const sembrado = Madre{{ pascal }}.aleatorio({% if owner_camel %}{ {{ owner_camel }}: PROPIETARIO.id }{% endif %});
-{%- if api_inline %}
+{% filter first_that_fits %}
     const api = apiFalsa([coleccion("/{{ plural }}", "{{ snake }}", [sembrado], { {{ verb }}: {} })]);
-{%- else %}
+<or>
     const api = apiFalsa([
       coleccion("/{{ plural }}", "{{ snake }}", [sembrado], { {{ verb }}: {} }),
     ]);
-{%- endif %}
+<or>
+    const api = apiFalsa([
+      coleccion("/{{ plural }}", "{{ snake }}", [sembrado], {
+        {{ verb }}: {},
+      }),
+    ]);
+{%- endfilter %}
     const alTerminar = mock(() => {});
     const pantalla = (
       <div className="card-actions">
+{% filter first_that_fits %}
         <Boton{{ uc_pascal }} {{ ident }}={sembrado} alTerminar={alTerminar} />
+<or>
+        <Boton{{ uc_pascal }}
+          {{ ident }}={sembrado}
+          alTerminar={alTerminar}
+        />
+{%- endfilter %}
       </div>
     );
     renderizarPantalla(pantalla, { api }{% if owner_camel %}, "/", { usuario: PROPIETARIO }{% endif %});
@@ -50,11 +63,25 @@ describe("Boton{{ uc_pascal }}", () => {
     const sembrado = Madre{{ pascal }}.aleatorio({% if owner_camel %}{ {{ owner_camel }}: PROPIETARIO.id }{% endif %});
     const codigo = "{{ code }}";
     const fallos = { "POST /{{ plural }}/{id}/{{ verb }}": codigo };
+{% filter first_that_fits %}
     const api = apiFalsa([coleccion("/{{ plural }}", "{{ snake }}", [sembrado])], fallos);
+<or>
+    const api = apiFalsa(
+      [coleccion("/{{ plural }}", "{{ snake }}", [sembrado])],
+      fallos,
+    );
+{%- endfilter %}
     const alTerminar = mock(() => {});
     const pantalla = (
       <div className="card-actions">
+{% filter first_that_fits %}
         <Boton{{ uc_pascal }} {{ ident }}={sembrado} alTerminar={alTerminar} />
+<or>
+        <Boton{{ uc_pascal }}
+          {{ ident }}={sembrado}
+          alTerminar={alTerminar}
+        />
+{%- endfilter %}
       </div>
     );
     renderizarPantalla(pantalla, { api }{% if owner_camel %}, "/", { usuario: PROPIETARIO }{% endif %});
@@ -72,11 +99,24 @@ describe("Boton{{ uc_pascal }}", () => {
   test("no debería ofrecer {{ label_lower }} cuando la regla no lo deja", async () => {
     // Preparar
 {{ cannot_seed }}
+{% filter first_that_fits %}
     const api = apiFalsa([coleccion("/{{ plural }}", "{{ snake }}", [sembrado])]);
+<or>
+    const api = apiFalsa([
+      coleccion("/{{ plural }}", "{{ snake }}", [sembrado]),
+    ]);
+{%- endfilter %}
     const pantalla = (
       <div className="card-actions">
         <p>Al lado</p>
+{% filter first_that_fits %}
         <Boton{{ uc_pascal }} {{ ident }}={sembrado} alTerminar={() => {}} />
+<or>
+        <Boton{{ uc_pascal }}
+          {{ ident }}={sembrado}
+          alTerminar={() => {}}
+        />
+{%- endfilter %}
       </div>
     );
 
@@ -92,14 +132,27 @@ describe("Boton{{ uc_pascal }}", () => {
   test("no debería ofrecer {{ label_lower }} {% if owner_camel %}a quien no es su propietario{% if roles %} ni tiene su rol{% endif %}{% elif roles %}a quien no tiene su rol{% else %}sin sesión{% endif %}", async () => {
     // Preparar
     const sembrado = Madre{{ pascal }}.aleatorio();
+{% filter first_that_fits %}
     const api = apiFalsa([coleccion("/{{ plural }}", "{{ snake }}", [sembrado])]);
+<or>
+    const api = apiFalsa([
+      coleccion("/{{ plural }}", "{{ snake }}", [sembrado]),
+    ]);
+{%- endfilter %}
 {%- if roles or owner_camel %}
     const usuario = MadreUsuarioActual.aleatorio();
 {%- endif %}
     const pantalla = (
       <div className="card-actions">
         <p>Al lado</p>
+{% filter first_that_fits %}
         <Boton{{ uc_pascal }} {{ ident }}={sembrado} alTerminar={() => {}} />
+<or>
+        <Boton{{ uc_pascal }}
+          {{ ident }}={sembrado}
+          alTerminar={() => {}}
+        />
+{%- endfilter %}
       </div>
     );
 

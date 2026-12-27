@@ -211,7 +211,13 @@ describe("ContenedorLista{{ pascal }}", () => {
     // Comprobar: sin enlace, un usuario no tiene página.
     const selector = "span";
 {%- endif %}
+{% filter first_that_fits %}
     expect(await screen.findByText({{ r.target_label_of }}, { selector })).toBeTruthy();
+<or>
+    expect(
+      await screen.findByText({{ r.target_label_of }}, { selector }),
+    ).toBeTruthy();
+{%- endfilter %}
   });
 {%- endfor %}
 {%- for r in references | filter(attribute="is_self", value=false) | filter(attribute="is_set", value=false) %}{% if loop.first %}
@@ -230,7 +236,13 @@ describe("ContenedorLista{{ pascal }}", () => {
 {%- else %}
     const selector = "span";
 {%- endif %}
+{% filter first_that_fits %}
     expect(await screen.findByText(`${sembrado.{{ r.camel }}}`, { selector })).toBeTruthy();
+<or>
+    expect(
+      await screen.findByText(`${sembrado.{{ r.camel }}}`, { selector }),
+    ).toBeTruthy();
+{%- endfilter %}
   });
 {%- endif %}{% endfor %}
 });

@@ -93,7 +93,13 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     // Comprobar: sin enlace, un usuario no tiene página.
     const selector = "span";
 {%- endif %}
+{% filter first_that_fits %}
     expect(await screen.findByText({{ r.target_label_of }}, { selector })).toBeTruthy();
+<or>
+    expect(
+      await screen.findByText({{ r.target_label_of }}, { selector }),
+    ).toBeTruthy();
+{%- endfilter %}
   });
 {%- endfor %}
 

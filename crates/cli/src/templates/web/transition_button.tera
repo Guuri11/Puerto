@@ -40,13 +40,19 @@ export function Boton{{ uc_pascal }}({
   const confirmar = async () => {
     setFallo(null);
     try {
-{%- if post_inline %}
+{% filter first_that_fits %}
       await desenvolver(api.POST("/{{ plural }}/{id}/{{ verb }}", { params: { path: { id: {{ ident }}.id } } }));
-{%- else %}
+<or>
       await desenvolver(
         api.POST("/{{ plural }}/{id}/{{ verb }}", { params: { path: { id: {{ ident }}.id } } }),
       );
-{%- endif %}
+<or>
+      await desenvolver(
+        api.POST("/{{ plural }}/{id}/{{ verb }}", {
+          params: { path: { id: {{ ident }}.id } },
+        }),
+      );
+{%- endfilter %}
       setConfirmando(false);
       alTerminar();
     } catch (error) {

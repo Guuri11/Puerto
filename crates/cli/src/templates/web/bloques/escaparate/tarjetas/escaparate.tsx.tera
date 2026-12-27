@@ -61,7 +61,14 @@ export function SeccionEscaparate() {
   );
 {%- endif %}
 {%- endfor %}
+{% filter first_that_fits %}
   if ({{ plural_ident }}.estado !== "listo" || {{ plural_ident }}.datos.elementos.length === 0) {
+<or>
+  if (
+    {{ plural_ident }}.estado !== "listo" ||
+    {{ plural_ident }}.datos.elementos.length === 0
+  ) {
+{%- endfilter %}
     return null;
   }
 
@@ -77,7 +84,7 @@ export function SeccionEscaparate() {
               <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
 {%- for f in shown %}
                 <dt className="font-semibold">{{ f.label }}</dt>
-                <dd>{{ "{" }}{{ f.display }}}</dd>
+{{ f.display | cell(tag="dd", indent=16) }}
 {%- endfor %}
               </dl>
 {%- endif %}
