@@ -202,31 +202,6 @@ fn puerto_toml_has_project_name_and_greeting_entity() {
     cleanup(&dir);
 }
 
-#[test]
-#[ignore = "slow: compiles and tests a full generated project"]
-fn generated_project_compiles_and_tests_pass() {
-    let dir = temp_dir("cg_compile");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-
-    let output = generate_project("compile-test", &dir).unwrap();
-    super::project_checks::patch_runtime_crates(&output);
-
-    let result = super::project_checks::TargetDir::take(&output)
-        .cargo(&output)
-        .args(["test", "--workspace"])
-        .output()
-        .expect("failed to run cargo test");
-
-    if !result.status.success() {
-        eprintln!("stdout:\n{}", String::from_utf8_lossy(&result.stdout));
-        eprintln!("stderr:\n{}", String::from_utf8_lossy(&result.stderr));
-        panic!("cargo test failed in generated project");
-    }
-
-    cleanup(&dir);
-}
-
 /// 37.1: `puerto nuevo` is cargo-generate's `git init` and nothing more — Puerto never commits, so
 /// `git status` shows the user everything it wrote.
 #[test]

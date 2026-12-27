@@ -6112,8 +6112,8 @@ veces no cambia nada; sobre la copia de Radagast, `generar bootstrap` no cambia 
 
 **Estado:** hecha el 2026-12-27. Sergio, 2026-12-27: «el feedback loop es lentísimo». Medido ese día en su máquina
 (16 hilos, 15 GB): `make test` 56 s, `make test/full` 17 min y `make test/db` 21 min. Cerrar una pieza de
-Tier 1 eran 40 minutos. Después: `make test` 17 s; `make test/full` 3 min si cambia todo lo generado, 40 s si no
-cambia nada y 5 min tras `cargo clean`; `make test/db`, 5 min y medio la primera vez.
+Tier 1 eran 40 minutos. Después, si cambia todo lo generado: `make test` 17 s, `make test/full` 1 min 45 s y
+`make test/db` 3 min 15 s.
 
 Dónde se iba: en `test/full`, 30 tests de 1474 son el 86 % del tiempo, y en `test/db`, 22 de 93 son el
 99 %. Cada uno compilaba un proyecto entero en un `target` nuevo que borraba al acabar, con las mismas
@@ -6147,3 +6147,28 @@ Puerto (3 s); las dependencias se compilan una vez más despacio (155 s). El niv
 Escenarios: el mismo proyecto generado más tarde tiene la misma huella, y con una línea distinta, otra;
 una plantilla rota hace fallar sus escenarios aunque la matriz acabe de pasar; un escenario que falla no
 deja huella (estos dos, probados a mano rompiendo `application/create.tera`).
+
+### 45.4 — Menos proyectos, cada uno con más
+
+La matriz generaba 41 proyectos, varios para probar un solo tipo de campo, y cada uno repetía en su
+snapshot todo lo que no cambia. Cada entidad es un contexto con sus crates, así que diez entidades en un
+proyecto prueban lo mismo que diez proyectos: un import sin usar en una sigue fallando en su crate. Loco,
+con el mismo problema, compila 7. Quedan 14:
+
+| Proyecto | Lo que reúne |
+|---|---|
+| `every_type` | los tipos y los objetos valor (uno por entidad: el enum como único `String`, el `Uuid` suelto…), el mismo caso de uso en dos contextos (43.1), los bloques de web sin auth |
+| `references`, `files`, `mail` | como estaban; `files` sin demo y `mail` sin web |
+| `references_auth` | auth OIDC con web en memoria: referencias a usuarios, `Marca` y `Favorito` sin nada que escribir (44.3), ficheros con roles |
+| `web_blocks` | la portada y los bloques con auth |
+| `postgres_every_type` | cada tipo de columna, referencias y una tarea programada sin eventos |
+| `events_all`, `kafka_all` | unidades de trabajo, consumidores, correos; con ficheros y referencias el primero, con tarea programada el segundo |
+| `events_fresh`, `web_blocks_local` | recién creados: el worker sin consumidores; cuentas locales sin ningún rol |
+| `auth_db`, `auth_local`, `auth_oidc_events` | las reglas de acceso, las referencias y los ficheros con propietario en Postgres; las cuentas; las notificaciones |
+
+Aparte siguen los que editan el proyecto a mano (`generar campo`, la regla de una transición, el flujo por
+capas) y los e2e.
+
+Escenarios: ninguna línea que vigilaban los 40 snapshots se pierde salvo por el nombre de la entidad o el
+ancho de la línea (comparado al fusionarlos). De 40 líneas de plantilla borradas a propósito, los snapshots de
+antes cazaban 37 y los de ahora las mismas.

@@ -48,9 +48,7 @@ pub(super) struct Scenario<'a> {
     /// Mails added after the consumers (`puerto generar correo`): `(name, CLI field args, --tras,
     /// --to)`.
     pub(super) mails: &'a [Mail<'a>],
-    /// `puerto generar notificaciones` after the mails (Fase 41.4): the runtime's inbox.
-    pub(super) notificaciones: bool,
-    /// Notifications added after the inbox (`puerto generar notificacion`, Fase 42.1): `(name,
+    /// Notifications added after the mails (`puerto generar notificacion`, Fase 42.1): `(name,
     /// --tras, --para)`.
     pub(super) notifications: &'a [Notification<'a>],
     /// Scheduled tasks added after the mails (`puerto generar tarea-programada`, Fase 40): `(name,
@@ -86,246 +84,11 @@ pub(super) type ScheduledTask<'a> = (&'a str, &'a str, Option<&'a str>, &'a [&'a
 // The scenarios, shared with the snapshot tests (`generated_output.rs`): one proves the output
 // compiles, the other that it did not change.
 
-pub(super) const NO_DEMO: Scenario = Scenario {
-    name: "no_demo",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: true,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[("Persona", &["name:String"])],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const NO_WEB: Scenario = Scenario {
-    name: "no_web",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: true,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const PRIMITIVES: Scenario = Scenario {
-    name: "primitives",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Producto",
-        &[
-            "title:String",
-            "price:i64",
-            "in_stock:bool",
-            "rate:f64",
-            "released_at:DateTime",
-            "meta:map",
-            // A `Uuid` field (the usual foreign key) was missing from this matrix, which is how
-            // the generators shipped dropping it from every params struct and DTO.
-            "categoria_id:Uuid",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const UUID_VO: Scenario = Scenario {
-    name: "uuid_vo",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[("Reserva", &["reference:String", "tenant_id:TenantId:Uuid"])],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const OPT_VEC_PRIM: Scenario = Scenario {
-    name: "opt_vec_prim",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Article",
-        &[
-            "title:String",
-            "summary:opt:String",
-            "views:opt:i64",
-            "tags:vec:String",
-            "scores:vec:i64",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const PLAIN_VO: Scenario = Scenario {
-    name: "plain_vo",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Articulo",
-        &["name:Name:String", "sku:Sku:String!", "weight:Weight:i64"],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const OPT_VEC_VO: Scenario = Scenario {
-    name: "opt_vec_vo",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Persona",
-        &[
-            "name:String",
-            "middle_name:MiddleName:opt:String",
-            "tags:Tag:vec:String",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const ENUM_VO: Scenario = Scenario {
-    name: "enum_vo",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Pedido",
-        &[
-            "reference:String",
-            "status:Status:enum:Pending/Confirmed/Cancelled",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const SHARED_VO: Scenario = Scenario {
-    name: "shared_vo",
+/// Every field type and value object, one entity per combination: each is a crate of its own, so an
+/// import only one of them leaves unused still fails (Fase 45.4). With the blocks of a project
+/// without auth that are not the default ones, and the app under `/app`.
+pub(super) const EVERY_TYPE: Scenario = Scenario {
+    name: "every_type",
     db: false,
     events: None,
     auth: None,
@@ -346,91 +109,107 @@ pub(super) const SHARED_VO: Scenario = Scenario {
         ),
     ],
     mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Cliente",
-        &[
-            "name:String",
-            "email:Email",
-            "credit:Money",
-            "total:Amount",
-            "address:Direccion",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const MULTI_ENTITY: Scenario = Scenario {
-    name: "multi_entity",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    // 43.1: the same use case name in two contexts.
-    use_cases: &[("Producto", "ver_muro"), ("Categoria", "ver_muro")],
-    transitions: &[],
+    use_cases: &[
+        ("Producto", "archive_producto"),
+        // 43.1: the same use case name in two contexts.
+        ("Producto", "ver_muro"),
+        ("Categoria", "ver_muro"),
+    ],
+    // 27.12: a transition with neither events nor auth.
+    transitions: &[("Producto", "archivar", None, &[], false, false)],
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
     entities: &[
-        ("Producto", &["title:String", "price:i64"]),
+        (
+            "Producto",
+            &[
+                "title:String",
+                "price:i64",
+                "in_stock:bool",
+                "rate:f64",
+                "released_at:DateTime",
+                "meta:map",
+                // Once missing here, which is how the generators shipped dropping a `Uuid` from
+                // every params struct and DTO.
+                "categoria_id:Uuid",
+            ],
+        ),
         ("Categoria", &["name:Name:String"]),
+        ("Reserva", &["reference:String", "tenant_id:TenantId:Uuid"]),
+        (
+            "Articulo",
+            &["name:Name:String", "sku:Sku:String!", "weight:Weight:i64"],
+        ),
+        (
+            "Persona",
+            &[
+                "name:String",
+                "middle_name:MiddleName:opt:String",
+                "tags:Tag:vec:String",
+            ],
+        ),
+        // Its only `String` is an enum, which has no `value()`.
+        ("Billete", &["state:State:enum:Open/Closed"]),
+        (
+            "Cliente",
+            &[
+                "name:String",
+                "email:Email",
+                "credit:Money",
+                "total:Amount",
+                "address:Direccion",
+            ],
+        ),
+        (
+            "Cuenta",
+            &[
+                "title:String",
+                "price:i64",
+                "name:Name:String",
+                "sku:Sku:String!",
+                "note:opt:String",
+                "middle_name:MiddleName:opt:String",
+                "tags:Tag:vec:String",
+                "status:Status:enum:Active/Archived",
+                "email:Email",
+                // 27.16: the value objects with a rule, and their tests.
+                "contact:Contact:email",
+                "fee:Fee:dinero",
+            ],
+        ),
+        // 9.2: a two-word name (`linea-pedido` files, `/lineas_pedido`).
+        (
+            "LineaPedido",
+            &[
+                "title:String",
+                "quantity:i64",
+                "rate:f64",
+                "in_stock:bool",
+                "ref_id:Uuid",
+                "sku:Sku:String",
+            ],
+        ),
+        // 9.3: every type an input holds, on an entity named after a TypeScript keyword.
+        (
+            "Case",
+            &[
+                "title:String",
+                "summary:opt:String",
+                "views:opt:i64",
+                "ratio:opt:f64",
+                "urgent:opt:bool",
+                "due_at:opt:DateTime",
+                "opened_at:DateTime",
+                "tags:vec:String",
+                "scores:vec:i64",
+                "meta:map",
+                "status:Status:enum:Open/Closed",
+                "middle_name:MiddleName:opt:String",
+                "labels:Label:vec:String",
+            ],
+        ),
     ],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const VO_KITCHEN_SINK: Scenario = Scenario {
-    name: "vo_kitchen_sink",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[("Email", "String", None)],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Cuenta",
-        &[
-            "title:String",
-            "price:i64",
-            "name:Name:String",
-            "sku:Sku:String!",
-            "note:opt:String",
-            "middle_name:MiddleName:opt:String",
-            "tags:Tag:vec:String",
-            "status:Status:enum:Active/Archived",
-            "email:Email",
-            // 27.16: the value objects with a rule, and their tests.
-            "contact:Contact:email",
-            "fee:Fee:dinero",
-        ],
-    )],
     // 27.17: the server sets them — `status` on create, `sku` made up by the domain.
     shapes: &[(
         "Cuenta",
@@ -442,144 +221,15 @@ pub(super) const VO_KITCHEN_SINK: Scenario = Scenario {
         None,
     )],
     role_only: &[],
-    portada: None,
-    notificaciones: false,
+    portada: Some("/app"),
     notifications: &[],
     scheduled: &[],
-    blocks: &[],
-};
-
-pub(super) const ENUM_ONLY: Scenario = Scenario {
-    name: "enum_only",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[("Billete", &["state:State:enum:Open/Closed"])],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-/// A custom use case, and a transition with neither events nor auth (27.12).
-pub(super) const CUSTOM_USE_CASE: Scenario = Scenario {
-    name: "custom_use_case",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[("Producto", "archive_producto")],
-    transitions: &[("Producto", "archivar", None, &[], false, false)],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[("Producto", &["title:String", "price:i64"])],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-/// Phase 9.2: an entity whose every field reaches the frontend — each primitive an input holds,
-/// and a value object over one — with a two-word name (`linea-pedido` files, `/lineas_pedido`).
-pub(super) const WEB_CRUD: Scenario = Scenario {
-    name: "web_crud",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "LineaPedido",
-        &[
-            "title:String",
-            "quantity:i64",
-            "rate:f64",
-            "in_stock:bool",
-            "ref_id:Uuid",
-            "sku:Sku:String",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
-};
-
-/// Phase 9.3: every field type on the frontend — `Option` of each primitive, `Vec`, `HashMap`,
-/// `DateTime`, an enum VO, `Option` / `Vec` VOs — on an entity named after a TypeScript keyword
-/// (`Case` → `caseItem`).
-pub(super) const WEB_EVERY_TYPE: Scenario = Scenario {
-    name: "web_every_type",
-    db: false,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: false,
-    no_web: false,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[(
-        "Case",
-        &[
-            "title:String",
-            "summary:opt:String",
-            "views:opt:i64",
-            "ratio:opt:f64",
-            "urgent:opt:bool",
-            "due_at:opt:DateTime",
-            "opened_at:DateTime",
-            "tags:vec:String",
-            "scores:vec:i64",
-            "meta:map",
-            "status:Status:enum:Open/Closed",
-            "middle_name:MiddleName:opt:String",
-            "labels:Label:vec:String",
-        ],
-    )],
-    shapes: &[],
-    role_only: &[],
-    portada: None,
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[],
+    blocks: &[
+        "marco/superior",
+        "panel/resumen",
+        "tema/pizarra",
+        "portada/producto",
+    ],
 };
 
 /// Phase 18 (ADR-0022): references — required, optional, two to one target, a chain
@@ -638,7 +288,6 @@ pub(super) const REFERENCES: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
@@ -650,45 +299,40 @@ pub(super) const REFERENCES_DB: Scenario = Scenario {
     ..REFERENCES
 };
 
-/// [`REFERENCES_DB`]'s shapes under other names: `#[sqlx::test]` names its database after the
-/// test's path, so two scenarios with the same entities collide on one server when they run at once.
-pub(super) const REFERENCES_EVENTS: Scenario = Scenario {
-    name: "references_events",
-    db: true,
-    events: Some("db"),
-    entities: &[
-        (
-            "Proveedor",
-            &[
-                "name:Name:String",
-                "email:String!",
-                "matriz_id:ref:opt:Proveedor",
-            ],
-        ),
-        (
-            "Compra",
-            &[
-                "proveedor_id:ref:Proveedor",
-                "approver_id:ref:opt:Proveedor",
-                "total:i64",
-                "origen_id:ref:opt:Compra",
-                // Fase 32: sets, written by the unit of work.
-                "proveedores:vec:ref:Proveedor",
-                "relacionadas:vec:ref:Compra",
-            ],
-        ),
-        (
-            "Entrega",
-            &[
-                "compra_id:ref:Compra!",
-                "destinatario_id:ref:opt:Proveedor",
-                "carrier:String",
-            ],
-        ),
+/// [`REFERENCE_ENTITIES`]' shapes under other names, next to entities that take theirs.
+const SUPPLY_PROVEEDOR: (&str, &[&str]) = (
+    "Proveedor",
+    &[
+        "name:Name:String",
+        "email:String!",
+        "matriz_id:ref:opt:Proveedor",
     ],
-    ..REFERENCES
-};
+);
 
+const SUPPLY_COMPRA: (&str, &[&str]) = (
+    "Compra",
+    &[
+        "proveedor_id:ref:Proveedor",
+        "approver_id:ref:opt:Proveedor",
+        "total:i64",
+        "origen_id:ref:opt:Compra",
+        // Fase 32: sets.
+        "proveedores:vec:ref:Proveedor",
+        "relacionadas:vec:ref:Compra",
+    ],
+);
+
+const SUPPLY_ENTREGA: (&str, &[&str]) = (
+    "Entrega",
+    &[
+        "compra_id:ref:Compra!",
+        "destinatario_id:ref:opt:Proveedor",
+        "carrier:String",
+    ],
+);
+
+/// Every column type, references, and a scheduled task: without events, the first one writes the
+/// worker, with neither relay nor consumers (Fase 40).
 pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     name: "postgres_every_type",
     db: true,
@@ -748,6 +392,10 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
             ],
         ),
         ("Billete", &["state:State:enum:Open/Closed"]),
+        SUPPLY_PROVEEDOR,
+        SUPPLY_COMPRA,
+        SUPPLY_ENTREGA,
+        ("Recordatorio", &["texto:String", "vence_en:DateTime"]),
     ],
     // 27.17: a generated unique `String`, and defaults of a `bool` and an `f64`.
     shapes: &[(
@@ -761,9 +409,13 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     )],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
-    scheduled: &[],
+    scheduled: &[(
+        "avisar_vencidos",
+        "*/15 * * * *",
+        None,
+        &["listar_recordatorios"],
+    )],
     blocks: &[],
 };
 
@@ -812,40 +464,9 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
-};
-
-/// Fase 42.1: `puerto generar notificacion` — to an owner and to a `ref:Usuario`, the second after
-/// two events; the first installs the inbox. `Encargo`, a name no other Postgres scenario uses (the
-/// `#[sqlx::test]` databases are named after the test paths).
-pub(super) const NOTIFICATION: Scenario = Scenario {
-    name: "notification",
-    auth: Some("oidc"),
-    shared_vos: &[],
-    use_cases: &[],
-    entity_events: &[],
-    consumers: &[],
-    entities: &[(
-        "Encargo",
-        &[
-            "referencia:String",
-            "titular_id:Uuid",
-            "revisor_id:ref:Usuario",
-        ],
-    )],
-    shapes: &[("Encargo", &[], &[], &[], &[], &[], Some("titular_id"))],
-    notifications: &[
-        ("encargo_recibido", &["encargo_creado"], "titular_id"),
-        (
-            "encargo_para_revisar",
-            &["encargo_creado", "encargo_actualizado"],
-            "revisor_id",
-        ),
-    ],
-    ..EVENTS_DB
 };
 
 /// [`EVENTS_DB`] in an auth project (Phase 16.4): the unit-of-work writes take the caller too,
@@ -871,12 +492,33 @@ pub(super) const AUTH_OIDC_EVENTS: Scenario = Scenario {
         &["listar_productos"],
         &["borrar_producto=admin"],
     )],
-    // Fase 41.4: the inbox, its bell in the frame and its page.
-    notificaciones: true,
-    notifications: &[],
+    // Fase 42.1: to an owner and to a `ref:Usuario`, the second after two events; the first installs
+    // the inbox, its bell in the frame and its page (Fase 41.4).
+    notifications: &[
+        ("encargo_recibido", &["encargo_creado"], "titular_id"),
+        (
+            "encargo_para_revisar",
+            &["encargo_creado", "encargo_actualizado"],
+            "revisor_id",
+        ),
+    ],
     // 44.3: the server sets every field of a Marca.
-    entities: &[EVENTS_PRODUCTO, ("Marca", &["propietario_id:Uuid"])],
-    shapes: &[("Marca", &[], &[], &[], &[], &[], Some("propietario_id"))],
+    entities: &[
+        EVENTS_PRODUCTO,
+        ("Marca", &["propietario_id:Uuid"]),
+        (
+            "Encargo",
+            &[
+                "referencia:String",
+                "titular_id:Uuid",
+                "revisor_id:ref:Usuario",
+            ],
+        ),
+    ],
+    shapes: &[
+        ("Marca", &[], &[], &[], &[], &[], Some("propietario_id")),
+        ("Encargo", &[], &[], &[], &[], &[], Some("titular_id")),
+    ],
     ..EVENTS_DB
 };
 
@@ -918,52 +560,31 @@ pub(super) const EVENTS_MAIL_KAFKA: Scenario = Scenario {
     ..EVENTS_MAIL
 };
 
-/// A `--db` project without events and a scheduled task (Fase 40, ADR-0036): the first one writes
-/// the worker, without relay or consumers; it holds a use case built from `cableado`. Its entity is
-/// named apart from every other Postgres scenario's (sqlx names test databases after test paths).
-pub(super) const SCHEDULED_DB: Scenario = Scenario {
-    name: "scheduled_db",
-    db: true,
-    events: None,
-    auth: None,
-    access: &[],
-    no_demo: true,
-    no_web: true,
-    shared_vos: &[],
-    mails: &[],
-    use_cases: &[],
-    transitions: &[],
-    entity_events: &[],
-    internal_use_cases: &[],
-    consumers: &[],
-    entities: &[("Recordatorio", &["texto:String", "vence_en:DateTime"])],
-    shapes: &[],
-    role_only: &[],
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[(
-        "avisar_vencidos",
-        "*/15 * * * *",
-        None,
-        &["listar_recordatorios"],
-    )],
-    portada: None,
-    blocks: &[],
+/// [`EVENTS_MAIL`] with references and files too: what the unit of work writes, each with its event.
+pub(super) const EVENTS_ALL: Scenario = Scenario {
+    name: "events_all",
+    entities: &[
+        EVENTS_PRODUCTO,
+        SUPPLY_PROVEEDOR,
+        SUPPLY_COMPRA,
+        SUPPLY_ENTREGA,
+        DOCUMENTO,
+    ],
+    ..EVENTS_MAIL
 };
 
-/// [`EVENTS_KAFKA`] with a scheduled task read in a zone (Fase 40): its loop next to the relay and
-/// the consumers of the `kafka` registry.
-pub(super) const SCHEDULED_KAFKA: Scenario = Scenario {
-    name: "scheduled_kafka",
-    notificaciones: false,
-    notifications: &[],
+/// [`EVENTS_MAIL`] on the `kafka` transport — each mail is a consumer group of its own — and a
+/// scheduled task read in a zone (Fase 40), its loop next to the relay and the consumers.
+pub(super) const KAFKA_ALL: Scenario = Scenario {
+    name: "kafka_all",
+    events: Some("kafka"),
     scheduled: &[(
         "resumen_semanal",
         "0 9 * * 1",
         Some("Europe/Madrid"),
         &["obtener_producto"],
     )],
-    ..EVENTS_KAFKA
+    ..EVENTS_MAIL
 };
 
 /// `puerto nuevo --db --eventos db` and nothing else: the worker has to build before the first
@@ -1029,11 +650,16 @@ pub(super) const MAIL: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
 };
+
+/// Fase 38: one file and a list of them.
+const DOCUMENTO: (&str, &[&str]) = (
+    "Documento",
+    &["titulo:String", "portada:fichero", "anexos:vec:fichero"],
+);
 
 /// `puerto nuevo --auth oidc` (Phase 16.4): the `User` entity in memory, the provisioning
 /// authenticator and its tests, `GET /me` in the spec the frontend is typed from, Keycloak in a
@@ -1056,61 +682,13 @@ pub(super) const FILES: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
-    entities: &[(
-        "Documento",
-        &["titulo:String", "portada:fichero", "anexos:vec:fichero"],
-    )],
+    entities: &[DOCUMENTO],
     shapes: &[],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
-};
-
-/// [`FILES`] in an auth project: anyone downloads (`obtener_documento` is public), only `editor`
-/// uploads and removes (`actualizar_documento`'s role, on the file routes too).
-pub(super) const FILES_AUTH: Scenario = Scenario {
-    name: "files_auth",
-    auth: Some("oidc"),
-    access: &[(
-        "Documento",
-        &["listar_documentos", "obtener_documento"],
-        &["actualizar_documento=editor"],
-    )],
-    ..FILES
-};
-
-/// [`FILES`] on Postgres, owned: JSONB columns, and the owner (or `admin`) is who uploads, downloads
-/// and removes a Documento's files.
-pub(super) const FILES_OWNER_DB: Scenario = Scenario {
-    name: "files_owner_db",
-    db: true,
-    no_web: true,
-    auth: Some("oidc"),
-    entities: &[(
-        "Documento",
-        &[
-            "titulo:String",
-            "autor_id:Uuid",
-            "portada:fichero",
-            "anexos:vec:fichero",
-        ],
-    )],
-    access: &[("Documento", &[], &["actualizar_documento=admin"])],
-    shapes: &[("Documento", &[], &[], &[], &[], &[], Some("autor_id"))],
-    ..FILES
-};
-
-/// [`FILES`] on Postgres with domain events: uploading and removing record `documento_actualizado`
-/// through the unit of work.
-pub(super) const FILES_EVENTS_DB: Scenario = Scenario {
-    name: "files_events_db",
-    db: true,
-    no_web: true,
-    events: Some("db"),
-    ..FILES
 };
 
 const AUTH_PRODUCTO: (&str, &[&str]) = (
@@ -1183,7 +761,6 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     // 27.18: a Pedido is its buyer's — or admin's, the role of its detail.
     shapes: &[("Pedido", &[], &[], &[], &[], &[], Some("comprador_id"))],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
@@ -1229,6 +806,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         // 44.3, 43.3: the server sets every field, and nothing is typed in its form.
         ("Marca", &["propietario_id:Uuid"]),
         ("Favorito", &["propietario_id:Uuid", "equipo_id:ref:Equipo"]),
+        DOCUMENTO,
     ],
     // Equipo's detail for `admin` only (27.8): creating one goes to its list.
     access: &[
@@ -1238,6 +816,12 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             &["actualizar_jugador=admin", "borrar_jugador=admin"],
         ),
         ("Equipo", &[], &["obtener_equipo=admin"]),
+        // Fase 38: anyone downloads, only `editor` uploads and removes.
+        (
+            "Documento",
+            &["listar_documentos", "obtener_documento"],
+            &["actualizar_documento=editor"],
+        ),
     ],
     // canasta: one shirt number per team, listed by number; a player's email for signed-in callers.
     shapes: &[
@@ -1255,19 +839,9 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     ],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
-};
-
-/// [`REFERENCES_AUTH`] on Postgres: the unique over a reference and a number is a partial index,
-/// its `#[sqlx::test]` hits it, and the seeds keep two rows apart.
-pub(super) const REFERENCES_AUTH_DB: Scenario = Scenario {
-    name: "references_auth_db",
-    db: true,
-    no_web: true,
-    ..REFERENCES_AUTH
 };
 
 /// [`AUTH_OIDC`] with a database: `PgUserRepository` over runtime-checked queries (no query cache
@@ -1282,6 +856,89 @@ pub(super) const AUTH_OIDC_DB: Scenario = Scenario {
     // [`AUTH_LOCAL`] inherits it: the menu hides the list from who lacks the role.
     role_only: &[("Pedido", &["borrar_pedido", "listar_pedidos"])],
     ..AUTH_OIDC
+};
+
+/// [`AUTH_OIDC_DB`]'s rules, [`REFERENCES_AUTH`]'s references and an owned Documento on Postgres: the
+/// unique over a reference and a number is a partial index, and the owner (or `admin`) is who
+/// uploads, downloads and removes the files.
+pub(super) const AUTH_DB: Scenario = Scenario {
+    name: "auth_db",
+    entities: &[
+        AUTH_PRODUCTO,
+        AUTH_PEDIDO,
+        (
+            "Equipo",
+            &[
+                "nombre:String",
+                "responsable_id:ref:Usuario",
+                // Fase 32: a set of users.
+                "miembros:vec:ref:Usuario",
+            ],
+        ),
+        (
+            "Jugador",
+            &[
+                "equipo_id:ref:Equipo",
+                "dorsal:i64",
+                "email:String",
+                "ojeador_id:ref:opt:Usuario",
+            ],
+        ),
+        ("Marca", &["propietario_id:Uuid"]),
+        ("Favorito", &["propietario_id:Uuid", "equipo_id:ref:Equipo"]),
+        (
+            "Documento",
+            &[
+                "titulo:String",
+                "autor_id:Uuid",
+                "portada:fichero",
+                "anexos:vec:fichero",
+            ],
+        ),
+    ],
+    access: &[
+        (
+            "Producto",
+            &["listar_productos", "obtener_producto"],
+            &[
+                "crear_producto=admin",
+                "borrar_producto=admin",
+                "borrar_producto=owner",
+            ],
+        ),
+        (
+            "Pedido",
+            &[],
+            &[
+                "listar_pedidos=admin",
+                "obtener_pedido=admin",
+                "borrar_pedido=admin",
+            ],
+        ),
+        (
+            "Jugador",
+            &["listar_jugadores", "obtener_jugador"],
+            &["actualizar_jugador=admin", "borrar_jugador=admin"],
+        ),
+        ("Equipo", &[], &["obtener_equipo=admin"]),
+        ("Documento", &[], &["actualizar_documento=admin"]),
+    ],
+    shapes: &[
+        ("Pedido", &[], &[], &[], &[], &[], Some("comprador_id")),
+        (
+            "Jugador",
+            &["equipo_id,dorsal"],
+            &["-dorsal"],
+            &["email"],
+            &[],
+            &[],
+            None,
+        ),
+        ("Marca", &[], &[], &[], &[], &[], Some("propietario_id")),
+        ("Favorito", &[], &[], &[], &[], &[], Some("propietario_id")),
+        ("Documento", &[], &[], &[], &[], &[], Some("autor_id")),
+    ],
+    ..AUTH_OIDC_DB
 };
 
 /// `puerto nuevo --db --auth local` (Phase 16.6, 16.7): accounts and sessions in Postgres — the
@@ -1305,7 +962,6 @@ pub(super) const WEB_BLOCKS: Scenario = Scenario {
     name: "web_blocks",
     role_only: &[],
     portada: Some("/panel"),
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[
@@ -1323,35 +979,22 @@ pub(super) const WEB_BLOCKS: Scenario = Scenario {
 };
 
 /// Local accounts under a portada: `/login` and `/registro` beside it in `main.tsx`, the sign-in
-/// going back to the app. Needs Postgres (`make test/db`).
+/// going back to the app. Nothing generated yet, so no role either: `ROLES` is an empty list. Needs
+/// Postgres (`make test/db`).
 pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
     name: "web_blocks_local",
     role_only: &[],
     portada: Some("/panel"),
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &["acceso/centrado", "portada/producto"],
-    entities: AUTH_OIDC_DB.entities,
-    use_cases: AUTH_OIDC_DB.use_cases,
+    entities: &[],
+    use_cases: &[],
+    internal_use_cases: &[],
+    transitions: &[],
+    access: &[],
+    shapes: &[],
     ..AUTH_LOCAL
-};
-
-/// The blocks without auth (the top frame without the user's menu), and the app under `/app`.
-pub(super) const WEB_BLOCKS_PLAIN: Scenario = Scenario {
-    name: "web_blocks_plain",
-    role_only: &[],
-    portada: Some("/app"),
-    notificaciones: false,
-    notifications: &[],
-    scheduled: &[],
-    blocks: &[
-        "marco/superior",
-        "panel/resumen",
-        "tema/pizarra",
-        "portada/producto",
-    ],
-    ..WEB_CRUD
 };
 
 /// Generates the project, applies the scenario, and asserts the result compiles, **passes its own
@@ -1499,11 +1142,6 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
         format();
     }
 
-    if scenario.notificaciones {
-        scaffold::run_generate_notifications(output).unwrap();
-        format();
-    }
-
     for (name, on, to) in scenario.notifications {
         let on: Vec<String> = on.iter().map(|e| e.to_string()).collect();
         scaffold::run_generate_notification(name, &on, to, output).unwrap();
@@ -1528,68 +1166,14 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
 
 #[test]
 #[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_no_demo_then_scaffold() {
-    assert_scenario_compiles(&NO_DEMO);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_all_primitive_field_types() {
-    assert_scenario_compiles(&PRIMITIVES);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_uuid_value_object() {
-    assert_scenario_compiles(&UUID_VO);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_option_and_vec_primitives() {
-    assert_scenario_compiles(&OPT_VEC_PRIM);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_plain_and_unique_value_objects() {
-    assert_scenario_compiles(&PLAIN_VO);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_option_and_vec_value_objects() {
-    assert_scenario_compiles(&OPT_VEC_VO);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_enum_value_object() {
-    assert_scenario_compiles(&ENUM_VO);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_shared_value_objects() {
-    assert_scenario_compiles(&SHARED_VO);
+fn compiles_with_every_type_and_value_object() {
+    assert_scenario_compiles(&EVERY_TYPE);
 }
 
 #[test]
 #[ignore = "slow: compiles and tests a generated project"]
 fn compiles_with_references_between_entities() {
     assert_scenario_compiles(&REFERENCES);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_multiple_entities() {
-    assert_scenario_compiles(&MULTI_ENTITY);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_every_value_object_kind_at_once() {
-    assert_scenario_compiles(&VO_KITCHEN_SINK);
 }
 
 #[test]
@@ -1639,24 +1223,8 @@ fn compiles_with_domain_first_layered_flow_and_fields() {
 
 #[test]
 #[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_enum_vo_as_only_string_field() {
-    // The create test asserted `.value()` on the first String-typed field — an enum VO has
-    // `as_str()`, so an entity whose only String was an enum never compiled its tests.
-    assert_scenario_compiles(&ENUM_ONLY);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
 fn compiles_with_mails_and_renders_their_templates() {
     assert_scenario_compiles(&MAIL);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_with_custom_use_case_after_scaffold() {
-    // `generate use-case` on a scaffolded entity wired the use case into `ProductoApi` in
-    // bootstrap.rs while routes.rs had no such field (E0560).
-    assert_scenario_compiles(&CUSTOM_USE_CASE);
 }
 
 // ── Phase 9: the web frontend ─────────────────────────────────────────────
@@ -1678,38 +1246,8 @@ fn web_shell_passes_its_own_checks() {
 
 #[test]
 #[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
-fn web_crud_slice_passes_its_own_checks() {
-    assert_scenario_compiles(&WEB_CRUD);
-}
-
-#[test]
-#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
-fn web_every_type_slice_passes_its_own_checks() {
-    assert_scenario_compiles(&WEB_EVERY_TYPE);
-}
-
-#[test]
-#[ignore = "slow: compiles and tests a generated project"]
-fn compiles_without_the_web_frontend() {
-    assert_scenario_compiles(&NO_WEB);
-}
-
-#[test]
-#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn every_block_passes_the_checks_of_its_slot() {
     assert_scenario_compiles(&WEB_BLOCKS);
-}
-
-#[test]
-#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
-fn every_block_passes_the_checks_of_its_slot_without_auth() {
-    assert_scenario_compiles(&WEB_BLOCKS_PLAIN);
-}
-
-#[test]
-#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
-fn compiles_an_oidc_auth_project() {
-    assert_scenario_compiles(&AUTH_OIDC);
 }
 
 #[test]
@@ -1728,12 +1266,6 @@ fn postgres_fresh_events_project_compiles_lints_and_passes_its_tests() {
 #[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn compiles_with_files_on_an_entity() {
     assert_scenario_compiles(&FILES);
-}
-
-#[test]
-#[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
-fn compiles_with_files_in_an_auth_project() {
-    assert_scenario_compiles(&FILES_AUTH);
 }
 
 /// `PUERTO_TEST_DATABASE_URL` — a Postgres server URL **without** a database name, e.g.
@@ -1755,29 +1287,8 @@ fn postgres_project_with_every_type_compiles_lints_and_passes_integration_tests(
 
 #[test]
 #[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_unique_group_project_compiles_lints_and_passes_integration_tests() {
-    // Phase 20.7: a unique over several fields, in the migration and against Postgres.
-    assert_postgres_scenario_is_clean(&REFERENCES_AUTH_DB, "puerto_matrix_unique_group");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_references_project_compiles_lints_and_passes_integration_tests() {
-    // Phase 18: foreign keys, a missing target → `MissingReference`, rows seeded through their
-    // targets' own seeds.
-    assert_postgres_scenario_is_clean(&REFERENCES_DB, "puerto_matrix_references");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_references_events_project_compiles_lints_and_passes_integration_tests() {
-    assert_postgres_scenario_is_clean(&REFERENCES_EVENTS, "puerto_matrix_references_events");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
 fn postgres_oidc_auth_project_compiles_lints_and_passes_integration_tests() {
-    assert_postgres_scenario_is_clean(&AUTH_OIDC_DB, "puerto_matrix_auth_oidc");
+    assert_postgres_scenario_is_clean(&AUTH_DB, "puerto_matrix_auth_db");
 }
 
 #[test]
@@ -1800,66 +1311,18 @@ fn postgres_oidc_auth_events_project_compiles_lints_and_passes_integration_tests
 
 #[test]
 #[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_events_project_compiles_lints_and_passes_integration_tests() {
-    // Phase 13.3: units of work, the outbox migration and `events.rs` — the Pg unit of work's
-    // tests write an entity and its `producto_created` row, and a taken `unique` writes neither.
-    assert_postgres_scenario_is_clean(&EVENTS_DB, "puerto_matrix_events");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/kafka`"]
-fn kafka_events_project_compiles_lints_and_passes_integration_tests() {
-    // Phase 13.5: the worker against `puerto-kafka`, and the outbox migration without
-    // `entregas_eventos` under the Pg unit of work's tests. No broker is needed to build and
-    // test it; `make test/kafka` provides the Postgres it compiles against.
-    assert_postgres_scenario_is_clean(&EVENTS_KAFKA, "puerto_matrix_events_kafka");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/kafka`"]
-fn kafka_events_project_with_a_scheduled_task_compiles_lints_and_passes_its_tests() {
-    // Fase 40: a scheduled task in the `kafka` registry, in a zone.
-    assert_postgres_scenario_is_clean(&SCHEDULED_KAFKA, "puerto_matrix_scheduled_kafka");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_project_without_events_with_a_scheduled_task_compiles_lints_and_passes_its_tests() {
-    // Fase 40: the worker without events that the first scheduled task writes, and its use case.
-    assert_postgres_scenario_is_clean(&SCHEDULED_DB, "puerto_matrix_scheduled_db");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
 fn postgres_events_project_with_mails_compiles_lints_and_passes_its_tests() {
-    // Phase 14.4: the mail consumers, their registry wiring and the `correos_enviados` migration.
-    assert_postgres_scenario_is_clean(&EVENTS_MAIL, "puerto_matrix_events_mail");
+    // Phases 13.3 and 14.4: the units of work, the outbox, the mail consumers and their registry
+    // wiring — a taken `unique` writes neither the entity nor its event.
+    assert_postgres_scenario_is_clean(&EVENTS_ALL, "puerto_matrix_events_all");
 }
 
 #[test]
 #[ignore = "slow: needs Postgres — run via `make test/kafka`"]
 fn kafka_events_project_with_mails_compiles_lints_and_passes_its_tests() {
-    assert_postgres_scenario_is_clean(&EVENTS_MAIL_KAFKA, "puerto_matrix_events_mail_kafka");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_files_owner_project_compiles_lints_and_passes_integration_tests() {
-    // Fase 38: the JSONB columns round-trip, and the owner checks of the file use cases.
-    assert_postgres_scenario_is_clean(&FILES_OWNER_DB, "puerto_matrix_files_owner");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_files_events_project_compiles_lints_and_passes_integration_tests() {
-    assert_postgres_scenario_is_clean(&FILES_EVENTS_DB, "puerto_matrix_files_events");
-}
-
-#[test]
-#[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_project_with_notifications_compiles_lints_and_passes_its_tests() {
-    // Fase 42.1: the notification consumers, their registry wiring and the inbox they install.
-    assert_postgres_scenario_is_clean(&NOTIFICATION, "puerto_matrix_notification");
+    // The worker against `puerto-kafka`, and the outbox migration without `entregas_eventos`. No
+    // broker is needed to build and test it.
+    assert_postgres_scenario_is_clean(&KAFKA_ALL, "puerto_matrix_kafka_all");
 }
 
 /// A `--db` scenario against a real database: `query!` checks its SQL at compile time, so the
@@ -1994,7 +1457,6 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     shapes: &[],
     role_only: &[],
     portada: None,
-    notificaciones: false,
     notifications: &[],
     scheduled: &[],
     blocks: &[],

@@ -1,12 +1,8 @@
 use super::*;
 use compile_matrix::{
-    AUTH_LOCAL, AUTH_OIDC, AUTH_OIDC_DB, AUTH_OIDC_EVENTS, CUSTOM_USE_CASE, ENUM_ONLY, ENUM_VO,
-    EVENTS_DB, EVENTS_KAFKA, EVENTS_MAIL, EVENTS_MAIL_KAFKA, FILES, FILES_AUTH, FILES_EVENTS_DB,
-    FILES_OWNER_DB, MAIL, MULTI_ENTITY, NO_DEMO, NO_WEB, NOTIFICATION, OPT_VEC_PRIM, OPT_VEC_VO,
-    PLAIN_VO, POSTGRES_EVERY_TYPE, PRIMITIVES, REFERENCES, REFERENCES_AUTH, REFERENCES_AUTH_DB,
-    REFERENCES_DB, REFERENCES_EVENTS, SCHEDULED_DB, SCHEDULED_KAFKA, SHARED_VO, Scenario, UUID_VO,
-    VO_KITCHEN_SINK, WEB_BLOCKS, WEB_BLOCKS_LOCAL, WEB_BLOCKS_PLAIN, WEB_CRUD, WEB_EVERY_TYPE,
-    apply_scenario,
+    AUTH_DB, AUTH_LOCAL, AUTH_OIDC_EVENTS, EVENTS_ALL, EVENTS_DB, EVENTS_FRESH, EVERY_TYPE, FILES,
+    KAFKA_ALL, MAIL, POSTGRES_EVERY_TYPE, REFERENCES, REFERENCES_AUTH, Scenario, WEB_BLOCKS,
+    WEB_BLOCKS_LOCAL, apply_scenario,
 };
 use std::collections::BTreeMap;
 
@@ -95,52 +91,26 @@ macro_rules! snapshot_scenarios {
 }
 
 snapshot_scenarios! {
-    snapshot_no_demo => NO_DEMO,
-    snapshot_no_web => NO_WEB,
-    snapshot_primitives => PRIMITIVES,
-    snapshot_uuid_vo => UUID_VO,
-    snapshot_opt_vec_prim => OPT_VEC_PRIM,
-    snapshot_plain_vo => PLAIN_VO,
-    snapshot_opt_vec_vo => OPT_VEC_VO,
-    snapshot_enum_vo => ENUM_VO,
-    snapshot_shared_vo => SHARED_VO,
-    snapshot_multi_entity => MULTI_ENTITY,
+    snapshot_every_type => EVERY_TYPE,
     snapshot_references => REFERENCES,
-    snapshot_references_db => REFERENCES_DB,
-    snapshot_references_events => REFERENCES_EVENTS,
-    snapshot_references_auth => REFERENCES_AUTH,
-    snapshot_references_auth_db => REFERENCES_AUTH_DB,
-    snapshot_vo_kitchen_sink => VO_KITCHEN_SINK,
-    snapshot_enum_only => ENUM_ONLY,
-    snapshot_custom_use_case => CUSTOM_USE_CASE,
-    snapshot_postgres_every_type => POSTGRES_EVERY_TYPE,
-    snapshot_events_db => EVENTS_DB,
-    snapshot_events_kafka => EVENTS_KAFKA,
-    snapshot_web_crud => WEB_CRUD,
-    snapshot_web_every_type => WEB_EVERY_TYPE,
-    snapshot_mail => MAIL,
-    snapshot_events_mail => EVENTS_MAIL,
-    snapshot_events_mail_kafka => EVENTS_MAIL_KAFKA,
-    snapshot_auth_oidc => AUTH_OIDC,
-    snapshot_auth_oidc_db => AUTH_OIDC_DB,
-    snapshot_auth_oidc_events => AUTH_OIDC_EVENTS,
-    snapshot_auth_local => AUTH_LOCAL,
-    snapshot_web_blocks => WEB_BLOCKS,
-    snapshot_web_blocks_plain => WEB_BLOCKS_PLAIN,
-    snapshot_web_blocks_local => WEB_BLOCKS_LOCAL,
     snapshot_files => FILES,
-    snapshot_files_auth => FILES_AUTH,
-    snapshot_files_owner_db => FILES_OWNER_DB,
-    snapshot_files_events_db => FILES_EVENTS_DB,
-    snapshot_scheduled_db => SCHEDULED_DB,
-    snapshot_scheduled_kafka => SCHEDULED_KAFKA,
-    snapshot_notification => NOTIFICATION,
+    snapshot_mail => MAIL,
+    snapshot_web_blocks => WEB_BLOCKS,
+    snapshot_references_auth => REFERENCES_AUTH,
+    snapshot_postgres_every_type => POSTGRES_EVERY_TYPE,
+    snapshot_events_all => EVENTS_ALL,
+    snapshot_events_fresh => EVENTS_FRESH,
+    snapshot_kafka_all => KAFKA_ALL,
+    snapshot_auth_db => AUTH_DB,
+    snapshot_auth_local => AUTH_LOCAL,
+    snapshot_auth_oidc_events => AUTH_OIDC_EVENTS,
+    snapshot_web_blocks_local => WEB_BLOCKS_LOCAL,
 }
 
 /// ADR-0026: a use case logs through its `#[tracing::instrument]` span, never by hand.
 #[test]
 fn every_use_case_logs_through_its_span_and_writes_no_start_or_done_line() {
-    for scenario in [&PRIMITIVES, &EVENTS_DB, &CUSTOM_USE_CASE, &AUTH_LOCAL] {
+    for scenario in [&EVERY_TYPE, &EVENTS_DB, &AUTH_LOCAL] {
         let dir = temp_dir(&format!("use_case_span_{}", scenario.name));
         cleanup(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -177,13 +147,7 @@ fn every_use_case_logs_through_its_span_and_writes_no_start_or_done_line() {
 /// 36.4: the tests of a use case build its `Impl` in one place, so a dependency more is one line.
 #[test]
 fn every_use_case_test_module_builds_its_impl_once_in_caso_de_uso() {
-    for scenario in [
-        &PRIMITIVES,
-        &EVENTS_DB,
-        &CUSTOM_USE_CASE,
-        &AUTH_LOCAL,
-        &AUTH_OIDC_EVENTS,
-    ] {
+    for scenario in [&EVERY_TYPE, &EVENTS_DB, &AUTH_LOCAL, &AUTH_OIDC_EVENTS] {
         let dir = temp_dir(&format!("use_case_impl_{}", scenario.name));
         cleanup(&dir);
         fs::create_dir_all(&dir).unwrap();

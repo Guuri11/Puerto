@@ -497,6 +497,10 @@ dominio_marca = { path = "contextos/marca/dominio" }
 aplicacion_marca = { path = "contextos/marca/aplicacion" }
 infra_marca = { path = "contextos/marca/infraestructura" }
 rest_marca = { path = "contextos/marca/rest" }
+dominio_encargo = { path = "contextos/encargo/dominio" }
+aplicacion_encargo = { path = "contextos/encargo/aplicacion" }
+infra_encargo = { path = "contextos/encargo/infraestructura" }
+rest_encargo = { path = "contextos/encargo/rest" }
 
 === Taskfile.yml ===
 # Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
@@ -714,6 +718,3373 @@ tasks:
       --data-urlencode "username={{.CUENTA}}" --data-urlencode "password=admin-dev-only"
       | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' | grep .
       || { echo "sin token para {{.CUENTA}} de $AUTH_ISSUER: ¿está arrancado Keycloak? task docker-compose:up" >&2; exit 1; }
+
+=== contextos/encargo/aplicacion/Cargo.toml ===
+[package]
+name = "aplicacion_encargo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_encargo = { workspace = true }
+puerto-nucleo = { workspace = true }
+dominio_usuario = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall", "dominio_encargo/pruebas"]
+
+[dev-dependencies]
+# Quien llama en los tests: `MadrePrincipal`, y el `MockAutenticador` de las rutas.
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
+dominio_encargo = { workspace = true, features = ["pruebas"] }
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/encargo/aplicacion/src/actualizar_encargo.rs ===
+use async_trait::async_trait;
+use dominio_encargo::errores::ErrorEncargo;
+use dominio_encargo::modelo::{Encargo, IdEncargo, PropsEncargo};
+use dominio_encargo::repositorio::RepositorioEncargo;
+use dominio_encargo::unit_of_work::UnitOfWorkFactoryEncargo;
+use dominio_usuario::modelo::IdUsuario;
+use puerto_nucleo::auth::Principal;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsActualizarEncargo {
+    /// Quien lo pide (ADR-0021). Una regla que depende de los datos ("solo edita el propietario")
+    /// se decide aquí, sobre él, y responde `Prohibido`.
+    pub actor: Principal,
+    pub id: IdEncargo,
+    pub referencia: String,
+    pub revisor_id: IdUsuario,
+}
+
+#[async_trait]
+pub trait ActualizarEncargo: Send + Sync {
+    async fn ejecutar(&self, params: ParamsActualizarEncargo) -> Result<Encargo, ErrorEncargo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ActualizarEncargo {}
+
+        #[async_trait]
+        impl ActualizarEncargo for ActualizarEncargo {
+            async fn ejecutar(&self, params: ParamsActualizarEncargo) -> Result<Encargo, ErrorEncargo>;
+        }
+    }
+}
+
+pub struct ActualizarEncargoImpl {
+    pub repositorio: Arc<dyn RepositorioEncargo>,
+    pub uow_factory: Arc<dyn UnitOfWorkFactoryEncargo>,
+}
+
+#[async_trait]
+impl ActualizarEncargo for ActualizarEncargoImpl {
+    #[tracing::instrument(name = "actualizar_encargo", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsActualizarEncargo) -> Result<Encargo, ErrorEncargo> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorEncargo::NoEncontrado)?;
+        // Solo su propietario (`propietario` en puerto.toml).
+        if entidad.titular_id != params.actor.id_usuario {
+            return Err(ErrorEncargo::Prohibido);
+        }
+        let titular_id = entidad.titular_id;
+        let evento = entidad.actualizar(PropsEncargo {
+            referencia: params.referencia,
+            titular_id,
+            revisor_id: params.revisor_id,
+        })?;
+        self.uow_factory.guardar(&entidad, evento).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::{
+        modelo::IdEncargo, pruebas::madres::MadreEncargo,
+        repositorio::dobles::MockRepositorioEncargo,
+        unit_of_work::dobles::UnitOfWorkFactoryGrabadora,
+    };
+    use puerto_nucleo::EventoDominio;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    fn repositorio_con(entidad: Encargo) -> MockRepositorioEncargo {
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        repositorio_doble
+    }
+
+    /// Quien llama en estos tests: el propietario de las filas de la madre (`Uuid::nil()`).
+    fn propietario() -> Principal {
+        Principal::new(Default::default(), "propietario")
+    }
+
+    /// `ActualizarEncargoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioEncargo,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> ActualizarEncargoImpl {
+        ActualizarEncargoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_registrar_el_evento_encargo_actualizado_cuando_los_parametros_son_validos() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let mut entidad = MadreEncargo::aleatorio();
+        // Lo que estaba guardado, distinto de lo que trae la actualización.
+        entidad.referencia = "original".to_string();
+        let id_entidad = entidad.id;
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEncargo {
+                actor: propietario(),
+                id: id_entidad,
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap().referencia,
+            MadreEncargo::new().construir_props().referencia
+        );
+        let grabado = uow_factory.grabado();
+        assert!(grabado.confirmado);
+        assert_eq!(grabado.eventos.len(), 1);
+        assert_eq!(grabado.eventos[0].tipo_evento(), "encargo_actualizado");
+        assert_eq!(grabado.eventos[0].id_agregado(), id_entidad.valor());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_sin_registrar_nada_cuando_encargo_no_existe() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEncargo {
+                actor: propietario(),
+                id: IdEncargo::generar(),
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "encargo.no_encontrado");
+        let grabado = uow_factory.grabado();
+        assert!(grabado.guardados.is_empty());
+        assert!(grabado.eventos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_sin_registrar_nada_cuando_referencia_es_una_cadena_vacia() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let entidad = MadreEncargo::aleatorio();
+        let id_entidad = entidad.id;
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_con(entidad), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEncargo {
+                actor: propietario(),
+                id: id_entidad,
+                referencia: "".to_string(),
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "encargo.validacion.referencia_vacio"
+        );
+        assert!(uow_factory.grabado().guardados.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
+        // Preparar: la fila es de otro
+        let props = MadreEncargo::new().construir_props();
+        let entidad = MadreEncargo::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                id: id_entidad,
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "encargo.prohibido"
+        );
+        assert!(uow_factory.grabado().eventos.is_empty());
+    }
+}
+
+=== contextos/encargo/aplicacion/src/borrar_encargo.rs ===
+use async_trait::async_trait;
+use dominio_encargo::errores::ErrorEncargo;
+use dominio_encargo::modelo::IdEncargo;
+use dominio_encargo::repositorio::RepositorioEncargo;
+use dominio_encargo::unit_of_work::UnitOfWorkFactoryEncargo;
+use puerto_nucleo::auth::Principal;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsBorrarEncargo {
+    /// Quien lo pide (ADR-0021). Una regla que depende de los datos ("solo edita el propietario")
+    /// se decide aquí, sobre él, y responde `Prohibido`.
+    pub actor: Principal,
+    pub id: IdEncargo,
+}
+
+#[async_trait]
+pub trait BorrarEncargo: Send + Sync {
+    async fn ejecutar(&self, params: ParamsBorrarEncargo) -> Result<(), ErrorEncargo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub BorrarEncargo {}
+
+        #[async_trait]
+        impl BorrarEncargo for BorrarEncargo {
+            async fn ejecutar(&self, params: ParamsBorrarEncargo) -> Result<(), ErrorEncargo>;
+        }
+    }
+}
+
+pub struct BorrarEncargoImpl {
+    pub repositorio: Arc<dyn RepositorioEncargo>,
+    pub uow_factory: Arc<dyn UnitOfWorkFactoryEncargo>,
+}
+
+#[async_trait]
+impl BorrarEncargo for BorrarEncargoImpl {
+    #[tracing::instrument(name = "borrar_encargo", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsBorrarEncargo) -> Result<(), ErrorEncargo> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorEncargo::NoEncontrado)?;
+        // Solo su propietario (`propietario` en puerto.toml).
+        if entidad.titular_id != params.actor.id_usuario {
+            return Err(ErrorEncargo::Prohibido);
+        }
+        let evento = entidad.borrar();
+        self.uow_factory.guardar(&entidad, evento).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::{
+        modelo::IdEncargo, pruebas::madres::MadreEncargo,
+        repositorio::dobles::MockRepositorioEncargo,
+        unit_of_work::dobles::UnitOfWorkFactoryGrabadora,
+    };
+    use puerto_nucleo::EventoDominio;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    /// Quien llama en estos tests: el propietario de las filas de la madre (`Uuid::nil()`).
+    fn propietario() -> Principal {
+        Principal::new(Default::default(), "propietario")
+    }
+
+    /// `BorrarEncargoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioEncargo,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> BorrarEncargoImpl {
+        BorrarEncargoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_registrar_el_evento_encargo_borrado_cuando_el_id_existe() {
+        // Preparar
+        let entidad = MadreEncargo::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarEncargo {
+                actor: propietario(),
+                id: id_entidad,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+        let grabado = uow_factory.grabado();
+        assert!(grabado.confirmado);
+        assert!(grabado.guardados.iter().all(|guardados| guardados.borrado));
+        assert_eq!(grabado.eventos.len(), 1);
+        assert_eq!(grabado.eventos[0].tipo_evento(), "encargo_borrado");
+        assert_eq!(grabado.eventos[0].id_agregado(), id_entidad.valor());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_sin_registrar_nada_cuando_encargo_no_existe() {
+        // Preparar
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarEncargo {
+                actor: propietario(),
+                id: IdEncargo::generar(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "encargo.no_encontrado");
+        assert!(uow_factory.grabado().eventos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
+        // Preparar: la fila es de otro
+        let entidad = MadreEncargo::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio_doble, &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsBorrarEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                id: id_entidad,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "encargo.prohibido"
+        );
+        assert!(uow_factory.grabado().eventos.is_empty());
+    }
+}
+
+=== contextos/encargo/aplicacion/src/crear_encargo.rs ===
+use async_trait::async_trait;
+use dominio_encargo::errores::ErrorEncargo;
+use dominio_encargo::modelo::{Encargo, PropsEncargo};
+use dominio_encargo::unit_of_work::UnitOfWorkFactoryEncargo;
+use dominio_usuario::modelo::IdUsuario;
+use puerto_nucleo::auth::Principal;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsCrearEncargo {
+    /// Quien lo pide (ADR-0021). Una regla que depende de los datos ("solo edita el propietario")
+    /// se decide aquí, sobre él, y responde `Prohibido`.
+    pub actor: Principal,
+    pub referencia: String,
+    pub revisor_id: IdUsuario,
+}
+
+#[async_trait]
+pub trait CrearEncargo: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCrearEncargo) -> Result<Encargo, ErrorEncargo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CrearEncargo {}
+
+        #[async_trait]
+        impl CrearEncargo for CrearEncargo {
+            async fn ejecutar(&self, params: ParamsCrearEncargo) -> Result<Encargo, ErrorEncargo>;
+        }
+    }
+}
+
+pub struct CrearEncargoImpl {
+    pub uow_factory: Arc<dyn UnitOfWorkFactoryEncargo>,
+}
+
+#[async_trait]
+impl CrearEncargo for CrearEncargoImpl {
+    #[tracing::instrument(name = "crear_encargo", skip_all, err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCrearEncargo) -> Result<Encargo, ErrorEncargo> {
+        let (entidad, evento) = Encargo::crear(PropsEncargo {
+            referencia: params.referencia,
+            titular_id: params.actor.id_usuario,
+            revisor_id: params.revisor_id,
+        })?;
+        self.uow_factory.guardar(&entidad, evento).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::pruebas::madres::MadreEncargo;
+    use dominio_encargo::unit_of_work::dobles::{FallarEn, UnitOfWorkFactoryGrabadora};
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::EventoDominio;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    /// `CrearEncargoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(uow_factory: &UnitOfWorkFactoryGrabadora) -> CrearEncargoImpl {
+        CrearEncargoImpl {
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_registrar_el_evento_encargo_creado_cuando_los_campos_son_validos() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(&uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        let entidad = match resultado {
+            Ok(entidad) => entidad,
+            Err(e) => panic!("la creación falló: {e}"),
+        };
+        assert_eq!(
+            entidad.referencia,
+            MadreEncargo::new().construir_props().referencia
+        );
+        let grabado = uow_factory.grabado();
+        assert!(grabado.confirmado);
+        assert_eq!(grabado.guardados.len(), 1);
+        assert_eq!(grabado.eventos.len(), 1);
+        assert_eq!(grabado.eventos[0].tipo_evento(), "encargo_creado");
+        assert_eq!(grabado.eventos[0].id_agregado(), entidad.id.valor());
+    }
+
+    #[tokio::test]
+    async fn no_deberia_hacer_commit_cuando_el_almacen_rechaza_un_duplicado() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let uow_factory =
+            UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
+        let caso_de_uso = caso_de_uso(&uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "encargo.duplicado");
+        let grabado = uow_factory.grabado();
+        assert!(!grabado.confirmado);
+        assert!(grabado.eventos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_revisor_id_no_existe() {
+        // Preparar: en el almacén no hay Usuario con ese id.
+        let props = MadreEncargo::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(
+            FallarEn::Guardar,
+            ErrorRepositorio::ReferenciaInexistente("revisor_id"),
+        );
+        let caso_de_uso = caso_de_uso(&uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "encargo.validacion.revisor_id_no_encontrado"
+        );
+        assert!(!uow_factory.grabado().confirmado);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_falla_el_commit() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(
+            FallarEn::Commit,
+            ErrorRepositorio::NoDisponible,
+        );
+        let caso_de_uso = caso_de_uso(&uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                referencia: props.referencia,
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "encargo.repositorio");
+        assert!(!uow_factory.grabado().confirmado);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_sin_registrar_nada_cuando_referencia_es_una_cadena_vacia() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(&uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                referencia: "".to_string(),
+                revisor_id: props.revisor_id,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "encargo.validacion.referencia_vacio"
+        );
+        assert!(uow_factory.grabado().guardados.is_empty());
+    }
+}
+
+=== contextos/encargo/aplicacion/src/lib.rs ===
+pub mod actualizar_encargo;
+pub mod borrar_encargo;
+pub mod crear_encargo;
+pub mod listar_encargos;
+pub mod listar_mis_encargos;
+pub mod obtener_encargo;
+
+=== contextos/encargo/aplicacion/src/listar_encargos.rs ===
+use async_trait::async_trait;
+use dominio_encargo::errores::ErrorEncargo;
+use dominio_encargo::modelo::Encargo;
+use dominio_encargo::repositorio::{FiltroEncargo, RepositorioEncargo};
+use dominio_usuario::modelo::IdUsuario;
+use puerto_nucleo::auth::Principal;
+use puerto_nucleo::{Pagina, PeticionPagina};
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarEncargos {
+    /// Quien lo pide (ADR-0021). Una regla que depende de los datos ("solo edita el propietario")
+    /// se decide aquí, sobre él, y responde `Prohibido`.
+    pub actor: Principal,
+    pub pagina: PeticionPagina,
+    /// Si se indica, solo encargos con este `revisor_id`.
+    pub revisor_id: Option<IdUsuario>,
+}
+
+#[async_trait]
+pub trait ListarEncargos: Send + Sync {
+    async fn ejecutar(&self, params: ParamsListarEncargos)
+    -> Result<Pagina<Encargo>, ErrorEncargo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarEncargos {}
+
+        #[async_trait]
+        impl ListarEncargos for ListarEncargos {
+            async fn ejecutar(&self, params: ParamsListarEncargos) -> Result<Pagina<Encargo>, ErrorEncargo>;
+        }
+    }
+}
+
+pub struct ListarEncargosImpl {
+    pub repositorio: Arc<dyn RepositorioEncargo>,
+}
+
+#[async_trait]
+impl ListarEncargos for ListarEncargosImpl {
+    #[tracing::instrument(name = "listar_encargos", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarEncargos,
+    ) -> Result<Pagina<Encargo>, ErrorEncargo> {
+        // Solo las suyas (`propietario` en puerto.toml).
+        self.repositorio
+            .buscar_todos(
+                params.pagina,
+                FiltroEncargo {
+                    titular_id: Some(params.actor.id_usuario),
+                    revisor_id: params.revisor_id,
+                },
+            )
+            .await
+            .map_err(ErrorEncargo::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::{
+        pruebas::madres::MadreEncargo, repositorio::dobles::MockRepositorioEncargo,
+    };
+    use dominio_usuario::modelo::IdUsuario;
+    use puerto_nucleo::PeticionPagina;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    /// `ListarEncargosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEncargo) -> ListarEncargosImpl {
+        ListarEncargosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_la_pagina_de_encargos() {
+        let entidades = MadreEncargo::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEncargos {
+                actor: MadrePrincipal::aleatorio(),
+                pagina: PeticionPagina::default(),
+                revisor_id: None,
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert_eq!(pagina.elementos.len(), 2);
+        assert_eq!(pagina.total, 2);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_encargos() {
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEncargos {
+                actor: MadrePrincipal::aleatorio(),
+                pagina: PeticionPagina::default(),
+                revisor_id: None,
+            })
+            .await;
+
+        let pagina = resultado.unwrap();
+        assert!(pagina.elementos.is_empty());
+        assert_eq!(pagina.total, 0);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEncargos {
+                actor: MadrePrincipal::aleatorio(),
+                pagina: PeticionPagina::new(Some(5), Some(10)),
+                revisor_id: None,
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().desplazamiento, 10);
+    }
+
+    #[tokio::test]
+    async fn deberia_pedir_al_repositorio_solo_las_filas_de_quien_llama() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let suyas = Some(actor.id_usuario);
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, filtro| filtro.titular_id == suyas)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEncargos {
+                actor,
+                pagina: PeticionPagina::default(),
+                revisor_id: None,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok(), "{:?}", resultado.map(|_| ()));
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_al_repositorio() {
+        let actor = MadrePrincipal::aleatorio();
+        let filtro = FiltroEncargo {
+            titular_id: Some(actor.id_usuario),
+            revisor_id: Some(IdUsuario::generar()),
+        };
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, f| *f == filtro)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarEncargos {
+                actor,
+                pagina: PeticionPagina::default(),
+                revisor_id: filtro.revisor_id,
+            })
+            .await;
+
+        assert!(resultado.is_ok());
+    }
+}
+
+=== contextos/encargo/aplicacion/src/listar_mis_encargos.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use puerto_nucleo::auth::Principal;
+use puerto_nucleo::{Pagina, PeticionPagina};
+
+use dominio_encargo::{
+    errores::ErrorEncargo,
+    modelo::Encargo,
+    repositorio::{FiltroEncargo, RepositorioEncargo},
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsListarMisEncargos {
+    /// Quien lo pide: la lista son sus filas (`propietario` en puerto.toml).
+    pub actor: Principal,
+    pub pagina: PeticionPagina,
+}
+
+/// Las filas de quien llama, paginadas: `GET /mis_encargos`.
+#[async_trait]
+pub trait ListarMisEncargos: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsListarMisEncargos,
+    ) -> Result<Pagina<Encargo>, ErrorEncargo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ListarMisEncargos {}
+
+        #[async_trait]
+        impl ListarMisEncargos for ListarMisEncargos {
+            async fn ejecutar(&self, params: ParamsListarMisEncargos) -> Result<Pagina<Encargo>, ErrorEncargo>;
+        }
+    }
+}
+
+pub struct ListarMisEncargosImpl {
+    pub repositorio: Arc<dyn RepositorioEncargo>,
+}
+
+#[async_trait]
+impl ListarMisEncargos for ListarMisEncargosImpl {
+    #[tracing::instrument(name = "listar_mis_encargos", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarMisEncargos,
+    ) -> Result<Pagina<Encargo>, ErrorEncargo> {
+        let filtro = FiltroEncargo {
+            titular_id: Some(params.actor.id_usuario),
+            revisor_id: None,
+        };
+        self.repositorio
+            .buscar_todos(params.pagina, filtro)
+            .await
+            .map_err(ErrorEncargo::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::repositorio::dobles::MockRepositorioEncargo;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    /// `ListarMisEncargosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEncargo) -> ListarMisEncargosImpl {
+        ListarMisEncargosImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_pedir_al_repositorio_solo_las_filas_de_quien_llama() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+        let suyo = Some(actor.id_usuario);
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_todos()
+            .withf(move |_, filtro| filtro.titular_id == suyo)
+            .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsListarMisEncargos {
+                actor,
+                pagina: PeticionPagina::default(),
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_ok(), "{:?}", resultado.map(|_| ()));
+    }
+}
+
+=== contextos/encargo/aplicacion/src/obtener_encargo.rs ===
+use async_trait::async_trait;
+use dominio_encargo::errores::ErrorEncargo;
+use dominio_encargo::modelo::{Encargo, IdEncargo};
+use dominio_encargo::repositorio::RepositorioEncargo;
+use puerto_nucleo::auth::Principal;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct ParamsObtenerEncargo {
+    /// Quien lo pide (ADR-0021). Una regla que depende de los datos ("solo edita el propietario")
+    /// se decide aquí, sobre él, y responde `Prohibido`.
+    pub actor: Principal,
+    pub id: IdEncargo,
+}
+
+#[async_trait]
+pub trait ObtenerEncargo: Send + Sync {
+    async fn ejecutar(&self, params: ParamsObtenerEncargo) -> Result<Encargo, ErrorEncargo>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub ObtenerEncargo {}
+
+        #[async_trait]
+        impl ObtenerEncargo for ObtenerEncargo {
+            async fn ejecutar(&self, params: ParamsObtenerEncargo) -> Result<Encargo, ErrorEncargo>;
+        }
+    }
+}
+
+pub struct ObtenerEncargoImpl {
+    pub repositorio: Arc<dyn RepositorioEncargo>,
+}
+
+#[async_trait]
+impl ObtenerEncargo for ObtenerEncargoImpl {
+    #[tracing::instrument(name = "obtener_encargo", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsObtenerEncargo) -> Result<Encargo, ErrorEncargo> {
+        let entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorEncargo::NoEncontrado)?;
+        // Solo su propietario (`propietario` en puerto.toml).
+        if entidad.titular_id != params.actor.id_usuario {
+            return Err(ErrorEncargo::Prohibido);
+        }
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::{
+        modelo::IdEncargo, pruebas::madres::MadreEncargo,
+        repositorio::dobles::MockRepositorioEncargo,
+    };
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    /// Quien llama en estos tests: el propietario de las filas de la madre (`Uuid::nil()`).
+    fn propietario() -> Principal {
+        Principal::new(Default::default(), "propietario")
+    }
+
+    /// `ObtenerEncargoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEncargo) -> ObtenerEncargoImpl {
+        ObtenerEncargoImpl {
+            repositorio: Arc::new(repositorio),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_encargo_cuando_el_id_existe() {
+        let entidad = MadreEncargo::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEncargo {
+                actor: propietario(),
+                id: id_entidad,
+            })
+            .await;
+
+        assert_eq!(resultado.unwrap().id, id_entidad);
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Ok(None));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEncargo {
+                actor: propietario(),
+                id: IdEncargo::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "encargo.no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(|_| Err(ErrorRepositorio::NoDisponible));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEncargo {
+                actor: propietario(),
+                id: IdEncargo::generar(),
+            })
+            .await;
+
+        assert!(resultado.is_err());
+        assert_eq!(resultado.unwrap_err().to_string(), "encargo.repositorio");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_prohibido_cuando_quien_llama_no_es_su_propietario() {
+        // Preparar: la fila es de otro
+        let entidad = MadreEncargo::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEncargo::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsObtenerEncargo {
+                actor: MadrePrincipal::aleatorio(),
+                id: id_entidad,
+            })
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "encargo.prohibido"
+        );
+    }
+}
+
+=== contextos/encargo/dominio/Cargo.toml ===
+[package]
+name = "dominio_encargo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+dominio_usuario = { workspace = true }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+mockall = { workspace = true, optional = true }
+
+[features]
+# Los dobles (`mock!`) y la madre de objetos, para los tests de otros crates (ADR-0023 § 5 de
+# Puerto).
+pruebas = ["dep:mockall"]
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/encargo/dominio/src/errores.rs ===
+use puerto_nucleo::ErrorRepositorio;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ErrorEncargo {
+    #[error("encargo.validacion.{0}")]
+    Validacion(String),
+    #[error("encargo.no_encontrado")]
+    NoEncontrado,
+    #[error("encargo.duplicado")]
+    Duplicado,
+    #[error("encargo.repositorio")]
+    Repositorio,
+    #[error("encargo.desconocido")]
+    Desconocido,
+    /// Quien llama no puede hacer esto con estos datos: regla del caso de uso, sobre su `actor`.
+    #[error("encargo.prohibido")]
+    Prohibido,
+}
+
+impl From<ErrorRepositorio> for ErrorEncargo {
+    /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
+    /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
+    /// hasta que tenga aquí un significado.
+    fn from(err: ErrorRepositorio) -> Self {
+        match err {
+            ErrorRepositorio::Duplicado => Self::Duplicado,
+            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
+            ErrorRepositorio::ReferenciaInexistente(campo) => {
+                Self::Validacion(format!("{campo}_no_encontrado"))
+            }
+            ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
+            _ => Self::Repositorio,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
+        let err = ErrorEncargo::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "encargo.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
+        let err = ErrorEncargo::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "encargo.repositorio");
+    }
+
+    #[test]
+    fn deberia_convertir_una_referencia_inexistente_en_una_validacion_de_su_campo() {
+        let err = ErrorEncargo::from(ErrorRepositorio::ReferenciaInexistente("revisor_id"));
+        assert_eq!(
+            err.to_string(),
+            "encargo.validacion.revisor_id_no_encontrado"
+        );
+    }
+
+    #[test]
+    fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
+        let err = ErrorEncargo::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "encargo.repositorio");
+    }
+}
+
+=== contextos/encargo/dominio/src/eventos.rs ===
+// GENERADO por puerto desde puerto.toml — no lo edites a mano. El snapshot sigue los campos de la
+// entidad; añade un evento con `puerto generar evento Encargo <nombre>`.
+use puerto_nucleo::EventoDominio;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::modelo::Encargo;
+
+pub const ENCARGO_CREADO: &str = "encargo_creado";
+pub const ENCARGO_ACTUALIZADO: &str = "encargo_actualizado";
+pub const ENCARGO_BORRADO: &str = "encargo_borrado";
+
+/// Lo que lleva cada evento de encargo: sus datos tal como los muestra la API — primitivos, con
+/// los objetos valor desenvueltos. Un contrato público: los consumidores lo decodifican con
+/// `evento.decodificar::<SnapshotEncargo>()`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotEncargo {
+    pub id: Uuid,
+    pub referencia: String,
+    pub titular_id: Uuid,
+    pub revisor_id: Uuid,
+}
+
+impl SnapshotEncargo {
+    pub fn from_entidad(entidad: &Encargo) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            referencia: entidad.referencia.clone(),
+            titular_id: entidad.titular_id,
+            revisor_id: entidad.revisor_id.valor(),
+        }
+    }
+}
+
+/// Lo que le pasa a cada encargo. Lo emiten los métodos de `Encargo` (`crear`, `actualizar`,
+/// `borrar`, los tuyos) y lo guarda la unidad de trabajo junto a la entidad (ADR-0026 de Puerto).
+#[must_use = "un evento emitido se guarda con la entidad: `uow_factory.guardar(&entidad, evento)`"]
+#[derive(Debug, Clone, PartialEq)]
+pub enum EventoEncargo {
+    Creado(SnapshotEncargo),
+    Actualizado(SnapshotEncargo),
+    Borrado(SnapshotEncargo),
+}
+
+impl EventoEncargo {
+    pub fn snapshot(&self) -> &SnapshotEncargo {
+        match self {
+            Self::Creado(snapshot) | Self::Actualizado(snapshot) | Self::Borrado(snapshot) => {
+                snapshot
+            }
+        }
+    }
+}
+
+impl EventoDominio for EventoEncargo {
+    fn tipo_evento(&self) -> &'static str {
+        match self {
+            Self::Creado(_) => ENCARGO_CREADO,
+            Self::Actualizado(_) => ENCARGO_ACTUALIZADO,
+            Self::Borrado(_) => ENCARGO_BORRADO,
+        }
+    }
+
+    fn tipo_agregado(&self) -> &'static str {
+        "encargo"
+    }
+
+    fn id_agregado(&self) -> Uuid {
+        self.snapshot().id
+    }
+
+    fn version_esquema(&self) -> u16 {
+        1
+    }
+
+    fn payload(&self) -> serde_json::Value {
+        // Un snapshot solo tiene primitivos: serializarlo no puede fallar.
+        serde_json::to_value(self.snapshot()).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreEncargo;
+
+    #[test]
+    fn deberia_describir_cada_evento_cuando_se_registra() {
+        // Preparar
+        let entidad = MadreEncargo::aleatorio();
+        let snapshot = SnapshotEncargo::from_entidad(&entidad);
+        let eventos = [
+            (EventoEncargo::Creado(snapshot.clone()), "encargo_creado"),
+            (
+                EventoEncargo::Actualizado(snapshot.clone()),
+                "encargo_actualizado",
+            ),
+            (EventoEncargo::Borrado(snapshot.clone()), "encargo_borrado"),
+        ];
+
+        for (evento, tipo_evento) in eventos {
+            // Actuar y comprobar
+            assert_eq!(evento.tipo_evento(), tipo_evento);
+            assert_eq!(evento.tipo_agregado(), "encargo");
+            assert_eq!(evento.id_agregado(), entidad.id.valor());
+            assert_eq!(evento.version_esquema(), 1);
+            assert_eq!(evento.snapshot(), &snapshot);
+        }
+    }
+
+    #[test]
+    fn deberia_mantener_el_contrato_json_cuando_se_serializa_el_snapshot() {
+        // Preparar
+        let snapshot = SnapshotEncargo::from_entidad(&MadreEncargo::aleatorio());
+
+        // Actuar
+        let payload = EventoEncargo::Creado(snapshot.clone()).payload();
+
+        // Comprobar — una clave renombrada o quitada rompe a cada consumidor de estos eventos.
+        let mut claves: Vec<&str> = payload
+            .as_object()
+            .map(|object| object.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        claves.sort_unstable();
+        assert_eq!(claves, ["id", "referencia", "revisorId", "titularId"]);
+        assert_eq!(
+            serde_json::from_value::<SnapshotEncargo>(payload).ok(),
+            Some(snapshot)
+        );
+    }
+}
+
+=== contextos/encargo/dominio/src/lib.rs ===
+pub mod errores;
+pub mod eventos;
+pub mod modelo;
+pub mod repositorio;
+pub mod unit_of_work;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod madres;
+}
+
+=== contextos/encargo/dominio/src/modelo.rs ===
+use chrono::{DateTime, Utc};
+use dominio_usuario::modelo::IdUsuario;
+use uuid::Uuid;
+
+use crate::errores::ErrorEncargo;
+use crate::eventos::{EventoEncargo, SnapshotEncargo};
+
+/// El id de cada `Encargo`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct IdEncargo(Uuid);
+
+impl IdEncargo {
+    /// Un id nuevo y aleatorio — para una entidad que se está creando.
+    pub fn generar() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Un id leído de fuera (un parámetro de ruta, una fila) — sin validar: cualquier `Uuid` es un
+    /// id.
+    pub fn from_uuid(valor: Uuid) -> Self {
+        Self(valor)
+    }
+
+    pub fn valor(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for IdEncargo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PropsEncargo {
+    pub referencia: String,
+    pub titular_id: Uuid,
+    pub revisor_id: IdUsuario,
+}
+
+#[derive(Debug, Clone)]
+pub struct Encargo {
+    pub id: IdEncargo,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub referencia: String,
+    pub titular_id: Uuid,
+    pub revisor_id: IdUsuario,
+}
+
+impl Encargo {
+    pub fn new(props: PropsEncargo) -> Result<Self, ErrorEncargo> {
+        Self::validar(&props)?;
+        let ahora = chrono::Utc::now();
+        Ok(Self {
+            id: IdEncargo::generar(),
+            creado_en: ahora,
+            actualizado_en: ahora,
+            borrado: false,
+            borrado_en: None,
+            referencia: props.referencia,
+            titular_id: props.titular_id,
+            revisor_id: props.revisor_id,
+        })
+    }
+
+    /// Crea encargo y emite `Creado` (ADR-0026 de Puerto). `new` construye sin emitir nada:
+    /// lo usan la madre y los tests.
+    pub fn crear(props: PropsEncargo) -> Result<(Self, EventoEncargo), ErrorEncargo> {
+        let entidad = Self::new(props)?;
+        let evento = EventoEncargo::Creado(SnapshotEncargo::from_entidad(&entidad));
+        Ok((entidad, evento))
+    }
+
+    /// Cambia los campos propios, con las mismas reglas que `new`, y emite `Actualizado`.
+    pub fn actualizar(&mut self, props: PropsEncargo) -> Result<EventoEncargo, ErrorEncargo> {
+        Self::validar(&props)?;
+        self.referencia = props.referencia;
+        self.titular_id = props.titular_id;
+        self.revisor_id = props.revisor_id;
+        self.actualizado_en = chrono::Utc::now();
+        Ok(EventoEncargo::Actualizado(SnapshotEncargo::from_entidad(
+            self,
+        )))
+    }
+
+    /// El borrado lógico: la fila se queda, marcada como borrada, y emite `Borrado`.
+    pub fn borrar(&mut self) -> EventoEncargo {
+        let ahora = chrono::Utc::now();
+        self.borrado = true;
+        self.borrado_en = Some(ahora);
+        self.actualizado_en = ahora;
+        EventoEncargo::Borrado(SnapshotEncargo::from_entidad(self))
+    }
+
+    pub fn from_repositorio(datos: Encargo) -> Self {
+        datos
+    }
+
+    /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
+    /// se escribe solo aquí.
+    fn validar(props: &PropsEncargo) -> Result<(), ErrorEncargo> {
+        if props.referencia.trim().is_empty() {
+            return Err(ErrorEncargo::Validacion("referencia_vacio".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pruebas::madres::MadreEncargo;
+    use puerto_nucleo::EventoDominio;
+
+    #[test]
+    fn deberia_crear_encargo_cuando_los_campos_son_validos() {
+        let resultado = Encargo::new(MadreEncargo::new().construir_props());
+        assert_eq!(
+            resultado.unwrap().referencia,
+            MadreEncargo::new().construir_props().referencia
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_encargo_cuando_referencia_es_una_cadena_vacia() {
+        let resultado = Encargo::new(MadreEncargo::new().con_referencia_vacio().construir_props());
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "encargo.validacion.referencia_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_encargo_cuando_referencia_solo_tiene_espacios() {
+        let resultado = Encargo::new(MadreEncargo::new().con_referencia("   ").construir_props());
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn deberia_rechazar_actualizar_encargo_cuando_referencia_es_una_cadena_vacia() {
+        let mut entidad = MadreEncargo::aleatorio();
+        let resultado =
+            entidad.actualizar(MadreEncargo::new().con_referencia_vacio().construir_props());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "encargo.validacion.referencia_vacio"
+        );
+    }
+
+    #[test]
+    fn deberia_emitir_encargo_creado_cuando_se_crea() {
+        // Preparar
+        let props = MadreEncargo::new().construir_props();
+
+        // Actuar
+        let resultado = Encargo::crear(props);
+
+        // Comprobar
+        let (entidad, evento) = match resultado {
+            Ok(creado) => creado,
+            Err(e) => panic!("la creación falló: {e}"),
+        };
+        assert_eq!(evento.tipo_evento(), "encargo_creado");
+        assert_eq!(evento.id_agregado(), entidad.id.valor());
+    }
+
+    #[test]
+    fn deberia_emitir_encargo_actualizado_cuando_se_actualiza() {
+        // Preparar
+        let mut entidad = MadreEncargo::aleatorio();
+
+        // Actuar
+        let resultado = entidad.actualizar(MadreEncargo::new().construir_props());
+
+        // Comprobar
+        let evento = match resultado {
+            Ok(evento) => evento,
+            Err(e) => panic!("la actualización falló: {e}"),
+        };
+        assert_eq!(evento.tipo_evento(), "encargo_actualizado");
+        assert_eq!(evento.id_agregado(), entidad.id.valor());
+    }
+
+    #[test]
+    fn deberia_marcar_encargo_como_borrado_cuando_se_borra() {
+        // Preparar
+        let mut entidad = MadreEncargo::aleatorio();
+
+        // Actuar
+        let evento = entidad.borrar();
+
+        // Comprobar
+        assert!(entidad.borrado);
+        assert!(entidad.borrado_en.is_some());
+        assert_eq!(evento.tipo_evento(), "encargo_borrado");
+        assert_eq!(evento.id_agregado(), entidad.id.valor());
+    }
+}
+
+=== contextos/encargo/dominio/src/pruebas/madres.rs ===
+use crate::modelo::Encargo;
+use crate::modelo::PropsEncargo;
+use dominio_usuario::modelo::IdUsuario;
+use uuid::Uuid;
+
+pub struct MadreEncargo {
+    referencia: Option<String>,
+    titular_id: Option<Uuid>,
+    revisor_id: Option<IdUsuario>,
+}
+
+impl MadreEncargo {
+    pub fn new() -> Self {
+        Self {
+            referencia: None,
+            titular_id: None,
+            revisor_id: None,
+        }
+    }
+
+    pub fn con_referencia(mut self, referencia: &str) -> Self {
+        self.referencia = Some(referencia.to_string());
+        self
+    }
+
+    pub fn con_titular_id(mut self, titular_id: Uuid) -> Self {
+        self.titular_id = Some(titular_id);
+        self
+    }
+
+    pub fn con_revisor_id(mut self, revisor_id: IdUsuario) -> Self {
+        self.revisor_id = Some(revisor_id);
+        self
+    }
+
+    pub fn con_referencia_vacio(mut self) -> Self {
+        self.referencia = Some(String::new());
+        self
+    }
+
+    pub fn construir(self) -> Encargo {
+        Encargo::new(PropsEncargo {
+            referencia: self.referencia.unwrap_or_else(|| "example".to_string()),
+            titular_id: self.titular_id.unwrap_or_default(),
+            revisor_id: self.revisor_id.unwrap_or_else(IdUsuario::generar),
+        })
+        .expect("MadreEncargo: Encargo::new rechazó los props")
+    }
+
+    pub fn construir_props(self) -> PropsEncargo {
+        PropsEncargo {
+            referencia: self.referencia.unwrap_or_else(|| "example".to_string()),
+            titular_id: self.titular_id.unwrap_or_default(),
+            revisor_id: self.revisor_id.unwrap_or_else(IdUsuario::generar),
+        }
+    }
+
+    pub fn aleatorio() -> Encargo {
+        Self::new().construir()
+    }
+
+    pub fn aleatorios(n: usize) -> Vec<Encargo> {
+        (0..n).map(|_| Self::aleatorio()).collect()
+    }
+}
+
+impl Default for MadreEncargo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+=== contextos/encargo/dominio/src/repositorio.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+
+use crate::modelo::{Encargo, IdEncargo};
+use dominio_usuario::modelo::IdUsuario;
+
+/// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FiltroEncargo {
+    pub titular_id: Option<uuid::Uuid>,
+    pub revisor_id: Option<IdUsuario>,
+}
+
+#[async_trait]
+pub trait RepositorioEncargo: Send + Sync {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+        filtro: FiltroEncargo,
+    ) -> Result<Pagina<Encargo>, ErrorRepositorio>;
+    async fn buscar_por_id(&self, id: IdEncargo) -> Result<Option<Encargo>, ErrorRepositorio>;
+    // Sin `guardar`: las escrituras pasan por `UnitOfWorkFactoryEncargo`, que registra sus
+    // eventos.
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub RepositorioEncargo {}
+
+        #[async_trait]
+        impl RepositorioEncargo for RepositorioEncargo {
+            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroEncargo) -> Result<Pagina<Encargo>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdEncargo) -> Result<Option<Encargo>, ErrorRepositorio>;
+        }
+    }
+}
+
+=== contextos/encargo/dominio/src/unit_of_work.rs ===
+use async_trait::async_trait;
+use puerto_nucleo::ErrorRepositorio;
+
+use crate::{eventos::EventoEncargo, modelo::Encargo};
+
+/// Una transacción de encargo (ADR-0018 § 2): lo que guarda y los eventos que registra se
+/// escriben juntos en el `commit`, o no se escriben. Soltarla sin `commit` la deshace, así que un
+/// `?` temprano es el rollback.
+#[async_trait]
+pub trait UnitOfWorkEncargo: Send {
+    async fn guardar(&mut self, entidad: &Encargo) -> Result<(), ErrorRepositorio>;
+    async fn registrar(&mut self, evento: EventoEncargo) -> Result<(), ErrorRepositorio>;
+    async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio>;
+}
+
+/// Abre una [`UnitOfWorkEncargo`]: por donde pasa toda escritura de encargo. El
+/// repositorio solo lee, así que una escritura que se salte el outbox no compila.
+#[async_trait]
+pub trait UnitOfWorkFactoryEncargo: Send + Sync {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWorkEncargo>, ErrorRepositorio>;
+
+    /// La escritura de siempre en una llamada (ADR-0026 de Puerto): guarda la entidad y registra el
+    /// evento que emitió, las dos cosas o ninguna. Para escribir más de una vez, `begin` y `commit`.
+    async fn guardar(
+        &self,
+        entidad: &Encargo,
+        evento: EventoEncargo,
+    ) -> Result<(), ErrorRepositorio> {
+        let mut uow = self.begin().await?;
+        uow.guardar(entidad).await?;
+        uow.registrar(evento).await?;
+        uow.commit().await
+    }
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    use super::*;
+
+    /// Dónde falla una [`UnitOfWorkFactoryGrabadora`], si se le ha indicado.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum FallarEn {
+        Begin,
+        Guardar,
+        Commit,
+    }
+
+    /// Lo que se pidió a las unidades de trabajo de una [`UnitOfWorkFactoryGrabadora`].
+    #[derive(Debug, Clone, Default)]
+    pub struct Grabado {
+        pub guardados: Vec<Encargo>,
+        pub eventos: Vec<EventoEncargo>,
+        pub confirmado: bool,
+    }
+
+    /// Un `UnitOfWorkFactoryEncargo` falso para los tests de casos de uso: sus unidades de
+    /// trabajo apuntan lo que guardan y registran y si hicieron `commit`, y fallan donde se les
+    /// haya indicado.
+    #[derive(Clone, Default)]
+    pub struct UnitOfWorkFactoryGrabadora {
+        grabado: Arc<Mutex<Grabado>>,
+        fallo: Option<(FallarEn, ErrorRepositorio)>,
+    }
+
+    impl UnitOfWorkFactoryGrabadora {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        pub fn fallando_en(punto: FallarEn, error: ErrorRepositorio) -> Self {
+            Self {
+                fallo: Some((punto, error)),
+                ..Self::default()
+            }
+        }
+
+        pub fn grabado(&self) -> Grabado {
+            lock(&self.grabado).clone()
+        }
+
+        fn fallar_en(&self, punto: FallarEn) -> Result<(), ErrorRepositorio> {
+            match self.fallo {
+                Some((fallido, error)) if fallido == punto => Err(error),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    fn lock(grabado: &Mutex<Grabado>) -> MutexGuard<'_, Grabado> {
+        grabado
+            .lock()
+            .unwrap_or_else(|envenenado| envenenado.into_inner())
+    }
+
+    struct UnitOfWorkGrabadora {
+        factory: UnitOfWorkFactoryGrabadora,
+    }
+
+    #[async_trait]
+    impl UnitOfWorkEncargo for UnitOfWorkGrabadora {
+        async fn guardar(&mut self, entidad: &Encargo) -> Result<(), ErrorRepositorio> {
+            self.factory.fallar_en(FallarEn::Guardar)?;
+            lock(&self.factory.grabado).guardados.push(entidad.clone());
+            Ok(())
+        }
+
+        async fn registrar(&mut self, evento: EventoEncargo) -> Result<(), ErrorRepositorio> {
+            lock(&self.factory.grabado).eventos.push(evento);
+            Ok(())
+        }
+
+        async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio> {
+            self.factory.fallar_en(FallarEn::Commit)?;
+            lock(&self.factory.grabado).confirmado = true;
+            Ok(())
+        }
+    }
+
+    #[async_trait]
+    impl UnitOfWorkFactoryEncargo for UnitOfWorkFactoryGrabadora {
+        async fn begin(&self) -> Result<Box<dyn UnitOfWorkEncargo>, ErrorRepositorio> {
+            self.fallar_en(FallarEn::Begin)?;
+            Ok(Box::new(UnitOfWorkGrabadora {
+                factory: self.clone(),
+            }))
+        }
+    }
+}
+
+=== contextos/encargo/infraestructura/Cargo.toml ===
+[package]
+name = "infra_encargo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dominio_encargo = { workspace = true }
+puerto-nucleo = { workspace = true }
+dominio_usuario = { workspace = true }
+infra_usuario = { workspace = true, optional = true }
+puerto-sqlx = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+# Las funciones de siembra de los tests de Postgres (`pruebas::siembra`), para los tests de los
+# contextos que referencian a este (ADR-0023 § 5 de Puerto).
+pruebas = ["dominio_encargo/pruebas", "dep:infra_usuario", "infra_usuario/pruebas"]
+
+[dev-dependencies]
+dominio_encargo = { workspace = true, features = ["pruebas"] }
+infra_usuario = { workspace = true, features = ["pruebas"] }
+migrador = { workspace = true }
+tokio = { workspace = true }
+
+=== contextos/encargo/infraestructura/src/fila.rs ===
+use chrono::{DateTime, Utc};
+use dominio_usuario::modelo::IdUsuario;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use dominio_encargo::{
+    errores::ErrorEncargo,
+    modelo::{Encargo, IdEncargo},
+};
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct FilaEncargo {
+    pub id: Uuid,
+    pub creado_en: DateTime<Utc>,
+    pub actualizado_en: DateTime<Utc>,
+    pub borrado: bool,
+    pub borrado_en: Option<DateTime<Utc>>,
+    pub referencia: String,
+    pub titular_id: Uuid,
+    pub revisor_id: Uuid,
+}
+
+impl TryFrom<FilaEncargo> for Encargo {
+    type Error = ErrorEncargo;
+
+    fn try_from(fila: FilaEncargo) -> Result<Self, Self::Error> {
+        Ok(Self::from_repositorio(Encargo {
+            id: IdEncargo::from_uuid(fila.id),
+            creado_en: fila.creado_en,
+            actualizado_en: fila.actualizado_en,
+            borrado: fila.borrado,
+            borrado_en: fila.borrado_en,
+            referencia: fila.referencia,
+            titular_id: fila.titular_id,
+            revisor_id: IdUsuario::from_uuid(fila.revisor_id),
+        }))
+    }
+}
+
+impl From<&Encargo> for FilaEncargo {
+    fn from(entidad: &Encargo) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            creado_en: entidad.creado_en,
+            actualizado_en: entidad.actualizado_en,
+            borrado: entidad.borrado,
+            borrado_en: entidad.borrado_en,
+            referencia: entidad.referencia.clone(),
+            titular_id: entidad.titular_id,
+            revisor_id: entidad.revisor_id.valor(),
+        }
+    }
+}
+
+=== contextos/encargo/infraestructura/src/lib.rs ===
+pub mod fila;
+pub mod repositorio;
+pub mod unit_of_work;
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod pruebas {
+    pub mod siembra;
+}
+
+=== contextos/encargo/infraestructura/src/pruebas/siembra.rs ===
+//! Las filas que necesitan los tests de Postgres —una entidad encargo válida y otra guardada—,
+//! para los tests de este crate y para los de los contextos que la referencian (ADR-0023 § 5 de
+//! Puerto).
+use dominio_encargo::modelo::Encargo;
+use dominio_encargo::modelo::PropsEncargo;
+use dominio_encargo::pruebas::madres::MadreEncargo;
+use dominio_encargo::unit_of_work::UnitOfWorkFactoryEncargo;
+use sqlx::PgPool;
+
+use crate::unit_of_work::UnitOfWorkFactoryEncargoPostgres;
+
+/// Una entidad encargo válida, sin guardar, con los valores de la madre salvo en los
+/// campos únicos (uno nuevo cada vez), las fechas (un segundo exacto, lo que Postgres guarda) y las
+/// referencias (una fila sembrada).
+pub async fn construir(pool: &PgPool) -> Encargo {
+    Encargo::new(PropsEncargo {
+        revisor_id: infra_usuario::pruebas::siembra::sembrar(pool).await.id,
+        ..MadreEncargo::new().construir_props()
+    })
+    .unwrap()
+}
+
+/// Guarda la entidad a través de la unidad de trabajo: el repositorio solo lee.
+pub async fn guardar(pool: &PgPool, entidad: &Encargo) {
+    let mut uow = UnitOfWorkFactoryEncargoPostgres::new(pool.clone())
+        .begin()
+        .await
+        .unwrap();
+    uow.guardar(entidad).await.unwrap();
+    uow.commit().await.unwrap();
+}
+
+/// Una entidad encargo guardada.
+pub async fn sembrar(pool: &PgPool) -> Encargo {
+    let entidad = construir(pool).await;
+    guardar(pool, &entidad).await;
+    entidad
+}
+
+=== contextos/encargo/infraestructura/src/repositorio.rs ===
+use async_trait::async_trait;
+use sqlx::PgPool;
+
+use dominio_encargo::{
+    modelo::{Encargo, IdEncargo},
+    repositorio::{FiltroEncargo, RepositorioEncargo},
+};
+use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
+use puerto_sqlx::mapear_error_sqlx;
+
+use crate::fila::FilaEncargo;
+
+pub struct RepositorioEncargoPostgres {
+    pub pool: PgPool,
+}
+
+impl RepositorioEncargoPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// Una fila como entidad del dominio. Una fila que el dominio rechaza es un dato guardado que se ha
+/// estropeado, no culpa de quien llama: va al log con el motivo del dominio y se devuelve como
+/// `DatosInvalidos`.
+fn to_dominio(fila: FilaEncargo) -> Result<Encargo, ErrorRepositorio> {
+    Encargo::try_from(fila).map_err(|e| {
+        tracing::error!(error = %e, "la fila guardada no es una entidad encargo válida");
+        ErrorRepositorio::DatosInvalidos
+    })
+}
+
+#[async_trait]
+impl RepositorioEncargo for RepositorioEncargoPostgres {
+    async fn buscar_todos(
+        &self,
+        pagina: PeticionPagina,
+        filtro: FiltroEncargo,
+    ) -> Result<Pagina<Encargo>, ErrorRepositorio> {
+        tracing::debug!(
+            limite = pagina.limite(),
+            desplazamiento = pagina.desplazamiento(),
+            "buscar_todos"
+        );
+        // Una sola consulta estática sea cual sea el filtro: un id sin valor es NULL y casa con
+        // todas las filas.
+        let titular_id = filtro.titular_id;
+        let revisor_id = filtro.revisor_id.map(|id| id.valor());
+        let filas = sqlx::query_as!(
+            FilaEncargo,
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, referencia, titular_id, revisor_id
+             FROM encargos WHERE borrado = false AND ($3::uuid IS NULL OR titular_id = $3) AND ($4::uuid IS NULL OR revisor_id = $4)
+             ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
+            i64::from(pagina.limite()),
+            i64::from(pagina.desplazamiento()),
+            titular_id,
+            revisor_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_todos falló");
+            mapear_error_sqlx(&e)
+        })?;
+        let total = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "total!" FROM encargos WHERE borrado = false AND ($1::uuid IS NULL OR titular_id = $1) AND ($2::uuid IS NULL OR revisor_id = $2)"#,
+            titular_id,
+            revisor_id
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "falló el COUNT de buscar_todos");
+            mapear_error_sqlx(&e)
+        })?;
+
+        let elementos = filas
+            .into_iter()
+            .map(to_dominio)
+            .collect::<Result<Vec<_>, _>>()?;
+        // COUNT(*) nunca es negativo.
+        let total = u64::try_from(total).unwrap_or_default();
+        Ok(Pagina::new(elementos, total, pagina))
+    }
+
+    async fn buscar_por_id(&self, id: IdEncargo) -> Result<Option<Encargo>, ErrorRepositorio> {
+        tracing::debug!(%id, "buscar_por_id");
+        let fila = sqlx::query_as!(
+            FilaEncargo,
+            "SELECT id, creado_en, actualizado_en, borrado, borrado_en, referencia, titular_id, revisor_id
+             FROM encargos WHERE id = $1 AND borrado = false",
+            id.valor()
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "buscar_por_id falló");
+            mapear_error_sqlx(&e)
+        })?;
+
+        fila.map(to_dominio).transpose()
+    }
+}
+
+#[cfg(test)]
+mod pruebas_integracion {
+    use super::*;
+    use crate::pruebas::siembra::{construir, guardar, sembrar};
+
+    fn repositorio_de_prueba(pool: PgPool) -> RepositorioEncargoPostgres {
+        RepositorioEncargoPostgres::new(pool)
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_guardar_y_recuperar_por_id(pool: PgPool) {
+        // Preparar
+        let entidad = sembrar(&pool).await;
+
+        // Actuar
+        let encontrado = repositorio_de_prueba(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(encontrado.id, entidad.id);
+        assert_eq!(encontrado.referencia, entidad.referencia);
+        assert_eq!(encontrado.titular_id, entidad.titular_id);
+        assert_eq!(encontrado.revisor_id, entidad.revisor_id);
+        assert!(!encontrado.borrado);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_devolver_none_cuando_el_id_no_existe(pool: PgPool) {
+        // Actuar
+        let resultado = repositorio_de_prueba(pool)
+            .buscar_por_id(IdEncargo::generar())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert!(resultado.is_none());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_encargos_sin_las_filas_borradas(pool: PgPool) {
+        // Preparar
+        sembrar(&pool).await;
+        let mut borrado = sembrar(&pool).await;
+        borrado.borrado = true;
+        borrado.borrado_en = Some(borrado.actualizado_en);
+        guardar(&pool, &borrado).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(PeticionPagina::default(), FiltroEncargo::default())
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor(pool: PgPool) {
+        // Preparar
+        for _ in 0..3 {
+            sembrar(&pool).await;
+        }
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::new(Some(2), Some(2)),
+                FiltroEncargo::default(),
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(pagina.elementos.len(), 1);
+        assert_eq!(pagina.total, 3);
+        assert_eq!((pagina.limite, pagina.desplazamiento), (2, 2));
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_listar_solo_encargos_con_ese_valor_de_revisor_id(pool: PgPool) {
+        // Preparar: una entidad encargo con este valor de revisor_id y otra sin él.
+        let destino = infra_usuario::pruebas::siembra::sembrar(&pool).await;
+        let mut esperado = construir(&pool).await;
+        esperado.revisor_id = destino.id;
+        guardar(&pool, &esperado).await;
+        sembrar(&pool).await;
+
+        // Actuar
+        let pagina = repositorio_de_prueba(pool)
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroEncargo {
+                    titular_id: None,
+                    revisor_id: Some(destino.id),
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+}
+
+=== contextos/encargo/infraestructura/src/unit_of_work.rs ===
+use async_trait::async_trait;
+use sqlx::PgPool;
+
+use dominio_encargo::{
+    eventos::EventoEncargo,
+    modelo::Encargo,
+    unit_of_work::{UnitOfWorkEncargo, UnitOfWorkFactoryEncargo},
+};
+use puerto_nucleo::ErrorRepositorio;
+use puerto_sqlx::uow::TransaccionPostgres;
+use puerto_sqlx::{ClaveForanea, mapear_error_sqlx_con};
+
+use crate::fila::FilaEncargo;
+
+/// Abre una transacción de Postgres por escritura: la fila de encargo y su evento del outbox
+/// hacen commit juntos.
+pub struct UnitOfWorkFactoryEncargoPostgres {
+    pub pool: PgPool,
+}
+
+impl UnitOfWorkFactoryEncargoPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// Las claves foráneas por las que pasa una escritura (ADR-0022 de Puerto): la base de datos
+/// rechaza una referencia a una fila que no existe, y quien llama recibe como error el campo que la
+/// nombra.
+const REFERENCES: &[ClaveForanea] = &[ClaveForanea {
+    restriccion: "encargos_revisor_id_fkey",
+    campo: "revisor_id",
+}];
+
+#[async_trait]
+impl UnitOfWorkFactoryEncargo for UnitOfWorkFactoryEncargoPostgres {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWorkEncargo>, ErrorRepositorio> {
+        let tx = TransaccionPostgres::begin(&self.pool).await?;
+        Ok(Box::new(UnitOfWorkEncargoPostgres { tx }))
+    }
+}
+
+struct UnitOfWorkEncargoPostgres {
+    tx: TransaccionPostgres,
+}
+
+#[async_trait]
+impl UnitOfWorkEncargo for UnitOfWorkEncargoPostgres {
+    async fn guardar(&mut self, entidad: &Encargo) -> Result<(), ErrorRepositorio> {
+        tracing::debug!(id = %entidad.id, "guardar");
+        let db = FilaEncargo::from(entidad);
+        let rechazado = |e| {
+            let error = mapear_error_sqlx_con(&e, REFERENCES);
+            match error {
+                // Lo rechaza quien llama (409 / 422): no es un fallo del servidor.
+                ErrorRepositorio::Duplicado | ErrorRepositorio::ReferenciaInexistente(_) => {
+                    tracing::warn!(error = %e, "guardar rechazado")
+                }
+                _ => tracing::error!(error = %e, "guardar falló"),
+            }
+            error
+        };
+        sqlx::query!(
+            "INSERT INTO encargos (id, creado_en, actualizado_en, borrado, borrado_en, referencia, titular_id, revisor_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (id) DO UPDATE
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, referencia = $6, titular_id = $7, revisor_id = $8",
+            db.id,
+            db.creado_en,
+            db.actualizado_en,
+            db.borrado,
+            db.borrado_en,
+            db.referencia,
+            db.titular_id,
+            db.revisor_id,
+        )
+        .execute(self.tx.tx())
+        .await
+        .map_err(rechazado)?;
+        Ok(())
+    }
+
+    async fn registrar(&mut self, evento: EventoEncargo) -> Result<(), ErrorRepositorio> {
+        self.tx.registrar(&evento).await
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio> {
+        self.tx.commit().await
+    }
+}
+
+#[cfg(test)]
+mod pruebas_integracion {
+    use super::*;
+    use dominio_encargo::{eventos::SnapshotEncargo, repositorio::RepositorioEncargo};
+
+    use crate::pruebas::siembra::construir;
+    use crate::repositorio::RepositorioEncargoPostgres;
+    use dominio_usuario::modelo::IdUsuario;
+
+    /// Lo que hace un caso de uso de creación: guardar, registrar, commit.
+    async fn crear(pool: &PgPool, entidad: &Encargo) -> Result<(), ErrorRepositorio> {
+        let mut uow = UnitOfWorkFactoryEncargoPostgres::new(pool.clone())
+            .begin()
+            .await?;
+        uow.guardar(entidad).await?;
+        uow.registrar(EventoEncargo::Creado(SnapshotEncargo::from_entidad(
+            entidad,
+        )))
+        .await?;
+        uow.commit().await
+    }
+
+    async fn contar(pool: &PgPool, sql: &str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_escribir_encargo_y_su_evento_cuando_hace_commit(pool: PgPool) {
+        // Preparar
+        let entidad = construir(&pool).await;
+
+        // Actuar
+        crear(&pool, &entidad).await.unwrap();
+
+        // Comprobar
+        let encontrado = RepositorioEncargoPostgres::new(pool.clone())
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap();
+        assert!(encontrado.is_some());
+        let (tipo_evento, id_agregado): (String, uuid::Uuid) =
+            sqlx::query_as("SELECT tipo_evento, id_agregado FROM outbox")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(tipo_evento, "encargo_creado");
+        assert_eq!(id_agregado, entidad.id.valor());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_escribir_nada_cuando_se_libera_sin_commit(pool: PgPool) {
+        // Preparar
+        let entidad = construir(&pool).await;
+
+        // Actuar
+        {
+            let mut uow = UnitOfWorkFactoryEncargoPostgres::new(pool.clone())
+                .begin()
+                .await
+                .unwrap();
+            uow.guardar(&entidad).await.unwrap();
+            uow.registrar(EventoEncargo::Creado(SnapshotEncargo::from_entidad(
+                &entidad,
+            )))
+            .await
+            .unwrap();
+        }
+
+        // Comprobar
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM encargos").await, 0);
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_actualizar_encargo_cuando_se_guarda_de_nuevo(pool: PgPool) {
+        // Preparar
+        let mut entidad = construir(&pool).await;
+        crear(&pool, &entidad).await.unwrap();
+        entidad.referencia = "updated".to_string();
+        entidad.actualizado_en = chrono::Utc::now();
+
+        // Actuar
+        let mut uow = UnitOfWorkFactoryEncargoPostgres::new(pool.clone())
+            .begin()
+            .await
+            .unwrap();
+        uow.guardar(&entidad).await.unwrap();
+        uow.commit().await.unwrap();
+
+        // Comprobar
+        let encontrado = RepositorioEncargoPostgres::new(pool)
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(encontrado.referencia, "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn deberia_rechazar_revisor_id_inexistente(pool: PgPool) {
+        // Preparar: un valor de revisor_id que no tiene ninguna fila.
+        let mut entidad = construir(&pool).await;
+        entidad.revisor_id = IdUsuario::generar();
+
+        // Actuar
+        let resultado = crear(&pool, &entidad).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err(),
+            ErrorRepositorio::ReferenciaInexistente("revisor_id")
+        );
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 0);
+    }
+}
+
+=== contextos/encargo/rest/Cargo.toml ===
+[package]
+name = "rest_encargo"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_encargo = { workspace = true }
+dominio_encargo = { workspace = true }
+dominio_usuario = { workspace = true }
+puerto-nucleo = { workspace = true }
+puerto-web = { workspace = true }
+poem = { workspace = true }
+poem-openapi = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+# Quien llama en los tests: `MadrePrincipal`, y el `MockAutenticador` de las rutas.
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
+aplicacion_encargo = { workspace = true, features = ["pruebas"] }
+dominio_encargo = { workspace = true, features = ["pruebas"] }
+dominio_usuario = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
+tokio = { workspace = true }
+
+=== contextos/encargo/rest/src/dto.rs ===
+use dominio_encargo::modelo::Encargo;
+use poem_openapi::Object;
+use puerto_nucleo::Pagina;
+use uuid::Uuid;
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoEncargo {
+    pub id: Uuid,
+    pub referencia: String,
+    pub titular_id: Uuid,
+    pub revisor_id: Uuid,
+}
+
+impl DtoEncargo {
+    pub fn from_dominio(entidad: &Encargo) -> Self {
+        Self {
+            id: entidad.id.valor(),
+            referencia: entidad.referencia.clone(),
+            titular_id: entidad.titular_id,
+            revisor_id: entidad.revisor_id.valor(),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionCrearEncargo {
+    pub referencia: String,
+    pub revisor_id: Uuid,
+}
+
+/// Una página de Encargos: `total` es el recuento completo y `limite`, el que aplicó
+/// la API.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoPaginaEncargo {
+    pub elementos: Vec<DtoEncargo>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
+impl DtoPaginaEncargo {
+    pub fn from_dominio(pagina: &Pagina<Encargo>) -> Self {
+        Self {
+            elementos: pagina
+                .elementos
+                .iter()
+                .map(DtoEncargo::from_dominio)
+                .collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct PeticionActualizarEncargo {
+    pub referencia: String,
+    pub revisor_id: Uuid,
+}
+
+=== contextos/encargo/rest/src/errores.rs ===
+use dominio_encargo::errores::ErrorEncargo;
+use poem::http::StatusCode;
+use poem_openapi::payload::Json;
+use puerto_web::RespuestaError;
+
+/// Un error de encargo como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
+/// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
+/// una variante de error nueva no compila hasta que tiene un estado.
+pub fn a_respuesta_error(err: ErrorEncargo) -> (StatusCode, Json<RespuestaError>) {
+    let status = match &err {
+        ErrorEncargo::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorEncargo::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorEncargo::Duplicado => StatusCode::CONFLICT,
+        ErrorEncargo::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorEncargo::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorEncargo::Prohibido => StatusCode::FORBIDDEN,
+    };
+    (status, Json(RespuestaError::from_codigo(err.to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deberia_mapear_validacion_a_422_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) =
+            a_respuesta_error(ErrorEncargo::Validacion("nombre_vacio".into()));
+
+        // Comprobar
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(cuerpo.codigo, "encargo.validacion.nombre_vacio");
+    }
+
+    #[test]
+    fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEncargo::NoEncontrado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(cuerpo.codigo, "encargo.no_encontrado");
+    }
+
+    #[test]
+    fn deberia_mapear_duplicado_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEncargo::Duplicado);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "encargo.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_repositorio_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEncargo::Repositorio);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "encargo.repositorio");
+    }
+
+    #[test]
+    fn deberia_mapear_desconocido_a_500_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEncargo::Desconocido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(cuerpo.codigo, "encargo.desconocido");
+    }
+
+    #[test]
+    fn deberia_mapear_prohibido_a_403_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEncargo::Prohibido);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(cuerpo.codigo, "encargo.prohibido");
+    }
+}
+
+=== contextos/encargo/rest/src/lib.rs ===
+pub mod dto;
+pub mod errores;
+pub mod respuestas;
+pub mod rutas;
+
+=== contextos/encargo/rest/src/respuestas.rs ===
+// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
+// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
+// en un `Box` solo añadiría una reserva de memoria.
+#![allow(clippy::large_enum_variant)]
+
+use poem::http::StatusCode;
+use poem_openapi::{ApiResponse, payload::Json};
+use puerto_web::RespuestaError;
+
+use crate::dto::{DtoEncargo, DtoPaginaEncargo};
+
+#[derive(ApiResponse)]
+pub enum RespuestaCrearEncargo {
+    #[oai(status = 201)]
+    Creado(Json<DtoEncargo>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaCrearEncargo {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaObtenerEncargo {
+    #[oai(status = 200)]
+    Ok(Json<DtoEncargo>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaObtenerEncargo {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaListarEncargos {
+    #[oai(status = 200)]
+    Ok(Json<DtoPaginaEncargo>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaListarEncargos {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaActualizarEncargo {
+    #[oai(status = 200)]
+    Ok(Json<DtoEncargo>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaActualizarEncargo {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaBorrarEncargo {
+    #[oai(status = 204)]
+    SinContenido,
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
+    #[oai(status = 503)]
+    NoDisponible(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaBorrarEncargo {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+=== contextos/encargo/rest/src/rutas.rs ===
+use std::sync::Arc;
+
+use aplicacion_encargo::{
+    actualizar_encargo::{ActualizarEncargo, ParamsActualizarEncargo},
+    borrar_encargo::{BorrarEncargo, ParamsBorrarEncargo},
+    crear_encargo::{CrearEncargo, ParamsCrearEncargo},
+    listar_encargos::{ListarEncargos, ParamsListarEncargos},
+    listar_mis_encargos::{ListarMisEncargos, ParamsListarMisEncargos},
+    obtener_encargo::{ObtenerEncargo, ParamsObtenerEncargo},
+};
+use dominio_encargo::modelo::IdEncargo;
+use dominio_usuario::modelo::IdUsuario;
+use poem_openapi::{
+    OpenApi, Tags,
+    param::{Path, Query},
+    payload::Json,
+};
+use puerto_nucleo::PeticionPagina;
+use puerto_web::auth::BearerAuth;
+use uuid::Uuid;
+
+use crate::dto::{DtoEncargo, DtoPaginaEncargo, PeticionActualizarEncargo, PeticionCrearEncargo};
+use crate::errores::a_respuesta_error;
+use crate::respuestas::{
+    RespuestaActualizarEncargo, RespuestaBorrarEncargo, RespuestaCrearEncargo,
+    RespuestaListarEncargos, RespuestaObtenerEncargo,
+};
+
+#[derive(Tags)]
+enum ApiTags {
+    Encargo,
+}
+
+/// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
+pub struct ApiEncargo {
+    pub crear_encargo: Arc<dyn CrearEncargo>,
+    pub obtener_encargo: Arc<dyn ObtenerEncargo>,
+    pub listar_encargos: Arc<dyn ListarEncargos>,
+    pub listar_mis_encargos: Arc<dyn ListarMisEncargos>,
+    pub actualizar_encargo: Arc<dyn ActualizarEncargo>,
+    pub borrar_encargo: Arc<dyn BorrarEncargo>,
+}
+
+#[OpenApi]
+impl ApiEncargo {
+    /// Crea: Encargo
+    #[oai(path = "/encargos", method = "post", tag = "ApiTags::Encargo")]
+    async fn crear(
+        &self,
+        auth: BearerAuth,
+        cuerpo: Json<PeticionCrearEncargo>,
+    ) -> RespuestaCrearEncargo {
+        match self
+            .crear_encargo
+            .ejecutar(ParamsCrearEncargo {
+                actor: auth.0,
+                referencia: cuerpo.referencia.clone(),
+                revisor_id: IdUsuario::from_uuid(cuerpo.revisor_id),
+            })
+            .await
+        {
+            Ok(entidad) => RespuestaCrearEncargo::Creado(Json(DtoEncargo::from_dominio(&entidad))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaCrearEncargo::from_status(status, error)
+            }
+        }
+    }
+
+    /// Obtiene: Encargo por id
+    #[oai(path = "/encargos/:id", method = "get", tag = "ApiTags::Encargo")]
+    async fn obtener(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaObtenerEncargo {
+        match self
+            .obtener_encargo
+            .ejecutar(ParamsObtenerEncargo {
+                actor: auth.0,
+                id: IdEncargo::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(entidad) => RespuestaObtenerEncargo::Ok(Json(DtoEncargo::from_dominio(&entidad))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaObtenerEncargo::from_status(status, error)
+            }
+        }
+    }
+
+    /// Lista Encargos, página a página (el dominio acota `limite`)
+    #[oai(path = "/encargos", method = "get", tag = "ApiTags::Encargo")]
+    async fn listar(
+        &self,
+        auth: BearerAuth,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+        #[oai(name = "revisorId")] revisor_id: Query<Option<Uuid>>,
+    ) -> RespuestaListarEncargos {
+        match self
+            .listar_encargos
+            .ejecutar(ParamsListarEncargos {
+                actor: auth.0,
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+                revisor_id: revisor_id.0.map(IdUsuario::from_uuid),
+            })
+            .await
+        {
+            Ok(pagina) => {
+                RespuestaListarEncargos::Ok(Json(DtoPaginaEncargo::from_dominio(&pagina)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaListarEncargos::from_status(status, error)
+            }
+        }
+    }
+
+    /// Lista las de quien llama (`titular_id`), página a página
+    #[oai(path = "/mis_encargos", method = "get", tag = "ApiTags::Encargo")]
+    async fn listar_mis(
+        &self,
+        auth: BearerAuth,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> RespuestaListarEncargos {
+        match self
+            .listar_mis_encargos
+            .ejecutar(ParamsListarMisEncargos {
+                actor: auth.0,
+                pagina: PeticionPagina::new(limite.0, desplazamiento.0),
+            })
+            .await
+        {
+            Ok(pagina) => {
+                RespuestaListarEncargos::Ok(Json(DtoPaginaEncargo::from_dominio(&pagina)))
+            }
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaListarEncargos::from_status(status, error)
+            }
+        }
+    }
+
+    /// Actualiza: Encargo
+    #[oai(path = "/encargos/:id", method = "put", tag = "ApiTags::Encargo")]
+    async fn actualizar(
+        &self,
+        auth: BearerAuth,
+        id: Path<Uuid>,
+        cuerpo: Json<PeticionActualizarEncargo>,
+    ) -> RespuestaActualizarEncargo {
+        match self
+            .actualizar_encargo
+            .ejecutar(ParamsActualizarEncargo {
+                actor: auth.0,
+                id: IdEncargo::from_uuid(id.0),
+                referencia: cuerpo.referencia.clone(),
+                revisor_id: IdUsuario::from_uuid(cuerpo.revisor_id),
+            })
+            .await
+        {
+            Ok(entidad) => RespuestaActualizarEncargo::Ok(Json(DtoEncargo::from_dominio(&entidad))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaActualizarEncargo::from_status(status, error)
+            }
+        }
+    }
+
+    /// Borra: Encargo
+    #[oai(path = "/encargos/:id", method = "delete", tag = "ApiTags::Encargo")]
+    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarEncargo {
+        match self
+            .borrar_encargo
+            .ejecutar(ParamsBorrarEncargo {
+                actor: auth.0,
+                id: IdEncargo::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(()) => RespuestaBorrarEncargo::SinContenido,
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaBorrarEncargo::from_status(status, error)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_encargo::{
+        actualizar_encargo::dobles::MockActualizarEncargo,
+        borrar_encargo::dobles::MockBorrarEncargo, crear_encargo::dobles::MockCrearEncargo,
+        listar_encargos::dobles::MockListarEncargos,
+        listar_mis_encargos::dobles::MockListarMisEncargos,
+        obtener_encargo::dobles::MockObtenerEncargo,
+    };
+    use dominio_encargo::errores::ErrorEncargo;
+    use dominio_encargo::pruebas::madres::MadreEncargo;
+    use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
+    use poem_openapi::{OpenApiService, types::ToJSON};
+    use puerto_nucleo::Pagina;
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+    use puerto_nucleo::auth::dobles::MockAutenticador;
+    use puerto_nucleo::auth::{Autenticador, ErrorAuth};
+
+    use super::*;
+
+    /// Un doble por caso de uso. Cada test pone expectativas solo en el que su ruta debe llamar:
+    /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
+    #[derive(Default)]
+    struct Dobles {
+        crear: MockCrearEncargo,
+        obtener: MockObtenerEncargo,
+        listar: MockListarEncargos,
+        listar_mis: MockListarMisEncargos,
+        actualizar: MockActualizarEncargo,
+        borrar: MockBorrarEncargo,
+    }
+
+    /// Acepta `llamante` (con todos los roles que pide alguna ruta de esta API) y `nadie`
+    /// (sin roles).
+    fn autenticador() -> Arc<dyn Autenticador> {
+        let mut doble = MockAutenticador::new();
+        doble.expect_autenticar().returning(|token| match token {
+            "llamante" => Ok(MadrePrincipal::aleatorio()),
+            "nadie" => Ok(MadrePrincipal::aleatorio()),
+            _ => Err(ErrorAuth::Invalido),
+        });
+        Arc::new(doble)
+    }
+
+    impl Dobles {
+        /// Todas las peticiones, con sesión iniciada como `llamante`.
+        fn cliente(self) -> TestClient<impl poem::Endpoint> {
+            self.cliente_con(Some("Bearer llamante"))
+        }
+
+        /// `autorizacion`: la cabecera que envía cada petición; con `None` no se envía ninguna.
+        fn cliente_con(self, autorizacion: Option<&str>) -> TestClient<impl poem::Endpoint> {
+            let api = ApiEncargo {
+                crear_encargo: Arc::new(self.crear),
+                obtener_encargo: Arc::new(self.obtener),
+                listar_encargos: Arc::new(self.listar),
+                listar_mis_encargos: Arc::new(self.listar_mis),
+                actualizar_encargo: Arc::new(self.actualizar),
+                borrar_encargo: Arc::new(self.borrar),
+            };
+            let cliente = TestClient::new(
+                Route::new()
+                    .nest("/", OpenApiService::new(api, "test", "1.0"))
+                    .data(autenticador()),
+            );
+            match autorizacion {
+                Some(valor) => cliente.default_header("Authorization", valor),
+                None => cliente,
+            }
+        }
+    }
+
+    fn peticion_crear() -> PeticionCrearEncargo {
+        PeticionCrearEncargo {
+            referencia: "example".to_string(),
+            revisor_id: Uuid::new_v4(),
+        }
+    }
+
+    fn peticion_actualizar() -> PeticionActualizarEncargo {
+        PeticionActualizarEncargo {
+            referencia: "example".to_string(),
+            revisor_id: Uuid::new_v4(),
+        }
+    }
+
+    fn ruta_elemento() -> String {
+        format!("/encargos/{}", Uuid::new_v4())
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_201_cuando_se_crea_encargo() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreEncargo::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/encargos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_encargo_no_supera_la_validacion() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .crear
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEncargo::Validacion("invalid".to_string())));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/encargos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_revisor_id() {
+        // Preparar: en la base de datos no hay Usuario con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorEncargo::Validacion(
+                "revisor_id_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/encargos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("encargo.validacion.revisor_id_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_encargo_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreEncargo::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_encargo_no_existe() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .obtener
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEncargo::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_una_pagina_de_encargos_cuando_se_listan() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|params| Ok(Pagina::new(MadreEncargo::aleatorios(2), 7, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/encargos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        let json = respuesta.json().await;
+        let cuerpo = json.value().object();
+        cuerpo.get("elementos").array().assert_len(2);
+        cuerpo.get("total").assert_i64(7);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_con_las_encargos_de_quien_llama() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar_mis
+            .expect_ejecutar()
+            .returning(|params| Ok(Pagina::new(MadreEncargo::aleatorios(1), 1, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/mis_encargos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("total")
+            .assert_i64(1);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_piden_las_encargos_propias_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles.cliente_con(None).get("/mis_encargos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_limite_y_desplazamiento_al_caso_de_uso() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(|params| params.pagina == PeticionPagina::new(Some(5), Some(10)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get("/encargos?limite=5&desplazamiento=10")
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_revisor_id_al_caso_de_uso() {
+        // Preparar
+        let revisor_id = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| params.revisor_id == Some(IdUsuario::from_uuid(revisor_id)))
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/encargos?revisorId={revisor_id}"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_500_cuando_el_listado_falla_en_el_repositorio() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEncargo::Repositorio));
+
+        // Actuar
+        let respuesta = dobles.cliente().get("/encargos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_actualiza_encargo() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Ok(MadreEncargo::aleatorio()));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_actualiza_encargo_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .actualizar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEncargo::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_204_cuando_se_borra_encargo() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles.borrar.expect_ejecutar().returning(|_| Ok(()));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_se_borra_encargo_inexistente() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEncargo::NoEncontrado));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_crea_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles
+            .cliente_con(None)
+            .post("/encargos")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_obtiene_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles.cliente_con(None).get(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_lista_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles.cliente_con(None).get("/encargos").send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_actualiza_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles
+            .cliente_con(None)
+            .put(ruta_elemento())
+            .body_json(&peticion_actualizar().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_401_cuando_se_borra_sin_token() {
+        // Preparar — sin expectativas: nunca se llega al caso de uso
+        let dobles = Dobles::default();
+
+        // Actuar
+        let respuesta = dobles
+            .cliente_con(None)
+            .delete(ruta_elemento())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNAUTHORIZED);
+    }
+}
 
 === contextos/marca/aplicacion/Cargo.toml ===
 [package]
@@ -9620,6 +12991,23 @@ CREATE TABLE bandejas (
     visto_hasta TIMESTAMPTZ NOT NULL
 );
 
+=== migraciones/<version>_crear_tabla_encargo.sql ===
+-- Migración de Puerto: crear_tabla_encargo
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
+
+CREATE TABLE encargos (
+    id UUID PRIMARY KEY,
+    referencia TEXT NOT NULL,
+    titular_id UUID NOT NULL,
+    revisor_id UUID NOT NULL CONSTRAINT encargos_revisor_id_fkey REFERENCES usuarios (id),
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    borrado BOOLEAN NOT NULL DEFAULT FALSE,
+    borrado_en TIMESTAMPTZ
+);
+
+CREATE INDEX encargos_revisor_id_idx ON encargos (revisor_id);
+
 === migraciones/<version>_crear_tabla_marca.sql ===
 -- Migración de Puerto: crear_tabla_marca
 -- Ejecuta `task sqlx:prepare` después de editar este fichero.
@@ -9903,6 +13291,7 @@ rest_usuario = { workspace = true }
 aplicacion_usuario = { workspace = true }
 rest_producto = { workspace = true }
 rest_marca = { workspace = true }
+rest_encargo = { workspace = true }
 
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
@@ -9910,6 +13299,7 @@ aplicacion_saludo = { workspace = true, features = ["pruebas"] }
 aplicacion_usuario = { workspace = true, features = ["pruebas"] }
 aplicacion_producto = { workspace = true, features = ["pruebas"] }
 aplicacion_marca = { workspace = true, features = ["pruebas"] }
+aplicacion_encargo = { workspace = true, features = ["pruebas"] }
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 
 === presentacion/api/src/generado/bootstrap.rs ===
@@ -9924,6 +13314,7 @@ use poem::Endpoint;
 use poem::EndpointExt;
 use poem_openapi::OpenApiService;
 use puerto_nucleo::auth::Autenticador;
+use rest_encargo::rutas::ApiEncargo;
 use rest_marca::rutas::ApiMarca;
 use rest_producto::cancelar_producto::ApiCancelarProducto;
 use rest_producto::rutas::ApiProducto;
@@ -9991,6 +13382,16 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         listar_mis_marcas: casos_marca.listar_mis_marcas,
     };
 
+    let casos_encargo = cableado::encargo::construir(&pool);
+    let api_encargo = ApiEncargo {
+        crear_encargo: casos_encargo.crear_encargo,
+        obtener_encargo: casos_encargo.obtener_encargo,
+        listar_encargos: casos_encargo.listar_encargos,
+        actualizar_encargo: casos_encargo.actualizar_encargo,
+        borrar_encargo: casos_encargo.borrar_encargo,
+        listar_mis_encargos: casos_encargo.listar_mis_encargos,
+    };
+
     // En vivo (ADR-0037 de Puerto): lo que cambia, a los navegadores conectados a este proceso.
     let en_vivo = puerto_web::en_vivo::canal();
     puerto_sqlx::en_vivo::escuchar(&pool, en_vivo.clone())
@@ -10015,6 +13416,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             api_saludo,
             (api_producto, api_cancelar_producto),
             api_marca,
+            api_encargo,
             (api_me, api_usuario),
             (api_en_vivo, api_notificaciones),
         )),
@@ -10090,6 +13492,22 @@ mod tests {
                 listar_mis_marcas: Arc::new(MockListarMisMarcas::new()),
             }
         };
+        let api_encargo = {
+            use aplicacion_encargo::actualizar_encargo::dobles::MockActualizarEncargo;
+            use aplicacion_encargo::borrar_encargo::dobles::MockBorrarEncargo;
+            use aplicacion_encargo::crear_encargo::dobles::MockCrearEncargo;
+            use aplicacion_encargo::listar_encargos::dobles::MockListarEncargos;
+            use aplicacion_encargo::listar_mis_encargos::dobles::MockListarMisEncargos;
+            use aplicacion_encargo::obtener_encargo::dobles::MockObtenerEncargo;
+            ApiEncargo {
+                crear_encargo: Arc::new(MockCrearEncargo::new()),
+                obtener_encargo: Arc::new(MockObtenerEncargo::new()),
+                listar_encargos: Arc::new(MockListarEncargos::new()),
+                actualizar_encargo: Arc::new(MockActualizarEncargo::new()),
+                borrar_encargo: Arc::new(MockBorrarEncargo::new()),
+                listar_mis_encargos: Arc::new(MockListarMisEncargos::new()),
+            }
+        };
         let api_me = ApiMe;
         let api_usuario = {
             use aplicacion_usuario::listar_usuarios::dobles::MockListarUsuarios;
@@ -10108,6 +13526,7 @@ mod tests {
             api_saludo,
             (api_producto, api_cancelar_producto),
             api_marca,
+            api_encargo,
             (api_me, api_usuario),
             (api_en_vivo, api_notificaciones),
         ))
@@ -10148,7 +13567,78 @@ sqlx = { workspace = true }
 aplicacion_marca = { workspace = true }
 dominio_marca = { workspace = true }
 infra_marca = { workspace = true }
+aplicacion_encargo = { workspace = true }
+dominio_encargo = { workspace = true }
+infra_encargo = { workspace = true }
 
+
+=== presentacion/cableado/src/encargo/casos.rs ===
+//! Cómo se construye cada caso de uso de `encargo`. Es tuyo: lo escribe una vez `puerto generar
+//! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
+//! de uso nuevo; nunca reescribe las que hay.
+//!
+//! `cableado::encargo::construir` llama a una función por caso de uso con las `Dependencias` que
+//! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
+//! en su `Impl`, su adaptador en `infra_encargo`, aquí la línea que lo construye y, en
+//! sus tests, la de su `caso_de_uso`.
+//! `dependencias.pool` sirve para lo que necesita la base de datos, también para el repositorio de
+//! otro contexto.
+
+use std::sync::Arc;
+
+use aplicacion_encargo as aplicacion;
+
+use super::Dependencias;
+
+pub fn crear_encargo(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_encargo::CrearEncargo> {
+    Arc::new(aplicacion::crear_encargo::CrearEncargoImpl {
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+    })
+}
+
+pub fn obtener_encargo(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::obtener_encargo::ObtenerEncargo> {
+    Arc::new(aplicacion::obtener_encargo::ObtenerEncargoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn listar_encargos(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_encargos::ListarEncargos> {
+    Arc::new(aplicacion::listar_encargos::ListarEncargosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
+
+pub fn actualizar_encargo(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_encargo::ActualizarEncargo> {
+    Arc::new(aplicacion::actualizar_encargo::ActualizarEncargoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+    })
+}
+
+pub fn borrar_encargo(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_encargo::BorrarEncargo> {
+    Arc::new(aplicacion::borrar_encargo::BorrarEncargoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+    })
+}
+
+pub fn listar_mis_encargos(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::listar_mis_encargos::ListarMisEncargos> {
+    Arc::new(aplicacion::listar_mis_encargos::ListarMisEncargosImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
+}
 
 === presentacion/cableado/src/lib.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
@@ -10290,6 +13780,57 @@ pub mod marca {
             actualizar_marca: casos::actualizar_marca(&dependencias),
             borrar_marca: casos::borrar_marca(&dependencias),
             listar_mis_marcas: casos::listar_mis_marcas(&dependencias),
+        }
+    }
+}
+
+pub mod encargo {
+    use std::sync::Arc;
+
+    use aplicacion_encargo::actualizar_encargo::ActualizarEncargo;
+    use aplicacion_encargo::borrar_encargo::BorrarEncargo;
+    use aplicacion_encargo::crear_encargo::CrearEncargo;
+    use aplicacion_encargo::listar_encargos::ListarEncargos;
+    use aplicacion_encargo::listar_mis_encargos::ListarMisEncargos;
+    use aplicacion_encargo::obtener_encargo::ObtenerEncargo;
+    use dominio_encargo::repositorio::RepositorioEncargo;
+    use dominio_encargo::unit_of_work::UnitOfWorkFactoryEncargo;
+    use infra_encargo::repositorio::RepositorioEncargoPostgres;
+    use infra_encargo::unit_of_work::UnitOfWorkFactoryEncargoPostgres;
+
+    /// Cómo se construye cada caso de uso de `encargo`: tuyo, en `src/encargo/casos.rs`.
+    pub mod casos;
+
+    /// Lo que Puerto sabe construir para los casos de uso de `encargo`.
+    pub struct Dependencias {
+        pub repositorio: Arc<dyn RepositorioEncargo>,
+        pub uow_factory: Arc<dyn UnitOfWorkFactoryEncargo>,
+        pub pool: sqlx::PgPool,
+    }
+
+    /// Los casos de uso de `encargo`, sobre sus adaptadores.
+    pub struct CasosDeUso {
+        pub crear_encargo: Arc<dyn CrearEncargo>,
+        pub obtener_encargo: Arc<dyn ObtenerEncargo>,
+        pub listar_encargos: Arc<dyn ListarEncargos>,
+        pub actualizar_encargo: Arc<dyn ActualizarEncargo>,
+        pub borrar_encargo: Arc<dyn BorrarEncargo>,
+        pub listar_mis_encargos: Arc<dyn ListarMisEncargos>,
+    }
+
+    pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
+        let dependencias = Dependencias {
+            repositorio: Arc::new(RepositorioEncargoPostgres::new(pool.clone())),
+            uow_factory: Arc::new(UnitOfWorkFactoryEncargoPostgres::new(pool.clone())),
+            pool: pool.clone(),
+        };
+        CasosDeUso {
+            crear_encargo: casos::crear_encargo(&dependencias),
+            obtener_encargo: casos::obtener_encargo(&dependencias),
+            listar_encargos: casos::listar_encargos(&dependencias),
+            actualizar_encargo: casos::actualizar_encargo(&dependencias),
+            borrar_encargo: casos::borrar_encargo(&dependencias),
+            listar_mis_encargos: casos::listar_mis_encargos(&dependencias),
         }
     }
 }
@@ -10596,22 +14137,389 @@ chrono = { workspace = true }
 cableado = { workspace = true }
 aplicacion_producto = { workspace = true }
 dominio_producto = { workspace = true }
+dominio_encargo = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
 puerto-nucleo = { workspace = true, features = ["pruebas"] }
 aplicacion_producto = { workspace = true, features = ["pruebas"] }
 dominio_producto = { workspace = true, features = ["pruebas"] }
+dominio_encargo = { workspace = true, features = ["pruebas"] }
 
 === presentacion/worker/src/consumidores.rs ===
 //! Un módulo por cada `[[consumidor]]` de puerto.toml: los añade `puerto generar consumidor`.
 pub mod comun;
+pub mod notificar_encargo_para_revisar;
+pub mod notificar_encargo_recibido;
 pub mod notify_new_producto;
 
 === presentacion/worker/src/consumidores/comun.rs ===
 //! Lo que comparten varios consumidores: una consulta, una regla del worker, un helper de sus
 //! tests. Es tuyo: `puerto` lo escribe una vez y no lo toma por un consumidor (ninguno puede
 //! llamarse `comun`). Úsalo desde un consumidor con `use super::comun::…;`.
+
+=== presentacion/worker/src/consumidores/notificar_encargo_para_revisar.rs ===
+//! `notificar_encargo_para_revisar`: deja la notificación `encargo_para_revisar` en la bandeja de `revisor_id` tras `encargo_creado`, `encargo_actualizado`.
+//! Lo escribe una vez `puerto generar notificacion`; desde entonces es tuyo: cambia el mensaje, el
+//! enlace o a quién va.
+//!
+//! La entrega es al menos una vez: `procesar_una_vez` la deja una sola vez por evento
+//! (`eventos_procesados`); solo se repetiría si el worker cae justo entre la notificación y su
+//! marca. Quien tenga la app abierta la ve llegar en vivo.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use dominio_encargo::eventos::{ENCARGO_ACTUALIZADO, ENCARGO_CREADO, SnapshotEncargo};
+use puerto_eventos::procesar_una_vez;
+use puerto_nucleo::eventos::{
+    EventosProcesados, MOTIVO_PAYLOAD_INVALIDO, ManejadorEvento, ResultadoManejo, SobreEvento,
+};
+use puerto_nucleo::notificaciones::{NotificacionNueva, Notificaciones};
+use puerto_sqlx::eventos::EventosProcesadosPostgres;
+use puerto_sqlx::notificaciones::NotificacionesPostgres;
+use sqlx::PgPool;
+
+/// El `tipo` de la notificación en la bandeja.
+const TIPO: &str = "encargo_para_revisar";
+
+pub struct NotificarEncargoParaRevisar {
+    pub notificaciones: Arc<dyn Notificaciones>,
+    /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite la notificación.
+    pub procesados: Arc<dyn EventosProcesados>,
+}
+
+impl NotificarEncargoParaRevisar {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool.
+    pub fn construir(pool: &PgPool) -> Self {
+        Self {
+            notificaciones: Arc::new(NotificacionesPostgres::new(pool.clone())),
+            procesados: Arc::new(EventosProcesadosPostgres::new(pool.clone())),
+        }
+    }
+}
+
+#[async_trait]
+impl ManejadorEvento for NotificarEncargoParaRevisar {
+    async fn manejar(&self, evento: &SobreEvento) -> ResultadoManejo {
+        let notificacion = match evento.tipo_evento.as_str() {
+            ENCARGO_CREADO => match evento.decodificar::<SnapshotEncargo>() {
+                Ok(encargo) => {
+                    NotificacionNueva::new(encargo.revisor_id, TIPO, "Encargo para revisar")
+                        .con_enlace(format!("/encargos/{}", encargo.id))
+                }
+                Err(err) => {
+                    return ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle);
+                }
+            },
+            ENCARGO_ACTUALIZADO => match evento.decodificar::<SnapshotEncargo>() {
+                Ok(encargo) => {
+                    NotificacionNueva::new(encargo.revisor_id, TIPO, "Encargo para revisar")
+                        .con_enlace(format!("/encargos/{}", encargo.id))
+                }
+                Err(err) => {
+                    return ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle);
+                }
+            },
+            // No es uno de sus eventos (puerto.toml `[[consumidor]] eventos`): nada que notificar.
+            _ => return ResultadoManejo::Ack,
+        };
+        procesar_una_vez(&*self.procesados, "notificar_encargo_para_revisar", evento.id, async {
+            match self.notificaciones.notificar(notificacion).await {
+                Ok(_) => ResultadoManejo::Ack,
+                Err(error) => {
+                    tracing::warn!(
+                        id_evento = %evento.id,
+                        %error,
+                        "notificar_encargo_para_revisar: la bandeja no está disponible, se reintenta"
+                    );
+                    ResultadoManejo::Reintentar
+                }
+            }
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::eventos::EventoEncargo;
+    use dominio_encargo::pruebas::madres::MadreEncargo;
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
+    use puerto_nucleo::notificaciones::dobles::MockNotificaciones;
+
+    fn encargo_creado() -> (SnapshotEncargo, SobreEvento) {
+        let snapshot = SnapshotEncargo::from_entidad(&MadreEncargo::aleatorio());
+        let evento = SobreEvento::new(&EventoEncargo::Creado(snapshot.clone()));
+        (snapshot, evento)
+    }
+
+    /// Una bandeja que espera `times` notificaciones, y a cada una responde `resultado`.
+    fn bandeja(times: usize, resultado: Result<(), ErrorRepositorio>) -> MockNotificaciones {
+        let mut bandeja = MockNotificaciones::new();
+        bandeja
+            .expect_notificar()
+            .times(times)
+            .returning(move |_| resultado.map(|()| Default::default()));
+        bandeja
+    }
+
+    fn consumidor(bandeja: MockNotificaciones) -> NotificarEncargoParaRevisar {
+        NotificarEncargoParaRevisar {
+            notificaciones: Arc::new(bandeja),
+            procesados: Arc::new(EventosProcesadosEnMemoria::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_notificar_a_revisor_id_cuando_llega_un_evento_encargo_creado() {
+        // Preparar
+        let (snapshot, evento) = encargo_creado();
+        let mut doble = MockNotificaciones::new();
+        doble
+            .expect_notificar()
+            .withf(move |nueva| nueva.usuario_id == snapshot.revisor_id && nueva.tipo == TIPO)
+            .times(1)
+            .returning(|_| Ok(Default::default()));
+
+        // Actuar
+        let resultado = consumidor(doble).manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
+    }
+
+    #[tokio::test]
+    async fn deberia_notificar_una_vez_cuando_el_mismo_evento_llega_dos_veces() {
+        // Preparar
+        let (_, evento) = encargo_creado();
+        let consumidor = consumidor(bandeja(1, Ok(())));
+
+        // Actuar
+        let primero = consumidor.manejar(&evento).await;
+        let segundo = consumidor.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(
+            (primero, segundo),
+            (ResultadoManejo::Ack, ResultadoManejo::Ack)
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_descartar_sin_notificar_cuando_el_payload_esta_mal_formado() {
+        // Preparar
+        let (_, mut evento) = encargo_creado();
+        evento.payload = serde_json::json!({ "unexpected": true });
+
+        // Actuar
+        let resultado = consumidor(bandeja(0, Ok(()))).manejar(&evento).await;
+
+        // Comprobar
+        assert!(
+            matches!(
+                resultado,
+                ResultadoManejo::Descartar {
+                    motivo: MOTIVO_PAYLOAD_INVALIDO,
+                    ..
+                }
+            ),
+            "{resultado:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_reintentar_cuando_la_bandeja_no_esta_disponible() {
+        // Preparar
+        let (_, evento) = encargo_creado();
+
+        // Actuar
+        let resultado = consumidor(bandeja(1, Err(ErrorRepositorio::NoDisponible)))
+            .manejar(&evento)
+            .await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Reintentar);
+    }
+}
+
+=== presentacion/worker/src/consumidores/notificar_encargo_recibido.rs ===
+//! `notificar_encargo_recibido`: deja la notificación `encargo_recibido` en la bandeja de `titular_id` tras `encargo_creado`.
+//! Lo escribe una vez `puerto generar notificacion`; desde entonces es tuyo: cambia el mensaje, el
+//! enlace o a quién va.
+//!
+//! La entrega es al menos una vez: `procesar_una_vez` la deja una sola vez por evento
+//! (`eventos_procesados`); solo se repetiría si el worker cae justo entre la notificación y su
+//! marca. Quien tenga la app abierta la ve llegar en vivo.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use dominio_encargo::eventos::{ENCARGO_CREADO, SnapshotEncargo};
+use puerto_eventos::procesar_una_vez;
+use puerto_nucleo::eventos::{
+    EventosProcesados, MOTIVO_PAYLOAD_INVALIDO, ManejadorEvento, ResultadoManejo, SobreEvento,
+};
+use puerto_nucleo::notificaciones::{NotificacionNueva, Notificaciones};
+use puerto_sqlx::eventos::EventosProcesadosPostgres;
+use puerto_sqlx::notificaciones::NotificacionesPostgres;
+use sqlx::PgPool;
+
+/// El `tipo` de la notificación en la bandeja.
+const TIPO: &str = "encargo_recibido";
+
+pub struct NotificarEncargoRecibido {
+    pub notificaciones: Arc<dyn Notificaciones>,
+    /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite la notificación.
+    pub procesados: Arc<dyn EventosProcesados>,
+}
+
+impl NotificarEncargoRecibido {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool.
+    pub fn construir(pool: &PgPool) -> Self {
+        Self {
+            notificaciones: Arc::new(NotificacionesPostgres::new(pool.clone())),
+            procesados: Arc::new(EventosProcesadosPostgres::new(pool.clone())),
+        }
+    }
+}
+
+#[async_trait]
+impl ManejadorEvento for NotificarEncargoRecibido {
+    async fn manejar(&self, evento: &SobreEvento) -> ResultadoManejo {
+        let notificacion = match evento.tipo_evento.as_str() {
+            ENCARGO_CREADO => match evento.decodificar::<SnapshotEncargo>() {
+                Ok(encargo) => NotificacionNueva::new(encargo.titular_id, TIPO, "Encargo recibido")
+                    .con_enlace(format!("/encargos/{}", encargo.id)),
+                Err(err) => {
+                    return ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle);
+                }
+            },
+            // No es uno de sus eventos (puerto.toml `[[consumidor]] eventos`): nada que notificar.
+            _ => return ResultadoManejo::Ack,
+        };
+        procesar_una_vez(&*self.procesados, "notificar_encargo_recibido", evento.id, async {
+            match self.notificaciones.notificar(notificacion).await {
+                Ok(_) => ResultadoManejo::Ack,
+                Err(error) => {
+                    tracing::warn!(
+                        id_evento = %evento.id,
+                        %error,
+                        "notificar_encargo_recibido: la bandeja no está disponible, se reintenta"
+                    );
+                    ResultadoManejo::Reintentar
+                }
+            }
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_encargo::eventos::EventoEncargo;
+    use dominio_encargo::pruebas::madres::MadreEncargo;
+    use puerto_nucleo::ErrorRepositorio;
+    use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
+    use puerto_nucleo::notificaciones::dobles::MockNotificaciones;
+
+    fn encargo_creado() -> (SnapshotEncargo, SobreEvento) {
+        let snapshot = SnapshotEncargo::from_entidad(&MadreEncargo::aleatorio());
+        let evento = SobreEvento::new(&EventoEncargo::Creado(snapshot.clone()));
+        (snapshot, evento)
+    }
+
+    /// Una bandeja que espera `times` notificaciones, y a cada una responde `resultado`.
+    fn bandeja(times: usize, resultado: Result<(), ErrorRepositorio>) -> MockNotificaciones {
+        let mut bandeja = MockNotificaciones::new();
+        bandeja
+            .expect_notificar()
+            .times(times)
+            .returning(move |_| resultado.map(|()| Default::default()));
+        bandeja
+    }
+
+    fn consumidor(bandeja: MockNotificaciones) -> NotificarEncargoRecibido {
+        NotificarEncargoRecibido {
+            notificaciones: Arc::new(bandeja),
+            procesados: Arc::new(EventosProcesadosEnMemoria::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_notificar_a_titular_id_cuando_llega_un_evento_encargo_creado() {
+        // Preparar
+        let (snapshot, evento) = encargo_creado();
+        let mut doble = MockNotificaciones::new();
+        doble
+            .expect_notificar()
+            .withf(move |nueva| nueva.usuario_id == snapshot.titular_id && nueva.tipo == TIPO)
+            .times(1)
+            .returning(|_| Ok(Default::default()));
+
+        // Actuar
+        let resultado = consumidor(doble).manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
+    }
+
+    #[tokio::test]
+    async fn deberia_notificar_una_vez_cuando_el_mismo_evento_llega_dos_veces() {
+        // Preparar
+        let (_, evento) = encargo_creado();
+        let consumidor = consumidor(bandeja(1, Ok(())));
+
+        // Actuar
+        let primero = consumidor.manejar(&evento).await;
+        let segundo = consumidor.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(
+            (primero, segundo),
+            (ResultadoManejo::Ack, ResultadoManejo::Ack)
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_descartar_sin_notificar_cuando_el_payload_esta_mal_formado() {
+        // Preparar
+        let (_, mut evento) = encargo_creado();
+        evento.payload = serde_json::json!({ "unexpected": true });
+
+        // Actuar
+        let resultado = consumidor(bandeja(0, Ok(()))).manejar(&evento).await;
+
+        // Comprobar
+        assert!(
+            matches!(
+                resultado,
+                ResultadoManejo::Descartar {
+                    motivo: MOTIVO_PAYLOAD_INVALIDO,
+                    ..
+                }
+            ),
+            "{resultado:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_reintentar_cuando_la_bandeja_no_esta_disponible() {
+        // Preparar
+        let (_, evento) = encargo_creado();
+
+        // Actuar
+        let resultado = consumidor(bandeja(1, Err(ErrorRepositorio::NoDisponible)))
+            .manejar(&evento)
+            .await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Reintentar);
+    }
+}
 
 === presentacion/worker/src/consumidores/notify_new_producto.rs ===
 //! `notify_new_producto`: reacciona a `producto_creado`, `producto_published`. Lo escribe una vez
@@ -10808,6 +14716,7 @@ pub mod registro;
 // con `puerto generar tarea-programada <nombre> --cron <expr>`.
 use std::sync::Arc;
 
+use dominio_encargo::eventos::{ENCARGO_ACTUALIZADO, ENCARGO_CREADO};
 use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED};
 use puerto_eventos::{Bucles, ConfigWorker, Programacion};
 use puerto_sqlx::eventos::{
@@ -10815,6 +14724,8 @@ use puerto_sqlx::eventos::{
 };
 use puerto_sqlx::programadas::EjecucionesProgramadasPostgres;
 
+use crate::consumidores::notificar_encargo_para_revisar::NotificarEncargoParaRevisar;
+use crate::consumidores::notificar_encargo_recibido::NotificarEncargoRecibido;
 use crate::consumidores::notify_new_producto::NotifyNewProducto;
 use crate::tareas_programadas::limpiar_registros::LimpiarRegistros;
 
@@ -10835,10 +14746,16 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     // sola réplica del worker.
     let ejecuciones = Arc::new(EjecucionesProgramadasPostgres::new(pool.clone()));
 
-    let entregas = EntregasPostgres::new(pool.clone()).enrutar(
-        "notify_new_producto",
-        &[PRODUCTO_CREADO, PRODUCTO_PUBLISHED],
-    );
+    let entregas = EntregasPostgres::new(pool.clone())
+        .enrutar(
+            "notify_new_producto",
+            &[PRODUCTO_CREADO, PRODUCTO_PUBLISHED],
+        )
+        .enrutar("notificar_encargo_recibido", &[ENCARGO_CREADO])
+        .enrutar(
+            "notificar_encargo_para_revisar",
+            &[ENCARGO_CREADO, ENCARGO_ACTUALIZADO],
+        );
     let descartados = Arc::new(DescartadosPostgres::new(pool.clone()));
 
     Ok(Bucles::new(&config)
@@ -10846,6 +14763,16 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
         .consumidor(
             SuscripcionPostgres::new(pool.clone(), "notify_new_producto"),
             NotifyNewProducto::construir(&pool),
+            descartados.clone(),
+        )
+        .consumidor(
+            SuscripcionPostgres::new(pool.clone(), "notificar_encargo_recibido"),
+            NotificarEncargoRecibido::construir(&pool),
+            descartados.clone(),
+        )
+        .consumidor(
+            SuscripcionPostgres::new(pool.clone(), "notificar_encargo_para_revisar"),
+            NotificarEncargoParaRevisar::construir(&pool),
             descartados,
         )
         .tarea_programada(
@@ -11041,6 +14968,32 @@ propietario = "propietario_id"
 nombre = "propietario_id"
 tipo = "Uuid"
 
+[[entidad]]
+nombre = "Encargo"
+casos_de_uso = [
+    "crear_encargo",
+    "obtener_encargo",
+    "listar_encargos",
+    "actualizar_encargo",
+    "borrar_encargo",
+    "listar_mis_encargos",
+]
+db = true
+propietario = "titular_id"
+
+[[entidad.campos]]
+nombre = "referencia"
+tipo = "String"
+
+[[entidad.campos]]
+nombre = "titular_id"
+tipo = "Uuid"
+
+[[entidad.campos]]
+nombre = "revisor_id"
+tipo = "Uuid"
+referencia = "Usuario"
+
 [[objeto_valor]]
 nombre = "Direccion"
 
@@ -11065,6 +15018,17 @@ nombre = "notify_new_producto"
 eventos = [
     "producto_creado",
     "producto_published",
+]
+
+[[consumidor]]
+nombre = "notificar_encargo_recibido"
+eventos = ["encargo_creado"]
+
+[[consumidor]]
+nombre = "notificar_encargo_para_revisar"
+eventos = [
+    "encargo_creado",
+    "encargo_actualizado",
 ]
 
 [[tarea_programada]]
@@ -12423,6 +16387,860 @@ export function MenuUsuario() {
           </button>
         </li>
       </ul>
+    </div>
+  );
+}
+
+=== web/src/contextos/encargo/contenedores/detalle-encargo.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { MadreUsuarioActual } from "../../../pruebas/auth";
+import { coleccionEncargo, MadreEncargo } from "../../../pruebas/encargo";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { coleccionUsuario, MadreUsuario } from "../../../pruebas/usuario";
+import { ContenedorDetalleEncargo } from "./detalle-encargo";
+
+/** Quien edita y borra en estos tests: el propietario de lo que se siembra (27.18). */
+const PROPIETARIO = MadreUsuarioActual.llamante();
+
+describe("ContenedorDetalleEncargo", () => {
+  test("debería mostrar el detalle cuando existe", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio({ titularId: PROPIETARIO.id });
+    const api = apiFalsa([coleccionEncargo([sembrado])]);
+
+    const pantalla = <ContenedorDetalleEncargo id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api }, "/", { usuario: PROPIETARIO });
+
+    // Comprobar
+    expect(await screen.findByText("Editar")).toBeTruthy();
+  });
+
+  test("debería nombrar Revisor por su etiqueta", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio();
+    const objetivo = MadreUsuario.aleatorio({ id: sembrado.revisorId });
+    const api = apiFalsa([coleccionEncargo([sembrado]), coleccionUsuario([objetivo])]);
+    const pantalla = <ContenedorDetalleEncargo id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: sin enlace, un usuario no tiene página.
+    const selector = "span";
+    expect(await screen.findByText(objetivo.email ?? objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería mostrar el código de no encontrado cuando no existe", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionEncargo()]);
+    const pantalla = <ContenedorDetalleEncargo id={crypto.randomUUID()} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("encargo.no_encontrado");
+  });
+
+  test("debería borrar solo tras confirmar el borrado", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio({ titularId: PROPIETARIO.id });
+    const guardados = coleccionEncargo([sembrado]);
+    const api = apiFalsa([guardados]);
+    const pantalla = <ContenedorDetalleEncargo id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api }, "/", { usuario: PROPIETARIO });
+    fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
+    expect(guardados.elementos.has(sembrado.id)).toBe(true);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe("/encargos"));
+    expect(guardados.elementos.has(sembrado.id)).toBe(false);
+  });
+
+  test("debería mostrar auth.prohibido cuando la API rechaza el borrado", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio({ titularId: PROPIETARIO.id });
+    const fallos = { "DELETE /encargos": "auth.prohibido" };
+    const api = apiFalsa([coleccionEncargo([sembrado])], fallos);
+    const pantalla = <ContenedorDetalleEncargo id={sembrado.id} />;
+    renderizarPantalla(pantalla, { api }, "/", { usuario: PROPIETARIO });
+    fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
+
+    // Actuar
+    fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("auth.prohibido");
+  });
+
+  test("no debería ofrecer Editar ni Borrar a quien no es su propietario", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio();
+    const api = apiFalsa([coleccionEncargo([sembrado])]);
+    const usuario = MadreUsuarioActual.aleatorio();
+    const pantalla = <ContenedorDetalleEncargo id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api }, "/", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("Referencia", { selector: "dt" })).toBeTruthy();
+    expect(screen.queryByText("Editar", { selector: ".card-actions *" })).toBeNull();
+    expect(screen.queryByText("Borrar", { selector: ".card-actions *" })).toBeNull();
+  });
+
+  test("debería ofrecer Editar y Borrar a su propietario aunque no tenga roles", async () => {
+    // Preparar
+    const usuario = MadreUsuarioActual.aleatorio();
+    const sembrado = MadreEncargo.aleatorio({ titularId: usuario.id });
+    const api = apiFalsa([coleccionEncargo([sembrado])]);
+    const pantalla = <ContenedorDetalleEncargo id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api }, "/", { usuario });
+
+    // Comprobar
+    expect(await screen.findByText("Editar", { selector: ".card-actions *" })).toBeTruthy();
+    expect(screen.getByText("Borrar", { selector: ".card-actions *" })).toBeTruthy();
+  });
+});
+
+=== web/src/contextos/encargo/contenedores/detalle-encargo.tsx ===
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { desenvolver, LIMITE_PAGINA_MAXIMO } from "../../../api/http";
+import { useAuth } from "../../../auth/auth";
+import { useEnVivo } from "../../../compartido/en-vivo";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaDetalleEncargo } from "../vistas/detalle-encargo";
+
+/** Los usuarios que nombran sus referencias: la primera página de `/usuarios`. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+export function ContenedorDetalleEncargo({ id }: { id: string }) {
+  const { api } = useDependencias();
+  const { usuario } = useAuth();
+  const encargo = useCarga(
+    () => desenvolver(api.GET("/encargos/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  useEnVivo("encargo", encargo.refrescar, id);
+  // 27.18: su propietario lo edita y lo borra aunque no tenga los roles.
+  const propio = encargo.estado === "listo" && usuario?.id === encargo.datos.titularId;
+  const [, navegar] = useLocation();
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const borrar = async () => {
+    setConfirmando(false);
+    try {
+      await desenvolver(api.DELETE("/encargos/{id}", { params: { path: { id } } }));
+      navegar("/encargos");
+    } catch (error) {
+      setFallo(error);
+    }
+  };
+  const etiquetaUsuario = async (objetivo: string) => {
+    // shortcut: más allá de la primera página de usuarios sale su id; con más, un `GET /usuarios/{id}`.
+    const pagina = await desenvolver(api.GET("/usuarios", PRIMERA_PAGINA));
+    return pagina.elementos.find((elemento) => elemento.id === objetivo)?.email ?? objetivo;
+  };
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">Encargo</h1>
+      {fallo !== null && <AlertaError error={fallo} />}
+      {encargo.estado === "cargando" && <span className="loading loading-spinner" />}
+      {encargo.estado === "error" && <AlertaError error={encargo.error} />}
+      {encargo.estado === "listo" && (
+        <div className="card bg-base-100">
+          <div className="card-body">
+            <VistaDetalleEncargo encargo={encargo.datos} etiquetaUsuario={etiquetaUsuario} />
+            <div className="card-actions justify-end">
+              {propio && (
+                <Link href={`/encargos/${id}/editar`} className="btn">
+                  Editar
+                </Link>
+              )}
+              {propio && (
+                <button
+                  type="button"
+                  className="btn btn-error"
+                  onClick={() => setConfirmando(true)}
+                >
+                  Borrar
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      <Link href="/encargos" className="link">
+        Volver a encargos
+      </Link>
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Borrar encargo?"
+        alConfirmar={borrar}
+        alCancelar={() => setConfirmando(false)}
+      />
+    </section>
+  );
+}
+
+=== web/src/contextos/encargo/contenedores/formulario-encargo.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Esquemas } from "../../../api/cliente";
+import { apiFalsa } from "../../../pruebas/api-falsa";
+import { coleccionEncargo, MadreEncargo } from "../../../pruebas/encargo";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { coleccionUsuario, MadreUsuario } from "../../../pruebas/usuario";
+import { aProblema } from "../mensajes";
+import { ContenedorFormularioEncargo } from "./formulario-encargo";
+
+function escribir(etiqueta: string, valor: string) {
+  fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
+}
+
+/** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
+async function elegir(etiqueta: string, id: string) {
+  const select = screen.getByLabelText(etiqueta);
+  await waitFor(() => expect(select.querySelector(`option[value="${id}"]`)).not.toBeNull());
+  fireEvent.change(select, { target: { value: id } });
+}
+
+/** Las colecciones que leen los selects, con lo que referencia `dueno`. */
+function referenciadosPor(dueno: Partial<Esquemas["DtoEncargo"]>) {
+  return [
+    coleccionUsuario([MadreUsuario.aleatorio({ id: dueno.revisorId ?? crypto.randomUUID() })]),
+  ];
+}
+
+/** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
+async function rellenar(peticion: Esquemas["PeticionCrearEncargo"]) {
+  await screen.findByText("Guardar");
+  escribir("Referencia", peticion.referencia);
+  await elegir("Revisor", peticion.revisorId);
+}
+
+describe("ContenedorFormularioEncargo", () => {
+  test("debería crear con lo escrito e ir a su detalle", async () => {
+    // Preparar
+    const peticion = MadreEncargo.peticion();
+    const guardados = coleccionEncargo();
+    const api = apiFalsa([guardados, ...referenciadosPor(peticion)]);
+    const pantalla = <ContenedorFormularioEncargo />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toStartWith("/encargos/"));
+    const [creado] = guardados.elementos.values();
+    expect(creado).toMatchObject(peticion);
+    expect(historial.at(-1)).toBe(`/encargos/${creado?.id}`);
+  });
+
+  test("debería guardar la edición cuando se envía el formulario", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio();
+    const guardados = coleccionEncargo([sembrado]);
+    const api = apiFalsa([guardados, ...referenciadosPor(sembrado)]);
+    const pantalla = <ContenedorFormularioEncargo id={sembrado.id} />;
+    const { historial } = renderizarPantalla(pantalla, { api });
+    // Un select obligatorio sin la opción de lo que referencia no deja enviar el formulario.
+    await screen.findByText("Guardar");
+    await elegir("Revisor", sembrado.revisorId);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    await waitFor(() => expect(historial.at(-1)).toBe(`/encargos/${sembrado.id}`));
+    expect(guardados.elementos.get(sembrado.id)).toEqual(sembrado);
+  });
+
+  test("debería mostrar el propio código cuando la API responde uno que el formulario no conoce", async () => {
+    // Preparar
+    const peticion = MadreEncargo.peticion();
+    const codigo = "encargo.validacion.invalido";
+    const fallos = { "POST /encargos": codigo };
+    const api = apiFalsa([coleccionEncargo(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioEncargo />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(codigo);
+  });
+
+  test("debería decir que los valores ya están en uso cuando la API responde un duplicado", async () => {
+    // Preparar
+    const peticion = MadreEncargo.peticion();
+    const codigo = "encargo.duplicado";
+    const fallos = { "POST /encargos": codigo };
+    const api = apiFalsa([coleccionEncargo(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioEncargo />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe(aProblema(codigo).texto);
+  });
+
+  test("debería ofrecer cada usuario en sus selects", async () => {
+    // Preparar
+    const usuarioElemento = MadreUsuario.aleatorio();
+    const api = apiFalsa([coleccionUsuario([usuarioElemento])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioEncargo />, { api });
+
+    // Comprobar
+    const opciones = await screen.findAllByRole("option", {
+      name: usuarioElemento.email ?? usuarioElemento.id,
+    });
+    expect(opciones).toHaveLength(1);
+  });
+
+  test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
+    // Preparar
+    const peticion = MadreEncargo.peticion();
+    const codigo = "encargo.validacion.referencia_vacio";
+    const fallos = { "POST /encargos": codigo };
+    const api = apiFalsa([coleccionEncargo(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioEncargo />, { api });
+    await rellenar(peticion);
+
+    // Actuar
+    fireEvent.click(screen.getByText("Guardar"));
+
+    // Comprobar
+    expect(await screen.findByText(aProblema(codigo).texto)).toBeTruthy();
+    const campo = screen.getByLabelText("Referencia");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("debería dejar elegido Revisor cuando la URL lo trae", async () => {
+    // Preparar: «Comprar» desde Revisor lleva a `/encargos/nuevo?revisorId=…`
+    const peticion = MadreEncargo.peticion();
+    const api = apiFalsa([coleccionEncargo(), ...referenciadosPor(peticion)]);
+    const ruta = `/encargos/nuevo?revisorId=${peticion.revisorId}`;
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioEncargo />, { api }, ruta);
+
+    // Comprobar
+    const select = (await screen.findByLabelText("Revisor")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe(peticion.revisorId));
+  });
+});
+
+=== web/src/contextos/encargo/contenedores/formulario-encargo.tsx ===
+import { useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { desenvolver, LIMITE_PAGINA_MAXIMO } from "../../../api/http";
+import { opcionesReferencia } from "../../../compartido/formularios";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+import {
+  aFormularioEncargo,
+  aPeticionEncargo,
+  VistaFormularioEncargo,
+} from "../vistas/formulario-encargo";
+
+type Encargo = Esquemas["DtoEncargo"];
+
+/** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+/** Crear, o editar con `id`: el formulario de encargos. */
+export function ContenedorFormularioEncargo({ id }: { id?: string }) {
+  const { api } = useDependencias();
+  const existente = useCarga(
+    () =>
+      id === undefined
+        ? Promise.resolve(null)
+        : desenvolver(api.GET("/encargos/{id}", { params: { path: { id } } })),
+    [api, id],
+  );
+  const titulo = id === undefined ? "Crear encargo" : "Editar encargo";
+
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-bold">{titulo}</h1>
+      {existente.estado === "cargando" && <span className="loading loading-spinner" />}
+      {existente.estado === "error" && <AlertaError error={existente.error} />}
+      {existente.estado === "listo" && <FormularioEncargo existente={existente.datos} />}
+      <Link href={id === undefined ? "/encargos" : `/encargos/${id}`} className="link">
+        Cancelar
+      </Link>
+    </section>
+  );
+}
+
+function FormularioEncargo({ existente }: { existente: Encargo | null }) {
+  const { api } = useDependencias();
+  const usuarios = useCarga(() => desenvolver(api.GET("/usuarios", PRIMERA_PAGINA)), [api]);
+  const [, navegar] = useLocation();
+  // 27.19: al crear, la referencia que trae la URL (`?revisorId=…`) llega elegida.
+  const desdeUrl = new URLSearchParams(useSearch());
+  const [valores, setValores] = useState(() => {
+    const iniciales = aFormularioEncargo(existente);
+    if (existente !== null) return iniciales;
+    return {
+      ...iniciales,
+      revisorId: desdeUrl.get("revisorId") ?? iniciales.revisorId,
+    };
+  });
+  const [guardando, setGuardando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+  const problema = fallo === null ? null : aProblema(codigoError(fallo));
+
+  const guardar = async () => {
+    setGuardando(true);
+    setFallo(null);
+    try {
+      const cuerpo = aPeticionEncargo(valores);
+      const guardado = await desenvolver(
+        existente === null
+          ? api.POST("/encargos", { body: cuerpo })
+          : api.PUT("/encargos/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
+      );
+      navegar(`/encargos/${guardado.id}`);
+    } catch (error) {
+      setFallo(error);
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="card bg-base-100">
+      <div className="card-body">
+        {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
+        {usuarios.estado === "error" && <AlertaError error={usuarios.error} />}
+        <VistaFormularioEncargo
+          valores={valores}
+          opciones={{
+            revisorId: opcionesReferencia(
+              usuarios,
+              (usuarioElemento) => usuarioElemento.email ?? usuarioElemento.id,
+            ),
+          }}
+          guardando={guardando}
+          problema={problema}
+          alCambiar={setValores}
+          alEnviar={guardar}
+        />
+      </div>
+    </div>
+  );
+}
+
+=== web/src/contextos/encargo/contenedores/lista-encargo.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen } from "@testing-library/react";
+import { apiFalsa, coleccion } from "../../../pruebas/api-falsa";
+import { coleccionEncargo, MadreEncargo } from "../../../pruebas/encargo";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { coleccionUsuario, MadreUsuario } from "../../../pruebas/usuario";
+import { ContenedorListaEncargo } from "./lista-encargo";
+
+describe("ContenedorListaEncargo", () => {
+  test("debería mostrar solo las propias cuando se le pide", async () => {
+    // Preparar: `GET /mis_encargos` responde las de quien llama; la lista entera, otras
+    const otras = coleccionEncargo([MadreEncargo.aleatorio(), MadreEncargo.aleatorio()]);
+    const propias = coleccion("/mis_encargos", "encargo", [MadreEncargo.aleatorio()]);
+    const api = apiFalsa([otras, propias]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo propias />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Mis encargos")).toBeTruthy();
+    expect(await screen.findAllByText("Ver")).toHaveLength(1);
+  });
+  test("debería mostrar una fila por cada encargo", async () => {
+    // Preparar
+    const semilla = [MadreEncargo.aleatorio(), MadreEncargo.aleatorio()];
+    const api = apiFalsa([coleccionEncargo(semilla)]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo />, { api });
+
+    // Comprobar
+    expect(await screen.findAllByText("Ver")).toHaveLength(2);
+  });
+
+  test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreEncargo.aleatorio());
+    const api = apiFalsa([coleccionEncargo(semilla)]);
+    renderizarPantalla(<ContenedorListaEncargo />, { api });
+    expect(await screen.findAllByText("Ver")).toHaveLength(20);
+
+    // Actuar
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+    expect(screen.getAllByText("Ver")).toHaveLength(5);
+  });
+
+  test("debería abrir la página que nombra la URL", async () => {
+    // Preparar
+    const semilla = Array.from({ length: 25 }, () => MadreEncargo.aleatorio());
+    const api = apiFalsa([coleccionEncargo(semilla)]);
+    const ruta = "/encargos?pagina=2";
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo />, { api }, ruta);
+
+    // Comprobar
+    expect(await screen.findByText("21–25 de 25")).toBeTruthy();
+  });
+
+  test("debería decirlo cuando no hay encargos", async () => {
+    // Preparar
+    const api = apiFalsa([coleccionEncargo()]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo />, { api });
+
+    // Comprobar
+    expect(await screen.findByText("Todavía no hay encargos.")).toBeTruthy();
+  });
+
+  test("debería mostrar el código del error cuando la API no da la lista", async () => {
+    // Preparar
+    const fallos = { "GET /encargos": "encargo.repositorio" };
+    const api = apiFalsa([coleccionEncargo()], fallos);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo />, { api });
+
+    // Comprobar
+    expect((await screen.findByRole("alert")).textContent).toBe("encargo.repositorio");
+  });
+
+  test("debería nombrar Revisor por su etiqueta", async () => {
+    // Preparar
+    const sembrado = MadreEncargo.aleatorio();
+    const objetivo = MadreUsuario.aleatorio({ id: sembrado.revisorId });
+    const api = apiFalsa([coleccionEncargo([sembrado]), coleccionUsuario([objetivo])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo />, { api });
+    // Comprobar: sin enlace, un usuario no tiene página.
+    const selector = "span";
+    expect(await screen.findByText(objetivo.email ?? objetivo.id, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Revisor por su id cuando no se puede cargar", async () => {
+    // Preparar: sin Usuario en la API falsa, su lista responde un 404.
+    const sembrado = MadreEncargo.aleatorio();
+    const api = apiFalsa([coleccionEncargo([sembrado])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEncargo />, { api });
+
+    // Comprobar
+    const selector = "span";
+    expect(await screen.findByText(`${sembrado.revisorId}`, { selector })).toBeTruthy();
+  });
+});
+
+=== web/src/contextos/encargo/contenedores/lista-encargo.tsx ===
+import { Link, useLocation, useSearch } from "wouter";
+import { desenvolver, LIMITE_PAGINA_MAXIMO, TAMANO_PAGINA } from "../../../api/http";
+import { useEnVivo } from "../../../compartido/en-vivo";
+import { etiquetasReferencia } from "../../../compartido/formularios";
+import { AlertaError } from "../../../compartido/ui/alerta-error";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compartido/ui/paginacion";
+import { SinElementos } from "../../../compartido/ui/sin-elementos";
+import { useCarga } from "../../../compartido/use-carga";
+import { useDependencias } from "../../../dependencias";
+import { VistaListaEncargo } from "../vistas/lista-encargo";
+
+/** La primera página de cada entidad referenciada: las etiquetas de sus enlaces. */
+const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
+
+/** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
+/** Con `propias`, solo las de quien usa la app (`GET /mis_encargos`, 27.18). */
+export function ContenedorListaEncargo({ propias = false }: { propias?: boolean }) {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const encargos = useCarga(
+    () =>
+      desenvolver(
+        propias
+          ? api.GET("/mis_encargos", { params: { query: consulta } })
+          : api.GET("/encargos", { params: { query: consulta } }),
+      ),
+    [api, desplazamiento, propias],
+  );
+  useEnVivo("encargo", encargos.refrescar);
+  const usuarios = useCarga(() => desenvolver(api.GET("/usuarios", PRIMERA_PAGINA)), [api]);
+  const etiquetasUsuario = etiquetasReferencia(usuarios, "email");
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">{propias ? "Mis encargos" : "Encargos"}</h1>
+        <Link href="/encargos/nuevo" className="btn btn-primary">
+          Crear encargo
+        </Link>
+      </div>
+      {encargos.estado === "cargando" && <span className="loading loading-spinner" />}
+      {encargos.estado === "error" && <AlertaError error={encargos.error} />}
+      {encargos.estado === "listo" &&
+        (encargos.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay encargos." />
+        ) : (
+          <>
+            <VistaListaEncargo
+              encargos={encargos.datos.elementos}
+              etiquetasUsuario={etiquetasUsuario}
+            />
+            <Paginacion
+              total={encargos.datos.total}
+              limite={encargos.datos.limite}
+              desplazamiento={encargos.datos.desplazamiento}
+              alCambiarDesplazamiento={irA}
+            />
+          </>
+        ))}
+    </section>
+  );
+}
+
+=== web/src/contextos/encargo/mensajes.ts ===
+/** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
+export interface ProblemaEncargo {
+  campo: string | null;
+  texto: string;
+}
+
+/**
+ * Los mensajes de los códigos de `errores.rs` del backend, generados de la misma lista. Un código que
+ * no está aquí se muestra tal cual.
+ */
+const TEXTOS: Record<string, string> = {
+  "encargo.validacion.referencia_vacio": "Referencia: campo obligatorio",
+  "encargo.validacion.revisor_id_no_encontrado": "Revisor: no existe",
+  "encargo.duplicado": "Estos valores ya están en uso",
+  "encargo.no_encontrado": "Ya no existe",
+  "encargo.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "encargo.desconocido": "Algo ha ido mal",
+};
+
+/** El input del que trata el código de cada campo. */
+const CAMPOS: Record<string, string> = {
+  "encargo.validacion.referencia_vacio": "referencia",
+  "encargo.validacion.revisor_id_no_encontrado": "revisorId",
+};
+
+export function aProblema(codigo: string): ProblemaEncargo {
+  return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
+}
+
+=== web/src/contextos/encargo/vistas/detalle-encargo.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
+
+type Encargo = Esquemas["DtoEncargo"];
+
+/** `encargo`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
+export function VistaDetalleEncargo({
+  encargo,
+  etiquetaUsuario,
+}: {
+  encargo: Encargo;
+  etiquetaUsuario: (id: string) => Promise<string>;
+}) {
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+      <dt className="font-semibold">Referencia</dt>
+      <dd>{encargo.referencia}</dd>
+      <dt className="font-semibold">Titular id</dt>
+      <dd>{encargo.titularId}</dd>
+      <dt className="font-semibold">Revisor</dt>
+      <dd>
+        <EnlaceReferencia id={encargo.revisorId} cargar={etiquetaUsuario} />
+      </dd>
+    </dl>
+  );
+}
+
+=== web/src/contextos/encargo/vistas/formulario-encargo.tsx ===
+import type { Esquemas } from "../../../api/cliente";
+import type { OpcionReferencia } from "../../../compartido/formularios";
+import { ErrorCampo } from "../../../compartido/ui/error-campo";
+import type { ProblemaEncargo } from "../mensajes";
+
+type Encargo = Esquemas["DtoEncargo"];
+type PeticionEncargo = Esquemas["PeticionCrearEncargo"];
+
+/** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
+export interface ValoresFormularioEncargo {
+  referencia: string;
+  revisorId: string;
+}
+
+/** Los inputs de `encargo`, vacíos cuando todavía no hay ninguno. */
+export function aFormularioEncargo(encargo: Encargo | null): ValoresFormularioEncargo {
+  if (encargo === null) {
+    return {
+      referencia: "",
+      revisorId: "",
+    };
+  }
+  return {
+    referencia: encargo.referencia,
+    revisorId: encargo.revisorId,
+  };
+}
+
+/** Lo que ofrece el select de cada referencia. */
+export interface OpcionesFormularioEncargo {
+  revisorId: OpcionReferencia[];
+}
+
+/** Lo que mandan crear y actualizar: los mismos campos en los dos. */
+export function aPeticionEncargo(valores: ValoresFormularioEncargo): PeticionEncargo {
+  return {
+    referencia: valores.referencia,
+    revisorId: valores.revisorId,
+  };
+}
+
+export function VistaFormularioEncargo({
+  valores,
+  opciones,
+  guardando,
+  problema,
+  alCambiar,
+  alEnviar,
+}: {
+  valores: ValoresFormularioEncargo;
+  opciones: OpcionesFormularioEncargo;
+  guardando: boolean;
+  /** Lo que dijo la API del último envío: se muestra bajo su input. */
+  problema: ProblemaEncargo | null;
+  alCambiar: (valores: ValoresFormularioEncargo) => void;
+  alEnviar: () => void;
+}) {
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        alEnviar();
+      }}
+    >
+      <label className="fieldset">
+        <span className="fieldset-legend">Referencia</span>
+        <input
+          className="input w-full"
+          type="text"
+          aria-invalid={problema?.campo === "referencia"}
+          required
+          value={valores.referencia}
+          onChange={(event) => alCambiar({ ...valores, referencia: event.target.value })}
+        />
+      </label>
+      <ErrorCampo problema={problema} campo="referencia" />
+      <label className="fieldset">
+        <span className="fieldset-legend">Revisor</span>
+        <select
+          className="select w-full"
+          aria-invalid={problema?.campo === "revisorId"}
+          required
+          value={valores.revisorId}
+          onChange={(event) => alCambiar({ ...valores, revisorId: event.target.value })}
+        >
+          <option value="">Elige una opción</option>
+          {opciones.revisorId.map((opcion) => (
+            <option key={opcion.id} value={opcion.id}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorCampo problema={problema} campo="revisorId" />
+      <button type="submit" className="btn btn-primary" disabled={guardando}>
+        Guardar
+      </button>
+    </form>
+  );
+}
+
+=== web/src/contextos/encargo/vistas/lista-encargo.tsx ===
+import { Link } from "wouter";
+import type { Esquemas } from "../../../api/cliente";
+import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
+
+type Encargo = Esquemas["DtoEncargo"];
+
+/** Los `encargos`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
+export function VistaListaEncargo({
+  encargos,
+  etiquetasUsuario,
+}: {
+  encargos: Encargo[];
+  etiquetasUsuario: Map<string, string>;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-box bg-base-100">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Referencia</th>
+            <th>Titular id</th>
+            <th>Revisor</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {encargos.map((encargo) => (
+            <tr key={encargo.id}>
+              <td>{encargo.referencia}</td>
+              <td>{encargo.titularId}</td>
+              <td>
+                <EnlaceReferencia id={encargo.revisorId} etiquetas={etiquetasUsuario} />
+              </td>
+              <td className="text-right">
+                <Link href={`/encargos/${encargo.id}`} className="link">
+                  Ver
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -14119,6 +18937,9 @@ import { contarTotal, PAGINA_DE_UNO } from "../api/http";
 import { RequiereAuth, useAuth } from "../auth/auth";
 import { Avisos } from "../compartido/ui/avisos";
 import { type EntradaMenu, Marco } from "../compartido/ui/marco";
+import { ContenedorDetalleEncargo } from "../contextos/encargo/contenedores/detalle-encargo";
+import { ContenedorFormularioEncargo } from "../contextos/encargo/contenedores/formulario-encargo";
+import { ContenedorListaEncargo } from "../contextos/encargo/contenedores/lista-encargo";
 import { ContenedorDetalleMarca } from "../contextos/marca/contenedores/detalle-marca";
 import { ContenedorFormularioMarca } from "../contextos/marca/contenedores/formulario-marca";
 import { ContenedorListaMarca } from "../contextos/marca/contenedores/lista-marca";
@@ -14136,6 +18957,16 @@ import { rutasPropias } from "../rutas";
 export const rutaApp = "/";
 
 export const entradasMenu: EntradaMenu[] = [
+  {
+    etiqueta: "Encargos",
+    href: "/encargos",
+    total: ({ api }) => contarTotal(api.GET("/encargos", PAGINA_DE_UNO)),
+  },
+  {
+    etiqueta: "Mis encargos",
+    href: "/mis_encargos",
+    total: ({ api }) => contarTotal(api.GET("/mis_encargos", PAGINA_DE_UNO)),
+  },
   {
     etiqueta: "Marcas",
     href: "/marcas",
@@ -14202,6 +19033,35 @@ function Rutas() {
         </RequiereAuth>
       </Route>
       {rutasPropias}
+      <Route path="/mis_encargos">
+        <RequiereAuth>
+          <ContenedorListaEncargo propias />
+        </RequiereAuth>
+      </Route>
+      <Route path="/encargos">
+        <RequiereAuth>
+          <ContenedorListaEncargo />
+        </RequiereAuth>
+      </Route>
+      <Route path="/encargos/nuevo">
+        <RequiereAuth>
+          <ContenedorFormularioEncargo />
+        </RequiereAuth>
+      </Route>
+      <Route path="/encargos/:id/editar">
+        {(params) => (
+          <RequiereAuth>
+            <ContenedorFormularioEncargo id={params.id} />
+          </RequiereAuth>
+        )}
+      </Route>
+      <Route path="/encargos/:id">
+        {(params) => (
+          <RequiereAuth>
+            <ContenedorDetalleEncargo id={params.id} />
+          </RequiereAuth>
+        )}
+      </Route>
       <Route path="/mis_marcas">
         <RequiereAuth>
           <ContenedorListaMarca propias />
@@ -15087,6 +19947,39 @@ export function pasarelaAuthFalsa({ usuario = null }: { usuario?: UsuarioActual 
   return { ...pasarela, logins };
 }
 
+=== web/src/pruebas/encargo.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Encargo = Esquemas["DtoEncargo"];
+type PeticionEncargo = Esquemas["PeticionCrearEncargo"];
+
+/** Datos válidos de encargos; en `cambios`, los campos de los que trata el test. */
+export const MadreEncargo = {
+  peticion(cambios: Partial<PeticionEncargo> = {}): PeticionEncargo {
+    return {
+      referencia: "example",
+      revisorId: crypto.randomUUID(),
+      ...cambios,
+    };
+  },
+
+  aleatorio(cambios: Partial<Encargo> = {}): Encargo {
+    return {
+      id: crypto.randomUUID(),
+      ...MadreEncargo.peticion(),
+      titularId: crypto.randomUUID(),
+      ...cambios,
+    };
+  },
+};
+
+/** El `/encargos` de la API falsa, con `semilla`. */
+export function coleccionEncargo(semilla: Encargo[] = []) {
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/encargos", "encargo", semilla, {}, ["titularId"]);
+}
+
 === web/src/pruebas/marca.ts ===
 import type { Esquemas } from "../api/cliente";
 import { coleccion } from "./api-falsa";
@@ -15194,4 +20087,23 @@ export function renderizarPantalla(
     </ProveedorDependencias>,
   );
   return { ...resultado, historial: ubicacion.history };
+}
+
+=== web/src/pruebas/usuario.ts ===
+import type { Esquemas } from "../api/cliente";
+import { coleccion } from "./api-falsa";
+
+type Usuario = Esquemas["DtoUsuario"];
+
+/** Usuarios de `GET /usuarios` para los tests de las pantallas que referencian a uno. */
+export const MadreUsuario = {
+  aleatorio(cambios: Partial<Usuario> = {}): Usuario {
+    const id = crypto.randomUUID();
+    return { id, email: `ana-${id.slice(0, 8)}@example.com`, nombre: "Ana", ...cambios };
+  },
+};
+
+/** El `/usuarios` de la API falsa, con `semilla`. */
+export function coleccionUsuario(semilla: Usuario[] = []) {
+  return coleccion("/usuarios", "usuario", semilla);
 }
