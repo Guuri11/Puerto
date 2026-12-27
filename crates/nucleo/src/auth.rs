@@ -196,6 +196,19 @@ pub trait AlmacenTokens: Send + Sync {
     async fn canjear(&self, token: &str, uso: &str) -> Result<Option<Uuid>, ErrorRepositorio>;
 }
 
+/// How many times someone tried to log in to each email (ADR-0038): what `login` limits. An email
+/// without an account counts too, so the limit does not tell which ones have it.
+/// `puerto_sqlx::auth::IntentosPostgres` keeps them.
+#[async_trait]
+pub trait AlmacenIntentos: Send + Sync {
+    /// Counts one more attempt on `email` and answers how many it has, this one included, since the
+    /// first of the last `ventana`. Counted before the password is checked: attempts at the same
+    /// time do not slip past the limit.
+    async fn registrar(&self, email: &str, ventana: Duration) -> Result<u32, ErrorRepositorio>;
+    /// The login went through: the next attempt is the first again.
+    async fn borrar(&self, email: &str) -> Result<(), ErrorRepositorio>;
+}
+
 #[cfg(any(test, feature = "pruebas"))]
 pub mod dobles {
     use super::*;
@@ -284,6 +297,16 @@ pub mod dobles {
         impl AlmacenTokens for AlmacenTokens {
             async fn emitir(&self, id_usuario: Uuid, uso: &str, vigencia: Duration) -> Result<String, ErrorRepositorio>;
             async fn canjear(&self, token: &str, uso: &str) -> Result<Option<Uuid>, ErrorRepositorio>;
+        }
+    }
+
+    mock! {
+        pub AlmacenIntentos {}
+
+        #[async_trait]
+        impl AlmacenIntentos for AlmacenIntentos {
+            async fn registrar(&self, email: &str, ventana: Duration) -> Result<u32, ErrorRepositorio>;
+            async fn borrar(&self, email: &str) -> Result<(), ErrorRepositorio>;
         }
     }
 }

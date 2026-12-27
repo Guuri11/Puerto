@@ -14,7 +14,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, TimeDelta, Utc};
 use puerto_nucleo::ErrorRepositorio;
 use puerto_nucleo::auth::{
-    AlmacenCredenciales, AlmacenSesiones, AlmacenTokens, Autenticador, ErrorAuth, Principal, Sesion,
+    AlmacenCredenciales, AlmacenIntentos, AlmacenSesiones, AlmacenTokens, Autenticador, ErrorAuth,
+    Principal, Sesion,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -295,6 +296,55 @@ impl AlmacenTokens for TokensPostgres {
         Ok(row
             .filter(|(_, expires_at)| *expires_at > Utc::now())
             .map(|(user_id, _)| user_id))
+    }
+}
+
+/// `intentos_login`: the login attempts of each email (ADR-0038). Like a token, the row keeps only the
+/// email's SHA-256.
+pub struct IntentosPostgres {
+    pool: PgPool,
+}
+
+impl IntentosPostgres {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl AlmacenIntentos for IntentosPostgres {
+    async fn registrar(&self, email: &str, ventana: Duration) -> Result<u32, ErrorRepositorio> {
+        // One statement: the row lock puts simultaneous attempts in line, each with its own count.
+        let attempts: i32 = sqlx::query_scalar(
+            "INSERT INTO intentos_login AS i (hash_email) VALUES ($1) \
+             ON CONFLICT (hash_email) DO UPDATE SET \
+             intentos = CASE WHEN i.empezado_en <= now() - make_interval(secs => $2) \
+                        THEN 1 ELSE i.intentos + 1 END, \
+             empezado_en = CASE WHEN i.empezado_en <= now() - make_interval(secs => $2) \
+                           THEN now() ELSE i.empezado_en END \
+             RETURNING intentos",
+        )
+        .bind(&hash_token(email)[..])
+        .bind(ventana.as_secs_f64())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "intentos_login: no se pudo registrar");
+            mapear_error_sqlx(&err)
+        })?;
+        Ok(attempts.unsigned_abs())
+    }
+
+    async fn borrar(&self, email: &str) -> Result<(), ErrorRepositorio> {
+        sqlx::query("DELETE FROM intentos_login WHERE hash_email = $1")
+            .bind(&hash_token(email)[..])
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(|err| {
+                tracing::error!(error = %err, "intentos_login: no se pudo borrar");
+                mapear_error_sqlx(&err)
+            })
     }
 }
 

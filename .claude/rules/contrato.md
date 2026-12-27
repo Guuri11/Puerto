@@ -199,7 +199,9 @@ paths:
   / `login` / `logout` (`contextos/usuario/aplicacion/`, sobre `HasherContrasena`,
   `AlmacenCredenciales` y `AlmacenSesiones` de `puerto-nucleo`) y
   `POST /auth/{registro,login,logout}` (`contextos/usuario/rest/src/auth/`, 422/401/409/500, tests
-  de rutas). `bootstrap.rs` construye `HasherArgon2`, `CredencialesPostgres` y `SesionesPostgres` —
+  de rutas). El login admite 10 intentos por email cada 15 minutos (429 `auth.demasiados_intentos`,
+  ADR-0038), contados en `intentos_login` por `AlmacenIntentos`; `bootstrap.rs` los cablea si
+  `login.rs` lo usa. `bootstrap.rs` construye `HasherArgon2`, `CredencialesPostgres` y `SesionesPostgres` —
   el autenticador. Las migraciones de `usuarios` y de `auth`, `AUTH_SESSION_TTL=30d` en `.env`,
   `task auth:conceder EMAIL= ROL=`, su propia sección Auth en el `AGENTS.md` raíz
 - El ciclo de la cuenta local (Fase 39, ADR-0035), escrito una vez: `solicitar_restablecimiento`,

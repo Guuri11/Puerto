@@ -22,8 +22,8 @@
 //! [`MIGRACION_CORREOS_ENVIADOS`].
 //!
 //! A project with local accounts (ADR-0021 § 2) keeps their passwords and sessions in
-//! [`auth::CredencialesPostgres`] and [`auth::SesionesPostgres`], over [`MIGRACION_USUARIOS`] and
-//! [`MIGRACION_AUTH`].
+//! [`auth::CredencialesPostgres`] and [`auth::SesionesPostgres`], and counts its login attempts in
+//! [`auth::IntentosPostgres`], over [`MIGRACION_USUARIOS`] and [`MIGRACION_AUTH`].
 //!
 //! A worker with scheduled tasks (ADR-0036) claims each run in
 //! [`programadas::EjecucionesProgramadasPostgres`], over [`MIGRACION_EJECUCIONES_PROGRAMADAS`].

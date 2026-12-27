@@ -27,7 +27,7 @@ use infra_correo::verificar_email::EnviadorCorreoVerificarEmailPlantilla;
 {% endif -%}
 use infra_usuario::repositorio::RepositorioUsuarioPostgres;
 use poem::EndpointExt;
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres{% if cuenta %}, TokensPostgres{% endif %}};
+use puerto_sqlx::auth::{CredencialesPostgres, {% if intentos %}IntentosPostgres, {% endif %}SesionesPostgres{% if cuenta %}, TokensPostgres{% endif %}};
 {% elif auth -%}
 use dominio_usuario::repositorio::RepositorioUsuario;
 use infra_usuario::aprovisionamiento::AutenticadorAprovisionador;
@@ -105,6 +105,9 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             usuarios: Arc::clone(&usuarios),
             credenciales: Arc::clone(&credenciales),
             hasher: Arc::clone(&hasher),
+{%- if intentos %}
+            intentos: Arc::new(IntentosPostgres::new(pool.clone())),
+{%- endif %}
             sesiones: sesiones.clone(),
         }),
         logout: Arc::new(LogoutImpl { sesiones: sesiones.clone() }),
@@ -143,6 +146,9 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             usuarios: Arc::clone(&usuarios),
             credenciales,
             hasher,
+{%- if intentos %}
+            intentos: Arc::new(IntentosPostgres::new(pool.clone())),
+{%- endif %}
             sesiones: sesiones.clone(),
         }),
         logout: Arc::new(LogoutImpl { sesiones }),

@@ -794,6 +794,9 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
   con un email desconocido y otro con una contraseña equivocada reciben el mismo
   `401 auth.credenciales_invalidas`, en el mismo tiempo. Las sesiones duran `AUTH_SESSION_TTL`
   (`.env`); las filas caducadas se rechazan, y podarlas te toca a ti.
+- Un email admite 10 intentos de login cada 15 minutos, tenga cuenta o no; después, `429
+  auth.demasiados_intentos` hasta que pase la ventana, también con la contraseña buena. Los dos
+  números, en `contextos/usuario/aplicacion/src/login.rs`; los intentos, en `intentos_login`.
 - `registrar_usuario`, `login`, `logout` (`contextos/usuario/aplicacion/`) y
   `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
   ahí.
@@ -947,23 +950,29 @@ fn account_cycle_marker() -> String {
     layout::use_case(layout::USER_CONTEXT, "solicitar_restablecimiento")
 }
 
-/// What `puerto generar ciclo-cuenta` writes: the migration that brings the tables of before up to
-/// the cycle's, the two mails, the `usuario` context as a new local project has it, `APP_URL`, the
+/// What `puerto generar ciclo-cuenta` writes: the migrations that bring the tables of before up to
+/// a new project's, the two mails, the `usuario` context as a new local project has it, `APP_URL`, the
 /// API's dependencies, the web of the cycle, and the wiring.
 fn write_account_cycle(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
-    // The guide of 0.34 has the project write this migration by hand before the runtime goes up.
-    let has_tokens = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
-        entries.flatten().any(|e| {
-            fs::read_to_string(e.path()).is_ok_and(|sql| sql.contains("CREATE TABLE tokens"))
-        })
-    });
-    if !has_tokens {
-        crate::generators::migration::run_migration(
-            "ciclo_cuenta",
-            base,
-            Some(&render_static("auth/local/ciclo_cuenta.sql")?),
-        )?;
+    // The guide of 0.34 has the project write the first of these by hand before the runtime goes up.
+    for (migration, table) in [
+        ("ciclo_cuenta", "tokens"),
+        ("intentos_login", "intentos_login"),
+    ] {
+        let create = format!("CREATE TABLE {table} ");
+        let has_table = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|e| fs::read_to_string(e.path()).is_ok_and(|sql| sql.contains(&create)))
+        });
+        if !has_table {
+            crate::generators::migration::run_migration(
+                migration,
+                base,
+                Some(&render_static(&format!("auth/local/{migration}.sql"))?),
+            )?;
+        }
     }
     // Before the `usuario` crates: `aplicacion_usuario` depends on `dominio_correo`.
     write_local_mails(base)?;

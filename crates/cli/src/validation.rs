@@ -1201,7 +1201,7 @@ pub fn validate_auth_entity_name(pascal: &str) -> Result<(), String> {
 }
 
 /// The tables of a project with local accounts, besides `usuarios` (44.5).
-const LOCAL_AUTH_TABLES: &[&str] = &["credenciales", "sesiones", "tokens"];
+const LOCAL_AUTH_TABLES: &[&str] = &["credenciales", "intentos_login", "sesiones", "tokens"];
 
 /// The tables any `--db` project has or can get later with `generar`, and what each is for.
 const RUNTIME_TABLES: &[(&str, &str)] = &[

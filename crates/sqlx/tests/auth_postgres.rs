@@ -4,10 +4,12 @@
 use std::time::Duration;
 
 use puerto_nucleo::auth::{
-    AlmacenCredenciales, AlmacenSesiones, AlmacenTokens, Autenticador, ErrorAuth, USO_RESTABLECER,
-    USO_VERIFICAR,
+    AlmacenCredenciales, AlmacenIntentos, AlmacenSesiones, AlmacenTokens, Autenticador, ErrorAuth,
+    USO_RESTABLECER, USO_VERIFICAR,
 };
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres, hash_token};
+use puerto_sqlx::auth::{
+    CredencialesPostgres, IntentosPostgres, SesionesPostgres, TokensPostgres, hash_token,
+};
 use puerto_sqlx::{MIGRACION_AUTH, MIGRACION_USUARIOS};
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -360,4 +362,105 @@ async fn postgres_token_keeps_only_its_hash() {
         .unwrap();
     assert_eq!(stored, hash_token(&token));
     assert_eq!(token.len(), 43);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_attempts_are_counted_by_email_until_they_are_deleted() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let attempts = IntentosPostgres::new(pool.clone());
+
+    for expected in 1..=3 {
+        let count = attempts.registrar("ada@example.com", ONE_HOUR).await;
+        assert_eq!(count, Ok(expected));
+    }
+    assert_eq!(
+        attempts.registrar("nobody@example.com", ONE_HOUR).await,
+        Ok(1)
+    );
+    attempts.borrar("ada@example.com").await.unwrap();
+
+    assert_eq!(attempts.registrar("ada@example.com", ONE_HOUR).await, Ok(1));
+    assert_eq!(
+        attempts.registrar("nobody@example.com", ONE_HOUR).await,
+        Ok(2)
+    );
+}
+
+/// The window starts with the first attempt: insisting does not make it longer.
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_attempts_start_over_once_the_window_of_the_first_one_is_past() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let attempts = IntentosPostgres::new(pool.clone());
+    attempts
+        .registrar("ada@example.com", ONE_HOUR)
+        .await
+        .unwrap();
+    let started = |minutes: i32| {
+        sqlx::query("UPDATE intentos_login SET empezado_en = now() - make_interval(mins => $1)")
+            .bind(minutes)
+            .execute(&pool)
+    };
+
+    started(59).await.unwrap();
+    assert_eq!(attempts.registrar("ada@example.com", ONE_HOUR).await, Ok(2));
+    let kept: bool = sqlx::query_scalar(
+        "SELECT empezado_en < now() - interval '58 minutes' FROM intentos_login",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(kept);
+
+    started(61).await.unwrap();
+    assert_eq!(attempts.registrar("ada@example.com", ONE_HOUR).await, Ok(1));
+    assert_eq!(attempts.registrar("ada@example.com", ONE_HOUR).await, Ok(2));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_attempts_at_the_same_time_are_all_counted() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    let attempts = std::sync::Arc::new(IntentosPostgres::new(pool));
+
+    let running: Vec<_> = (0..20)
+        .map(|_| {
+            let attempts = attempts.clone();
+            tokio::spawn(async move { attempts.registrar("ada@example.com", ONE_HOUR).await })
+        })
+        .collect();
+    let mut counts = vec![];
+    for attempt in running {
+        counts.push(attempt.await.unwrap().unwrap());
+    }
+
+    counts.sort_unstable();
+    assert_eq!(counts, (1..=20).collect::<Vec<u32>>());
+}
+
+/// Whoever types the password in the email field leaves it here.
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_attempts_keep_only_the_hash_of_the_email() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+
+    IntentosPostgres::new(pool.clone())
+        .registrar("ada@example.com", ONE_HOUR)
+        .await
+        .unwrap();
+
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT hash_email FROM intentos_login")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, hash_token("ada@example.com"));
 }

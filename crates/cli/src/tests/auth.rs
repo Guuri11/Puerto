@@ -487,6 +487,35 @@ fn bootstrap_wires_the_account_cycle_only_when_the_project_has_it() {
     cleanup(&dir);
 }
 
+/// 46.1: upgrading the CLI must not break the wiring of a project whose `login.rs` is from before.
+#[test]
+fn bootstrap_wires_the_login_attempts_only_when_the_login_counts_them() {
+    let (dir, output) = local_project("auth_local_before_attempts");
+    let login = output.join("contextos/usuario/aplicacion/src/login.rs");
+    let bootstrap = "presentacion/api/src/generado/bootstrap.rs";
+    assert!(read(&output, bootstrap).contains("intentos: "));
+    let before = fs::read_to_string(&login)
+        .unwrap()
+        .replace("AlmacenIntentos", "");
+    fs::write(&login, before).unwrap();
+
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+
+    let wired = read(&output, bootstrap);
+    assert!(!wired.to_lowercase().contains("intentos"), "{wired}");
+    cleanup(&dir);
+}
+
+/// 46.1: the migration the 0.35 guide and `ciclo-cuenta` give an older project creates the table a
+/// new one is born with.
+#[test]
+fn the_login_attempts_migration_creates_the_table_of_a_new_project() {
+    let older = include_str!("../templates/auth/local/intentos_login.sql");
+    let table = &older[older.find("CREATE TABLE").unwrap()..];
+
+    assert!(include_str!("../templates/auth/local/auth.sql").ends_with(table));
+}
+
 // ── Phase 44.5: an entity whose table is already Puerto's ──────────────────────
 
 #[test]

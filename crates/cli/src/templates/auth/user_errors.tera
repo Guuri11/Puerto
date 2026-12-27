@@ -19,6 +19,9 @@ pub enum ErrorUsuario {
     /// Un email desconocido o una contraseña equivocada: a quien llama no se le dice cuál.
     #[error("auth.credenciales_invalidas")]
     CredencialesInvalidas,
+    /// Demasiados intentos de login con ese email, tenga cuenta o no: toca esperar.
+    #[error("auth.demasiados_intentos")]
+    DemasiadosIntentos,
     /// No se pudo calcular el hash de la contraseña.
     #[error("usuario.desconocido")]
     Desconocido,

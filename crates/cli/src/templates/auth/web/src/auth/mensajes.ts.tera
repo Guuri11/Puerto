@@ -13,6 +13,7 @@ const TEXTOS: Record<string, string> = {
   "usuario.validacion.contrasena_demasiado_corta": "Usa al menos 12 caracteres",
   "usuario.duplicado": "Ya hay una cuenta con este email",
   "auth.credenciales_invalidas": "Email o contraseña incorrectos",
+  "auth.demasiados_intentos": "Demasiados intentos; prueba otra vez dentro de unos minutos",
   "usuario.repositorio": "No se ha podido guardar la cuenta; inténtalo más tarde",
   "usuario.desconocido": "Algo ha ido mal",
   "usuario.validacion.token_invalido": "El enlace ya no vale: ha caducado o ya se usó",

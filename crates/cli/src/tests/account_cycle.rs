@@ -79,6 +79,12 @@ fn should_write_the_account_cycle_into_a_local_project_that_lacks_it() {
         migration.ends_with(include_str!("../templates/auth/local/ciclo_cuenta.sql")),
         "{migration}"
     );
+    // 46.1: the `login.rs` it writes counts the attempts, in a table of a migration of its own.
+    let attempts = migration_named(&output, "_intentos_login.sql").expect("the attempts' table");
+    assert!(
+        attempts.contains("CREATE TABLE intentos_login "),
+        "{attempts}"
+    );
     let bootstrap = read(&output, "presentacion/api/src/generado/bootstrap.rs");
     assert!(
         bootstrap.contains("solicitar_restablecimiento"),

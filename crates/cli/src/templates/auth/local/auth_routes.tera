@@ -81,7 +81,8 @@ impl ApiAuth {
         }
     }
 
-    /// Abre una sesión. Un email desconocido y una contraseña equivocada reciben el mismo 401
+    /// Abre una sesión. Un email desconocido y una contraseña equivocada reciben el mismo 401;
+    /// demasiados intentos con un email, 429
     #[oai(path = "/auth/login", method = "post", tag = "ApiTags::Auth")]
     async fn login(&self, cuerpo: Json<PeticionLogin>) -> RespuestaLogin {
         let Json(cuerpo) = cuerpo;
@@ -432,6 +433,30 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);
         comprobar_codigo(respuesta, "auth.credenciales_invalidas").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_429_cuando_el_email_agota_sus_intentos() {
+        // Preparar
+        let mut login = MockLogin::new();
+        login
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::DemasiadosIntentos));
+        let cliente = cliente(Dobles {
+            login,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/login")
+            .body_json(&credenciales("correct horse battery"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::TOO_MANY_REQUESTS);
+        comprobar_codigo(respuesta, "auth.demasiados_intentos").await;
     }
 
     #[tokio::test]

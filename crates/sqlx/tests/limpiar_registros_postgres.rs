@@ -100,6 +100,30 @@ async fn postgres_cleanup_deletes_expired_sessions_and_tokens_and_keeps_live_one
     }
 }
 
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_cleanup_deletes_old_login_attempts_and_keeps_recent_ones() {
+    let Some(pool) = database(&[MIGRACION_USUARIOS, MIGRACION_AUTH]).await else {
+        return eprintln!("{SKIP}");
+    };
+    for (email, started) in [("ada", days_ago(31)), ("ana", days_ago(29))] {
+        sqlx::query("INSERT INTO intentos_login (hash_email, empezado_en) VALUES ($1, $2)")
+            .bind(email.as_bytes())
+            .bind(started)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    limpiar_registros(&pool, days_ago(30)).await.unwrap();
+
+    let left: Vec<Vec<u8>> = sqlx::query_scalar("SELECT hash_email FROM intentos_login")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [b"ana"]);
+}
+
 async fn event(pool: &PgPool, published: Option<DateTime<Utc>>) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(

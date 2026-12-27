@@ -431,6 +431,14 @@ fn postgres_local_auth_project_registers_signs_in_and_revokes_on_logout() {
     assert_eq!(status, 401, "a revoked session: {body}");
     assert!(is_error(&body, "auth.no_autenticado"), "{body}");
 
+    // 46.1: ten attempts on an email, and the right password no longer gets in.
+    for attempt in 1..=10 {
+        assert_eq!(login("not the password").0, 401, "attempt {attempt}");
+    }
+    let (status, body) = login("another new secret");
+    assert_eq!(status, 429, "{body}");
+    assert!(is_error(&body, "auth.demasiados_intentos"), "{body}");
+
     drop(api);
     cleanup(&project.dir);
 }

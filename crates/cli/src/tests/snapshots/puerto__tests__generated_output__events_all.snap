@@ -22174,8 +22174,8 @@ pub mod limpiar_registros;
 === presentacion/worker/src/tareas_programadas/limpiar_registros.rs ===
 //! `limpiar_registros`: se ejecuta `0 3 * * *` (UTC). Borra lo que ya no sirve de las tablas
 //! que Puerto llena solas (`puerto_sqlx::limpiar_registros`): las sesiones y los tokens caducados, y
-//! de antes de `RETENCION`, las ejecuciones programadas, los eventos procesados, los correos enviados
-//! y el outbox ya entregado. `descartados` se queda: es para personas.
+//! de antes de `RETENCION`, los intentos de login, las ejecuciones programadas, los eventos procesados,
+//! los correos enviados y el outbox ya entregado. `descartados` se queda: es para personas.
 //!
 //! Lo escribe una vez `puerto`; desde entonces es tuyo. Cambia su hora en su `[[tarea_programada]]`
 //! de puerto.toml (y `puerto generar bootstrap`), su retención aquí, o quítala.

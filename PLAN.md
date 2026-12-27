@@ -6241,3 +6241,55 @@ El arreglo:
 
 Fuera de alcance: los nombres de más de 27 letras, y el bloque `escaparate/tarjetas` de una entidad de más de 20
 letras, donde Biome parte el `.map(` y sangra la tarjeta entera. `bun run format`, en `web/`, los arregla.
+
+## Fase 46 — Menos código por entidad y un límite en el login (la 0.35)
+
+**Estado:** en curso (aprobada por Sergio el 2026-12-27). Sale de repasar Puerto como marco: una entidad de dos
+campos escribe unas 2.800 líneas y toca 48 ficheros, y el login de `--auth local` admite tantos intentos como
+quepan. Cuatro piezas, un commit cada una. Las cuatro cambian lo generado, así que van en una minor con su
+guía de migración; ninguna obliga a tocar una entidad que ya existe.
+
+### 46.1 — Un límite de intentos en el login ✅
+
+`POST /auth/login` comprueba cuantas contraseñas le manden. El hash argon2id y los 12 caracteres mínimos
+frenan, pero nada para a quien prueba una lista de contraseñas filtradas contra un email.
+
+- Un email tiene 10 intentos cada 15 minutos, contando desde el primero. Pasados, el login responde `429
+  auth.demasiados_intentos` sin mirar la contraseña, aunque sea la buena. Un login que entra borra la cuenta.
+- Se cuentan igual los emails sin cuenta: el 429 no delata cuáles la tienen.
+- La regla (cuántos y en cuánto tiempo) está en `login.rs`, que es del proyecto. El runtime solo cuenta:
+  `AlmacenIntentos` (nucleo) con `registrar(email, ventana) -> u32`, los que lleva con este, y `borrar(email)`;
+  `IntentosPostgres` (sqlx) lo hace en una sentencia, antes de comprobar la contraseña, así que mil
+  peticiones a la vez no pasan del límite.
+- La tabla `intentos_login` guarda el SHA-256 del email, no el email: quien se equivoca de campo escribe ahí
+  su contraseña. `limpiar_registros` la poda.
+- Por qué el email y no la IP, en la ADR-0038.
+- Un proyecto local de antes compila y funciona sin él: `bootstrap.rs` cablea los intentos cuando `login.rs`
+  usa `AlmacenIntentos`. Los pasos para añadirlo, en la guía de la 0.35. `generar ciclo-cuenta` (de antes de
+  la 0.34) lo trae, con su migración.
+
+Escenarios: el intento 11 dentro de la ventana responde 429 y no llega al hasher; el 10 todavía se comprueba;
+entrar borra la cuenta y equivocarse no; con el almacén caído, 500 y no se comprueba nada. En Postgres: cuenta por
+email, vuelve a 1 pasada la ventana, veinte a la vez suman veinte. `bootstrap.rs` no nombra los intentos en un
+proyecto cuyo `login.rs` no los usa. El e2e del proyecto local: diez contraseñas malas y la buena, 429.
+
+### 46.2 — `scaffold --sin <casos>`
+
+La segunda mitad de 43.2 (b). La especificación, al llegar.
+
+### 46.3 — Las respuestas de la API, compartidas
+
+Cada entidad escribe en `respuestas.rs` cinco enums de respuesta y sus `from_status`, unas 170 líneas que solo
+cambian en el nombre. La especificación, al llegar.
+
+### 46.4 — El plural de las palabras acabadas en consonante
+
+La especificación es 43.5.
+
+### Aplazado: macros en el `nucleo/` del proyecto
+
+Se midió el 2026-12-27: `macro_rules!` en el crate `nucleo` de cada proyecto (del desarrollador, no de Puerto)
+para el id, los enums y el contrato del repositorio quita unas 120 líneas por entidad. Compila, pasa sus tests
+y los errores se entienden, pero mete otra forma de leer el dominio a cambio del 4 % del código. Se retoma si Rust
+estabiliza los `derive` con `macro_rules!` (rust-lang/rust#143549) o si una app real dice que ese código le
+estorba.

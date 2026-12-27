@@ -315,6 +315,9 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
   con un email desconocido y otro con una contraseña equivocada reciben el mismo
   `401 auth.credenciales_invalidas`, en el mismo tiempo. Las sesiones duran `AUTH_SESSION_TTL`
   (`.env`); las filas caducadas se rechazan, y podarlas te toca a ti.
+- Un email admite 10 intentos de login cada 15 minutos, tenga cuenta o no; después, `429
+  auth.demasiados_intentos` hasta que pase la ventana, también con la contraseña buena. Los dos
+  números, en `contextos/usuario/aplicacion/src/login.rs`; los intentos, en `intentos_login`.
 - `registrar_usuario`, `login`, `logout` (`contextos/usuario/aplicacion/`) y
   `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
   ahí.
@@ -1833,8 +1836,11 @@ use async_trait::async_trait;
 use dominio_usuario::errores::ErrorUsuario;
 use dominio_usuario::modelo::{EMISOR_LOCAL, Usuario};
 use dominio_usuario::repositorio::RepositorioUsuario;
-use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenSesiones, HasherContrasena, Sesion};
+use puerto_nucleo::auth::{
+    AlmacenCredenciales, AlmacenIntentos, AlmacenSesiones, HasherContrasena, Sesion,
+};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub struct ParamsLogin {
     pub email: String,
@@ -1863,10 +1869,16 @@ pub mod dobles {
     }
 }
 
+/// Los intentos que admite un email en cada [`VENTANA_INTENTOS`], que empieza con el primero. Pasados,
+/// el login se rechaza sin mirar la contraseña (ADR-0038 de Puerto).
+const INTENTOS_MAXIMOS: u32 = 10;
+const VENTANA_INTENTOS: Duration = Duration::from_secs(15 * 60);
+
 pub struct LoginImpl {
     pub usuarios: Arc<dyn RepositorioUsuario>,
     pub credenciales: Arc<dyn AlmacenCredenciales>,
     pub hasher: Arc<dyn HasherContrasena>,
+    pub intentos: Arc<dyn AlmacenIntentos>,
     pub sesiones: Arc<dyn AlmacenSesiones>,
 }
 
@@ -1875,6 +1887,10 @@ impl Login for LoginImpl {
     #[tracing::instrument(name = "login", skip_all, err(level = "warn"))]
     async fn ejecutar(&self, params: ParamsLogin) -> Result<Sesion, ErrorUsuario> {
         let sujeto = Usuario::sujeto_local(&params.email);
+        // Antes de buscar la cuenta: un email sin ella se cuenta igual, y el rechazo no lo delata.
+        if self.intentos.registrar(&sujeto, VENTANA_INTENTOS).await? > INTENTOS_MAXIMOS {
+            return Err(ErrorUsuario::DemasiadosIntentos);
+        }
         let usuario = self
             .usuarios
             .buscar_por_sujeto(EMISOR_LOCAL, &sujeto)
@@ -1893,6 +1909,7 @@ impl Login for LoginImpl {
         let Some(usuario) = usuario.filter(|_| valido) else {
             return Err(ErrorUsuario::CredencialesInvalidas);
         };
+        self.intentos.borrar(&sujeto).await?;
         let sesion = self.sesiones.abrir(usuario.id.valor()).await?;
         Ok(sesion)
     }
@@ -1902,7 +1919,7 @@ impl Login for LoginImpl {
 mod tests {
     use chrono::Utc;
     use puerto_nucleo::auth::dobles::{
-        MockAlmacenCredenciales, MockAlmacenSesiones, MockHasherContrasena,
+        MockAlmacenCredenciales, MockAlmacenIntentos, MockAlmacenSesiones, MockHasherContrasena,
     };
 
     use super::*;
@@ -1939,15 +1956,29 @@ mod tests {
         credenciales
     }
 
+    /// Con este, `email` lleva `cuantos`. Borrarlos, sin una expectativa, hace fallar el test.
+    fn intentos(email: &'static str, cuantos: u32) -> MockAlmacenIntentos {
+        let mut intentos = MockAlmacenIntentos::new();
+        intentos
+            .expect_registrar()
+            .withf(move |sujeto, ventana| sujeto == email && *ventana == VENTANA_INTENTOS)
+            .times(1)
+            .returning(move |_, _| Ok(cuantos));
+        intentos
+    }
+
     fn caso_de_uso(
         usuarios: MockRepositorioUsuario,
         credenciales: MockAlmacenCredenciales,
+        hasher: MockHasherContrasena,
+        intentos: MockAlmacenIntentos,
         sesiones: MockAlmacenSesiones,
     ) -> LoginImpl {
         LoginImpl {
             usuarios: Arc::new(usuarios),
             credenciales: Arc::new(credenciales),
-            hasher: Arc::new(hasher()),
+            hasher: Arc::new(hasher),
+            intentos: Arc::new(intentos),
             sesiones: Arc::new(sesiones),
         }
     }
@@ -1960,9 +1991,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_abrir_una_sesion_para_la_cuenta_cuando_la_contrasena_coincide() {
-        // Preparar
+    async fn deberia_abrir_una_sesion_y_borrar_los_intentos_cuando_la_contrasena_coincide() {
+        // Preparar: el último intento que se admite.
         let (usuarios, ada) = usuarios_con_ada();
+        let mut intentos = intentos("ada@example.com", INTENTOS_MAXIMOS);
+        intentos
+            .expect_borrar()
+            .withf(|sujeto| sujeto == "ada@example.com")
+            .times(1)
+            .returning(|_| Ok(()));
         let mut sesiones = MockAlmacenSesiones::new();
         sesiones
             .expect_abrir()
@@ -1970,7 +2007,7 @@ mod tests {
             .returning(|_| Ok(Sesion::new("opaque", Utc::now())));
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales(), sesiones)
+        let resultado = caso_de_uso(usuarios, credenciales(), hasher(), intentos, sesiones)
             .ejecutar(params(" ADA@example.com", "correct horse battery"))
             .await;
 
@@ -1986,7 +2023,8 @@ mod tests {
         sesiones.expect_abrir().never();
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, credenciales(), sesiones)
+        let intentos = intentos("ada@example.com", 1);
+        let resultado = caso_de_uso(usuarios, credenciales(), hasher(), intentos, sesiones)
             .ejecutar(params("ada@example.com", "tr0ub4dor&3 guess"))
             .await;
 
@@ -2008,14 +2046,44 @@ mod tests {
         sesiones.expect_abrir().never();
 
         // Actuar
-        let resultado = caso_de_uso(usuarios, MockAlmacenCredenciales::new(), sesiones)
-            .ejecutar(params("nobody@example.com", "correct horse battery"))
-            .await;
+        let intentos = intentos("nobody@example.com", 1);
+        let resultado = caso_de_uso(
+            usuarios,
+            MockAlmacenCredenciales::new(),
+            hasher(),
+            intentos,
+            sesiones,
+        )
+        .ejecutar(params("nobody@example.com", "correct horse battery"))
+        .await;
 
         // Comprobar
         assert_eq!(
             resultado.unwrap_err().to_string(),
             "auth.credenciales_invalidas"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_rechazar_sin_comprobar_la_contrasena_cuando_el_email_agota_sus_intentos() {
+        // Preparar: ningún otro doble espera que lo llamen.
+        let caso_de_uso = caso_de_uso(
+            MockRepositorioUsuario::new(),
+            MockAlmacenCredenciales::new(),
+            MockHasherContrasena::new(),
+            intentos("ada@example.com", INTENTOS_MAXIMOS + 1),
+            MockAlmacenSesiones::new(),
+        );
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(params("ada@example.com", "correct horse battery"))
+            .await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "auth.demasiados_intentos"
         );
     }
 }
@@ -3075,6 +3143,9 @@ pub enum ErrorUsuario {
     /// Un email desconocido o una contraseña equivocada: a quien llama no se le dice cuál.
     #[error("auth.credenciales_invalidas")]
     CredencialesInvalidas,
+    /// Demasiados intentos de login con ese email, tenga cuenta o no: toca esperar.
+    #[error("auth.demasiados_intentos")]
+    DemasiadosIntentos,
     /// No se pudo calcular el hash de la contraseña.
     #[error("usuario.desconocido")]
     Desconocido,
@@ -3827,6 +3898,7 @@ pub fn a_respuesta_error(err: ErrorUsuario) -> (StatusCode, Json<RespuestaError>
     let status = match &err {
         ErrorUsuario::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorUsuario::CredencialesInvalidas => StatusCode::UNAUTHORIZED,
+        ErrorUsuario::DemasiadosIntentos => StatusCode::TOO_MANY_REQUESTS,
         ErrorUsuario::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorUsuario::Duplicado => StatusCode::CONFLICT,
         ErrorUsuario::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
@@ -3865,6 +3937,17 @@ mod tests {
             (
                 StatusCode::UNAUTHORIZED,
                 "auth.credenciales_invalidas".into()
+            )
+        );
+    }
+
+    #[test]
+    fn deberia_mapear_demasiados_intentos_a_429_con_su_codigo() {
+        assert_eq!(
+            mapear(ErrorUsuario::DemasiadosIntentos),
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                "auth.demasiados_intentos".into()
             )
         );
     }
@@ -3955,6 +4038,9 @@ pub enum RespuestaLogin {
     Ok(Json<DtoSesion>),
     #[oai(status = 401)]
     NoAutorizado(Json<RespuestaError>),
+    /// Demasiados intentos con ese email: toca esperar.
+    #[oai(status = 429)]
+    DemasiadosIntentos(Json<RespuestaError>),
     #[oai(status = 500)]
     ErrorInterno(Json<RespuestaError>),
 }
@@ -3963,6 +4049,7 @@ impl RespuestaLogin {
     pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
         match status {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::TOO_MANY_REQUESTS => Self::DemasiadosIntentos(error),
             _ => Self::ErrorInterno(error),
         }
     }
@@ -4204,7 +4291,8 @@ impl ApiAuth {
         }
     }
 
-    /// Abre una sesión. Un email desconocido y una contraseña equivocada reciben el mismo 401
+    /// Abre una sesión. Un email desconocido y una contraseña equivocada reciben el mismo 401;
+    /// demasiados intentos con un email, 429
     #[oai(path = "/auth/login", method = "post", tag = "ApiTags::Auth")]
     async fn login(&self, cuerpo: Json<PeticionLogin>) -> RespuestaLogin {
         let Json(cuerpo) = cuerpo;
@@ -4569,6 +4657,30 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::UNAUTHORIZED);
         comprobar_codigo(respuesta, "auth.credenciales_invalidas").await;
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_429_cuando_el_email_agota_sus_intentos() {
+        // Preparar
+        let mut login = MockLogin::new();
+        login
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorUsuario::DemasiadosIntentos));
+        let cliente = cliente(Dobles {
+            login,
+            ..Default::default()
+        });
+
+        // Actuar
+        let respuesta = cliente
+            .post("/auth/login")
+            .body_json(&credenciales("correct horse battery"))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::TOO_MANY_REQUESTS);
+        comprobar_codigo(respuesta, "auth.demasiados_intentos").await;
     }
 
     #[tokio::test]
@@ -5493,6 +5605,14 @@ CREATE TABLE tokens (
 
 CREATE INDEX tokens_id_usuario_uso_idx ON tokens (id_usuario, uso);
 
+-- Los intentos de login de cada email (ADR-0038), tenga cuenta o no. Se guarda el SHA-256 del email:
+-- quien se equivoca de campo escribe ahí su contraseña. `limpiar_registros` los poda.
+CREATE TABLE intentos_login (
+    hash_email  BYTEA       PRIMARY KEY,
+    intentos    INT         NOT NULL DEFAULT 1,
+    empezado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 === migrador/Cargo.toml ===
 [package]
 name = "migrador"
@@ -5570,7 +5690,7 @@ use poem::Endpoint;
 use poem::EndpointExt;
 use poem_openapi::OpenApiService;
 use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, Autenticador, HasherContrasena};
-use puerto_sqlx::auth::{CredencialesPostgres, SesionesPostgres, TokensPostgres};
+use puerto_sqlx::auth::{CredencialesPostgres, IntentosPostgres, SesionesPostgres, TokensPostgres};
 use rest_usuario::auth::rutas::ApiAuth;
 use rest_usuario::me::rutas::ApiMe;
 use rest_usuario::rutas::ApiUsuario;
@@ -5629,6 +5749,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
             usuarios: Arc::clone(&usuarios),
             credenciales: Arc::clone(&credenciales),
             hasher: Arc::clone(&hasher),
+            intentos: Arc::new(IntentosPostgres::new(pool.clone())),
             sesiones: sesiones.clone(),
         }),
         logout: Arc::new(LogoutImpl {
@@ -6289,6 +6410,7 @@ const TEXTOS: Record<string, string> = {
   "usuario.validacion.contrasena_demasiado_corta": "Usa al menos 12 caracteres",
   "usuario.duplicado": "Ya hay una cuenta con este email",
   "auth.credenciales_invalidas": "Email o contraseña incorrectos",
+  "auth.demasiados_intentos": "Demasiados intentos; prueba otra vez dentro de unos minutos",
   "usuario.repositorio": "No se ha podido guardar la cuenta; inténtalo más tarde",
   "usuario.desconocido": "Algo ha ido mal",
   "usuario.validacion.token_invalido": "El enlace ya no vale: ha caducado o ya se usó",

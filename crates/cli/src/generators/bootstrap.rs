@@ -346,6 +346,12 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         "cuenta",
         &(config.project.auth.as_deref() == Some("local") && base.join(cycle).exists()),
     );
+    // Likewise the login attempts (46.1): a `login.rs` from before them has no field to fill.
+    let login = base.join(layout::use_case(layout::USER_CONTEXT, "login"));
+    ctx.insert(
+        "intentos",
+        &std::fs::read_to_string(login).is_ok_and(|src| src.contains("AlmacenIntentos")),
+    );
     sync_cableado_manifest(base, &render("bootstrap/cableado_cargo.tera", &ctx)?)?;
     write_file(
         &base.join(layout::CABLEADO_LIB),

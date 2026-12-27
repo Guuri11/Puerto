@@ -67,6 +67,12 @@ reciben el mismo `401 auth.credenciales_invalidas`, en el mismo tiempo.
 AUTH_SESSION_TTL=30d      # 30d, 12h, 90m
 ```
 
+Un email admite 10 intentos cada 15 minutos, tenga cuenta o no. Después, el login responde `429
+auth.demasiados_intentos` hasta que pase la ventana, también con la contraseña buena; entrar pone la
+cuenta a cero. Los dos números están en `contextos/usuario/aplicacion/src/login.rs`, que es tuyo. Se cuenta
+por email y no por IP porque detrás de un proxy la API no sabe si la IP que ve es de fiar
+([ADR-0038](/docs/decisions/adr/0038-los-intentos-del-login/)).
+
 Los roles son la columna `usuarios.roles`, y valen desde la siguiente petición:
 
 ```bash
@@ -253,6 +259,7 @@ una persona lee el diff entero antes del commit, por muy verdes que estén los t
 |---|---|---|
 | 401 | `auth.no_autenticado` | sin token, o con uno inválido o caducado |
 | 401 | `auth.credenciales_invalidas` | login local con un email o una contraseña equivocados |
+| 429 | `auth.demasiados_intentos` | login local: más de 10 intentos con un email en 15 minutos |
 | 403 | `auth.prohibido` | a quien llama le falta un rol que pide `#[requiere_rol]` |
 | 403 | `<entidad>.prohibido` | una regla del propio caso de uso rechazó a quien llama (`producto.prohibido`) |
 | 409 | `usuario.duplicado` | registro local con un email que ya tiene cuenta |

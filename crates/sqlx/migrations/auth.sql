@@ -30,3 +30,11 @@ CREATE TABLE tokens (
 );
 
 CREATE INDEX tokens_id_usuario_uso_idx ON tokens (id_usuario, uso);
+
+-- Los intentos de login de cada email (ADR-0038), tenga cuenta o no. Se guarda el SHA-256 del email:
+-- quien se equivoca de campo escribe ahí su contraseña. `limpiar_registros` los poda.
+CREATE TABLE intentos_login (
+    hash_email  BYTEA       PRIMARY KEY,
+    intentos    INT         NOT NULL DEFAULT 1,
+    empezado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+);
