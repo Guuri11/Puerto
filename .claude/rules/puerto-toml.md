@@ -256,8 +256,9 @@ uc_pascal = PascalCase(uc)                         // "CrearLineaPedido"
 - `"crear-producto"` → `"CrearProducto"`
 
 `pluralize` (`generators/naming.rs`) pluraliza en castellano y flexiona la **primera** palabra, el
-núcleo de un nombre castellano (`linea_pedido` → `lineas_pedido`): vocal → `s` (`productos`), `z` →
-`ces` (`lapices`), cualquier otra consonante, `y` incluida → `es` (`ciudades`, `leyes`, `paises`);
+núcleo de un nombre castellano (`linea_pedido` → `lineas_pedido`): `z` → `ces`
+(`lapices`); `l`, `r`, `n`, `d`, `j`, `s`, `x`, `y`, `ch` → `es` (`ciudades`, `leyes`, `paises`); vocal u otra
+consonante → `s` (`productos`, `chats`);
 una tabla de invariables (`analisis`, `crisis`, `lunes`…). `naming::crud_use_case` da nombre a los
 casos de uso del scaffold — `listar` con el plural (`listar_lineas_pedido`), el resto con la entidad
 (`crear_`, `obtener_`, `actualizar_`, `borrar_linea_pedido`). `naming::entity_ctx` pone `pascal`,

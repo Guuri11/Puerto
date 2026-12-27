@@ -78,8 +78,9 @@ Lo marcado **pendiente** se decide en su fase, antes de escribir código.
 | `Page { items, total, limit, offset }` (JSON) | `{ elementos, total, limite, desplazamiento }` |
 
 **Plural:** se flexiona la primera palabra, el núcleo de un nombre castellano (`linea_pedido` →
-`lineas_pedido`). Si termina en vocal, se añade `s` (`productos`); si termina en `z`, `ces`
-(`lapices`); si termina en otra consonante, incluida la `y`, `es` (`ciudades`, `leyes`, `paises`).
+`lineas_pedido`). Si termina en `z`, `ces` (`lapices`); en `l`, `r`, `n`, `d`, `j`, `s`, `x`, `y` o
+`ch`, se añade `es` (`ciudades`, `leyes`, `paises`); en vocal o en cualquier otra consonante, `s`
+(`productos`, `chats`, `tickets`; desde la 0.35: antes, `ticketes`).
 Hay una tabla de invariables, con tests: `analisis`, `crisis`, `tesis`, `lunes`…
 
 ## Errores

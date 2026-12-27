@@ -5921,7 +5921,7 @@ de Vite conserva la cabecera `Origin` (`http://localhost:5174`), la API solo adm
 Escenarios: con la API en marcha y Vite en otro puerto, `POST /api/auth/login` por el proxy
 responde 200; el test de la plantilla que lee `vite.config.ts` lo comprueba.
 
-### 43.5 — El plural de las palabras acabadas en consonante
+### 43.5 — El plural de las palabras acabadas en consonante ✅ (en la 0.35, 46.4)
 
 `pluralize` hace `-es` con cualquier consonante: `Puppit` → `puppites` (`listar_puppites`,
 `/puppites`, la tabla `puppites`). La RAE: las acabadas en `-l`, `-r`, `-n`, `-d`, `-j`, `-s`,
@@ -6282,9 +6282,10 @@ La segunda mitad de 43.2 (b). La especificación, al llegar.
 Cada entidad escribe en `respuestas.rs` cinco enums de respuesta y sus `from_status`, unas 170 líneas que solo
 cambian en el nombre. La especificación, al llegar.
 
-### 46.4 — El plural de las palabras acabadas en consonante
+### 46.4 — El plural de las palabras acabadas en consonante ✅
 
-La especificación es 43.5.
+La especificación es 43.5. Ninguna entidad de Radagast cambia de plural; una que cambie (`Ticket`, `Club`) se
+renombra a mano, y la guía dice qué.
 
 ### Aplazado: macros en el `nucleo/` del proyecto
 

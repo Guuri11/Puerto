@@ -157,12 +157,13 @@ const INVARIABLE: &[&str] = &[
     "fenix",
 ];
 
-const VOWELS: [char; 5] = ['a', 'e', 'i', 'o', 'u'];
+/// The endings whose plural is `-es`; `z` has its own (`-ces`), and anything else takes `-s`.
+const ES_ENDINGS: [&str; 9] = ["l", "r", "n", "d", "j", "s", "x", "y", "ch"];
 
 /// Spanish plural of a snake_case name (docs/glosario.md), inflecting its first word — the head of
-/// a Spanish name: `linea_pedido` → `lineas_pedido`. A vowel takes `s` (`productos`), `z` becomes
-/// `ces` (`lapices`), any other consonant, `y` included, takes `es` (`ciudades`, `leyes`); a few
-/// words are invariable (`analisis`).
+/// a Spanish name: `linea_pedido` → `lineas_pedido`. `z` becomes `ces` (`lapices`), the consonants
+/// Spanish words end in take `es` (`ciudades`, `leyes`), and a vowel or any other consonant takes `s`
+/// (`productos`, `chats`); a few words are invariable (`analisis`).
 pub fn pluralize(snake: &str) -> String {
     let (word, tail) = match snake.find('_') {
         Some(i) => snake.split_at(i),
@@ -170,12 +171,12 @@ pub fn pluralize(snake: &str) -> String {
     };
     let plural = if INVARIABLE.contains(&word) {
         word.to_string()
-    } else if word.ends_with(VOWELS) {
-        format!("{word}s")
     } else if let Some(stem) = word.strip_suffix('z') {
         format!("{stem}ces")
-    } else {
+    } else if ES_ENDINGS.iter().any(|ending| word.ends_with(ending)) {
         format!("{word}es")
+    } else {
+        format!("{word}s")
     };
     format!("{plural}{tail}")
 }
