@@ -1,3 +1,104 @@
+## [Unreleased]
+
+Menos código por entidad y un límite en el login (PLAN Fase 46). Un proyecto de la 0.34 sigue compilando con
+los crates de la 0.35, sin tocar nada; las entidades que ya tienes no cambian.
+
+### Added
+
+- **Un límite de intentos en el login** (`--auth local`, ADR-0038): 10 por email cada 15 minutos, tenga
+  cuenta o no. Después, `429 auth.demasiados_intentos` sin mirar la contraseña. Los dos números están en
+  `login.rs`, que es tuyo; el runtime cuenta (`AlmacenIntentos`, `IntentosPostgres`) en la tabla nueva
+  `intentos_login`, y `limpiar_registros` la poda.
+- **`puerto generar scaffold <Entidad> --sin actualizar,borrar`**: una entidad sin los casos de uso que nadie va
+  a llamar, de `crear`, `actualizar` y `borrar`: ni su fichero, ni su ruta, ni su enlace, botón o formulario en
+  la web. El dominio no cambia. Manda `casos_de_uso`: un re-scaffold y `generar campo` no los devuelven.
+
+### Changed
+
+- **Las respuestas de la API vienen de `puerto_web::respuestas`** (ADR-0039): los handlers de una entidad nueva
+  responden `Result<Creado<Dto…>, ErrorCrear>` y llaman al caso de uso con `.map_err(a_respuesta_error)?`. Son
+  unas 170 líneas menos por entidad y 45 menos por transición. El 503 queda documentado en todas las rutas.
+- `#[requiere_rol]` entiende un handler que responde un `Result`, además de uno con un enum propio.
+
+### Breaking
+
+- **El plural de una palabra acabada en `b`, `c`, `f`, `g`, `h` (no `ch`), `k`, `m`, `p`, `q`, `t`, `v` o `w` es
+  con `s`**: `Ticket` da `tickets`, y no `ticketes`; `Club`, `clubs`. Cambian la tabla, las rutas y el caso de uso
+  de listar de una entidad así.
+- Una entidad nueva no tiene `rest/src/respuestas.rs`, y el código que escriben `scaffold` y `generar transicion`
+  pide `puerto-web` 0.35.
+- Una entidad con `obtener` y `listar` es una entidad CRUD aunque le falte alguno de los otros tres. En un proyecto
+  con web, eso le da pantallas.
+
+### Migration Guide
+
+Un proyecto de la 0.34:
+
+1. Sube los crates del runtime a la 0.35 en el `[workspace.dependencies]` del `Cargo.toml` raíz, antes de generar
+   nada nuevo. Las entidades que ya tienes siguen con su `respuestas.rs`. `scaffold --forzar` sobre una deja ese
+   fichero sin usar: bórralo, con su `pub mod respuestas;`, si no tiene respuestas tuyas.
+2. **Solo si una entidad cambia de plural** (la primera palabra de su nombre acaba como dice arriba: `Ticket`,
+   `ChatGrupal`). Hasta que la renombres, `puerto validar` no reconoce su caso de uso de listar y `generar
+   bootstrap` quita sus pantallas de las rutas. Con `Ticket`:
+   - Cambia `ticketes` por `tickets` y `Ticketes` por `Tickets` en `puerto.toml`, `contextos/`, `presentacion/` y
+     `web/src/`, también en los nombres de fichero (`listar_ticketes.rs`, `listar_mis_ticketes.rs`), pero no en
+     `migraciones/`.
+   - `puerto generar migracion renombrar_tickets` con `ALTER TABLE ticketes RENAME TO tickets;`. Las
+     restricciones y los índices conservan su nombre, y siguen valiendo.
+   - Las rutas pasan de `/api/ticketes` a `/api/tickets`: avisa a quien las llame (una app de móvil, los enlaces
+     de un correo).
+3. **Un proyecto con web y una entidad con `obtener` y `listar` pero sin alguno de los otros tres**: si `generar
+   bootstrap` dice que faltan sus pantallas, `puerto generar web <Entidad>` las escribe.
+4. **Opcional, el límite del login** (`--auth local`). Sin esto, el login sigue como estaba.
+   - `puerto generar migracion intentos_login`, con:
+
+     ```sql
+     CREATE TABLE intentos_login (
+         hash_email  BYTEA       PRIMARY KEY,
+         intentos    INT         NOT NULL DEFAULT 1,
+         empezado_en TIMESTAMPTZ NOT NULL DEFAULT now()
+     );
+     ```
+
+   - En `contextos/usuario/dominio/src/errores.rs`, la variante de `ErrorUsuario`:
+
+     ```rust
+     /// Demasiados intentos de login con ese email, tenga cuenta o no: toca esperar.
+     #[error("auth.demasiados_intentos")]
+     DemasiadosIntentos,
+     ```
+
+   - En `contextos/usuario/rest/src/auth/`: en el `match` de `errores.rs`, `ErrorUsuario::DemasiadosIntentos =>
+     StatusCode::TOO_MANY_REQUESTS,`; en `respuestas.rs`, la variante `#[oai(status = 429)]
+     DemasiadosIntentos(Json<RespuestaError>)` de `RespuestaLogin` y, en su `from_status`,
+     `StatusCode::TOO_MANY_REQUESTS => Self::DemasiadosIntentos(error),`.
+   - En `contextos/usuario/aplicacion/src/login.rs`, el campo `pub intentos: Arc<dyn AlmacenIntentos>` de
+     `LoginImpl` (`puerto_nucleo::auth::AlmacenIntentos`), y en `ejecutar`, después de calcular `sujeto`:
+
+     ```rust
+     // Antes de buscar la cuenta: un email sin ella se cuenta igual, y el rechazo no lo delata.
+     if self.intentos.registrar(&sujeto, VENTANA_INTENTOS).await? > INTENTOS_MAXIMOS {
+         return Err(ErrorUsuario::DemasiadosIntentos);
+     }
+     ```
+
+     y, con la contraseña ya comprobada, antes de abrir la sesión, `self.intentos.borrar(&sujeto).await?;`. Arriba,
+     los dos números, que son tuyos:
+
+     ```rust
+     const INTENTOS_MAXIMOS: u32 = 10;
+     const VENTANA_INTENTOS: Duration = Duration::from_secs(15 * 60);
+     ```
+
+     Sus tests no compilan hasta que le dan un `intentos` a `LoginImpl`: `MockAlmacenIntentos`
+     (`puerto_nucleo::auth::dobles`), con `expect_registrar` (responde cuántos lleva) y, donde se abre la sesión,
+     `expect_borrar`.
+   - Con web, en `web/src/auth/mensajes.ts`: `"auth.demasiados_intentos": "Demasiados intentos; prueba otra vez
+     dentro de unos minutos",`.
+   - `puerto generar bootstrap` lo cablea (lo hace cuando `login.rs` nombra `AlmacenIntentos`).
+5. Si hiciste el 2 o el 4: `task sqlx:migrate && task sqlx:prepare`, `UPDATE_OPENAPI=1 cargo test -p api openapi`
+   y, con web, `task web:sync`.
+
 ## [0.34.2] - 2026-12-27
 
 La web recién generada pasa su propio `task web:lint` con nombres largos (PLAN Fase 45.7). Era solo
