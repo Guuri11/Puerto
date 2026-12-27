@@ -707,6 +707,8 @@ fn vite_proxies_the_api_on_the_service_port_of_the_root_env() {
     assert!(vite.contains("loadEnv(mode, \"..\", \"\")"), "{vite}");
     assert!(vite.contains("SERVICE_PORT"), "{vite}");
     assert!(!vite.contains("localhost:8080"), "{vite}");
+    // On another port than 5173 the API answered 403 to every POST: its Origin is not allowed.
+    assert!(vite.contains("removeHeader(\"origin\")"), "{vite}");
 }
 
 #[test]

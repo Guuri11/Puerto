@@ -5906,7 +5906,7 @@ usuario_id -- usuario_id:Uuid puppit_id:ref:Puppit`), `formulario-<e>.test.tsx` 
 
 Escenarios: el compile matrix web con una entidad así pasa `typecheck`, `lint` y sus tests.
 
-### 43.4 — La web en otro puerto que el 5173: 403 en cada POST
+### 43.4 — La web en otro puerto que el 5173: 403 en cada POST ✅
 
 Con el 5173 ocupado, `puerto nuevo` avisa de que `task web:dev` usará el siguiente libre. El proxy
 de Vite conserva la cabecera `Origin` (`http://localhost:5174`), la API solo admite los de
