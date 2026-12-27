@@ -1,5 +1,5 @@
 {
-  "version": "0.34.2",
+  "version": "0.35.0",
   "entities": [
     {
       "id": "producto",
@@ -39,8 +39,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 165,
-      "added": 92,
+      "total": 163,
+      "added": 90,
       "changed": 8
     },
     {
@@ -52,8 +52,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 169,
-      "added": 96,
+      "total": 167,
+      "added": 94,
       "changed": 8
     },
     {
@@ -65,8 +65,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 167,
-      "added": 94,
+      "total": 165,
+      "added": 92,
       "changed": 8
     },
     {
@@ -78,8 +78,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 90,
-      "added": 60,
+      "total": 88,
+      "added": 58,
       "changed": 6
     },
     {
@@ -91,8 +91,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 92,
-      "added": 62,
+      "total": 90,
+      "added": 60,
       "changed": 6
     },
     {
@@ -104,8 +104,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 92,
-      "added": 62,
+      "total": 90,
+      "added": 60,
       "changed": 6
     },
     {
@@ -117,8 +117,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 208,
-      "added": 94,
+      "total": 206,
+      "added": 92,
       "changed": 9
     },
     {
@@ -130,8 +130,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 212,
-      "added": 98,
+      "total": 210,
+      "added": 96,
       "changed": 9
     },
     {
@@ -143,8 +143,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 210,
-      "added": 96,
+      "total": 208,
+      "added": 94,
       "changed": 9
     },
     {
@@ -156,8 +156,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 111,
-      "added": 60,
+      "total": 109,
+      "added": 58,
       "changed": 6
     },
     {
@@ -169,8 +169,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 113,
-      "added": 62,
+      "total": 111,
+      "added": 60,
       "changed": 6
     },
     {
@@ -182,8 +182,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 113,
-      "added": 62,
+      "total": 111,
+      "added": 60,
       "changed": 6
     },
     {
@@ -195,8 +195,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 176,
-      "added": 98,
+      "total": 174,
+      "added": 96,
       "changed": 8
     },
     {
@@ -208,8 +208,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 180,
-      "added": 102,
+      "total": 178,
+      "added": 100,
       "changed": 8
     },
     {
@@ -221,8 +221,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 178,
-      "added": 100,
+      "total": 176,
+      "added": 98,
       "changed": 8
     },
     {
@@ -234,8 +234,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 101,
-      "added": 66,
+      "total": 99,
+      "added": 64,
       "changed": 6
     },
     {
@@ -247,8 +247,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 103,
-      "added": 68,
+      "total": 101,
+      "added": 66,
       "changed": 6
     },
     {
@@ -260,8 +260,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 103,
-      "added": 68,
+      "total": 101,
+      "added": 66,
       "changed": 6
     },
     {
@@ -273,8 +273,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 220,
-      "added": 101,
+      "total": 218,
+      "added": 99,
       "changed": 9
     },
     {
@@ -286,8 +286,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 224,
-      "added": 105,
+      "total": 222,
+      "added": 103,
       "changed": 9
     },
     {
@@ -299,8 +299,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 222,
-      "added": 103,
+      "total": 220,
+      "added": 101,
       "changed": 9
     },
     {
@@ -312,8 +312,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 123,
-      "added": 67,
+      "total": 121,
+      "added": 65,
       "changed": 6
     },
     {
@@ -325,8 +325,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 125,
-      "added": 69,
+      "total": 123,
+      "added": 67,
       "changed": 6
     },
     {
@@ -338,8 +338,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 125,
-      "added": 69,
+      "total": 123,
+      "added": 67,
       "changed": 6
     },
     {
@@ -351,8 +351,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 257,
-      "added": 102,
+      "total": 255,
+      "added": 100,
       "changed": 9
     },
     {
@@ -364,8 +364,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 261,
-      "added": 106,
+      "total": 259,
+      "added": 104,
       "changed": 9
     },
     {
@@ -377,8 +377,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 259,
-      "added": 104,
+      "total": 257,
+      "added": 102,
       "changed": 9
     },
     {
@@ -390,8 +390,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 150,
-      "added": 68,
+      "total": 148,
+      "added": 66,
       "changed": 6
     },
     {
@@ -403,8 +403,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 152,
-      "added": 70,
+      "total": 150,
+      "added": 68,
       "changed": 6
     },
     {
@@ -416,8 +416,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 152,
-      "added": 70,
+      "total": 150,
+      "added": 68,
       "changed": 6
     },
     {
@@ -429,8 +429,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 205,
-      "added": 118,
+      "total": 203,
+      "added": 116,
       "changed": 8
     },
     {
@@ -442,8 +442,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 209,
-      "added": 122,
+      "total": 207,
+      "added": 120,
       "changed": 8
     },
     {
@@ -455,8 +455,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 207,
-      "added": 120,
+      "total": 205,
+      "added": 118,
       "changed": 8
     },
     {
@@ -468,8 +468,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 118,
-      "added": 74,
+      "total": 116,
+      "added": 72,
       "changed": 6
     },
     {
@@ -481,8 +481,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 120,
-      "added": 76,
+      "total": 118,
+      "added": 74,
       "changed": 6
     },
     {
@@ -494,8 +494,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 120,
-      "added": 76,
+      "total": 118,
+      "added": 74,
       "changed": 6
     },
     {
@@ -507,8 +507,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 249,
-      "added": 121,
+      "total": 247,
+      "added": 119,
       "changed": 9
     },
     {
@@ -520,8 +520,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 253,
-      "added": 125,
+      "total": 251,
+      "added": 123,
       "changed": 9
     },
     {
@@ -533,8 +533,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 251,
-      "added": 123,
+      "total": 249,
+      "added": 121,
       "changed": 9
     },
     {
@@ -546,8 +546,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 140,
-      "added": 75,
+      "total": 138,
+      "added": 73,
       "changed": 6
     },
     {
@@ -559,8 +559,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 142,
-      "added": 77,
+      "total": 140,
+      "added": 75,
       "changed": 6
     },
     {
@@ -572,8 +572,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 142,
-      "added": 77,
+      "total": 140,
+      "added": 75,
       "changed": 6
     },
     {
@@ -585,8 +585,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 286,
-      "added": 122,
+      "total": 284,
+      "added": 120,
       "changed": 9
     },
     {
@@ -598,8 +598,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 290,
-      "added": 126,
+      "total": 288,
+      "added": 124,
       "changed": 9
     },
     {
@@ -611,8 +611,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 288,
-      "added": 124,
+      "total": 286,
+      "added": 122,
       "changed": 9
     },
     {
@@ -624,8 +624,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 167,
-      "added": 76,
+      "total": 165,
+      "added": 74,
       "changed": 6
     },
     {
@@ -637,8 +637,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 169,
-      "added": 78,
+      "total": 167,
+      "added": 76,
       "changed": 6
     },
     {
@@ -650,8 +650,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 169,
-      "added": 78,
+      "total": 167,
+      "added": 76,
       "changed": 6
     },
     {
@@ -663,8 +663,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 207,
-      "added": 120,
+      "total": 205,
+      "added": 118,
       "changed": 9
     },
     {
@@ -676,8 +676,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 211,
-      "added": 124,
+      "total": 209,
+      "added": 122,
       "changed": 9
     },
     {
@@ -689,8 +689,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 209,
-      "added": 122,
+      "total": 207,
+      "added": 120,
       "changed": 9
     },
     {
@@ -702,8 +702,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 120,
-      "added": 76,
+      "total": 118,
+      "added": 74,
       "changed": 7
     },
     {
@@ -715,8 +715,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 122,
-      "added": 78,
+      "total": 120,
+      "added": 76,
       "changed": 7
     },
     {
@@ -728,8 +728,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 122,
-      "added": 78,
+      "total": 120,
+      "added": 76,
       "changed": 7
     },
     {
@@ -741,8 +741,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 251,
-      "added": 123,
+      "total": 249,
+      "added": 121,
       "changed": 10
     },
     {
@@ -754,8 +754,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 255,
-      "added": 127,
+      "total": 253,
+      "added": 125,
       "changed": 10
     },
     {
@@ -767,8 +767,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 253,
-      "added": 125,
+      "total": 251,
+      "added": 123,
       "changed": 10
     },
     {
@@ -780,8 +780,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 142,
-      "added": 77,
+      "total": 140,
+      "added": 75,
       "changed": 7
     },
     {
@@ -793,8 +793,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 144,
-      "added": 79,
+      "total": 142,
+      "added": 77,
       "changed": 7
     },
     {
@@ -806,8 +806,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 144,
-      "added": 79,
+      "total": 142,
+      "added": 77,
       "changed": 7
     },
     {
@@ -819,8 +819,8 @@
         "web": true
       },
       "entity": "producto",
-      "total": 288,
-      "added": 124,
+      "total": 286,
+      "added": 122,
       "changed": 10
     },
     {
@@ -832,8 +832,8 @@
         "web": true
       },
       "entity": "pedido",
-      "total": 292,
-      "added": 128,
+      "total": 290,
+      "added": 126,
       "changed": 10
     },
     {
@@ -845,8 +845,8 @@
         "web": true
       },
       "entity": "cliente",
-      "total": 290,
-      "added": 126,
+      "total": 288,
+      "added": 124,
       "changed": 10
     },
     {
@@ -858,8 +858,8 @@
         "web": false
       },
       "entity": "producto",
-      "total": 169,
-      "added": 78,
+      "total": 167,
+      "added": 76,
       "changed": 7
     },
     {
@@ -871,8 +871,8 @@
         "web": false
       },
       "entity": "pedido",
-      "total": 171,
-      "added": 80,
+      "total": 169,
+      "added": 78,
       "changed": 7
     },
     {
@@ -884,8 +884,8 @@
         "web": false
       },
       "entity": "cliente",
-      "total": 171,
-      "added": 80,
+      "total": 169,
+      "added": 78,
       "changed": 7
     }
   ]

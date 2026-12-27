@@ -559,7 +559,7 @@ Radagast.
 ## Fase 46 — menos código por entidad y un límite en el login
 
 Las cuatro piezas las aprobó Sergio el 2026-12-27; estos nombres, hechos con palabras que ya estaban aquí,
-se decidieron por el camino (Sergio puede cambiarlos).
+se decidieron por el camino y los confirmó Sergio ese día, antes de publicar la 0.35.0.
 
 | Dónde | Nombre |
 |---|---|

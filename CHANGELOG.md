@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.35.0] - 2026-12-27
 
 Menos código por entidad y un límite en el login (PLAN Fase 46). Un proyecto de la 0.34 sigue compilando con
 los crates de la 0.35, sin tocar nada; las entidades que ya tienes no cambian.
@@ -98,6 +98,11 @@ Un proyecto de la 0.34:
    - `puerto generar bootstrap` lo cablea (lo hace cuando `login.rs` nombra `AlmacenIntentos`).
 5. Si hiciste el 2 o el 4: `task sqlx:migrate && task sqlx:prepare`, `UPDATE_OPENAPI=1 cargo test -p api openapi`
    y, con web, `task web:sync`.
+
+### Release
+
+- Cambian `puerto-nucleo`, `puerto-macros`, `puerto-web` y `puerto-sqlx`; los demás crates del runtime se publican
+  a la versión de la CLI. Ninguno es nuevo. Mismo orden que la 0.34.2.
 
 ## [0.34.2] - 2026-12-27
 

@@ -6244,7 +6244,7 @@ letras, donde Biome parte el `.map(` y sangra la tarjeta entera. `bun run format
 
 ## Fase 46 — Menos código por entidad y un límite en el login (la 0.35)
 
-**Estado:** hecha el 2026-12-27 (aprobada por Sergio ese día), sin publicar. Sale de repasar Puerto como marco: una entidad de dos
+**Estado:** hecha y publicada como 0.35.0 el 2026-12-27 (aprobada por Sergio ese día). Sale de repasar Puerto como marco: una entidad de dos
 campos escribe unas 2.800 líneas y toca 48 ficheros, y el login de `--auth local` admite tantos intentos como
 quepan. Cuatro piezas, un commit cada una. Las cuatro cambian lo generado, así que van en una minor con su
 guía de migración; ninguna obliga a tocar una entidad que ya existe.
