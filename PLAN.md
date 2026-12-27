@@ -6342,7 +6342,7 @@ estorba.
 
 ## Fase 47 — Capa a capa: una entidad a medias no rompe el proyecto ✅
 
-**Estado:** hecha el 2026-12-27, sin publicar (aprobada por Sergio ese día). Sale de Despensa (una app hecha sin `scaffold`, con la 0.33) y
+**Estado:** hecha y publicada como 0.35.1 el 2026-12-27 (aprobada por Sergio ese día). Sale de Despensa (una app hecha sin `scaffold`, con la 0.33) y
 de repetir su camino con la 0.35. `dominio → aplicacion → repositorio → presentacion → web`, seguido y en ese orden,
 funciona; en otro orden, o con otro comando en medio, no:
 

@@ -193,7 +193,9 @@ bootstrap`. Cada worker nace con `limpiar_registros`. Mira
   código generado u otro contexto.
 - Los tipos: cada tipo de campo es uno que genera Puerto, y cada objeto valor compartido existe.
 - La coherencia: `eventos` y `auth = "local"` necesitan `db`; cada entidad, consumidor y correo
-  declarados tiene sus ficheros; en los proyectos con web, cada entidad CRUD tiene sus pantallas;
+  declarados tiene sus ficheros, y cada entidad está cableada; en los proyectos con web, cada entidad
+  CRUD tiene sus pantallas; una entidad a la que aún le faltan capas por generar
+  ([Capa a capa](/docs/guides/layer-by-layer/#con-la-entidad-a-medias)) es un aviso, no un error;
   en los proyectos con auth, el `BearerAuth` y el `#[requiere_rol]` de cada ruta coinciden con
   `publicos` y `roles`; cada `referencia` nombra otra entidad CRUD declarada (o la propia si es
   opcional, o `Usuario` con auth), es un `Uuid`, `Option<Uuid>` o `Vec<Uuid>`, y no cierra un ciclo

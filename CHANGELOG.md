@@ -1,3 +1,36 @@
+## [0.35.1] - 2026-12-27
+
+Generar una entidad capa a capa, en cualquier orden y con otros comandos en medio, ya no rompe el proyecto
+(PLAN Fase 47). Lo que escribe `scaffold` no cambia, y subir no pide ningún paso a mano. Si `puerto validar` dice
+ahora que una entidad tiene todas sus capas pero el cableado no la nombra, la API no estaba sirviendo sus
+rutas: `puerto generar bootstrap` lo arregla.
+
+### Fixed
+
+- Con una entidad a medias, `scaffold` de otra, `generar caso-de-uso`, `transicion` o `evento` escribían en el
+  cableado crates que no existen, y Cargo no cargaba el workspace. El cableado y `web/src/generado/` ya solo
+  nombran las entidades completas.
+- Con `generar presentacion` antes que `generar repositorio`, nadie cableaba la entidad, y `puerto validar` lo daba
+  por bueno. Cablea el comando que completa la última capa, y una entidad entera sin cablear es un error.
+- `generar caso-de-uso` antes de `generar aplicacion` fallaba con el caso de uso ya declarado y un directorio sin
+  `Cargo.toml`. Se niega antes de escribir nada.
+- Con `--db`, `generar campo` antes de `generar repositorio` escribía un `ALTER TABLE` anterior al `CREATE TABLE`, y
+  las migraciones fallaban. El campo va en el `CREATE TABLE`.
+- El detalle de una entidad importaba el enlace para crear otra que la referencia y cuyas pantallas aún no
+  existían.
+- Las pistas: «Siguiente:» dice la capa que falta de verdad, y la referencia a una entidad sin tabla sugiere
+  `generar repositorio` en vez de un `scaffold` que reescribiría su dominio.
+
+### Changed
+
+- `puerto validar` avisa de una entidad a medias, con el comando siguiente, y sale con 0; antes fallaba tras cada capa.
+- `generar bootstrap` no se niega por una entidad a medias: la deja fuera y avisa. Con `--permitir-faltantes`, lo
+  mismo con una que no tiene código; antes la nombraba y el proyecto no compilaba.
+
+### Release
+
+- Los crates del runtime no cambian; se publican a la versión de la CLI. Mismo orden que la 0.35.0.
+
 ## [0.35.0] - 2026-12-27
 
 Menos código por entidad y un límite en el login (PLAN Fase 46). Un proyecto de la 0.34 sigue compilando con

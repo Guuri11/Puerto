@@ -37,9 +37,9 @@ dependa de él, o para darle a un agente una capa cada vez.
    puerto generar repositorio Factura
    ```
 
-4. **La presentación**: el crate `rest_factura`, con sus rutas, DTO, respuestas y errores HTTP.
-   Regenera `presentacion/cableado/src/lib.rs` y `bootstrap.rs`, así que es ahora cuando la
-   entidad se cablea y se sirve.
+4. **La presentación**: el crate `rest_factura`, con sus rutas, DTO y errores HTTP. Es la última
+   capa de la API, así que regenera `presentacion/cableado/src/lib.rs` y `bootstrap.rs`: es ahora
+   cuando la entidad se cablea y se sirve.
 
    ```bash
    puerto generar presentacion Factura
@@ -55,17 +55,36 @@ dependa de él, o para darle a un agente una capa cada vez.
 </Steps>
 
 `aplicacion`, `repositorio`, `presentacion` y `web` rechazan una entidad que aún no está en
-`puerto.toml`, `presentacion` rechaza además una sin su crate de aplicación, y cada uno imprime el
-comando siguiente.
+`puerto.toml`, y `presentacion` rechaza además una sin su crate de aplicación. Por lo demás, el
+orden es tuyo: cada comando mira qué hay en disco, imprime la capa que falta y, si la suya es la
+última de la API, cablea la entidad.
+
+## Con la entidad a medias
+
+El proyecto compila después de cada capa (con `--db`, tras aplicar la migración que escribe
+`repositorio`), y puedes hacer otra cosa antes de seguir. El cableado no nombra la entidad hasta que
+tiene todas sus capas, así que `puerto generar scaffold` de otra no la estorba, y `puerto validar` solo
+avisa:
+
+```text
+aviso: la entidad 'Factura' está a medias: falta generar repositorio, presentacion y web. Siguiente: `puerto generar repositorio Factura`
+```
+
+- **`generar campo`** añade el campo a las capas que ya están. En un proyecto `--db`, antes de
+  `generar repositorio` no escribe migración: el campo va en el `CREATE TABLE`.
+- **`generar caso-de-uso`** necesita la capa de aplicación. El caso de uso se cablea con su entidad.
+- **`generar transicion`** necesita la de presentación, donde va su ruta.
+- **Una referencia** (`cliente_id:ref:Cliente`) necesita el dominio de `Cliente` y, con `--db`, su
+  repositorio, que es quien crea la tabla.
 
 ## Regenerar el cableado
 
 `presentacion/cableado/src/lib.rs` y `bootstrap.rs` cablean lo que declara `puerto.toml`, y se
 reescriben enteros. Lo tuyo se conserva: al `casos.rs` de cada contexto solo se le añade la función
-de un caso de uso que no la tenga, y al `Cargo.toml` de `cableado`, los crates que falten. Si el manifiesto
-lista una entidad cuyos ficheros aún no están en disco, `puerto generar bootstrap` se niega en
-lugar de escribir Rust que no compila; `--permitir-faltantes` lo escribe igualmente, para mitad de
-una sesión capa a capa.
+de un caso de uso que no la tenga, y al `Cargo.toml` de `cableado`, los crates que falten. Una entidad
+a medias se queda fuera, con un aviso. Si el manifiesto declara una entidad sin código, o falta un
+fichero de una ya cableada, `puerto generar bootstrap` se niega; con `--permitir-faltantes` lo escribe,
+sin las entidades que no tienen código.
 
 ```bash
 puerto validar              # lo que dice puerto.toml contra lo que hay en disco
