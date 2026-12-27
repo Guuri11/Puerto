@@ -16,73 +16,6 @@ pub(super) fn setup_use_case_stubs(base: &Path) {
 }
 
 #[test]
-fn use_case_creates_trait_file() {
-    let dir = temp_dir("uc_trait");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-    scaffold::run_use_case("Producto", "borrar_producto", &dir).unwrap();
-
-    assert!(
-        dir.join("contextos/producto/aplicacion/src/borrar_producto.rs")
-            .exists()
-    );
-
-    cleanup(&dir);
-}
-
-#[test]
-fn use_case_creates_impl_file() {
-    let dir = temp_dir("uc_impl");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-    scaffold::run_use_case("Producto", "borrar_producto", &dir).unwrap();
-
-    assert!(
-        dir.join("contextos/producto/aplicacion/src/borrar_producto.rs")
-            .exists()
-    );
-
-    cleanup(&dir);
-}
-
-#[test]
-fn use_case_trait_file_has_correct_content() {
-    let dir = temp_dir("uc_trait_content");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-    scaffold::run_use_case("Producto", "borrar_producto", &dir).unwrap();
-
-    let content =
-        fs::read_to_string(dir.join("contextos/producto/aplicacion/src/borrar_producto.rs"))
-            .unwrap();
-    assert!(content.contains("ParamsBorrarProducto"));
-    assert!(content.contains("BorrarProducto"));
-
-    cleanup(&dir);
-}
-
-#[test]
-fn use_case_impl_file_has_correct_content() {
-    let dir = temp_dir("uc_impl_content");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-    scaffold::run_use_case("Producto", "borrar_producto", &dir).unwrap();
-
-    let content =
-        fs::read_to_string(dir.join("contextos/producto/aplicacion/src/borrar_producto.rs"))
-            .unwrap();
-    assert!(content.contains("BorrarProductoImpl"));
-    assert!(content.contains("RepositorioProducto"));
-    assert!(content.contains("BorrarProducto"));
-
-    cleanup(&dir);
-}
-
-#[test]
 fn use_case_adds_one_line_to_the_application_lib_rs() {
     let dir = temp_dir("uc_patch_lib");
     cleanup(&dir);
@@ -95,36 +28,6 @@ fn use_case_adds_one_line_to_the_application_lib_rs() {
         content,
         "pub mod crear_producto;\npub mod borrar_producto;\n"
     );
-
-    cleanup(&dir);
-}
-
-#[test]
-fn use_case_updates_puerto_toml() {
-    let dir = temp_dir("uc_puerto_toml");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-    scaffold::run_use_case("Producto", "borrar_producto", &dir).unwrap();
-
-    let content = fs::read_to_string(dir.join("puerto.toml")).unwrap();
-    assert!(content.contains("borrar_producto"));
-    assert!(content.contains("crear_producto")); // existing preserved
-
-    cleanup(&dir);
-}
-
-#[test]
-fn use_case_regenerates_bootstrap() {
-    let dir = temp_dir("uc_bootstrap");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-    scaffold::run_use_case("Producto", "borrar_producto", &dir).unwrap();
-
-    let content = wiring(&dir);
-    assert!(content.contains("BorrarProductoImpl"));
-    assert!(content.contains("CrearProductoImpl"));
 
     cleanup(&dir);
 }

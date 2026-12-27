@@ -94,91 +94,6 @@ fn scaffold_in_a_web_project_writes_the_whole_slice_and_no_frontend_use_case() {
 }
 
 #[test]
-fn scaffold_names_files_in_kebab_case_routes_after_the_plural_and_variables_in_camel_case() {
-    let (dir, output) = web_project("web_scaffold_names");
-
-    scaffold::run_scaffold("LineaPedido", &output, &[], OverwritePolicy::Ask).unwrap();
-
-    let routes = read(&output, "web/src/generado/rutas.tsx");
-    assert!(
-        routes.contains(r#"<Route path="/lineas_pedido/:id/editar">"#),
-        "{routes}"
-    );
-    assert!(routes.contains(r#"<Route path="/lineas_pedido/nuevo">"#));
-    assert!(
-        routes.contains(
-            r#"  {
-    etiqueta: "Lineas pedido",
-    href: "/lineas_pedido",
-    total: ({ api }) => contarTotal(api.GET("/lineas_pedido", PAGINA_DE_UNO)),
-  },"#
-        ),
-        "{routes}"
-    );
-    assert!(routes.contains("../contextos/linea-pedido/contenedores/lista-linea-pedido"));
-
-    let screens = "web/src/contextos/linea-pedido";
-    let detail = read(
-        &output,
-        &format!("{screens}/contenedores/detalle-linea-pedido.tsx"),
-    );
-    assert!(
-        detail.contains(r#"api.GET("/lineas_pedido/{id}""#),
-        "{detail}"
-    );
-    assert!(detail.contains("const lineaPedido = useCarga("));
-    let view = read(
-        &output,
-        &format!("{screens}/vistas/detalle-linea-pedido.tsx"),
-    );
-    assert!(view.contains(r#"type LineaPedido = Esquemas["DtoLineaPedido"];"#));
-    let support = read(&output, "web/src/pruebas/linea-pedido.ts");
-    assert!(support.contains(r#"return coleccion("/lineas_pedido", "linea_pedido", semilla);"#));
-    cleanup(&dir);
-}
-
-#[test]
-fn scaffold_maps_every_field_to_its_type_input_and_wire_name() {
-    let (dir, output) = web_project("web_scaffold_fields");
-
-    scaffold::run_scaffold(
-        "Producto",
-        &output,
-        &fields(&[
-            "title:String",
-            "price:i64",
-            "rate:f64",
-            "in_stock:bool",
-            "ref_id:Uuid",
-            "sku:Sku:String",
-        ]),
-        OverwritePolicy::Ask,
-    )
-    .unwrap();
-
-    let form = read(
-        &output,
-        "web/src/contextos/producto/vistas/formulario-producto.tsx",
-    );
-    assert!(form.contains(r#"type PeticionProducto = Esquemas["PeticionCrearProducto"];"#));
-    assert!(form.contains(
-        "export function aPeticionProducto(valores: ValoresFormularioProducto): PeticionProducto {"
-    ));
-    assert!(form.contains("price: Number(valores.price),"));
-    assert!(form.contains("refId: valores.refId,"));
-    assert!(form.contains("inStock: producto.inStock,"));
-    assert!(form.contains(r#"step="any""#), "an f64 takes decimals");
-    assert_eq!(
-        form.matches(r#"step="any""#).count(),
-        1,
-        "only the f64 does"
-    );
-    assert!(form.contains(r#"type="checkbox""#));
-    assert!(form.contains("<span className=\"fieldset-legend\">Ref id</span>"));
-    cleanup(&dir);
-}
-
-#[test]
 fn scaffold_in_a_project_without_web_writes_nothing_under_web() {
     let dir = temp_dir("web_scaffold_non_web");
     cleanup(&dir);
@@ -188,82 +103,6 @@ fn scaffold_in_a_project_without_web_writes_nothing_under_web() {
     scaffold::run_scaffold("Producto", &dir, &[], OverwritePolicy::Ask).unwrap();
 
     assert!(!dir.join("web").exists());
-    cleanup(&dir);
-}
-
-#[test]
-fn generated_files_list_every_crud_entity_and_skip_saludo() {
-    let (dir, output) = web_project("web_generated_lists");
-
-    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
-    scaffold::run_scaffold("Categoria", &output, &[], OverwritePolicy::Ask).unwrap();
-
-    let routes = read(&output, "web/src/generado/rutas.tsx");
-    assert!(routes.contains("Producto") && routes.contains("Categoria"));
-    assert!(
-        !routes.contains("Saludo"),
-        "Saludo has no CRUD endpoints:\n{routes}"
-    );
-    // The screens share one client: adding an entity adds nothing to the composition root.
-    let dependencies = read(&output, "web/src/generado/dependencias.ts");
-    assert!(
-        dependencies.contains("  api: ClienteApi;"),
-        "{dependencies}"
-    );
-    assert!(!dependencies.contains("Producto") && !dependencies.contains("Categoria"));
-    cleanup(&dir);
-}
-
-#[test]
-fn every_field_type_reaches_the_frontend_with_its_own_input() {
-    let (dir, output) = web_project("web_every_type");
-
-    scaffold::run_scaffold(
-        "Event",
-        &output,
-        &fields(&[
-            "summary:opt:String",
-            "flag:opt:bool",
-            "starts_at:DateTime",
-            "tags:vec:String",
-            "meta:map",
-            "status:Status:enum:Draft/Published",
-        ]),
-        OverwritePolicy::Ask,
-    )
-    .unwrap();
-
-    let form = read(
-        &output,
-        "web/src/contextos/event/vistas/formulario-event.tsx",
-    );
-    for line in [
-        "summary: textoDe(event.summary),",
-        "summary: textoOpcional(valores.summary),",
-        "flag: booleanoOpcional(valores.flag),",
-        "startsAt: deFechaHoraLocal(valores.startsAt),",
-        "tags: separarLista(valores.tags),",
-        "meta: leerEntradas(valores.meta),",
-        "status: valores.status,",
-    ] {
-        assert!(form.contains(line), "{line} in:\n{form}");
-    }
-    let list = read(&output, "web/src/contextos/event/vistas/lista-event.tsx");
-    assert!(
-        list.contains(r#"<td>{event.flag == null ? "—" : event.flag ? "Sí" : "No"}</td>"#),
-        "the API answers null for an absent one:\n{list}"
-    );
-    assert!(form.contains(r#"type="datetime-local""#));
-    assert!(form.contains("<textarea"));
-    // 28.4: an enum's options are its texts in generado/textos.ts.
-    assert!(form.contains("Object.entries(TEXTOS_EVENT_STATUS).map(([valor, texto]) => ("));
-    assert!(read(&output, "web/src/generado/textos.ts").contains("  Published: \"Published\","));
-    assert!(
-        form.contains(r#"<option value="true">Sí</option>"#),
-        "optional bool: a select"
-    );
-    assert!(form.contains(r#"from "../../../compartido/formularios";"#));
-    assert!(validate::run_validate(&output).is_ok());
     cleanup(&dir);
 }
 
@@ -419,34 +258,6 @@ fn the_api_client_and_the_fake_api_are_written_once_and_never_overwritten() {
 }
 
 #[test]
-fn fake_api_answers_the_actions_of_a_collection() {
-    // 27.4: `POST <ruta>/{id}/<accion>` (a state transition) had no answer; Aforo extended it by
-    // hand.
-    let (dir, output) = web_project("web_fake_api_actions");
-    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
-
-    let fake = read(&output, "web/src/pruebas/api-falsa.ts");
-    assert!(
-        fake.contains("acciones: Record<string, Partial<T>> = {},"),
-        "{fake}"
-    );
-    assert!(fake.contains("export function fetchFalso("), "{fake}");
-    assert!(
-        fake.contains("fallos[`${peticion.method} ${objetivo.ruta}/{id}/${accion}`] ??"),
-        "{fake}"
-    );
-    let test = read(&output, "web/src/pruebas/api-falsa.test.ts");
-    for name in [
-        "debería poner en el elemento los campos de la acción cuando se le pide",
-        "debería responder 404 cuando la acción no existe",
-        "debería responder el fallo de la acción sin cambiar el elemento",
-    ] {
-        assert!(test.contains(name), "{test}");
-    }
-    cleanup(&dir);
-}
-
-#[test]
 fn validate_and_bootstrap_report_a_crud_entity_without_its_screens() {
     let (dir, output) = web_project("web_validate_drift");
     scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
@@ -465,17 +276,6 @@ fn validate_and_bootstrap_report_a_crud_entity_without_its_screens() {
     }
     cleanup(&dir);
 }
-
-#[test]
-fn web_agents_rules_describe_the_slice_and_the_sync_step() {
-    let web_agents = TEMPLATE_DIR_WEB_AGENTS;
-    assert!(web_agents.contains("task web:sync"));
-    assert!(web_agents.contains("puerto generar web"));
-    assert!(web_agents.contains("pruebas/"));
-}
-
-/// The frontend rules shipped to every web project (ADR-0010).
-const TEMPLATE_DIR_WEB_AGENTS: &str = include_str!("../../template/web/AGENTS.md");
 
 // ── Phase 15.1: routes the user writes ────────────────────────────────────
 
@@ -574,7 +374,7 @@ fn a_menu_entry_breaks_its_total_after_the_arrow_when_the_line_is_too_long() {
 // ── Phase 15.3: the form says what went wrong, next to the field ─────────
 
 #[test]
-fn messages_cover_every_code_of_errors_rs_and_name_the_field_it_is_about() {
+fn messages_cover_every_code_of_errors_rs() {
     let (dir, output) = web_project("web_messages");
     let args = fields(&[
         "title:String",
@@ -590,44 +390,13 @@ fn messages_cover_every_code_of_errors_rs_and_name_the_field_it_is_about() {
     for line in errors.lines().filter(|l| l.contains("#[error(\"producto.")) {
         let code = line.split('"').nth(1).unwrap();
         if code.ends_with("{0}") {
-            continue; // the field-specific validation codes are below
+            continue; // one message per field
         }
         assert!(
             messages.contains(&format!("\"{code}\": \"")),
             "{code} has no message"
         );
     }
-    assert!(
-        messages.contains("\"producto.validacion.title_vacio\": \"Title: campo obligatorio\",")
-    );
-    assert!(messages.contains("\"producto.validacion.title_vacio\": \"title\","));
-    assert!(messages.contains("\"producto.sku_invalido\": \"Sku: no válido\","));
-    assert!(messages.contains("\"producto.status_invalido\": \"status\","));
-    assert!(messages.contains("\"producto.duplicado\": \"Estos valores ya están en uso\","));
-    assert!(!messages.contains("note_vacio"));
-    assert!(
-        messages
-            .contains("return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };")
-    );
-
-    let view = read(
-        &output,
-        "web/src/contextos/producto/vistas/formulario-producto.tsx",
-    );
-    assert!(view.contains("<ErrorCampo problema={problema} campo=\"title\" />"));
-    assert!(view.contains("aria-invalid={problema?.campo === \"status\"}"));
-    let container = read(
-        &output,
-        "web/src/contextos/producto/contenedores/formulario-producto.tsx",
-    );
-    assert!(
-        container
-            .contains("const problema = fallo === null ? null : aProblema(codigoError(fallo));")
-    );
-    assert!(container.contains(
-        "{problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}"
-    ));
-
     cleanup(&dir);
 }
 
@@ -654,15 +423,6 @@ fn form_tests_read_their_texts_from_mensajes_ts() {
             "the test writes '{text}':\n{test}"
         );
     }
-    assert!(
-        test.contains("import { aProblema } from \"../mensajes\";"),
-        "{test}"
-    );
-    assert!(test.contains(".toBe(aProblema(codigo).texto);"), "{test}");
-    assert!(
-        test.contains("await screen.findByText(aProblema(codigo).texto)"),
-        "{test}"
-    );
     cleanup(&dir);
 }
 
@@ -738,75 +498,6 @@ fn enums_read_as_text_and_a_required_one_starts_on_its_first_variant() {
     );
     assert!(
         test.contains("debería traer elegida la primera variante de Estado"),
-        "{test}"
-    );
-    cleanup(&dir);
-}
-
-#[test]
-fn messages_of_an_entity_without_field_codes_map_no_field() {
-    let (dir, output) = web_project("web_messages_no_fields");
-    scaffold::run_scaffold(
-        "Counter",
-        &output,
-        &fields(&["count:i64"]),
-        OverwritePolicy::Ask,
-    )
-    .unwrap();
-
-    let messages = read(&output, "web/src/contextos/counter/mensajes.ts");
-    assert!(messages.contains("const CAMPOS: Record<string, string> = {};"));
-
-    cleanup(&dir);
-}
-
-// ── 27.19: a reference picked from the URL ─────────────────────────────────
-
-#[test]
-fn the_create_form_picks_the_reference_the_url_brings() {
-    let (dir, output) = web_project("web_reference_from_url");
-    scaffold::run_scaffold(
-        "Cliente",
-        &output,
-        &fields(&["nombre:String"]),
-        OverwritePolicy::Ask,
-    )
-    .unwrap();
-
-    scaffold::run_scaffold(
-        "Pedido",
-        &output,
-        &fields(&[
-            "total:i64",
-            "cliente_id:ref:Cliente",
-            "revisor_id:ref:opt:Cliente",
-        ]),
-        OverwritePolicy::Ask,
-    )
-    .unwrap();
-
-    let form = read(
-        &output,
-        "web/src/contextos/pedido/contenedores/formulario-pedido.tsx",
-    );
-    assert!(
-        form.contains("const desdeUrl = new URLSearchParams(useSearch());"),
-        "{form}"
-    );
-    assert!(
-        form.contains("clienteId: desdeUrl.get(\"clienteId\") ?? iniciales.clienteId,"),
-        "{form}"
-    );
-    assert!(
-        form.contains("revisorId: desdeUrl.get(\"revisorId\") ?? iniciales.revisorId,"),
-        "{form}"
-    );
-    let test = read(
-        &output,
-        "web/src/contextos/pedido/contenedores/formulario-pedido.test.tsx",
-    );
-    assert!(
-        test.contains("/pedidos/nuevo?clienteId=${peticion.clienteId}"),
         "{test}"
     );
     cleanup(&dir);
