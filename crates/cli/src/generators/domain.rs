@@ -469,6 +469,9 @@ pub fn run_generate_domain_with(
     let snake = pascal_to_snake(&pascal);
 
     crate::validation::validate_entity_name(&pascal)?;
+    if config.project.has_auth() {
+        crate::validation::validate_auth_entity_name(&pascal)?;
+    }
 
     if config.entity.iter().any(|e| e.name == pascal) {
         return Err(format!(

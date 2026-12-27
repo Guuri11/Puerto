@@ -210,6 +210,21 @@ fn scaffold_refuses_the_user_entity_in_an_auth_project() {
     cleanup(&dir);
 }
 
+/// It rewrote the domain crate of the accounts without asking.
+#[test]
+fn generate_domain_refuses_the_user_entity_in_an_auth_project() {
+    let (dir, output) = auth_project("auth_domain_user");
+    let before = crate::tree::snapshot(&output).unwrap();
+
+    let error = scaffold::run_generate_domain("Usuario", &output, &[])
+        .unwrap_err()
+        .to_string();
+
+    assert!(error.contains("un proyecto con auth ya usa"), "{error}");
+    assert!(crate::tree::snapshot(&output).unwrap() == before);
+    cleanup(&dir);
+}
+
 #[test]
 fn scaffold_refuses_access_flags_outside_an_auth_project() {
     let (dir, output) = new_auth_project_without_auth("auth_scaffold_noauth");
