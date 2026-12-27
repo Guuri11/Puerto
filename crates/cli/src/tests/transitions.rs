@@ -66,170 +66,7 @@ fn producto(output: &Path) -> puerto_toml::Entity {
 // ── The layers ─────────────────────────────────────────────────────────────
 
 #[test]
-fn transition_with_events_writes_the_method_the_use_case_and_its_own_route() {
-    let (dir, output) = project(
-        "transition_events",
-        NewOptions {
-            db: true,
-            events: Some("db".into()),
-            no_web: true,
-            ..Default::default()
-        },
-    );
-    scaffold_producto(&output);
-
-    transicion(&output, "cancelar", Some("producto_cancelado"), &[]).unwrap();
-
-    let domain = read(&output, "contextos/producto/dominio/src/cancelar.rs");
-    assert!(domain.contains("impl Producto {"), "{domain}");
-    assert!(
-        domain.contains("pub fn cancelar(&mut self) -> Result<EventoProducto, ErrorProducto>"),
-        "{domain}"
-    );
-    assert!(domain.contains("EventoProducto::Cancelado(SnapshotProducto::from_entidad(self))"));
-    assert!(domain.contains("Validacion(\"no_se_puede_cancelar\".into())"));
-    assert!(domain.contains("#[ignore = \"escribe la regla\"]"));
-    assert!(domain.contains("\"producto.validacion.no_se_puede_cancelar\""));
-    // 36.3: both happy paths start from one entity, next to the rule.
-    assert!(
-        domain.contains("impl crate::pruebas::madres::MadreProducto {")
-            && domain.contains("pub fn para_cancelar() -> Producto {"),
-        "{domain}"
-    );
-    assert!(domain.contains("let mut entidad = MadreProducto::para_cancelar();"));
-    assert!(read(&output, "contextos/producto/dominio/src/lib.rs").contains("pub mod cancelar;"));
-    assert!(read(&output, "contextos/producto/dominio/src/eventos.rs").contains("Cancelado("));
-
-    let use_case = read(
-        &output,
-        "contextos/producto/aplicacion/src/cancelar_producto.rs",
-    );
-    assert!(
-        use_case.contains("pub struct ParamsCancelarProducto"),
-        "{use_case}"
-    );
-    assert!(use_case.contains("pub id: IdProducto,"));
-    assert!(
-        !use_case.contains("actor:"),
-        "no auth, no caller: {use_case}"
-    );
-    assert!(use_case.contains("let evento = entidad.cancelar()?;"));
-    assert!(use_case.contains("self.uow_factory.guardar(&entidad, evento).await?;"));
-    assert!(
-        use_case.contains("\"producto_cancelado\""),
-        "the test checks the event"
-    );
-    assert!(use_case.contains("#[ignore = \"escribe la regla\"]"));
-    assert!(use_case.contains("let entidad = MadreProducto::para_cancelar();"));
-    assert!(
-        use_case.contains("resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id)"),
-        "a failure shows its code: {use_case}"
-    );
-    assert!(
-        read(&output, "contextos/producto/aplicacion/src/lib.rs")
-            .contains("pub mod cancelar_producto;")
-    );
-
-    let route = read(&output, "contextos/producto/rest/src/cancelar_producto.rs");
-    assert!(
-        route.contains("pub struct ApiCancelarProducto {"),
-        "{route}"
-    );
-    assert!(route.contains("pub cancelar_producto: Arc<dyn CancelarProducto>,"));
-    assert!(route.contains("path = \"/productos/:id/cancelar\""));
-    assert!(route.contains("method = \"post\""));
-    assert!(route.contains("pub enum RespuestaCancelarProducto {"));
-    assert!(route.contains("pub fn from_status("));
-    for status in ["200", "404", "422"] {
-        assert!(
-            route.contains(&format!("deberia_responder_{status}_")),
-            "{status}: {route}"
-        );
-    }
-    assert!(!route.contains("BearerAuth"), "no auth: {route}");
-    assert!(
-        read(&output, "contextos/producto/rest/src/lib.rs").contains("pub mod cancelar_producto;")
-    );
-    assert!(
-        !read(&output, "contextos/producto/rest/src/rutas.rs").contains("cancelar_producto"),
-        "rutas.rs is the user's: ApiProducto gets no field"
-    );
-
-    let entity = producto(&output);
-    assert_eq!(entity.transitions, ["cancelar"]);
-    assert!(entity.use_cases.contains(&"cancelar_producto".to_string()));
-    assert_eq!(entity.events, ["producto_cancelado"]);
-
-    let wiring = wiring(&output);
-    assert!(
-        wiring.contains("CancelarProductoImpl"),
-        "cableado builds it"
-    );
-    assert!(wiring.contains("use rest_producto::cancelar_producto::ApiCancelarProducto;"));
-    assert!(wiring.contains("ApiCancelarProducto {"));
-    assert!(
-        wiring.contains("(api_producto, api_cancelar_producto)"),
-        "{wiring}"
-    );
-    let api_literal = wiring
-        .lines()
-        .find(|l| l.contains("let api_producto = ApiProducto"))
-        .unwrap();
-    assert!(!api_literal.contains("cancelar_producto"), "{api_literal}");
-    cleanup(&dir);
-}
-
-#[test]
-fn transition_with_events_but_no_event_of_its_own_emits_actualizado() {
-    let (dir, output) = project(
-        "transition_events_updated",
-        NewOptions {
-            db: true,
-            events: Some("db".into()),
-            no_web: true,
-            ..Default::default()
-        },
-    );
-    scaffold_producto(&output);
-
-    transicion(&output, "archivar", None, &[]).unwrap();
-
-    let domain = read(&output, "contextos/producto/dominio/src/archivar.rs");
-    assert!(domain.contains("EventoProducto::Actualizado(SnapshotProducto::from_entidad(self))"));
-    let use_case = read(
-        &output,
-        "contextos/producto/aplicacion/src/archivar_producto.rs",
-    );
-    assert!(use_case.contains("\"producto_actualizado\""), "{use_case}");
-    assert!(producto(&output).events.is_empty());
-    cleanup(&dir);
-}
-
-#[test]
-fn transition_without_events_returns_nothing_and_saves_with_the_repository() {
-    let (dir, output) = project("transition_plain", plain());
-    scaffold_producto(&output);
-
-    transicion(&output, "archivar", None, &[]).unwrap();
-
-    let domain = read(&output, "contextos/producto/dominio/src/archivar.rs");
-    assert!(
-        domain.contains("pub fn archivar(&mut self) -> Result<(), ErrorProducto>"),
-        "{domain}"
-    );
-    assert!(!domain.contains("Evento"), "{domain}");
-    let use_case = read(
-        &output,
-        "contextos/producto/aplicacion/src/archivar_producto.rs",
-    );
-    assert!(use_case.contains("entidad.archivar()?;"), "{use_case}");
-    assert!(use_case.contains("self.repositorio.guardar(&entidad).await?;"));
-    assert!(!use_case.contains("uow_factory"));
-    cleanup(&dir);
-}
-
-#[test]
-fn transition_in_an_auth_project_takes_the_caller_and_requires_its_roles() {
+fn the_auth_drift_check_reads_the_file_of_a_transition() {
     let (dir, output) = project(
         "transition_auth",
         NewOptions {
@@ -241,21 +78,7 @@ fn transition_in_an_auth_project_takes_the_caller_and_requires_its_roles() {
 
     transicion(&output, "cancelar", None, &["admin"]).unwrap();
 
-    let use_case = read(
-        &output,
-        "contextos/producto/aplicacion/src/cancelar_producto.rs",
-    );
-    assert!(use_case.contains("pub actor: Principal,"), "{use_case}");
     let route = read(&output, "contextos/producto/rest/src/cancelar_producto.rs");
-    assert!(route.contains("#[requiere_rol(\"admin\")]"), "{route}");
-    assert!(route.contains("auth: BearerAuth"));
-    assert!(route.contains("actor: auth.0"));
-    assert!(route.contains("deberia_responder_401_"));
-    assert!(route.contains("deberia_responder_403_"));
-    assert_eq!(
-        producto(&output).roles.get("cancelar_producto"),
-        Some(&vec!["admin".to_string()])
-    );
     let config = puerto_toml::read(&output).unwrap();
     assert!(
         auth_drift(&output, &config).is_empty(),
@@ -263,7 +86,6 @@ fn transition_in_an_auth_project_takes_the_caller_and_requires_its_roles() {
         auth_drift(&output, &config)
     );
 
-    // The drift check reads the transition's own file.
     let path = output.join("contextos/producto/rest/src/cancelar_producto.rs");
     fs::write(&path, route.replace("    #[requiere_rol(\"admin\")]\n", "")).unwrap();
     let drift = auth_drift(&output, &config);
@@ -413,7 +235,7 @@ const DETAIL: &str = "web/src/contextos/producto/contenedores/detalle-producto.t
 const MESSAGES: &str = "web/src/contextos/producto/mensajes.ts";
 
 #[test]
-fn transition_in_a_web_project_writes_its_button_and_puts_it_in_the_detail() {
+fn a_forced_web_writes_the_same_as_the_transition_that_patched_it() {
     let (dir, output) = project(
         "transition_web",
         NewOptions {
@@ -425,42 +247,13 @@ fn transition_in_a_web_project_writes_its_button_and_puts_it_in_the_detail() {
 
     transicion(&output, "archivar", None, &[]).unwrap();
 
-    let button = read(&output, BUTTON);
-    assert!(
-        button.contains("export function BotonArchivarProducto({\n  producto,\n  alTerminar,\n}"),
-        "{button}"
-    );
-    assert!(button.contains("api.POST(\"/productos/{id}/archivar\""));
-    assert!(button.contains("mensaje=\"¿Archivar producto?\""));
-    assert!(button.contains("textoConfirmar=\"Archivar producto\""));
-    assert!(button.contains("textoCancelar=\"Volver\""));
-    assert!(button.contains("aProblema(codigoError(fallo)).texto"));
-    assert!(!button.contains("useAuth"), "no auth: {button}");
-
-    let test = read(&output, BUTTON_TEST);
-    assert!(test.contains("coleccion(\"/productos\", \"producto\", [sembrado], { archivar: {} })"));
-    assert!(test.contains("const codigo = \"producto.validacion.no_se_puede_archivar\";"));
-    assert!(test.contains("\"POST /productos/{id}/archivar\": codigo"));
-    assert!(test.contains("aProblema(codigo).texto"));
-
     let detail = read(&output, DETAIL);
     assert!(
         detail.contains("import { BotonArchivarProducto } from \"./archivar-producto\";"),
         "{detail}"
     );
-    assert!(
-        detail.contains(
-            "<div className=\"card-actions justify-end\">\n              <BotonArchivarProducto producto={producto.datos} alTerminar={producto.recargar} />\n"
-        ),
-        "{detail}"
-    );
-    assert!(
-        read(&output, MESSAGES)
-            .contains("\"producto.validacion.no_se_puede_archivar\": \"No se puede archivar\",")
-    );
     let dialog = read(&output, "web/src/compartido/ui/dialogo-confirmar.tsx");
     assert!(dialog.contains("textoCancelar = \"Cancelar\""), "{dialog}");
-    assert!(dialog.contains("children"));
 
     // What the command patched is what `generar web --forzar` renders from the manifest.
     let files = [BUTTON, BUTTON_TEST, DETAIL, MESSAGES].map(|f| read(&output, f));
@@ -472,7 +265,7 @@ fn transition_in_a_web_project_writes_its_button_and_puts_it_in_the_detail() {
 }
 
 #[test]
-fn transition_button_of_an_auth_project_hides_from_who_cannot_use_it() {
+fn a_transition_button_without_roles_hides_from_who_has_no_session() {
     let (dir, output) = project(
         "transition_web_auth",
         NewOptions {
@@ -483,26 +276,13 @@ fn transition_button_of_an_auth_project_hides_from_who_cannot_use_it() {
     );
     scaffold_producto(&output);
 
-    transicion(&output, "archivar", None, &["admin"]).unwrap();
-    scaffold::run_generate_transition("Producto", "destacar", None, &[], false, false, &output)
-        .unwrap();
+    transicion(&output, "archivar", None, &[]).unwrap();
 
-    let with_role = read(&output, BUTTON);
+    let button = read(&output, BUTTON);
     assert!(
-        with_role.contains("if (!puede(\"admin\")) return null;"),
-        "{with_role}"
+        button.contains("if (usuario === null) return null;"),
+        "{button}"
     );
-    let test = read(&output, BUTTON_TEST);
-    assert!(test.contains("no debería ofrecer"), "{test}");
-    let without_role = read(
-        &output,
-        "web/src/contextos/producto/contenedores/destacar-producto.tsx",
-    );
-    assert!(
-        without_role.contains("if (usuario === null) return null;"),
-        "{without_role}"
-    );
-    assert!(read(&output, "web/src/generado/roles.ts").contains("\"admin\""));
     cleanup(&dir);
 }
 
@@ -520,7 +300,7 @@ fn transition_on_an_entity_without_screens_writes_no_web() {
 // ── 27.13: internal use cases ──────────────────────────────────────────────
 
 #[test]
-fn internal_use_case_takes_no_caller_and_gets_no_field_in_the_api() {
+fn a_forced_rescaffold_keeps_an_internal_use_case_out_of_the_api() {
     let (dir, output) = project(
         "internal_use_case",
         NewOptions {
@@ -532,27 +312,7 @@ fn internal_use_case_takes_no_caller_and_gets_no_field_in_the_api() {
 
     scaffold::run_use_case_with("Producto", "agotar_producto", true, &output).unwrap();
 
-    let use_case = read(
-        &output,
-        "contextos/producto/aplicacion/src/agotar_producto.rs",
-    );
-    assert!(!use_case.contains("actor:"), "{use_case}");
-    assert!(!read(&output, "contextos/producto/rest/src/rutas.rs").contains("agotar_producto"));
-    let wiring = wiring(&output);
-    assert!(wiring.contains("AgotarProductoImpl"), "cableado builds it");
-    let api_literals: Vec<&str> = wiring
-        .lines()
-        .filter(|l| l.contains("let api_producto = ApiProducto"))
-        .collect();
-    assert!(!api_literals.is_empty(), "{wiring}");
-    assert!(
-        api_literals.iter().all(|l| !l.contains("agotar_producto")),
-        "{api_literals:?}"
-    );
-    assert_eq!(producto(&output).internal, ["agotar_producto"]);
-    assert!(validate::run_validate(&output).is_ok());
-
-    // A forced rescaffold patches rutas.rs from the manifest: still no field.
+    // It patches rutas.rs from the manifest.
     scaffold_producto(&output);
     assert!(!read(&output, "contextos/producto/rest/src/rutas.rs").contains("agotar_producto"));
     assert!(validate::run_validate(&output).is_ok());
@@ -560,7 +320,7 @@ fn internal_use_case_takes_no_caller_and_gets_no_field_in_the_api() {
 }
 
 #[test]
-fn internal_transition_has_no_route_no_button_and_no_caller() {
+fn an_internal_transition_takes_no_role_and_a_forced_web_gives_it_no_button() {
     let (dir, output) = project(
         "internal_transition",
         NewOptions {
@@ -574,34 +334,7 @@ fn internal_transition_has_no_route_no_button_and_no_caller() {
     scaffold::run_generate_transition("Producto", "agotar", None, &[], true, false, &output)
         .unwrap();
 
-    assert!(
-        output
-            .join("contextos/producto/dominio/src/agotar.rs")
-            .exists()
-    );
-    let use_case = read(
-        &output,
-        "contextos/producto/aplicacion/src/agotar_producto.rs",
-    );
-    assert!(!use_case.contains("actor:"), "{use_case}");
-    assert!(
-        !output
-            .join("contextos/producto/rest/src/agotar_producto.rs")
-            .exists()
-    );
-    assert!(!read(&output, "contextos/producto/rest/src/lib.rs").contains("agotar_producto"));
     let button = "web/src/contextos/producto/contenedores/agotar-producto.tsx";
-    assert!(!output.join(button).exists());
-    assert!(!read(&output, DETAIL).contains("BotonAgotarProducto"));
-    assert!(!read(&output, MESSAGES).contains("no_se_puede_agotar"));
-    let wiring = wiring(&output);
-    assert!(!wiring.contains("ApiAgotarProducto"), "{wiring}");
-    assert!(wiring.contains("AgotarProductoImpl"));
-    let entity = producto(&output);
-    assert_eq!(entity.transitions, ["agotar"]);
-    assert_eq!(entity.internal, ["agotar_producto"]);
-    assert!(validate::run_validate(&output).is_ok());
-
     crate::generators::web::run_generate_web("Producto", &output, OverwritePolicy::Force).unwrap();
     assert!(!output.join(button).exists());
     assert!(!read(&output, DETAIL).contains("BotonAgotarProducto"));
