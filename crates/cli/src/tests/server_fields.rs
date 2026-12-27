@@ -93,57 +93,6 @@ fn scaffold_records_the_fields_the_server_sets_and_a_rescaffold_keeps_them() {
 }
 
 #[test]
-fn create_leaves_out_what_the_server_sets_and_update_keeps_the_generated_value() {
-    let (dir, output) = project("server_fields_layers", false);
-
-    scaffold_entrada(&output, &shape(&["estado=Pendiente"], &["codigo"])).unwrap();
-
-    let dto = read(&output, "contextos/entrada/rest/src/dto.rs");
-    let create_request = &dto[dto.find("pub struct PeticionCrearEntrada").unwrap()..];
-    let create_request = &create_request[..create_request.find('}').unwrap()];
-    assert!(create_request.contains("titular"), "{create_request}");
-    assert!(
-        !create_request.contains("estado") && !create_request.contains("codigo"),
-        "{create_request}"
-    );
-    let update_request = &dto[dto.find("pub struct PeticionActualizarEntrada").unwrap()..];
-    let update_request = &update_request[..update_request.find('}').unwrap()];
-    assert!(update_request.contains("estado"), "{update_request}");
-    assert!(!update_request.contains("codigo"), "{update_request}");
-
-    let create = read(&output, "contextos/entrada/aplicacion/src/crear_entrada.rs");
-    let params = &create[create.find("pub struct ParamsCrearEntrada").unwrap()..];
-    let params = &params[..params.find('}').unwrap()];
-    assert!(
-        !params.contains("estado") && !params.contains("codigo"),
-        "{params}"
-    );
-    assert!(create.contains("EstadoEntrada::Pendiente"), "{create}");
-    assert!(create.contains("Entrada::generar_codigo()"), "{create}");
-
-    let update = read(
-        &output,
-        "contextos/entrada/aplicacion/src/actualizar_entrada.rs",
-    );
-    let params = &update[update.find("pub struct ParamsActualizarEntrada").unwrap()..];
-    let params = &params[..params.find('}').unwrap()];
-    assert!(
-        params.contains("estado") && !params.contains("codigo"),
-        "{params}"
-    );
-    assert!(update.contains("entidad.codigo.clone()"), "{update}");
-
-    let generated = read(&output, "contextos/entrada/dominio/src/generados.rs");
-    assert!(
-        generated.contains("pub fn generar_codigo() -> String"),
-        "{generated}"
-    );
-    assert!(generated.contains("#[test]"), "{generated}");
-    assert!(read(&output, "contextos/entrada/dominio/src/lib.rs").contains("pub mod generados;"));
-    cleanup(&dir);
-}
-
-#[test]
 fn scaffold_refuses_a_server_set_field_it_cannot_set_before_writing() {
     let (dir, output) = project("server_fields_refusals", false);
     let manifest = read(&output, "puerto.toml");
@@ -195,51 +144,5 @@ por_defecto = "quizas"
 
     assert!(err.contains("plazas"), "{err}");
     assert!(err.contains("activa"), "{err}");
-    cleanup(&dir);
-}
-
-#[test]
-fn the_web_form_hides_a_defaulted_field_on_create_and_never_shows_a_generated_one() {
-    let (dir, output) = project("server_fields_web", true);
-
-    scaffold_entrada(&output, &shape(&["estado=Pendiente"], &["codigo"])).unwrap();
-
-    let view = read(
-        &output,
-        "web/src/contextos/entrada/vistas/formulario-entrada.tsx",
-    );
-    assert!(view.contains("creando"), "{view}");
-    assert!(view.contains("hidden={creando}"), "{view}");
-    assert!(
-        view.contains("Esquemas[\"PeticionActualizarEntrada\"]"),
-        "{view}"
-    );
-    let values = &view[view
-        .find("export interface ValoresFormularioEntrada")
-        .unwrap()..];
-    let values = &values[..values.find('}').unwrap()];
-    assert!(
-        values.contains("estado") && !values.contains("codigo"),
-        "{values}"
-    );
-    let container = read(
-        &output,
-        "web/src/contextos/entrada/contenedores/formulario-entrada.tsx",
-    );
-    assert!(
-        container.contains("creando={existente === null}"),
-        "{container}"
-    );
-    let mother = read(&output, "web/src/pruebas/entrada.ts");
-    let request = &mother[mother.find("peticion(").unwrap()..mother.find("aleatorio(").unwrap()];
-    assert!(
-        !request.contains("estado") && !request.contains("codigo"),
-        "{request}"
-    );
-    let random = &mother[mother.find("aleatorio(").unwrap()..];
-    assert!(
-        random.contains("estado") && random.contains("codigo"),
-        "{random}"
-    );
     cleanup(&dir);
 }

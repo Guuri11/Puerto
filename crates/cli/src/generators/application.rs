@@ -59,25 +59,6 @@ fn use_case_context(
     ctx
 }
 
-#[cfg(test)]
-fn render_use_case(
-    action: &str,
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-) -> Result<String, RenderError> {
-    render_use_case_as(
-        action,
-        pascal,
-        snake,
-        fields,
-        shared_vos,
-        false,
-        &Owner::default(),
-    )
-}
-
 /// `actor`: a protected use case of an auth project — its tests pass a `PrincipalMother` caller.
 fn render_use_case_as(
     action: &str,
@@ -121,18 +102,6 @@ fn render_write_use_case_with_events(
     ctx.insert("actor", &actor);
     insert_owner(&mut ctx, owner);
     render(&format!("application/{action}_events.tera"), &ctx)
-}
-
-// ── Public generators ─────────────────────────────────────────────────────────
-
-#[cfg(test)]
-pub fn generate_create_use_case_impl(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-) -> Result<String, RenderError> {
-    render_use_case("create", pascal, snake, fields, shared_vos)
 }
 
 // ── File writers ──────────────────────────────────────────────────────────────

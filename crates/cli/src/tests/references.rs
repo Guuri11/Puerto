@@ -562,8 +562,6 @@ fn postgres_references_project_answers_422_on_the_field_of_a_missing_reference()
     cleanup(&project.dir);
 }
 
-// ── 18.5: the frontend ──────────────────────────────────────────────────────
-
 // ── 19.6 (ADR-0023 § 3): each crate names only what its layer may depend on ──────────
 
 /// The project crates the `[dependencies]` of `manifest` name (dev-dependencies left out: the
