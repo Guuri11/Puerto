@@ -538,7 +538,7 @@ fn db_bootstrap_runs_the_project_migrations_through_puerto_sqlx() {
 #[test]
 fn compile_matrix_patches_only_the_runtime_crates_a_project_names() {
     let (dir, output) = new_project("runtime-sqlx-patch");
-    super::compile_matrix::patch_runtime_crates(&output);
+    super::project_checks::patch_runtime_crates(&output);
 
     let root = read(&output, "Cargo.toml");
     let patch = &root[root.find("[patch.crates-io]").unwrap()..];

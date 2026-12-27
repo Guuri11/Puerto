@@ -210,11 +210,11 @@ fn generated_project_compiles_and_tests_pass() {
     fs::create_dir_all(&dir).unwrap();
 
     let output = generate_project("compile-test", &dir).unwrap();
-    super::compile_matrix::patch_runtime_crates(&output);
+    super::project_checks::patch_runtime_crates(&output);
 
-    let result = std::process::Command::new("cargo")
+    let result = super::project_checks::TargetDir::take(&output)
+        .cargo(&output)
         .args(["test", "--workspace"])
-        .current_dir(&output)
         .output()
         .expect("failed to run cargo test");
 

@@ -45,7 +45,7 @@ pub(super) fn project_tree(root: &Path) -> BTreeMap<String, String> {
 }
 
 /// Migration versions are timestamps; everything else Puerto writes is deterministic.
-fn normalize_path(path: &str) -> String {
+pub(super) fn normalize_path(path: &str) -> String {
     match path.rsplit_once('/') {
         Some((dir, file)) if dir.ends_with("migraciones") => match file.split_once('_') {
             Some((version, rest)) if version.chars().all(|c| c.is_ascii_digit()) => {

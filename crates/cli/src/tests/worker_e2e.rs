@@ -11,9 +11,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::compile_matrix::{
-    EVENTS_DB, EVENTS_KAFKA, Scenario, apply_scenario, patch_runtime_crates, scenario_workspace,
-    test_database_server,
+    EVENTS_DB, EVENTS_KAFKA, Scenario, apply_scenario, test_database_server,
 };
+use super::project_checks::{TargetDir, patch_runtime_crates, scenario_workspace};
 
 /// How long any one expectation may take: a pass every 100 ms, so this is generous.
 const WAIT: Duration = Duration::from_secs(60);
@@ -155,13 +155,14 @@ pub(super) fn create_producto(port: u16, sku: &str) -> String {
 pub(super) struct Project {
     pub(super) dir: PathBuf,
     pub(super) output: PathBuf,
+    target: TargetDir,
     pub(super) env: Vec<(String, String)>,
 }
 
 impl Project {
     pub(super) fn spawn(&self, binary: &str, log: &Path, extra: &[(&str, String)]) -> Running {
         let file = fs::File::create(log).unwrap();
-        let child = Command::new(self.dir.join("target/debug").join(binary))
+        let child = Command::new(self.target.executable(binary))
             .current_dir(&self.output)
             .envs(self.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .envs(extra.iter().map(|(k, v)| (*k, v.as_str())))
@@ -245,18 +246,23 @@ pub(super) fn build_scenario_project(
     .chain(extra_env.iter().map(|(k, v)| (k.to_string(), v.clone())))
     .collect();
 
-    let built = Command::new("cargo")
+    let target = TargetDir::take(&output);
+    let built = target
+        .cargo(&output)
         .args(["build", "--workspace"])
-        .env("CARGO_TARGET_DIR", dir.join("target"))
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .current_dir(&output)
         .output()
         .expect("failed to run cargo");
     if !built.status.success() {
         eprintln!("{}", String::from_utf8_lossy(&built.stderr));
         panic!("the {} project did not build", scenario.name);
     }
-    Some(Project { dir, output, env })
+    Some(Project {
+        dir,
+        output,
+        target,
+        env,
+    })
 }
 
 #[test]

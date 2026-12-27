@@ -222,7 +222,9 @@ contextos/producto/
 
 Los tests de integración (clippy + compilación + tests de un proyecto entero) viven en
 `crates/cli/src/tests/compile_matrix.rs` como tests `#[ignore]` que ejecuta `make test/full` (y
-`make test/db` para el escenario de Postgres).
+`make test/db` para el escenario de Postgres). Lo que se comprueba de cada proyecto, en
+`project_checks.rs`: un escenario cuya salida no ha cambiado desde que pasó se salta (salvo en CI);
+para repetirlos todos, `rm -r target/compile-matrix/green`.
 
 ---
 

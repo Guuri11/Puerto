@@ -424,7 +424,7 @@ fn snippets_compose_an_entity_that_compiles_lints_and_passes_its_tests() {
 
     // Snippets are expanded by an editor, which formats on save (or `task format:fix`).
     crate::generators::format::format_project(&output).unwrap();
-    assert_generated_project_is_clean(&output, &dir, "snippets_inmemory", &[]);
+    assert_generated_project_is_clean(&output, "snippets_inmemory", &[]);
     cleanup(&dir);
 }
 
@@ -486,7 +486,6 @@ fn postgres_snippets_compose_a_repository_that_passes_its_integration_tests() {
     crate::generators::format::format_project(&output).unwrap();
     assert_generated_project_is_clean(
         &output,
-        &dir,
         "snippets_postgres",
         &[("DATABASE_URL", &database_url), ("SQLX_OFFLINE", "false")],
     );
@@ -843,7 +842,7 @@ test("debería llegar a una ruta propia por la tabla de rutas generada", async (
         assert!(status.success(), "`bun {}` failed", args.join(" "));
     }
     crate::generators::format::format_project(&output).unwrap();
-    assert_generated_project_is_clean(&output, &dir, "snippets_web", &[]);
+    assert_generated_project_is_clean(&output, "snippets_web", &[]);
     cleanup(&dir);
 }
 

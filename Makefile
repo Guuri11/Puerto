@@ -58,7 +58,7 @@ test/db: ## Slow test: generated --db project against a throwaway Postgres + Mai
 	@until curl -sf http://localhost:28026/readyz >/dev/null; do sleep 1; done
 	PUERTO_TEST_DATABASE_URL=postgres://postgres:pg@localhost:25432 \
 	PUERTO_TEST_SMTP_URL=smtp://localhost:21026 PUERTO_TEST_MAILPIT_API=http://localhost:28026 \
-		$(CARGO) nextest run --workspace --run-ignored all -E 'test(postgres)'; \
+		$(CARGO) nextest run --workspace --run-ignored all --test-threads 3 -E 'test(postgres)'; \
 		status=$$?; docker stop puerto-test-pg puerto-test-mailpit-db >/dev/null; exit $$status
 
 test/kafka: ## Slow test: the Kafka transport against a throwaway Redpanda (+ Postgres and Mailpit for the generated worker)

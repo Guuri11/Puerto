@@ -122,6 +122,7 @@ mod notification;
 mod owner;
 mod paged_lists;
 mod patchers;
+mod project_checks;
 mod references;
 mod repository_errors;
 mod runtime_crates;
@@ -146,7 +147,8 @@ mod worker;
 mod worker_e2e;
 
 // Helpers shared across the test modules. Each lives next to the tests that introduced it.
-use compile_matrix::{assert_generated_project_is_clean, scenario_workspace, test_database_server};
+use compile_matrix::test_database_server;
 use new_project::new_project_non_interactive;
+use project_checks::{assert_generated_project_is_clean, scenario_workspace};
 use scaffolding::{scaffold_test_field, setup_puerto_stubs, setup_puerto_stubs_with_project_db};
 use use_cases::setup_use_case_stubs;

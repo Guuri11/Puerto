@@ -1365,7 +1365,7 @@ fn assert_scenario_compiles(scenario: &Scenario) {
 
     let output = generate_project(&format!("compile-{}", scenario.name), &dir).unwrap();
     apply_scenario(scenario, &output);
-    assert_generated_project_is_clean(&output, &dir, scenario.name, &[]);
+    assert_generated_project_is_clean(&output, scenario.name, &[]);
     cleanup(&dir);
 }
 
@@ -1526,131 +1526,6 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
     }
 }
 
-/// Runs `cargo clippy --all-targets -D warnings` and `cargo test` inside a generated project.
-///
-/// A target dir **per scenario**: every generated project names its crates
-/// `business`/`infrastructure`/`presentation`, so a shared target dir has them overwrite each
-/// other's artifacts and fail for reasons unrelated to the code under test.
-pub(super) fn assert_generated_project_is_clean(
-    output: &Path,
-    dir: &Path,
-    name: &str,
-    envs: &[(&str, &str)],
-) {
-    patch_runtime_crates(output);
-    for args in [
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ][..],
-        // Built apart, so the turn below only covers running the tests.
-        &["test", "--workspace", "--no-run"][..],
-        &["test", "--workspace"][..],
-        // The project's own `task format`: generated code is formatted as it is written.
-        &["fmt", "--all", "--", "--check"][..],
-    ] {
-        let _turn = (args == ["test", "--workspace"]
-            && envs.iter().any(|(key, _)| *key == "DATABASE_URL"))
-        .then(sqlx_test_turn);
-        let result = std::process::Command::new("cargo")
-            .args(args)
-            .env("CARGO_TARGET_DIR", dir.join("target"))
-            .envs(envs.iter().copied())
-            .current_dir(output)
-            .output()
-            .expect("failed to run cargo");
-
-        if !result.status.success() {
-            eprintln!("stdout:\n{}", String::from_utf8_lossy(&result.stdout));
-            eprintln!("stderr:\n{}", String::from_utf8_lossy(&result.stderr));
-            panic!(
-                "scenario '{name}': generated project failed `cargo {}`",
-                args.join(" ")
-            );
-        }
-    }
-
-    assert_spec_export_is_stable(output, dir, name, envs);
-    if output.join("web").is_dir() {
-        assert_web_is_clean(output, name);
-    }
-}
-
-/// Waits until no other scenario is running its `#[sqlx::test]`s; the turn ends when the file is
-/// dropped, or when the process dies. sqlx names each test database after the test's path, and
-/// scenarios with the same entity share those paths: two of them at once on one server collide
-/// (`pg_database_datname_index`, or one drops the other's database) and pass only on a retry.
-fn sqlx_test_turn() -> fs::File {
-    let lock = fs::File::create(scenario_workspace("").join("sqlx-test.lock"))
-        .expect("failed to open the sqlx test lock");
-    lock.lock().expect("failed to take the sqlx test lock");
-    lock
-}
-
-/// Builds the project against the runtime crates in this checkout, not the ones on crates.io: the
-/// templates and an unreleased runtime change are tested together (ADR-0017). Done by the harness
-/// only — `puerto nuevo` never writes it, so it is not in the snapshots either.
-pub(super) fn patch_runtime_crates(output: &Path) {
-    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-    let manifest = output.join("Cargo.toml");
-    let mut src = fs::read_to_string(&manifest).unwrap();
-    let mut patch = String::from("\n[patch.crates-io]\n");
-    // `puerto-nucleo` lives in `crates/nucleo`, `puerto-web` in `crates/web`, … Only the crates the
-    // project names: an unused patch is a cargo warning in every build.
-    for name in crate::runtime::RUNTIME_CRATES {
-        if !src.contains(&format!("{name} = ")) {
-            continue;
-        }
-        let dir = name.trim_start_matches("puerto-");
-        let path = crates.join(dir).canonicalize().unwrap();
-        patch.push_str(&format!("{name} = {{ path = {path:?} }}\n"));
-    }
-    if !src.contains("[patch.crates-io]") {
-        src.push_str(&patch);
-        fs::write(&manifest, src).unwrap();
-    }
-}
-
-/// The first `cargo test` of a project wrote `docs/api/openapi.json` (it was missing). A
-/// second run compares against it: the strict path users hit after every scaffold, and proof the
-/// export is deterministic.
-fn assert_spec_export_is_stable(output: &Path, dir: &Path, name: &str, envs: &[(&str, &str)]) {
-    assert!(
-        output.join("docs/api/openapi.json").exists(),
-        "scenario '{name}': `cargo test` did not export docs/api/openapi.json"
-    );
-    let result = std::process::Command::new("cargo")
-        .args(["test", "-p", "api", "openapi"])
-        .env("CARGO_TARGET_DIR", dir.join("target"))
-        .envs(envs.iter().copied())
-        .current_dir(output)
-        .output()
-        .expect("failed to run cargo");
-    if !result.status.success() {
-        eprintln!("stdout:\n{}", String::from_utf8_lossy(&result.stdout));
-        eprintln!("stderr:\n{}", String::from_utf8_lossy(&result.stderr));
-        panic!("scenario '{name}': the exported spec differs from the one just written");
-    }
-}
-
-/// Workspace for one scenario: the generated project plus its cargo target dir.
-///
-/// Lives under Puerto's own `target/`, not `/tmp`: a full build tree per scenario is gigabytes,
-/// and on a tmpfs `/tmp` the matrix hits "Disk quota exceeded" instead of reporting on the code.
-/// `cleanup()` on success keeps the total bounded by how many scenarios run concurrently; a
-/// failing scenario keeps its tree for inspection.
-pub(super) fn scenario_workspace(scenario: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/compile-matrix")
-        .join(scenario);
-    let _ = fs::create_dir_all(&root);
-    root
-}
-
 #[test]
 #[ignore = "slow: compiles and tests a generated project"]
 fn compiles_with_no_demo_then_scaffold() {
@@ -1755,7 +1630,7 @@ fn compiles_with_domain_first_layered_flow_and_fields() {
     // The flow's last step in a web project: `generated/*` already routes Factura.
     scaffold::run_generate_web("Factura", &output, OverwritePolicy::Ask).unwrap();
 
-    assert_generated_project_is_clean(&output, &dir, "layered_fields", &[]);
+    assert_generated_project_is_clean(&output, "layered_fields", &[]);
 
     cleanup(&dir);
 }
@@ -1786,54 +1661,6 @@ fn compiles_with_custom_use_case_after_scaffold() {
 
 // ── Phase 9: the web frontend ─────────────────────────────────────────────
 
-/// Runs the frontend's own checks inside a generated project: install, wire types from the
-/// exported spec, typecheck, Biome, dependency-cruiser, `bun test` and a production build. Needs
-/// `bun` on `PATH`, and `docs/api/openapi.json` (`assert_generated_project_is_clean` exports it,
-/// then calls this for every web scenario: a few seconds each, against minutes of `cargo`).
-///
-/// `bun run lint` runs **before** any formatting: the generated TypeScript must come out
-/// Biome-clean. (`task web:sync` formats too — the net for names long enough to wrap a line.)
-fn assert_web_is_clean(output: &Path, name: &str) {
-    let web = output.join("web");
-    // 27.3: the messages are the user's; the tests read them from mensajes.ts, so a changed one
-    // must not break them.
-    if let Ok(contexts) = fs::read_dir(web.join("src/contextos")) {
-        for context in contexts.flatten() {
-            let path = context.path().join("mensajes.ts");
-            if let Ok(messages) = fs::read_to_string(&path) {
-                let changed = messages
-                    .replace("Estos valores ya están en uso", "Ya hay uno igual")
-                    .replace(": campo obligatorio\"", ": rellénalo\"");
-                fs::write(&path, changed).unwrap();
-            }
-        }
-    }
-    for args in [
-        &["install"][..],
-        &["run", "openapi:types"][..],
-        &["run", "typecheck"][..],
-        &["run", "lint"][..],
-        &["run", "lint:arch"][..],
-        &["test"][..],
-        &["run", "build"][..],
-    ] {
-        let result = std::process::Command::new("bun")
-            .args(args)
-            .current_dir(&web)
-            .output()
-            .expect("bun not found — the web scenarios need it on PATH (https://bun.sh)");
-
-        if !result.status.success() {
-            eprintln!("stdout:\n{}", String::from_utf8_lossy(&result.stdout));
-            eprintln!("stderr:\n{}", String::from_utf8_lossy(&result.stderr));
-            panic!(
-                "scenario '{name}': generated frontend failed `bun {}`",
-                args.join(" ")
-            );
-        }
-    }
-}
-
 #[test]
 #[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn web_shell_passes_its_own_checks() {
@@ -1844,8 +1671,7 @@ fn web_shell_passes_its_own_checks() {
     let output = generate_project("compile-web-shell", &dir).unwrap();
     // What `puerto nuevo` does last.
     crate::generators::format::format_project(&output).unwrap();
-    assert_generated_project_is_clean(&output, &dir, "web_shell", &[]);
-    assert!(output.join("web/src/api/esquema.d.ts").exists());
+    assert_generated_project_is_clean(&output, "web_shell", &[]);
 
     cleanup(&dir);
 }
@@ -2082,71 +1908,17 @@ pub(super) fn assert_edited_postgres_scenario_is_clean(
 
     assert_generated_project_is_clean(
         &output,
-        &dir,
         scenario.name,
         &[("DATABASE_URL", &database_url), ("SQLX_OFFLINE", "false")],
     );
-    assert_startup_reports_a_database_that_is_down(&output, &dir, &database_url);
 
     cleanup(&dir);
-}
-
-/// Phase 15.2: the server (and the worker) started against a database that is down end with a
-/// message and a hint — exit code 1, no panic, no password.
-fn assert_startup_reports_a_database_that_is_down(output: &Path, dir: &Path, database_url: &str) {
-    let binaries: Vec<(&str, &str)> = [
-        ("api", "presentacion/api"),
-        ("worker", "presentacion/worker"),
-    ]
-    .into_iter()
-    .filter(|(_, dir)| output.join(dir).is_dir())
-    .collect();
-    for (binary, member) in &binaries {
-        let built = std::process::Command::new("cargo")
-            .args(["build", "-p", binary])
-            .env("CARGO_TARGET_DIR", dir.join("target"))
-            .env("DATABASE_URL", database_url)
-            .env("SQLX_OFFLINE", "false")
-            .current_dir(output)
-            .status()
-            .expect("failed to run cargo");
-        assert!(built.success(), "cargo build -p {binary}");
-
-        // The executable is the `[[bin]]` name when the member declares one (api's is the
-        // project's name), else the package's.
-        let manifest = fs::read_to_string(output.join(member).join("Cargo.toml")).unwrap();
-        let executable = manifest
-            .split_once("[[bin]]")
-            .and_then(|(_, bin)| bin.lines().find_map(|l| l.strip_prefix("name = ")))
-            .map_or(*binary, |name| name.trim_matches('"'));
-
-        // Nothing listens on port 1.
-        let run = output_within(
-            std::process::Command::new(dir.join("target/debug").join(executable))
-                .env("DATABASE_URL", "postgres://devuser:s3cret@127.0.0.1:1/shop")
-                .env("PUERTO_BANNER", "false")
-                .current_dir(output),
-            std::time::Duration::from_secs(60),
-        )
-        .unwrap_or_else(|| {
-            panic!("{binary}: still serving after 60s with its database down — it never opened the pool")
-        });
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        assert_eq!(run.status.code(), Some(1), "{binary}: {stderr}");
-        assert!(stderr.contains("127.0.0.1:1/shop"), "{binary}: {stderr}");
-        assert!(
-            stderr.contains("¿está arrancada la base de datos? `task docker-compose:up`"),
-            "{binary}: {stderr}"
-        );
-        assert!(!stderr.contains("panicked"), "{binary}: {stderr}");
-        assert!(!stderr.contains("s3cret"), "{binary}: {stderr}");
-    }
 }
 
 /// Runs `command` to its end and returns its stderr, or kills it once `limit` passes (`None`). A
 /// binary that serves instead of failing at startup would otherwise hang the gate: `make test/db`
 /// waited 8 hours on one in 0.34.
-fn output_within(
+pub(super) fn output_within(
     command: &mut std::process::Command,
     limit: std::time::Duration,
 ) -> Option<std::process::Output> {
@@ -2332,7 +2104,7 @@ fn compiles_after_generar_campo_over_hand_written_code() {
         "{crear}"
     );
 
-    assert_generated_project_is_clean(&output, &dir, ADDED_FIELDS.name, &[]);
+    assert_generated_project_is_clean(&output, ADDED_FIELDS.name, &[]);
     cleanup(&dir);
 }
 
@@ -2424,6 +2196,6 @@ fn passes_its_tests_after_writing_a_rule_that_rejects_the_default_state() {
         .unwrap();
     }
 
-    assert_generated_project_is_clean(&output, &dir, TRANSITION_RULE.name, &[]);
+    assert_generated_project_is_clean(&output, TRANSITION_RULE.name, &[]);
     cleanup(&dir);
 }
