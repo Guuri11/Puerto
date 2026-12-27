@@ -643,3 +643,41 @@ fn should_fail_validation_when_a_whole_entity_is_not_wired() {
 
     cleanup(&dir);
 }
+
+#[test]
+fn should_refuse_a_use_case_before_the_application_layer_without_writing_anything() {
+    // It failed half way: declared in puerto.toml, in a directory with no Cargo.toml.
+    let (dir, output) = full_project("use_case_before_application");
+    scaffold::run_generate_domain("Lista", &output, &[]).unwrap();
+    let before = files_of(&output);
+
+    let err = scaffold::run_use_case("Lista", "archivar_lista", &output)
+        .unwrap_err()
+        .to_string();
+
+    assert!(err.contains("puerto generar aplicacion Lista"), "{err}");
+    assert!(crate::tree::changes(&before, &files_of(&output)).is_empty());
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_leave_a_field_added_before_the_repository_to_its_create_table() {
+    // The ALTER TABLE ran before the CREATE TABLE, which has the column already.
+    let (dir, output) = full_project("field_before_repository");
+    scaffold::run_generate_domain("Lista", &output, &[]).unwrap();
+    let field = puerto_toml::parse_field_arg("nota:opt:String").unwrap();
+
+    crate::generators::add_field::run_add_fields("Lista", &output, &[field]).unwrap();
+    generate_layers("Lista", &["aplicacion", "repositorio"], &output);
+
+    let migrations: Vec<(PathBuf, Vec<u8>)> = files_of(&output)
+        .into_iter()
+        .filter(|(path, _)| path.to_string_lossy().contains("lista"))
+        .filter(|(path, _)| path.starts_with("migraciones"))
+        .collect();
+    assert_eq!(migrations.len(), 1, "{migrations:?}");
+    assert!(String::from_utf8_lossy(&migrations[0].1).contains("nota TEXT"));
+
+    cleanup(&dir);
+}

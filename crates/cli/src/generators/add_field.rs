@@ -80,7 +80,15 @@ pub fn run_add_fields(
         "✓ {} fichero(s) puestos al día, sin tocar lo que habías escrito",
         merged.updated
     );
-    if db {
+    // Before the repository, its CREATE TABLE is still to be written, with every field (47.4).
+    if db
+        && base
+            .join(layout::crate_manifest(
+                &snake,
+                layout::Layer::Infrastructure,
+            ))
+            .exists()
+    {
         // As `puerto.toml` reads them: a composite with its parts, a shared VO with its example.
         let added: Vec<Field> = crate::puerto_toml::read(after.path())?
             .entity
@@ -106,7 +114,9 @@ pub fn run_add_fields(
             );
         }
     }
-    println!("{}", crate::generators::bootstrap::api_changed(base));
+    if crate::generators::consistency::is_wired(base, &snake) {
+        println!("{}", crate::generators::bootstrap::api_changed(base));
+    }
 
     if merged.conflicts.is_empty() {
         return Ok(());

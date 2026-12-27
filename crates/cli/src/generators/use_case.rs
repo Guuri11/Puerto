@@ -63,6 +63,15 @@ pub fn run_use_case_with(
         .into());
     }
 
+    let lib = layout::crate_lib(&snake, layout::Layer::Application);
+    if !base.join(&lib).exists() {
+        return Err(format!(
+            "{pascal} aún no tiene capa de aplicación: ejecuta antes `puerto generar aplicacion \
+             {pascal}`"
+        )
+        .into());
+    }
+
     crate::puerto_toml::add_use_case(base, &pascal, &uc)?;
     if internal {
         crate::puerto_toml::add_internal(base, &pascal, &uc)?;
@@ -85,11 +94,7 @@ pub fn run_use_case_with(
         ),
     )?;
 
-    crate::generators::crates::add_lib_module(
-        base,
-        &layout::crate_lib(&snake, layout::Layer::Application),
-        &uc,
-    )?;
+    crate::generators::crates::add_lib_module(base, &lib, &uc)?;
     if !internal {
         patch_routes_use_cases(base, &pascal, &snake, std::slice::from_ref(&uc))?;
     }
@@ -99,6 +104,16 @@ pub fn run_use_case_with(
         "✓ Caso de uso {uc_pascal} añadido a {pascal}: {}",
         layout::use_case(&snake, &uc)
     );
+    let config = crate::puerto_toml::read(base)?;
+    if let Some(next) = crate::generators::consistency::next_layer(base, &config, &pascal)
+        && !crate::generators::consistency::is_wired(base, &snake)
+    {
+        println!(
+            "  puerto.toml actualizado. Se cablea con su entidad, cuando tenga todas sus capas."
+        );
+        println!("  Siguiente: {next}");
+        return Ok(());
+    }
     println!("  puerto.toml actualizado y bootstrap.rs regenerado.");
     if internal {
         println!("  Interno: sin ruta. Lo construye cableado::{snake}::construir.");
