@@ -31,19 +31,42 @@ export function ContenedorFormulario{{ pascal }}({ id }: { id?: string }) {
         : desenvolver(api.GET("/{{ plural }}/{id}", { params: { path: { id } } })),
     [api, id],
   );
+{% filter first_that_fits %}
   const titulo = id === undefined ? "Crear {{ words }}" : "Editar {{ words }}";
+<or>
+  const titulo =
+    id === undefined ? "Crear {{ words }}" : "Editar {{ words }}";
+{%- endfilter %}
 
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-bold">{titulo}</h1>
       {existente.estado === "cargando" && <span className="loading loading-spinner" />}
       {existente.estado === "error" && <AlertaError error={existente.error} />}
+{% filter first_that_fits %}
       {existente.estado === "listo" && <Formulario{{ pascal }} existente={existente.datos} />}
+<or>
+      {existente.estado === "listo" && (
+        <Formulario{{ pascal }} existente={existente.datos} />
+      )}
+{%- endfilter %}
 {%- if cancel_inline %}
       <Link href={id === undefined ? "/{{ plural }}" : `/{{ plural }}/${id}`} className="link">
 {%- else %}
       <Link
+{% filter first_that_fits %}
         href={id === undefined ? "/{{ plural }}" : `/{{ plural }}/${id}`}
+<or>
+        href={
+          id === undefined ? "/{{ plural }}" : `/{{ plural }}/${id}`
+        }
+<or>
+        href={
+          id === undefined
+            ? "/{{ plural }}"
+            : `/{{ plural }}/${id}`
+        }
+{%- endfilter %}
         className="link"
       >
 {%- endif %}
@@ -53,7 +76,15 @@ export function ContenedorFormulario{{ pascal }}({ id }: { id?: string }) {
   );
 }
 
+{% filter first_that_fits %}
 function Formulario{{ pascal }}({ existente }: { existente: {{ pascal }} | null }) {
+<or>
+function Formulario{{ pascal }}({
+  existente,
+}: {
+  existente: {{ pascal }} | null;
+}) {
+{%- endfilter %}
   const { api } = useDependencias();
 {%- if access.get_roles %}
   const { puede } = useAuth();

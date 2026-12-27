@@ -6208,3 +6208,20 @@ borradas en 45.4, los demás tests vieron 8, y solo una que no vieran los snapsh
   y lo que va en la plantilla estática, en `sembrar.sh`, en los snippets o en formas que ningún escenario
   genera.
 - La regla, en `.claude/rules/testing.md` § Los tests de Puerto.
+
+### 45.7 — Las pantallas de una entidad de nombre largo pasan el lint ✅
+
+45.5 arregló el enlace «Cancelar» y no miró las demás líneas. Con una entidad de cada ancho, de 5 a 27
+letras, Biome partía 24 líneas de las pantallas y sus tests: con `--propietario`, la lista o su test, desde 11
+(`OrdenTrabajo`); sin él, las vistas, desde 14. Es solo formato: el proyecto compila, pero su
+`task web:lint` falla recién generado.
+
+- La plantilla escribe cada forma de la línea, de la más compacta a la más partida, en un bloque
+  `{% filter first_that_fits %}` con `<or>` entre ellas, y se queda la primera que cabe en 100 columnas
+  (`render.rs`). Así el texto no se repite en Rust, como pasa con las marcas `…_inline` de `web.rs`.
+- `references_auth` gana `ReparacionElectrodomestico`, con propietario y rol para crear: el proyecto pasa
+  por Biome. Los demás snapshots no cambian.
+
+Pendiente: lo que añaden una transición (el botón y su test), una referencia (el formulario, la lista y
+`EnlaceCrear`), un fichero (`mensajes.ts`) y un enum (`TEXTOS_…` en las vistas) tiene el mismo fallo con
+nombres de 15 letras o más. El mismo filtro sirve.

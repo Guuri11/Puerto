@@ -832,6 +832,11 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         // 44.3, 43.3: the server sets every field, and nothing is typed in its form.
         ("Marca", &["propietario_id:Uuid"]),
         ("Favorito", &["propietario_id:Uuid", "equipo_id:ref:Equipo"]),
+        // A name so long that Biome splits every line of its screens that carries it.
+        (
+            "ReparacionElectrodomestico",
+            &["titulo:String", "propietario_id:Uuid"],
+        ),
         DOCUMENTO,
     ],
     // Equipo's detail for `admin` only (27.8): creating one goes to its list.
@@ -842,6 +847,11 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
             &["actualizar_jugador=admin", "borrar_jugador=admin"],
         ),
         ("Equipo", &[], &["obtener_equipo=admin"]),
+        (
+            "ReparacionElectrodomestico",
+            &[],
+            &["crear_reparacion_electrodomestico=admin"],
+        ),
         // Fase 38: anyone downloads, only `editor` uploads and removes.
         (
             "Documento",
@@ -862,6 +872,15 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         ),
         ("Marca", &[], &[], &[], &[], &[], Some("propietario_id")),
         ("Favorito", &[], &[], &[], &[], &[], Some("propietario_id")),
+        (
+            "ReparacionElectrodomestico",
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            Some("propietario_id"),
+        ),
     ],
     role_only: &[],
     portada: None,

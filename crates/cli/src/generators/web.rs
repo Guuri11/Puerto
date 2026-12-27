@@ -2094,7 +2094,7 @@ struct RoutedEntityCtx {
 /// Indentation of a `<Route>` inside `RutasApp`.
 const ROUTE_INDENT: usize = 6;
 
-fn fits(line: &str) -> bool {
+pub(super) fn fits(line: &str) -> bool {
     line.chars().count() <= LINE_WIDTH
 }
 

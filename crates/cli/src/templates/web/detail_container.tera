@@ -45,7 +45,16 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
 {%- endif %}
 {%- if uses_propio %}
   // 27.18: su propietario lo {% if access.update_owner and access.delete_owner %}edita y lo borra{% elif access.update_owner %}edita{% else %}borra{% endif %} aunque no tenga los roles.
+{% filter first_that_fits %}
   const propio = {{ ident }}.estado === "listo" && usuario?.id === {{ ident }}.datos.{{ owner_camel }};
+<or>
+  const propio =
+    {{ ident }}.estado === "listo" && usuario?.id === {{ ident }}.datos.{{ owner_camel }};
+<or>
+  const propio =
+    {{ ident }}.estado === "listo" &&
+    usuario?.id === {{ ident }}.datos.{{ owner_camel }};
+{%- endfilter %}
 {%- endif %}
   const [, navegar] = useLocation();
   const [confirmando, setConfirmando] = useState(false);
@@ -54,7 +63,13 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
   const borrar = async () => {
     setConfirmando(false);
     try {
+{% filter first_that_fits %}
       await desenvolver(api.DELETE("/{{ plural }}/{id}", { params: { path: { id } } }));
+<or>
+      await desenvolver(
+        api.DELETE("/{{ plural }}/{id}", { params: { path: { id } } }),
+      );
+{%- endfilter %}
       navegar("/{{ plural }}");
     } catch (error) {
       setFallo(error);
@@ -78,8 +93,20 @@ export function ContenedorDetalle{{ pascal }}({ id }: { id: string }) {
     <section className="space-y-4">
       <h1 className="text-2xl font-bold">{{ label }}</h1>
       {fallo !== null && <AlertaError error={fallo} />}
+{% filter first_that_fits %}
       {{ "{" }}{{ ident }}.estado === "cargando" && <span className="loading loading-spinner" />}
+<or>
+      {{ "{" }}{{ ident }}.estado === "cargando" && (
+        <span className="loading loading-spinner" />
+      )}
+{%- endfilter %}
+{% filter first_that_fits %}
       {{ "{" }}{{ ident }}.estado === "error" && <AlertaError error={{ "{" }}{{ ident }}.error} />}
+<or>
+      {{ "{" }}{{ ident }}.estado === "error" && (
+        <AlertaError error={{ "{" }}{{ ident }}.error} />
+      )}
+{%- endfilter %}
       {{ "{" }}{{ ident }}.estado === "listo" && (
         <div className="card bg-base-100">
           <div className="card-body">

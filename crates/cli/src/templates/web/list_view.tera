@@ -27,7 +27,15 @@ export function VistaLista{{ pascal }}({
 {%- endfor %}
 }) {
 {%- else -%}
+{% filter first_that_fits %}
 export function VistaLista{{ pascal }}({ {{ plural_ident }} }: { {{ plural_ident }}: {{ pascal }}[] }) {
+<or>
+export function VistaLista{{ pascal }}({
+  {{ plural_ident }},
+}: {
+  {{ plural_ident }}: {{ pascal }}[];
+}) {
+{%- endfilter %}
 {%- endif %}
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
@@ -84,7 +92,14 @@ export function VistaLista{{ pascal }}({ {{ plural_ident }} }: { {{ plural_ident
 {%- endif %}
 {%- endfor %}
               <td className="text-right">
+{% filter first_that_fits %}
                 <Link href={`/{{ plural }}/${{ "{" }}{{ ident }}.id}`} className="link">
+<or>
+                <Link
+                  href={`/{{ plural }}/${{ "{" }}{{ ident }}.id}`}
+                  className="link"
+                >
+{%- endfilter %}
                   Ver
                 </Link>
               </td>

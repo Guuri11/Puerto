@@ -15,8 +15,27 @@ describe("ContenedorLista{{ pascal }}", () => {
 {%- if owner_camel %}
   test("debería mostrar solo las propias cuando se le pide", async () => {
     // Preparar: `GET /mis_{{ plural }}` responde las de quien llama; la lista entera, otras
+{% filter first_that_fits %}
     const otras = coleccion{{ pascal }}([Madre{{ pascal }}.aleatorio(), Madre{{ pascal }}.aleatorio()]);
+<or>
+    const otras = coleccion{{ pascal }}([
+      Madre{{ pascal }}.aleatorio(),
+      Madre{{ pascal }}.aleatorio(),
+    ]);
+{%- endfilter %}
+{% filter first_that_fits %}
     const propias = coleccion("/mis_{{ plural }}", "{{ snake }}", [Madre{{ pascal }}.aleatorio()]);
+<or>
+    const propias = coleccion("/mis_{{ plural }}", "{{ snake }}", [
+      Madre{{ pascal }}.aleatorio(),
+    ]);
+<or>
+    const propias = coleccion(
+      "/mis_{{ plural }}",
+      "{{ snake }}",
+      [Madre{{ pascal }}.aleatorio()],
+    );
+{%- endfilter %}
     const api = apiFalsa([otras, propias]);
 
     // Actuar
@@ -30,7 +49,14 @@ describe("ContenedorLista{{ pascal }}", () => {
 {%- endif %}
   test("debería mostrar una fila por cada {{ words }}", async () => {
     // Preparar
+{% filter first_that_fits %}
     const semilla = [Madre{{ pascal }}.aleatorio(), Madre{{ pascal }}.aleatorio()];
+<or>
+    const semilla = [
+      Madre{{ pascal }}.aleatorio(),
+      Madre{{ pascal }}.aleatorio(),
+    ];
+{%- endfilter %}
     const api = apiFalsa([coleccion{{ pascal }}(semilla)]);
 
     // Actuar
@@ -81,20 +107,38 @@ describe("ContenedorLista{{ pascal }}", () => {
 
   test("debería mostrar el código del error cuando la API no da la lista", async () => {
     // Preparar
+{% filter first_that_fits %}
     const fallos = { "GET /{{ plural }}": "{{ snake }}.repositorio" };
+<or>
+    const fallos = {
+      "GET /{{ plural }}": "{{ snake }}.repositorio",
+    };
+{%- endfilter %}
     const api = apiFalsa([coleccion{{ pascal }}()], fallos);
 
     // Actuar
     renderizarPantalla(<ContenedorLista{{ pascal }} />, { api });
 
     // Comprobar
+{% filter first_that_fits %}
     expect((await screen.findByRole("alert")).textContent).toBe("{{ snake }}.repositorio");
+<or>
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "{{ snake }}.repositorio",
+    );
+{%- endfilter %}
   });
 {%- if access.create_roles %}
 
   test("no debería ofrecer Crear a quien no tiene su rol", async () => {
     // Preparar
+{% filter first_that_fits %}
     const api = apiFalsa([coleccion{{ pascal }}([Madre{{ pascal }}.aleatorio()])]);
+<or>
+    const api = apiFalsa([
+      coleccion{{ pascal }}([Madre{{ pascal }}.aleatorio()]),
+    ]);
+{%- endfilter %}
     const usuario = MadreUsuarioActual.aleatorio();
 
     // Actuar

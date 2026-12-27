@@ -106,7 +106,13 @@ describe("ContenedorDetalle{{ pascal }}", () => {
     renderizarPantalla(pantalla, { api });
 
     // Comprobar
+{% filter first_that_fits %}
     expect((await screen.findByRole("alert")).textContent).toBe("{{ snake }}.no_encontrado");
+<or>
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "{{ snake }}.no_encontrado",
+    );
+{%- endfilter %}
   });
 
   test("debería borrar solo tras confirmar el borrado", async () => {

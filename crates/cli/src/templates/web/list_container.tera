@@ -24,7 +24,15 @@ const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 /** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
 {%- if owner_camel %}
 /** Con `propias`, solo las de quien usa la app (`GET /mis_{{ plural }}`, 27.18). */
+{% filter first_that_fits %}
 export function ContenedorLista{{ pascal }}({ propias = false }: { propias?: boolean }) {
+<or>
+export function ContenedorLista{{ pascal }}({
+  propias = false,
+}: {
+  propias?: boolean;
+}) {
+{%- endfilter %}
 {%- else %}
 export function ContenedorLista{{ pascal }}() {
 {%- endif %}
@@ -80,7 +88,13 @@ export function ContenedorLista{{ pascal }}() {
     <section className="space-y-4">
       <div className="flex items-center justify-between">
 {%- if owner_camel %}
+{% filter first_that_fits %}
         <h1 className="text-2xl font-bold">{propias ? "Mis {{ words_plural }}" : "{{ label_plural }}"}</h1>
+<or>
+        <h1 className="text-2xl font-bold">
+          {propias ? "Mis {{ words_plural }}" : "{{ label_plural }}"}
+        </h1>
+{%- endfilter %}
 {%- else %}
         <h1 className="text-2xl font-bold">{{ label_plural }}</h1>
 {%- endif %}
@@ -96,8 +110,20 @@ export function ContenedorLista{{ pascal }}() {
         </Link>
 {%- endif %}
       </div>
+{% filter first_that_fits %}
       {{ "{" }}{{ plural_ident }}.estado === "cargando" && <span className="loading loading-spinner" />}
+<or>
+      {{ "{" }}{{ plural_ident }}.estado === "cargando" && (
+        <span className="loading loading-spinner" />
+      )}
+{%- endfilter %}
+{% filter first_that_fits %}
       {{ "{" }}{{ plural_ident }}.estado === "error" && <AlertaError error={{ "{" }}{{ plural_ident }}.error} />}
+<or>
+      {{ "{" }}{{ plural_ident }}.estado === "error" && (
+        <AlertaError error={{ "{" }}{{ plural_ident }}.error} />
+      )}
+{%- endfilter %}
       {{ "{" }}{{ plural_ident }}.estado === "listo" &&
         ({{ plural_ident }}.datos.total === 0 ? (
           <SinElementos mensaje="Todavía no hay {{ words_plural }}." />

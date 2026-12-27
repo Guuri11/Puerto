@@ -183,7 +183,13 @@ describe("ContenedorFormulario{{ pascal }}", () => {
 {%- endif %}
 
     // Comprobar
+{% filter first_that_fits %}
     await waitFor(() => expect(historial.at(-1)).toBe(`/{{ plural }}/${sembrado.id}`));
+<or>
+    await waitFor(() =>
+      expect(historial.at(-1)).toBe(`/{{ plural }}/${sembrado.id}`),
+    );
+{%- endfilter %}
     expect(guardados.elementos.get(sembrado.id)).toEqual(sembrado);
   });
 

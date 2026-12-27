@@ -1,6 +1,8 @@
+use super::web::fits;
 use include_dir::{Dir, include_dir};
+use std::collections::HashMap;
 use std::sync::OnceLock;
-use tera::Tera;
+use tera::{Tera, Value};
 
 static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/src/templates");
 
@@ -55,6 +57,7 @@ fn templates() -> &'static Result<Tera, String> {
         let mut files = vec![];
         collect(&TEMPLATES, &mut files)?;
         let mut tera = Tera::default();
+        tera.register_filter("first_that_fits", first_that_fits);
         tera.add_raw_templates(files).map_err(|e| {
             let mut msg = e.to_string();
             let mut source = std::error::Error::source(&e);
@@ -66,6 +69,17 @@ fn templates() -> &'static Result<Tera, String> {
         })?;
         Ok(tera)
     })
+}
+
+/// `{% filter first_that_fits %}`: the same code in each layout Biome may give it, the most compact
+/// first, with a line `<or>` between them. Keeps the first whose lines all fit, else the last.
+fn first_that_fits(block: &Value, _: &HashMap<String, Value>) -> tera::Result<Value> {
+    let block = block.as_str().unwrap_or_default();
+    // The newline after the opening tag is the tag's, not the code's.
+    let block = block.strip_prefix('\n').unwrap_or(block);
+    let layouts = block.split("\n<or>\n");
+    let chosen = layouts.clone().find(|layout| layout.lines().all(fits));
+    Ok(chosen.or(layouts.last()).into())
 }
 
 fn collect(
@@ -83,4 +97,25 @@ fn collect(
         collect(sub, out)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Biome's limit is 100 columns, the 100th included; when no layout fits, the most split one.
+    #[test]
+    fn first_that_fits_keeps_the_most_compact_layout_within_100_columns() {
+        let layout_of = |name_len: usize| {
+            let name = "n".repeat(name_len);
+            let block = format!("\na({name})\n<or>\na(\n{name})\n<or>\na(\n{name}\n)");
+            let chosen = first_that_fits(&block.into(), &HashMap::new()).unwrap();
+            chosen.as_str().unwrap().replace(&name, "x")
+        };
+
+        assert_eq!(layout_of(97), "a(x)");
+        assert_eq!(layout_of(98), "a(\nx)");
+        assert_eq!(layout_of(100), "a(\nx\n)");
+        assert_eq!(layout_of(101), "a(\nx\n)");
+    }
 }
