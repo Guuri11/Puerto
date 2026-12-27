@@ -6172,3 +6172,17 @@ capas) y los e2e.
 Escenarios: ninguna línea que vigilaban los 40 snapshots se pierde salvo por el nombre de la entidad o el
 ancho de la línea (comparado al fusionarlos). De 40 líneas de plantilla borradas a propósito, los snapshots de
 antes cazaban 37 y los de ahora las mismas.
+
+### 45.5 — Las líneas que no vigilaba nadie
+
+De las 40 líneas borradas, dos no las veía ningún test. Las cubren campos nuevos en proyectos que ya se
+compilaban:
+
+- `value_object_macros.tera:120`, el test de un objeto valor compuesto sin textos obligatorios: `Medidas
+  { ancho, alto }` en `every_type`.
+- `detail_view.tera:61`, el enlace de un `vec:ref` que no cabe en una línea: `references` llama
+  `EnvioCertificado` a su `Envio`, con `anteriores:vec:ref:EnvioCertificado`.
+
+El segundo destapó un fallo de Puerto: con un plural de 15 letras o más (`/ordenes_trabajo`), el enlace
+«Cancelar» del formulario pasaba de las 100 columnas y el proyecto no pasaba su `task web:lint`; lo mismo
+en el test del formulario de una autorreferencia. Los dos se parten como los demás (`fits`).

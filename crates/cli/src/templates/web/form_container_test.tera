@@ -267,7 +267,14 @@ describe("ContenedorFormulario{{ pascal }}", () => {
     // Preparar: una autorreferencia no apunta a su propia fila.
     const objetivo = Madre{{ pascal }}.aleatorio();
     const sembrado = Madre{{ pascal }}.aleatorio();
+{%- if self_api_inline %}
     const api = apiFalsa([coleccion{{ pascal }}([sembrado, objetivo]){% if seeded_targets %}, ...referenciadosPor(sembrado){% endif %}]);
+{%- else %}
+    const api = apiFalsa([
+      coleccion{{ pascal }}([sembrado, objetivo]),
+      ...referenciadosPor(sembrado),
+    ]);
+{%- endif %}
 
     // Actuar
     renderizarPantalla(<ContenedorFormulario{{ pascal }} id={sembrado.id} />, { api });

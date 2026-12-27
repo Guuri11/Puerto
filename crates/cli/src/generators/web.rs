@@ -774,6 +774,13 @@ fn entity_template_ctx(
         )),
     );
     ctx.insert(
+        "cancel_inline",
+        &fits(&format!(
+            "      <Link href={{id === undefined ? \"/{0}\" : `/{0}/${{id}}`}} className=\"link\">",
+            entity.plural
+        )),
+    );
+    ctx.insert(
         "to_form_inline",
         &fits(&format!(
             "export function aFormulario{0}({unused}{1}: {0} | null): ValoresFormulario{0} {{",
@@ -790,6 +797,15 @@ fn entity_template_ctx(
     // The targets the form tests seed apart: the entity itself (Fase 29) is its own collection.
     let seeded: Vec<&WebTargetCtx> = targets.iter().filter(|t| !t.is_self).collect();
     ctx.insert("seeded_targets", &seeded);
+    // Without other targets it always fits: no name is that long.
+    ctx.insert(
+        "self_api_inline",
+        &(seeded.is_empty()
+            || fits(&format!(
+                "    const api = apiFalsa([coleccion{}([sembrado, objetivo]), ...referenciadosPor(sembrado)]);",
+                entity.pascal
+            ))),
+    );
     // Biome keeps an array on one line while it fits: one target, few references.
     ctx.insert(
         "referenced_inline",

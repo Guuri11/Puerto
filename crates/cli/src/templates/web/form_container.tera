@@ -39,7 +39,14 @@ export function ContenedorFormulario{{ pascal }}({ id }: { id?: string }) {
       {existente.estado === "cargando" && <span className="loading loading-spinner" />}
       {existente.estado === "error" && <AlertaError error={existente.error} />}
       {existente.estado === "listo" && <Formulario{{ pascal }} existente={existente.datos} />}
+{%- if cancel_inline %}
       <Link href={id === undefined ? "/{{ plural }}" : `/{{ plural }}/${id}`} className="link">
+{%- else %}
+      <Link
+        href={id === undefined ? "/{{ plural }}" : `/{{ plural }}/${id}`}
+        className="link"
+      >
+{%- endif %}
         Cancelar
       </Link>
     </section>

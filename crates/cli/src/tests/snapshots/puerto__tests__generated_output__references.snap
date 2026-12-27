@@ -370,10 +370,10 @@ dominio_pedido = { path = "contextos/pedido/dominio" }
 aplicacion_pedido = { path = "contextos/pedido/aplicacion" }
 infra_pedido = { path = "contextos/pedido/infraestructura" }
 rest_pedido = { path = "contextos/pedido/rest" }
-dominio_envio = { path = "contextos/envio/dominio" }
-aplicacion_envio = { path = "contextos/envio/aplicacion" }
-infra_envio = { path = "contextos/envio/infraestructura" }
-rest_envio = { path = "contextos/envio/rest" }
+dominio_envio_certificado = { path = "contextos/envio_certificado/dominio" }
+aplicacion_envio_certificado = { path = "contextos/envio_certificado/aplicacion" }
+infra_envio_certificado = { path = "contextos/envio_certificado/infraestructura" }
+rest_envio_certificado = { path = "contextos/envio_certificado/rest" }
 
 === Taskfile.yml ===
 # Las tareas del proyecto: `task` las lista. Las herramientas que usan (cargo, bun, sqlx…) las da
@@ -2752,14 +2752,14 @@ mod tests {
     }
 }
 
-=== contextos/envio/aplicacion/Cargo.toml ===
+=== contextos/envio_certificado/aplicacion/Cargo.toml ===
 [package]
-name = "aplicacion_envio"
+name = "aplicacion_envio_certificado"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-dominio_envio = { workspace = true }
+dominio_envio_certificado = { workspace = true }
 puerto-nucleo = { workspace = true }
 dominio_cliente = { workspace = true }
 dominio_pedido = { workspace = true }
@@ -2772,33 +2772,39 @@ mockall = { workspace = true, optional = true }
 [features]
 # Los dobles de los casos de uso (`mock!`), para los tests de otros crates (ADR-0023 § 5 de
 # Puerto).
-pruebas = ["dep:mockall", "dominio_envio/pruebas"]
+pruebas = ["dep:mockall", "dominio_envio_certificado/pruebas"]
 
 [dev-dependencies]
-dominio_envio = { workspace = true, features = ["pruebas"] }
+dominio_envio_certificado = { workspace = true, features = ["pruebas"] }
 mockall = { workspace = true }
 tokio = { workspace = true }
 
-=== contextos/envio/aplicacion/src/actualizar_envio.rs ===
+=== contextos/envio_certificado/aplicacion/src/actualizar_envio_certificado.rs ===
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
-use dominio_envio::errores::ErrorEnvio;
-use dominio_envio::modelo::{Envio, IdEnvio, PropsEnvio};
-use dominio_envio::repositorio::RepositorioEnvio;
+use dominio_envio_certificado::errores::ErrorEnvioCertificado;
+use dominio_envio_certificado::modelo::{
+    EnvioCertificado, IdEnvioCertificado, PropsEnvioCertificado,
+};
+use dominio_envio_certificado::repositorio::RepositorioEnvioCertificado;
 use dominio_pedido::modelo::IdPedido;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
-pub struct ParamsActualizarEnvio {
-    pub id: IdEnvio,
+pub struct ParamsActualizarEnvioCertificado {
+    pub id: IdEnvioCertificado,
     pub pedido_id: IdPedido,
     pub destinatario_id: Option<IdCliente>,
     pub carrier: String,
+    pub anteriores: Vec<IdEnvioCertificado>,
 }
 
 #[async_trait]
-pub trait ActualizarEnvio: Send + Sync {
-    async fn ejecutar(&self, params: ParamsActualizarEnvio) -> Result<Envio, ErrorEnvio>;
+pub trait ActualizarEnvioCertificado: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsActualizarEnvioCertificado,
+    ) -> Result<EnvioCertificado, ErrorEnvioCertificado>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -2808,32 +2814,36 @@ pub mod dobles {
     use super::*;
 
     mock! {
-        pub ActualizarEnvio {}
+        pub ActualizarEnvioCertificado {}
 
         #[async_trait]
-        impl ActualizarEnvio for ActualizarEnvio {
-            async fn ejecutar(&self, params: ParamsActualizarEnvio) -> Result<Envio, ErrorEnvio>;
+        impl ActualizarEnvioCertificado for ActualizarEnvioCertificado {
+            async fn ejecutar(&self, params: ParamsActualizarEnvioCertificado) -> Result<EnvioCertificado, ErrorEnvioCertificado>;
         }
     }
 }
 
-pub struct ActualizarEnvioImpl {
-    pub repositorio: Arc<dyn RepositorioEnvio>,
+pub struct ActualizarEnvioCertificadoImpl {
+    pub repositorio: Arc<dyn RepositorioEnvioCertificado>,
 }
 
 #[async_trait]
-impl ActualizarEnvio for ActualizarEnvioImpl {
-    #[tracing::instrument(name = "actualizar_envio", skip_all, fields(id = %params.id), err(level = "warn"))]
-    async fn ejecutar(&self, params: ParamsActualizarEnvio) -> Result<Envio, ErrorEnvio> {
+impl ActualizarEnvioCertificado for ActualizarEnvioCertificadoImpl {
+    #[tracing::instrument(name = "actualizar_envio_certificado", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsActualizarEnvioCertificado,
+    ) -> Result<EnvioCertificado, ErrorEnvioCertificado> {
         let mut entidad = self
             .repositorio
             .buscar_por_id(params.id)
             .await?
-            .ok_or(ErrorEnvio::NoEncontrado)?;
-        entidad.actualizar(PropsEnvio {
+            .ok_or(ErrorEnvioCertificado::NoEncontrado)?;
+        entidad.actualizar(PropsEnvioCertificado {
             pedido_id: params.pedido_id,
             destinatario_id: params.destinatario_id,
             carrier: params.carrier,
+            anteriores: params.anteriores,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -2843,26 +2853,27 @@ impl ActualizarEnvio for ActualizarEnvioImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_envio::{
-        modelo::IdEnvio, pruebas::madres::MadreEnvio, repositorio::dobles::MockRepositorioEnvio,
+    use dominio_envio_certificado::{
+        modelo::IdEnvioCertificado, pruebas::madres::MadreEnvioCertificado,
+        repositorio::dobles::MockRepositorioEnvioCertificado,
     };
 
-    /// `ActualizarEnvioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
-    fn caso_de_uso(repositorio: MockRepositorioEnvio) -> ActualizarEnvioImpl {
-        ActualizarEnvioImpl {
+    /// `ActualizarEnvioCertificadoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEnvioCertificado) -> ActualizarEnvioCertificadoImpl {
+        ActualizarEnvioCertificadoImpl {
             repositorio: Arc::new(repositorio),
         }
     }
 
     #[tokio::test]
-    async fn deberia_actualizar_envio_cuando_los_parametros_son_validos() {
+    async fn deberia_actualizar_envio_certificado_cuando_los_parametros_son_validos() {
         // Preparar
-        let props = MadreEnvio::new().construir_props();
-        let mut entidad = MadreEnvio::aleatorio();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut entidad = MadreEnvioCertificado::aleatorio();
         // Lo que estaba guardado, distinto de lo que trae la actualización.
         entidad.carrier = "original".to_string();
         let id_entidad = entidad.id;
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
@@ -2871,26 +2882,27 @@ mod tests {
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsActualizarEnvio {
+            .ejecutar(ParamsActualizarEnvioCertificado {
                 id: id_entidad,
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: props.carrier,
+                anteriores: props.anteriores,
             })
             .await;
 
         // Comprobar
         assert_eq!(
             resultado.unwrap().carrier,
-            MadreEnvio::new().construir_props().carrier
+            MadreEnvioCertificado::new().construir_props().carrier
         );
     }
 
     #[tokio::test]
-    async fn deberia_devolver_no_encontrado_cuando_envio_no_existe() {
+    async fn deberia_devolver_no_encontrado_cuando_envio_certificado_no_existe() {
         // Preparar
-        let props = MadreEnvio::new().construir_props();
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
@@ -2898,38 +2910,12 @@ mod tests {
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsActualizarEnvio {
-                id: IdEnvio::generar(),
+            .ejecutar(ParamsActualizarEnvioCertificado {
+                id: IdEnvioCertificado::generar(),
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: props.carrier,
-            })
-            .await;
-
-        // Comprobar
-        assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err().to_string(), "envio.no_encontrado");
-    }
-
-    #[tokio::test]
-    async fn deberia_devolver_error_cuando_carrier_es_una_cadena_vacia() {
-        // Preparar
-        let props = MadreEnvio::new().construir_props();
-        let entidad = MadreEnvio::aleatorio();
-        let id_entidad = entidad.id;
-        let mut repositorio_doble = MockRepositorioEnvio::new();
-        repositorio_doble
-            .expect_buscar_por_id()
-            .returning(move |_| Ok(Some(entidad.clone())));
-        let caso_de_uso = caso_de_uso(repositorio_doble);
-
-        // Actuar
-        let resultado = caso_de_uso
-            .ejecutar(ParamsActualizarEnvio {
-                id: id_entidad,
-                pedido_id: props.pedido_id,
-                destinatario_id: props.destinatario_id,
-                carrier: "".to_string(),
+                anteriores: props.anteriores,
             })
             .await;
 
@@ -2937,26 +2923,60 @@ mod tests {
         assert!(resultado.is_err());
         assert_eq!(
             resultado.unwrap_err().to_string(),
-            "envio.validacion.carrier_vacio"
+            "envio_certificado.no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_error_cuando_carrier_es_una_cadena_vacia() {
+        // Preparar
+        let props = MadreEnvioCertificado::new().construir_props();
+        let entidad = MadreEnvioCertificado::aleatorio();
+        let id_entidad = entidad.id;
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(Some(entidad.clone())));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsActualizarEnvioCertificado {
+                id: id_entidad,
+                pedido_id: props.pedido_id,
+                destinatario_id: props.destinatario_id,
+                carrier: "".to_string(),
+                anteriores: props.anteriores,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.validacion.carrier_vacio"
         );
     }
 }
 
-=== contextos/envio/aplicacion/src/borrar_envio.rs ===
+=== contextos/envio_certificado/aplicacion/src/borrar_envio_certificado.rs ===
 use async_trait::async_trait;
-use dominio_envio::errores::ErrorEnvio;
-use dominio_envio::modelo::IdEnvio;
-use dominio_envio::repositorio::RepositorioEnvio;
+use dominio_envio_certificado::errores::ErrorEnvioCertificado;
+use dominio_envio_certificado::modelo::IdEnvioCertificado;
+use dominio_envio_certificado::repositorio::RepositorioEnvioCertificado;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
-pub struct ParamsBorrarEnvio {
-    pub id: IdEnvio,
+pub struct ParamsBorrarEnvioCertificado {
+    pub id: IdEnvioCertificado,
 }
 
 #[async_trait]
-pub trait BorrarEnvio: Send + Sync {
-    async fn ejecutar(&self, params: ParamsBorrarEnvio) -> Result<(), ErrorEnvio>;
+pub trait BorrarEnvioCertificado: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsBorrarEnvioCertificado,
+    ) -> Result<(), ErrorEnvioCertificado>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -2966,28 +2986,31 @@ pub mod dobles {
     use super::*;
 
     mock! {
-        pub BorrarEnvio {}
+        pub BorrarEnvioCertificado {}
 
         #[async_trait]
-        impl BorrarEnvio for BorrarEnvio {
-            async fn ejecutar(&self, params: ParamsBorrarEnvio) -> Result<(), ErrorEnvio>;
+        impl BorrarEnvioCertificado for BorrarEnvioCertificado {
+            async fn ejecutar(&self, params: ParamsBorrarEnvioCertificado) -> Result<(), ErrorEnvioCertificado>;
         }
     }
 }
 
-pub struct BorrarEnvioImpl {
-    pub repositorio: Arc<dyn RepositorioEnvio>,
+pub struct BorrarEnvioCertificadoImpl {
+    pub repositorio: Arc<dyn RepositorioEnvioCertificado>,
 }
 
 #[async_trait]
-impl BorrarEnvio for BorrarEnvioImpl {
-    #[tracing::instrument(name = "borrar_envio", skip_all, fields(id = %params.id), err(level = "warn"))]
-    async fn ejecutar(&self, params: ParamsBorrarEnvio) -> Result<(), ErrorEnvio> {
+impl BorrarEnvioCertificado for BorrarEnvioCertificadoImpl {
+    #[tracing::instrument(name = "borrar_envio_certificado", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsBorrarEnvioCertificado,
+    ) -> Result<(), ErrorEnvioCertificado> {
         let mut entidad = self
             .repositorio
             .buscar_por_id(params.id)
             .await?
-            .ok_or(ErrorEnvio::NoEncontrado)?;
+            .ok_or(ErrorEnvioCertificado::NoEncontrado)?;
         entidad.borrar();
         self.repositorio.guardar(&entidad).await?;
         Ok(())
@@ -2997,22 +3020,23 @@ impl BorrarEnvio for BorrarEnvioImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_envio::{
-        modelo::IdEnvio, pruebas::madres::MadreEnvio, repositorio::dobles::MockRepositorioEnvio,
+    use dominio_envio_certificado::{
+        modelo::IdEnvioCertificado, pruebas::madres::MadreEnvioCertificado,
+        repositorio::dobles::MockRepositorioEnvioCertificado,
     };
 
-    /// `BorrarEnvioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
-    fn caso_de_uso(repositorio: MockRepositorioEnvio) -> BorrarEnvioImpl {
-        BorrarEnvioImpl {
+    /// `BorrarEnvioCertificadoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEnvioCertificado) -> BorrarEnvioCertificadoImpl {
+        BorrarEnvioCertificadoImpl {
             repositorio: Arc::new(repositorio),
         }
     }
 
     #[tokio::test]
-    async fn deberia_hacer_borrado_logico_de_envio_cuando_el_id_existe() {
-        let entidad = MadreEnvio::aleatorio();
+    async fn deberia_hacer_borrado_logico_de_envio_certificado_cuando_el_id_existe() {
+        let entidad = MadreEnvioCertificado::aleatorio();
         let id_entidad = entidad.id;
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
@@ -3020,50 +3044,59 @@ mod tests {
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsBorrarEnvio { id: id_entidad })
+            .ejecutar(ParamsBorrarEnvioCertificado { id: id_entidad })
             .await;
 
         assert!(resultado.is_ok());
     }
 
     #[tokio::test]
-    async fn deberia_devolver_no_encontrado_cuando_envio_no_existe() {
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+    async fn deberia_devolver_no_encontrado_cuando_envio_certificado_no_existe() {
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsBorrarEnvio {
-                id: IdEnvio::generar(),
+            .ejecutar(ParamsBorrarEnvioCertificado {
+                id: IdEnvioCertificado::generar(),
             })
             .await;
 
         assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err().to_string(), "envio.no_encontrado");
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.no_encontrado"
+        );
     }
 }
 
-=== contextos/envio/aplicacion/src/crear_envio.rs ===
+=== contextos/envio_certificado/aplicacion/src/crear_envio_certificado.rs ===
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
-use dominio_envio::errores::ErrorEnvio;
-use dominio_envio::modelo::{Envio, PropsEnvio};
-use dominio_envio::repositorio::RepositorioEnvio;
+use dominio_envio_certificado::errores::ErrorEnvioCertificado;
+use dominio_envio_certificado::modelo::{
+    EnvioCertificado, IdEnvioCertificado, PropsEnvioCertificado,
+};
+use dominio_envio_certificado::repositorio::RepositorioEnvioCertificado;
 use dominio_pedido::modelo::IdPedido;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
-pub struct ParamsCrearEnvio {
+pub struct ParamsCrearEnvioCertificado {
     pub pedido_id: IdPedido,
     pub destinatario_id: Option<IdCliente>,
     pub carrier: String,
+    pub anteriores: Vec<IdEnvioCertificado>,
 }
 
 #[async_trait]
-pub trait CrearEnvio: Send + Sync {
-    async fn ejecutar(&self, params: ParamsCrearEnvio) -> Result<Envio, ErrorEnvio>;
+pub trait CrearEnvioCertificado: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsCrearEnvioCertificado,
+    ) -> Result<EnvioCertificado, ErrorEnvioCertificado>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -3073,27 +3106,31 @@ pub mod dobles {
     use super::*;
 
     mock! {
-        pub CrearEnvio {}
+        pub CrearEnvioCertificado {}
 
         #[async_trait]
-        impl CrearEnvio for CrearEnvio {
-            async fn ejecutar(&self, params: ParamsCrearEnvio) -> Result<Envio, ErrorEnvio>;
+        impl CrearEnvioCertificado for CrearEnvioCertificado {
+            async fn ejecutar(&self, params: ParamsCrearEnvioCertificado) -> Result<EnvioCertificado, ErrorEnvioCertificado>;
         }
     }
 }
 
-pub struct CrearEnvioImpl {
-    pub repositorio: Arc<dyn RepositorioEnvio>,
+pub struct CrearEnvioCertificadoImpl {
+    pub repositorio: Arc<dyn RepositorioEnvioCertificado>,
 }
 
 #[async_trait]
-impl CrearEnvio for CrearEnvioImpl {
-    #[tracing::instrument(name = "crear_envio", skip_all, err(level = "warn"))]
-    async fn ejecutar(&self, params: ParamsCrearEnvio) -> Result<Envio, ErrorEnvio> {
-        let entidad = Envio::new(PropsEnvio {
+impl CrearEnvioCertificado for CrearEnvioCertificadoImpl {
+    #[tracing::instrument(name = "crear_envio_certificado", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsCrearEnvioCertificado,
+    ) -> Result<EnvioCertificado, ErrorEnvioCertificado> {
+        let entidad = EnvioCertificado::new(PropsEnvioCertificado {
             pedido_id: params.pedido_id,
             destinatario_id: params.destinatario_id,
             carrier: params.carrier,
+            anteriores: params.anteriores,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -3103,31 +3140,32 @@ impl CrearEnvio for CrearEnvioImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_envio::pruebas::madres::MadreEnvio;
-    use dominio_envio::repositorio::dobles::MockRepositorioEnvio;
+    use dominio_envio_certificado::pruebas::madres::MadreEnvioCertificado;
+    use dominio_envio_certificado::repositorio::dobles::MockRepositorioEnvioCertificado;
     use puerto_nucleo::ErrorRepositorio;
 
-    /// `CrearEnvioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
-    fn caso_de_uso(repositorio: MockRepositorioEnvio) -> CrearEnvioImpl {
-        CrearEnvioImpl {
+    /// `CrearEnvioCertificadoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEnvioCertificado) -> CrearEnvioCertificadoImpl {
+        CrearEnvioCertificadoImpl {
             repositorio: Arc::new(repositorio),
         }
     }
 
     #[tokio::test]
-    async fn deberia_crear_envio_cuando_los_campos_son_validos() {
+    async fn deberia_crear_envio_certificado_cuando_los_campos_son_validos() {
         // Preparar
-        let props = MadreEnvio::new().construir_props();
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsCrearEnvio {
+            .ejecutar(ParamsCrearEnvioCertificado {
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: props.carrier,
+                anteriores: props.anteriores,
             })
             .await;
 
@@ -3135,15 +3173,15 @@ mod tests {
         assert!(resultado.is_ok());
         assert_eq!(
             resultado.unwrap().carrier,
-            MadreEnvio::new().construir_props().carrier
+            MadreEnvioCertificado::new().construir_props().carrier
         );
     }
 
     #[tokio::test]
     async fn deberia_devolver_duplicado_cuando_el_almacen_rechaza_un_duplicado() {
         // Preparar
-        let props = MadreEnvio::new().construir_props();
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));
@@ -3151,23 +3189,27 @@ mod tests {
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsCrearEnvio {
+            .ejecutar(ParamsCrearEnvioCertificado {
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: props.carrier,
+                anteriores: props.anteriores,
             })
             .await;
 
         // Comprobar
         assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err().to_string(), "envio.duplicado");
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.duplicado"
+        );
     }
 
     #[tokio::test]
     async fn deberia_devolver_un_error_de_validacion_cuando_pedido_id_no_existe() {
         // Preparar: en el almacén no hay Pedido con ese id.
-        let props = MadreEnvio::new().construir_props();
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("pedido_id")));
@@ -3175,10 +3217,11 @@ mod tests {
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsCrearEnvio {
+            .ejecutar(ParamsCrearEnvioCertificado {
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: props.carrier,
+                anteriores: props.anteriores,
             })
             .await;
 
@@ -3186,15 +3229,15 @@ mod tests {
         assert!(resultado.is_err());
         assert_eq!(
             resultado.unwrap_err().to_string(),
-            "envio.validacion.pedido_id_no_encontrado"
+            "envio_certificado.validacion.pedido_id_no_encontrado"
         );
     }
 
     #[tokio::test]
     async fn deberia_devolver_un_error_de_validacion_cuando_destinatario_id_no_existe() {
         // Preparar: en el almacén no hay Cliente con ese id.
-        let props = MadreEnvio::new().construir_props();
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("destinatario_id")));
@@ -3202,10 +3245,11 @@ mod tests {
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsCrearEnvio {
+            .ejecutar(ParamsCrearEnvioCertificado {
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: props.carrier,
+                anteriores: props.anteriores,
             })
             .await;
 
@@ -3213,23 +3257,52 @@ mod tests {
         assert!(resultado.is_err());
         assert_eq!(
             resultado.unwrap_err().to_string(),
-            "envio.validacion.destinatario_id_no_encontrado"
+            "envio_certificado.validacion.destinatario_id_no_encontrado"
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_un_error_de_validacion_cuando_anteriores_no_existe() {
+        // Preparar: en el almacén no hay EnvioCertificado con ese id.
+        let props = MadreEnvioCertificado::new().construir_props();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
+        repositorio_doble
+            .expect_guardar()
+            .returning(|_| Err(ErrorRepositorio::ReferenciaInexistente("anteriores")));
+        let caso_de_uso = caso_de_uso(repositorio_doble);
+
+        // Actuar
+        let resultado = caso_de_uso
+            .ejecutar(ParamsCrearEnvioCertificado {
+                pedido_id: props.pedido_id,
+                destinatario_id: props.destinatario_id,
+                carrier: props.carrier,
+                anteriores: props.anteriores,
+            })
+            .await;
+
+        // Comprobar
+        assert!(resultado.is_err());
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.validacion.anteriores_no_encontrado"
         );
     }
 
     #[tokio::test]
     async fn deberia_devolver_error_cuando_carrier_es_una_cadena_vacia() {
         // Preparar
-        let props = MadreEnvio::new().construir_props();
-        let repositorio_doble = MockRepositorioEnvio::new();
+        let props = MadreEnvioCertificado::new().construir_props();
+        let repositorio_doble = MockRepositorioEnvioCertificado::new();
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         // Actuar
         let resultado = caso_de_uso
-            .ejecutar(ParamsCrearEnvio {
+            .ejecutar(ParamsCrearEnvioCertificado {
                 pedido_id: props.pedido_id,
                 destinatario_id: props.destinatario_id,
                 carrier: "".to_string(),
+                anteriores: props.anteriores,
             })
             .await;
 
@@ -3237,40 +3310,45 @@ mod tests {
         assert!(resultado.is_err());
         assert_eq!(
             resultado.unwrap_err().to_string(),
-            "envio.validacion.carrier_vacio"
+            "envio_certificado.validacion.carrier_vacio"
         );
     }
 }
 
-=== contextos/envio/aplicacion/src/lib.rs ===
-pub mod actualizar_envio;
-pub mod borrar_envio;
-pub mod crear_envio;
-pub mod listar_envios;
-pub mod obtener_envio;
+=== contextos/envio_certificado/aplicacion/src/lib.rs ===
+pub mod actualizar_envio_certificado;
+pub mod borrar_envio_certificado;
+pub mod crear_envio_certificado;
+pub mod listar_envios_certificado;
+pub mod obtener_envio_certificado;
 
-=== contextos/envio/aplicacion/src/listar_envios.rs ===
+=== contextos/envio_certificado/aplicacion/src/listar_envios_certificado.rs ===
 use async_trait::async_trait;
 use dominio_cliente::modelo::IdCliente;
-use dominio_envio::errores::ErrorEnvio;
-use dominio_envio::modelo::Envio;
-use dominio_envio::repositorio::{FiltroEnvio, RepositorioEnvio};
+use dominio_envio_certificado::errores::ErrorEnvioCertificado;
+use dominio_envio_certificado::modelo::{EnvioCertificado, IdEnvioCertificado};
+use dominio_envio_certificado::repositorio::{FiltroEnvioCertificado, RepositorioEnvioCertificado};
 use dominio_pedido::modelo::IdPedido;
 use puerto_nucleo::{Pagina, PeticionPagina};
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
-pub struct ParamsListarEnvios {
+pub struct ParamsListarEnviosCertificado {
     pub pagina: PeticionPagina,
-    /// Si se indica, solo envios con este `pedido_id`.
+    /// Si se indica, solo envios_certificado con este `pedido_id`.
     pub pedido_id: Option<IdPedido>,
-    /// Si se indica, solo envios con este `destinatario_id`.
+    /// Si se indica, solo envios_certificado con este `destinatario_id`.
     pub destinatario_id: Option<IdCliente>,
+    /// Si se indica, solo envios_certificado que tienen este id en `anteriores`.
+    pub anteriores: Option<IdEnvioCertificado>,
 }
 
 #[async_trait]
-pub trait ListarEnvios: Send + Sync {
-    async fn ejecutar(&self, params: ParamsListarEnvios) -> Result<Pagina<Envio>, ErrorEnvio>;
+pub trait ListarEnviosCertificado: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsListarEnviosCertificado,
+    ) -> Result<Pagina<EnvioCertificado>, ErrorEnvioCertificado>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -3280,33 +3358,37 @@ pub mod dobles {
     use super::*;
 
     mock! {
-        pub ListarEnvios {}
+        pub ListarEnviosCertificado {}
 
         #[async_trait]
-        impl ListarEnvios for ListarEnvios {
-            async fn ejecutar(&self, params: ParamsListarEnvios) -> Result<Pagina<Envio>, ErrorEnvio>;
+        impl ListarEnviosCertificado for ListarEnviosCertificado {
+            async fn ejecutar(&self, params: ParamsListarEnviosCertificado) -> Result<Pagina<EnvioCertificado>, ErrorEnvioCertificado>;
         }
     }
 }
 
-pub struct ListarEnviosImpl {
-    pub repositorio: Arc<dyn RepositorioEnvio>,
+pub struct ListarEnviosCertificadoImpl {
+    pub repositorio: Arc<dyn RepositorioEnvioCertificado>,
 }
 
 #[async_trait]
-impl ListarEnvios for ListarEnviosImpl {
-    #[tracing::instrument(name = "listar_envios", skip_all, err(level = "warn"))]
-    async fn ejecutar(&self, params: ParamsListarEnvios) -> Result<Pagina<Envio>, ErrorEnvio> {
+impl ListarEnviosCertificado for ListarEnviosCertificadoImpl {
+    #[tracing::instrument(name = "listar_envios_certificado", skip_all, err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsListarEnviosCertificado,
+    ) -> Result<Pagina<EnvioCertificado>, ErrorEnvioCertificado> {
         self.repositorio
             .buscar_todos(
                 params.pagina,
-                FiltroEnvio {
+                FiltroEnvioCertificado {
                     pedido_id: params.pedido_id,
                     destinatario_id: params.destinatario_id,
+                    anteriores: params.anteriores,
                 },
             )
             .await
-            .map_err(ErrorEnvio::from)
+            .map_err(ErrorEnvioCertificado::from)
     }
 }
 
@@ -3314,31 +3396,36 @@ impl ListarEnvios for ListarEnviosImpl {
 mod tests {
     use super::*;
     use dominio_cliente::modelo::IdCliente;
-    use dominio_envio::{pruebas::madres::MadreEnvio, repositorio::dobles::MockRepositorioEnvio};
+    use dominio_envio_certificado::modelo::IdEnvioCertificado;
+    use dominio_envio_certificado::{
+        pruebas::madres::MadreEnvioCertificado,
+        repositorio::dobles::MockRepositorioEnvioCertificado,
+    };
     use dominio_pedido::modelo::IdPedido;
     use puerto_nucleo::PeticionPagina;
 
-    /// `ListarEnviosImpl` sobre sus dobles: una dependencia más se le da solo aquí.
-    fn caso_de_uso(repositorio: MockRepositorioEnvio) -> ListarEnviosImpl {
-        ListarEnviosImpl {
+    /// `ListarEnviosCertificadoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEnvioCertificado) -> ListarEnviosCertificadoImpl {
+        ListarEnviosCertificadoImpl {
             repositorio: Arc::new(repositorio),
         }
     }
 
     #[tokio::test]
-    async fn deberia_devolver_la_pagina_de_envios() {
-        let entidades = MadreEnvio::aleatorios(2);
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+    async fn deberia_devolver_la_pagina_de_envios_certificado() {
+        let entidades = MadreEnvioCertificado::aleatorios(2);
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_todos()
             .returning(move |pagina, _| Ok(Pagina::new(entidades.clone(), 2, pagina)));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsListarEnvios {
+            .ejecutar(ParamsListarEnviosCertificado {
                 pagina: PeticionPagina::default(),
                 pedido_id: None,
                 destinatario_id: None,
+                anteriores: None,
             })
             .await;
 
@@ -3348,18 +3435,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_envios() {
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+    async fn deberia_devolver_una_pagina_vacia_cuando_no_hay_envios_certificado() {
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_todos()
             .returning(|pagina, _| Ok(Pagina::new(vec![], 0, pagina)));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsListarEnvios {
+            .ejecutar(ParamsListarEnviosCertificado {
                 pagina: PeticionPagina::default(),
                 pedido_id: None,
                 destinatario_id: None,
+                anteriores: None,
             })
             .await;
 
@@ -3370,7 +3458,7 @@ mod tests {
 
     #[tokio::test]
     async fn deberia_pasar_al_repositorio_la_pagina_pedida() {
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_todos()
             .withf(|pagina, _| pagina.limite() == 5 && pagina.desplazamiento() == 10)
@@ -3378,10 +3466,11 @@ mod tests {
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsListarEnvios {
+            .ejecutar(ParamsListarEnviosCertificado {
                 pagina: PeticionPagina::new(Some(5), Some(10)),
                 pedido_id: None,
                 destinatario_id: None,
+                anteriores: None,
             })
             .await;
 
@@ -3390,11 +3479,12 @@ mod tests {
 
     #[tokio::test]
     async fn deberia_pasar_el_filtro_al_repositorio() {
-        let filtro = FiltroEnvio {
+        let filtro = FiltroEnvioCertificado {
             pedido_id: Some(IdPedido::generar()),
             destinatario_id: Some(IdCliente::generar()),
+            anteriores: Some(IdEnvioCertificado::generar()),
         };
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_todos()
             .withf(move |_, f| *f == filtro)
@@ -3402,10 +3492,11 @@ mod tests {
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsListarEnvios {
+            .ejecutar(ParamsListarEnviosCertificado {
                 pagina: PeticionPagina::default(),
                 pedido_id: filtro.pedido_id,
                 destinatario_id: filtro.destinatario_id,
+                anteriores: filtro.anteriores,
             })
             .await;
 
@@ -3413,21 +3504,24 @@ mod tests {
     }
 }
 
-=== contextos/envio/aplicacion/src/obtener_envio.rs ===
+=== contextos/envio_certificado/aplicacion/src/obtener_envio_certificado.rs ===
 use async_trait::async_trait;
-use dominio_envio::errores::ErrorEnvio;
-use dominio_envio::modelo::{Envio, IdEnvio};
-use dominio_envio::repositorio::RepositorioEnvio;
+use dominio_envio_certificado::errores::ErrorEnvioCertificado;
+use dominio_envio_certificado::modelo::{EnvioCertificado, IdEnvioCertificado};
+use dominio_envio_certificado::repositorio::RepositorioEnvioCertificado;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
-pub struct ParamsObtenerEnvio {
-    pub id: IdEnvio,
+pub struct ParamsObtenerEnvioCertificado {
+    pub id: IdEnvioCertificado,
 }
 
 #[async_trait]
-pub trait ObtenerEnvio: Send + Sync {
-    async fn ejecutar(&self, params: ParamsObtenerEnvio) -> Result<Envio, ErrorEnvio>;
+pub trait ObtenerEnvioCertificado: Send + Sync {
+    async fn ejecutar(
+        &self,
+        params: ParamsObtenerEnvioCertificado,
+    ) -> Result<EnvioCertificado, ErrorEnvioCertificado>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -3437,57 +3531,61 @@ pub mod dobles {
     use super::*;
 
     mock! {
-        pub ObtenerEnvio {}
+        pub ObtenerEnvioCertificado {}
 
         #[async_trait]
-        impl ObtenerEnvio for ObtenerEnvio {
-            async fn ejecutar(&self, params: ParamsObtenerEnvio) -> Result<Envio, ErrorEnvio>;
+        impl ObtenerEnvioCertificado for ObtenerEnvioCertificado {
+            async fn ejecutar(&self, params: ParamsObtenerEnvioCertificado) -> Result<EnvioCertificado, ErrorEnvioCertificado>;
         }
     }
 }
 
-pub struct ObtenerEnvioImpl {
-    pub repositorio: Arc<dyn RepositorioEnvio>,
+pub struct ObtenerEnvioCertificadoImpl {
+    pub repositorio: Arc<dyn RepositorioEnvioCertificado>,
 }
 
 #[async_trait]
-impl ObtenerEnvio for ObtenerEnvioImpl {
-    #[tracing::instrument(name = "obtener_envio", skip_all, fields(id = %params.id), err(level = "warn"))]
-    async fn ejecutar(&self, params: ParamsObtenerEnvio) -> Result<Envio, ErrorEnvio> {
+impl ObtenerEnvioCertificado for ObtenerEnvioCertificadoImpl {
+    #[tracing::instrument(name = "obtener_envio_certificado", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(
+        &self,
+        params: ParamsObtenerEnvioCertificado,
+    ) -> Result<EnvioCertificado, ErrorEnvioCertificado> {
         self.repositorio
             .buscar_por_id(params.id)
             .await?
-            .ok_or(ErrorEnvio::NoEncontrado)
+            .ok_or(ErrorEnvioCertificado::NoEncontrado)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_envio::{
-        modelo::IdEnvio, pruebas::madres::MadreEnvio, repositorio::dobles::MockRepositorioEnvio,
+    use dominio_envio_certificado::{
+        modelo::IdEnvioCertificado, pruebas::madres::MadreEnvioCertificado,
+        repositorio::dobles::MockRepositorioEnvioCertificado,
     };
     use puerto_nucleo::ErrorRepositorio;
 
-    /// `ObtenerEnvioImpl` sobre sus dobles: una dependencia más se le da solo aquí.
-    fn caso_de_uso(repositorio: MockRepositorioEnvio) -> ObtenerEnvioImpl {
-        ObtenerEnvioImpl {
+    /// `ObtenerEnvioCertificadoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(repositorio: MockRepositorioEnvioCertificado) -> ObtenerEnvioCertificadoImpl {
+        ObtenerEnvioCertificadoImpl {
             repositorio: Arc::new(repositorio),
         }
     }
 
     #[tokio::test]
-    async fn deberia_devolver_envio_cuando_el_id_existe() {
-        let entidad = MadreEnvio::aleatorio();
+    async fn deberia_devolver_envio_certificado_cuando_el_id_existe() {
+        let entidad = MadreEnvioCertificado::aleatorio();
         let id_entidad = entidad.id;
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(move |_| Ok(Some(entidad.clone())));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsObtenerEnvio { id: id_entidad })
+            .ejecutar(ParamsObtenerEnvioCertificado { id: id_entidad })
             .await;
 
         assert_eq!(resultado.unwrap().id, id_entidad);
@@ -3495,44 +3593,50 @@ mod tests {
 
     #[tokio::test]
     async fn deberia_devolver_no_encontrado_cuando_el_id_no_existe() {
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Ok(None));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsObtenerEnvio {
-                id: IdEnvio::generar(),
+            .ejecutar(ParamsObtenerEnvioCertificado {
+                id: IdEnvioCertificado::generar(),
             })
             .await;
 
         assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err().to_string(), "envio.no_encontrado");
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.no_encontrado"
+        );
     }
 
     #[tokio::test]
     async fn deberia_devolver_error_de_repositorio_cuando_el_almacen_no_esta_disponible() {
-        let mut repositorio_doble = MockRepositorioEnvio::new();
+        let mut repositorio_doble = MockRepositorioEnvioCertificado::new();
         repositorio_doble
             .expect_buscar_por_id()
             .returning(|_| Err(ErrorRepositorio::NoDisponible));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
         let resultado = caso_de_uso
-            .ejecutar(ParamsObtenerEnvio {
-                id: IdEnvio::generar(),
+            .ejecutar(ParamsObtenerEnvioCertificado {
+                id: IdEnvioCertificado::generar(),
             })
             .await;
 
         assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err().to_string(), "envio.repositorio");
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.repositorio"
+        );
     }
 }
 
-=== contextos/envio/dominio/Cargo.toml ===
+=== contextos/envio_certificado/dominio/Cargo.toml ===
 [package]
-name = "dominio_envio"
+name = "dominio_envio_certificado"
 version = "0.1.0"
 edition = "2024"
 
@@ -3555,25 +3659,25 @@ pruebas = ["dep:mockall"]
 mockall = { workspace = true }
 tokio = { workspace = true }
 
-=== contextos/envio/dominio/src/errores.rs ===
+=== contextos/envio_certificado/dominio/src/errores.rs ===
 use puerto_nucleo::ErrorRepositorio;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum ErrorEnvio {
-    #[error("envio.validacion.{0}")]
+pub enum ErrorEnvioCertificado {
+    #[error("envio_certificado.validacion.{0}")]
     Validacion(String),
-    #[error("envio.no_encontrado")]
+    #[error("envio_certificado.no_encontrado")]
     NoEncontrado,
-    #[error("envio.duplicado")]
+    #[error("envio_certificado.duplicado")]
     Duplicado,
-    #[error("envio.repositorio")]
+    #[error("envio_certificado.repositorio")]
     Repositorio,
-    #[error("envio.desconocido")]
+    #[error("envio_certificado.desconocido")]
     Desconocido,
 }
 
-impl From<ErrorRepositorio> for ErrorEnvio {
+impl From<ErrorRepositorio> for ErrorEnvioCertificado {
     /// Cada fallo que nombra `puerto-nucleo` tiene su brazo. `ErrorRepositorio` es
     /// `#[non_exhaustive]`: uno que añada una versión posterior es un problema del almacén (500)
     /// hasta que tenga aquí un significado.
@@ -3596,30 +3700,33 @@ mod tests {
 
     #[test]
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
-        let err = ErrorEnvio::from(ErrorRepositorio::Duplicado);
-        assert_eq!(err.to_string(), "envio.duplicado");
+        let err = ErrorEnvioCertificado::from(ErrorRepositorio::Duplicado);
+        assert_eq!(err.to_string(), "envio_certificado.duplicado");
     }
 
     #[test]
     fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
-        let err = ErrorEnvio::from(ErrorRepositorio::DatosInvalidos);
-        assert_eq!(err.to_string(), "envio.repositorio");
+        let err = ErrorEnvioCertificado::from(ErrorRepositorio::DatosInvalidos);
+        assert_eq!(err.to_string(), "envio_certificado.repositorio");
     }
 
     #[test]
     fn deberia_convertir_una_referencia_inexistente_en_una_validacion_de_su_campo() {
-        let err = ErrorEnvio::from(ErrorRepositorio::ReferenciaInexistente("pedido_id"));
-        assert_eq!(err.to_string(), "envio.validacion.pedido_id_no_encontrado");
+        let err = ErrorEnvioCertificado::from(ErrorRepositorio::ReferenciaInexistente("pedido_id"));
+        assert_eq!(
+            err.to_string(),
+            "envio_certificado.validacion.pedido_id_no_encontrado"
+        );
     }
 
     #[test]
     fn deberia_convertir_un_almacen_no_disponible_en_un_error_de_repositorio() {
-        let err = ErrorEnvio::from(ErrorRepositorio::NoDisponible);
-        assert_eq!(err.to_string(), "envio.repositorio");
+        let err = ErrorEnvioCertificado::from(ErrorRepositorio::NoDisponible);
+        assert_eq!(err.to_string(), "envio_certificado.repositorio");
     }
 }
 
-=== contextos/envio/dominio/src/lib.rs ===
+=== contextos/envio_certificado/dominio/src/lib.rs ===
 pub mod errores;
 pub mod modelo;
 pub mod repositorio;
@@ -3629,20 +3736,20 @@ pub mod pruebas {
     pub mod madres;
 }
 
-=== contextos/envio/dominio/src/modelo.rs ===
+=== contextos/envio_certificado/dominio/src/modelo.rs ===
 use chrono::{DateTime, Utc};
 use dominio_cliente::modelo::IdCliente;
 use dominio_pedido::modelo::IdPedido;
 use uuid::Uuid;
 
-use crate::errores::ErrorEnvio;
+use crate::errores::ErrorEnvioCertificado;
 
-/// El id de cada `Envio`: un `Uuid` que no se puede pasar donde se espera el id de otra
+/// El id de cada `EnvioCertificado`: un `Uuid` que no se puede pasar donde se espera el id de otra
 /// entidad.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct IdEnvio(Uuid);
+pub struct IdEnvioCertificado(Uuid);
 
-impl IdEnvio {
+impl IdEnvioCertificado {
     /// Un id nuevo y aleatorio — para una entidad que se está creando.
     pub fn generar() -> Self {
         Self(Uuid::new_v4())
@@ -3659,22 +3766,23 @@ impl IdEnvio {
     }
 }
 
-impl std::fmt::Display for IdEnvio {
+impl std::fmt::Display for IdEnvioCertificado {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
     }
 }
 
 #[derive(Debug, Clone)]
-pub struct PropsEnvio {
+pub struct PropsEnvioCertificado {
     pub pedido_id: IdPedido,
     pub destinatario_id: Option<IdCliente>,
     pub carrier: String,
+    pub anteriores: Vec<IdEnvioCertificado>,
 }
 
 #[derive(Debug, Clone)]
-pub struct Envio {
-    pub id: IdEnvio,
+pub struct EnvioCertificado {
+    pub id: IdEnvioCertificado,
     pub creado_en: DateTime<Utc>,
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
@@ -3682,14 +3790,15 @@ pub struct Envio {
     pub pedido_id: IdPedido,
     pub destinatario_id: Option<IdCliente>,
     pub carrier: String,
+    pub anteriores: Vec<IdEnvioCertificado>,
 }
 
-impl Envio {
-    pub fn new(props: PropsEnvio) -> Result<Self, ErrorEnvio> {
+impl EnvioCertificado {
+    pub fn new(props: PropsEnvioCertificado) -> Result<Self, ErrorEnvioCertificado> {
         Self::validar(&props)?;
         let ahora = chrono::Utc::now();
         Ok(Self {
-            id: IdEnvio::generar(),
+            id: IdEnvioCertificado::generar(),
             creado_en: ahora,
             actualizado_en: ahora,
             borrado: false,
@@ -3697,15 +3806,20 @@ impl Envio {
             pedido_id: props.pedido_id,
             destinatario_id: props.destinatario_id,
             carrier: props.carrier,
+            anteriores: props.anteriores,
         })
     }
 
     /// Cambia los campos propios, con las mismas reglas que `new`.
-    pub fn actualizar(&mut self, props: PropsEnvio) -> Result<(), ErrorEnvio> {
+    pub fn actualizar(
+        &mut self,
+        props: PropsEnvioCertificado,
+    ) -> Result<(), ErrorEnvioCertificado> {
         Self::validar(&props)?;
         self.pedido_id = props.pedido_id;
         self.destinatario_id = props.destinatario_id;
         self.carrier = props.carrier;
+        self.anteriores = props.anteriores;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -3718,15 +3832,31 @@ impl Envio {
         self.actualizado_en = ahora;
     }
 
-    pub fn from_repositorio(datos: Envio) -> Self {
+    pub fn from_repositorio(datos: EnvioCertificado) -> Self {
         datos
     }
 
     /// Las reglas de los campos propios: las comprueban `new` y `actualizar`, así que una regla nueva
     /// se escribe solo aquí.
-    fn validar(props: &PropsEnvio) -> Result<(), ErrorEnvio> {
+    fn validar(props: &PropsEnvioCertificado) -> Result<(), ErrorEnvioCertificado> {
         if props.carrier.trim().is_empty() {
-            return Err(ErrorEnvio::Validacion("carrier_vacio".into()));
+            return Err(ErrorEnvioCertificado::Validacion("carrier_vacio".into()));
+        }
+        // Un conjunto de ids (`vec:ref`): como mucho los que caben en una página, sin repetir.
+        if props.anteriores.len() > puerto_nucleo::LIMITE_PAGINA_MAXIMO as usize {
+            return Err(ErrorEnvioCertificado::Validacion(
+                "anteriores_demasiados".into(),
+            ));
+        }
+        if props
+            .anteriores
+            .iter()
+            .enumerate()
+            .any(|(i, id)| props.anteriores[..i].contains(id))
+        {
+            return Err(ErrorEnvioCertificado::Validacion(
+                "anteriores_repetido".into(),
+            ));
         }
         Ok(())
     }
@@ -3735,47 +3865,89 @@ impl Envio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pruebas::madres::MadreEnvio;
+    use crate::pruebas::madres::MadreEnvioCertificado;
 
     #[test]
-    fn deberia_crear_envio_cuando_los_campos_son_validos() {
-        let resultado = Envio::new(MadreEnvio::new().construir_props());
+    fn deberia_crear_envio_certificado_cuando_los_campos_son_validos() {
+        let resultado = EnvioCertificado::new(MadreEnvioCertificado::new().construir_props());
         assert_eq!(
             resultado.unwrap().carrier,
-            MadreEnvio::new().construir_props().carrier
+            MadreEnvioCertificado::new().construir_props().carrier
         );
     }
 
     #[test]
-    fn deberia_rechazar_envio_cuando_carrier_es_una_cadena_vacia() {
-        let resultado = Envio::new(MadreEnvio::new().con_carrier_vacio().construir_props());
+    fn deberia_rechazar_envio_certificado_cuando_anteriores_repite_un_id() {
+        let id = IdEnvioCertificado::generar();
+        let resultado = EnvioCertificado::new(
+            MadreEnvioCertificado::new()
+                .con_anteriores(vec![id, id])
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.validacion.anteriores_repetido"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_envio_certificado_cuando_anteriores_pasa_del_limite() {
+        let ids = (0..=puerto_nucleo::LIMITE_PAGINA_MAXIMO)
+            .map(|_| IdEnvioCertificado::generar())
+            .collect();
+        let resultado = EnvioCertificado::new(
+            MadreEnvioCertificado::new()
+                .con_anteriores(ids)
+                .construir_props(),
+        );
+        assert_eq!(
+            resultado.unwrap_err().to_string(),
+            "envio_certificado.validacion.anteriores_demasiados"
+        );
+    }
+
+    #[test]
+    fn deberia_rechazar_envio_certificado_cuando_carrier_es_una_cadena_vacia() {
+        let resultado = EnvioCertificado::new(
+            MadreEnvioCertificado::new()
+                .con_carrier_vacio()
+                .construir_props(),
+        );
         assert!(resultado.is_err());
         assert_eq!(
             resultado.unwrap_err().to_string(),
-            "envio.validacion.carrier_vacio"
+            "envio_certificado.validacion.carrier_vacio"
         );
     }
 
     #[test]
-    fn deberia_rechazar_envio_cuando_carrier_solo_tiene_espacios() {
-        let resultado = Envio::new(MadreEnvio::new().con_carrier("   ").construir_props());
+    fn deberia_rechazar_envio_certificado_cuando_carrier_solo_tiene_espacios() {
+        let resultado = EnvioCertificado::new(
+            MadreEnvioCertificado::new()
+                .con_carrier("   ")
+                .construir_props(),
+        );
         assert!(resultado.is_err());
     }
 
     #[test]
-    fn deberia_rechazar_actualizar_envio_cuando_carrier_es_una_cadena_vacia() {
-        let mut entidad = MadreEnvio::aleatorio();
-        let resultado = entidad.actualizar(MadreEnvio::new().con_carrier_vacio().construir_props());
+    fn deberia_rechazar_actualizar_envio_certificado_cuando_carrier_es_una_cadena_vacia() {
+        let mut entidad = MadreEnvioCertificado::aleatorio();
+        let resultado = entidad.actualizar(
+            MadreEnvioCertificado::new()
+                .con_carrier_vacio()
+                .construir_props(),
+        );
         assert_eq!(
             resultado.unwrap_err().to_string(),
-            "envio.validacion.carrier_vacio"
+            "envio_certificado.validacion.carrier_vacio"
         );
     }
 
     #[test]
-    fn deberia_marcar_envio_como_borrado_cuando_se_borra() {
+    fn deberia_marcar_envio_certificado_como_borrado_cuando_se_borra() {
         // Preparar
-        let mut entidad = MadreEnvio::aleatorio();
+        let mut entidad = MadreEnvioCertificado::aleatorio();
 
         // Actuar
         entidad.borrar();
@@ -3786,24 +3958,27 @@ mod tests {
     }
 }
 
-=== contextos/envio/dominio/src/pruebas/madres.rs ===
-use crate::modelo::Envio;
-use crate::modelo::PropsEnvio;
+=== contextos/envio_certificado/dominio/src/pruebas/madres.rs ===
+use crate::modelo::EnvioCertificado;
+use crate::modelo::IdEnvioCertificado;
+use crate::modelo::PropsEnvioCertificado;
 use dominio_cliente::modelo::IdCliente;
 use dominio_pedido::modelo::IdPedido;
 
-pub struct MadreEnvio {
+pub struct MadreEnvioCertificado {
     pedido_id: Option<IdPedido>,
     destinatario_id: Option<IdCliente>,
     carrier: Option<String>,
+    anteriores: Option<Vec<IdEnvioCertificado>>,
 }
 
-impl MadreEnvio {
+impl MadreEnvioCertificado {
     pub fn new() -> Self {
         Self {
             pedido_id: None,
             destinatario_id: None,
             carrier: None,
+            anteriores: None,
         }
     }
 
@@ -3822,67 +3997,78 @@ impl MadreEnvio {
         self
     }
 
+    pub fn con_anteriores(mut self, anteriores: Vec<IdEnvioCertificado>) -> Self {
+        self.anteriores = Some(anteriores);
+        self
+    }
+
     pub fn con_carrier_vacio(mut self) -> Self {
         self.carrier = Some(String::new());
         self
     }
 
-    pub fn construir(self) -> Envio {
-        Envio::new(PropsEnvio {
+    pub fn construir(self) -> EnvioCertificado {
+        EnvioCertificado::new(PropsEnvioCertificado {
             pedido_id: self.pedido_id.unwrap_or_else(IdPedido::generar),
             destinatario_id: self.destinatario_id,
             carrier: self.carrier.unwrap_or_else(|| "example".to_string()),
+            anteriores: self.anteriores.unwrap_or_default(),
         })
-        .expect("MadreEnvio: Envio::new rechazó los props")
+        .expect("MadreEnvioCertificado: EnvioCertificado::new rechazó los props")
     }
 
-    pub fn construir_props(self) -> PropsEnvio {
-        PropsEnvio {
+    pub fn construir_props(self) -> PropsEnvioCertificado {
+        PropsEnvioCertificado {
             pedido_id: self.pedido_id.unwrap_or_else(IdPedido::generar),
             destinatario_id: self.destinatario_id,
             carrier: self.carrier.unwrap_or_else(|| "example".to_string()),
+            anteriores: self.anteriores.unwrap_or_default(),
         }
     }
 
-    pub fn aleatorio() -> Envio {
+    pub fn aleatorio() -> EnvioCertificado {
         Self::new().construir()
     }
 
-    pub fn aleatorios(n: usize) -> Vec<Envio> {
+    pub fn aleatorios(n: usize) -> Vec<EnvioCertificado> {
         (0..n).map(|_| Self::aleatorio()).collect()
     }
 }
 
-impl Default for MadreEnvio {
+impl Default for MadreEnvioCertificado {
     fn default() -> Self {
         Self::new()
     }
 }
 
-=== contextos/envio/dominio/src/repositorio.rs ===
+=== contextos/envio_certificado/dominio/src/repositorio.rs ===
 use async_trait::async_trait;
 use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
-use crate::modelo::{Envio, IdEnvio};
+use crate::modelo::{EnvioCertificado, IdEnvioCertificado};
 use dominio_cliente::modelo::IdCliente;
 use dominio_pedido::modelo::IdPedido;
 
 /// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct FiltroEnvio {
+pub struct FiltroEnvioCertificado {
     pub pedido_id: Option<IdPedido>,
     pub destinatario_id: Option<IdCliente>,
+    pub anteriores: Option<IdEnvioCertificado>,
 }
 
 #[async_trait]
-pub trait RepositorioEnvio: Send + Sync {
+pub trait RepositorioEnvioCertificado: Send + Sync {
     async fn buscar_todos(
         &self,
         pagina: PeticionPagina,
-        filtro: FiltroEnvio,
-    ) -> Result<Pagina<Envio>, ErrorRepositorio>;
-    async fn buscar_por_id(&self, id: IdEnvio) -> Result<Option<Envio>, ErrorRepositorio>;
-    async fn guardar(&self, entidad: &Envio) -> Result<(), ErrorRepositorio>;
+        filtro: FiltroEnvioCertificado,
+    ) -> Result<Pagina<EnvioCertificado>, ErrorRepositorio>;
+    async fn buscar_por_id(
+        &self,
+        id: IdEnvioCertificado,
+    ) -> Result<Option<EnvioCertificado>, ErrorRepositorio>;
+    async fn guardar(&self, entidad: &EnvioCertificado) -> Result<(), ErrorRepositorio>;
 }
 
 #[cfg(any(test, feature = "pruebas"))]
@@ -3892,25 +4078,25 @@ pub mod dobles {
     use super::*;
 
     mock! {
-        pub RepositorioEnvio {}
+        pub RepositorioEnvioCertificado {}
 
         #[async_trait]
-        impl RepositorioEnvio for RepositorioEnvio {
-            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroEnvio) -> Result<Pagina<Envio>, ErrorRepositorio>;
-            async fn buscar_por_id(&self, id: IdEnvio) -> Result<Option<Envio>, ErrorRepositorio>;
-            async fn guardar(&self, entidad: &Envio) -> Result<(), ErrorRepositorio>;
+        impl RepositorioEnvioCertificado for RepositorioEnvioCertificado {
+            async fn buscar_todos(&self, pagina: PeticionPagina, filtro: FiltroEnvioCertificado) -> Result<Pagina<EnvioCertificado>, ErrorRepositorio>;
+            async fn buscar_por_id(&self, id: IdEnvioCertificado) -> Result<Option<EnvioCertificado>, ErrorRepositorio>;
+            async fn guardar(&self, entidad: &EnvioCertificado) -> Result<(), ErrorRepositorio>;
         }
     }
 }
 
-=== contextos/envio/infraestructura/Cargo.toml ===
+=== contextos/envio_certificado/infraestructura/Cargo.toml ===
 [package]
-name = "infra_envio"
+name = "infra_envio_certificado"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-dominio_envio = { workspace = true }
+dominio_envio_certificado = { workspace = true }
 puerto-nucleo = { workspace = true }
 dominio_cliente = { workspace = true }
 dominio_pedido = { workspace = true }
@@ -3920,65 +4106,65 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 
 [features]
-pruebas = ["dominio_envio/pruebas"]
+pruebas = ["dominio_envio_certificado/pruebas"]
 
 [dev-dependencies]
-dominio_envio = { workspace = true, features = ["pruebas"] }
+dominio_envio_certificado = { workspace = true, features = ["pruebas"] }
 tokio = { workspace = true }
 
-=== contextos/envio/infraestructura/src/lib.rs ===
+=== contextos/envio_certificado/infraestructura/src/lib.rs ===
 pub mod repositorio;
 
-=== contextos/envio/infraestructura/src/repositorio.rs ===
+=== contextos/envio_certificado/infraestructura/src/repositorio.rs ===
 use std::collections::HashMap;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use async_trait::async_trait;
-use dominio_envio::{
-    modelo::{Envio, IdEnvio},
-    repositorio::{FiltroEnvio, RepositorioEnvio},
+use dominio_envio_certificado::{
+    modelo::{EnvioCertificado, IdEnvioCertificado},
+    repositorio::{FiltroEnvioCertificado, RepositorioEnvioCertificado},
 };
 use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
-/// Guarda envios en la memoria del proceso: se pierden cuando el proceso se para.
+/// Guarda envios_certificado en la memoria del proceso: se pierden cuando el proceso se para.
 /// Como el adaptador de Postgres, oculta las filas borradas y lista primero las más recientes;
 /// un valor único que ya tiene otra fila viva es `Duplicado`.
 /// Cubre el hueco hasta que haya base de datos (`puerto nuevo --db` genera repositorios Postgres).
 #[derive(Default)]
-pub struct RepositorioEnvioEnMemoria {
-    filas: RwLock<HashMap<IdEnvio, Envio>>,
+pub struct RepositorioEnvioCertificadoEnMemoria {
+    filas: RwLock<HashMap<IdEnvioCertificado, EnvioCertificado>>,
 }
 
-impl RepositorioEnvioEnMemoria {
+impl RepositorioEnvioCertificadoEnMemoria {
     pub fn new() -> Self {
         Self::default()
     }
 
     // Un cerrojo envenenado significa que un escritor hizo panic; cada escritura es un solo
     // insert, así que el mapa sigue entero y se usa tal cual.
-    fn leer(&self) -> RwLockReadGuard<'_, HashMap<IdEnvio, Envio>> {
+    fn leer(&self) -> RwLockReadGuard<'_, HashMap<IdEnvioCertificado, EnvioCertificado>> {
         self.filas.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn escribir(&self) -> RwLockWriteGuard<'_, HashMap<IdEnvio, Envio>> {
+    fn escribir(&self) -> RwLockWriteGuard<'_, HashMap<IdEnvioCertificado, EnvioCertificado>> {
         self.filas.write().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 #[async_trait]
-impl RepositorioEnvio for RepositorioEnvioEnMemoria {
+impl RepositorioEnvioCertificado for RepositorioEnvioCertificadoEnMemoria {
     async fn buscar_todos(
         &self,
         pagina: PeticionPagina,
-        filtro: FiltroEnvio,
-    ) -> Result<Pagina<Envio>, ErrorRepositorio> {
+        filtro: FiltroEnvioCertificado,
+    ) -> Result<Pagina<EnvioCertificado>, ErrorRepositorio> {
         tracing::debug!(
             limite = pagina.limite(),
             desplazamiento = pagina.desplazamiento(),
             "buscar_todos"
         );
         let filas = self.leer();
-        let mut vivos: Vec<&Envio> = filas
+        let mut vivos: Vec<&EnvioCertificado> = filas
             .values()
             .filter(|fila| !fila.borrado)
             .filter(|fila| filtro.pedido_id.is_none_or(|id| fila.pedido_id == id))
@@ -3986,6 +4172,11 @@ impl RepositorioEnvio for RepositorioEnvioEnMemoria {
                 filtro
                     .destinatario_id
                     .is_none_or(|id| fila.destinatario_id == Some(id))
+            })
+            .filter(|fila| {
+                filtro
+                    .anteriores
+                    .is_none_or(|id| fila.anteriores.contains(&id))
             })
             .collect();
         vivos.sort_by(|a, b| {
@@ -4003,12 +4194,15 @@ impl RepositorioEnvio for RepositorioEnvioEnMemoria {
         Ok(Pagina::new(elementos, total, pagina))
     }
 
-    async fn buscar_por_id(&self, id: IdEnvio) -> Result<Option<Envio>, ErrorRepositorio> {
+    async fn buscar_por_id(
+        &self,
+        id: IdEnvioCertificado,
+    ) -> Result<Option<EnvioCertificado>, ErrorRepositorio> {
         tracing::debug!(%id, "buscar_por_id");
         Ok(self.leer().get(&id).filter(|fila| !fila.borrado).cloned())
     }
 
-    async fn guardar(&self, entidad: &Envio) -> Result<(), ErrorRepositorio> {
+    async fn guardar(&self, entidad: &EnvioCertificado) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
         // Como los índices únicos parciales: solo las filas vivas ocupan sus valores.
@@ -4029,25 +4223,26 @@ impl RepositorioEnvio for RepositorioEnvioEnMemoria {
 mod tests {
     use super::*;
     use dominio_cliente::modelo::IdCliente;
-    use dominio_envio::modelo::PropsEnvio;
-    use dominio_envio::pruebas::madres::MadreEnvio;
+    use dominio_envio_certificado::modelo::IdEnvioCertificado;
+    use dominio_envio_certificado::modelo::PropsEnvioCertificado;
+    use dominio_envio_certificado::pruebas::madres::MadreEnvioCertificado;
     use dominio_pedido::modelo::IdPedido;
 
     /// Una entidad válida, con los valores de la madre salvo en los campos únicos (uno
     /// nuevo cada vez) y las fechas (un segundo exacto).
-    fn nuevo_envio() -> Envio {
-        Envio::new(PropsEnvio {
+    fn nuevo_envio_certificado() -> EnvioCertificado {
+        EnvioCertificado::new(PropsEnvioCertificado {
             pedido_id: IdPedido::generar(),
-            ..MadreEnvio::new().construir_props()
+            ..MadreEnvioCertificado::new().construir_props()
         })
         .unwrap()
     }
 
     #[tokio::test]
-    async fn deberia_encontrar_envio_por_id_tras_guardar() {
+    async fn deberia_encontrar_envio_certificado_por_id_tras_guardar() {
         // Preparar
-        let repositorio = RepositorioEnvioEnMemoria::new();
-        let entidad = nuevo_envio();
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
+        let entidad = nuevo_envio_certificado();
         repositorio.guardar(&entidad).await.unwrap();
 
         // Actuar
@@ -4060,8 +4255,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_actualizar_la_fila_cuando_se_guarda_de_nuevo() {
         // Preparar
-        let repositorio = RepositorioEnvioEnMemoria::new();
-        let mut entidad = nuevo_envio();
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
+        let mut entidad = nuevo_envio_certificado();
         repositorio.guardar(&entidad).await.unwrap();
         entidad.actualizado_en = chrono::Utc::now();
 
@@ -4070,7 +4265,7 @@ mod tests {
 
         // Comprobar
         let pagina = repositorio
-            .buscar_todos(PeticionPagina::default(), FiltroEnvio::default())
+            .buscar_todos(PeticionPagina::default(), FiltroEnvioCertificado::default())
             .await
             .unwrap();
         assert_eq!(pagina.total, 1);
@@ -4078,10 +4273,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_deberia_encontrar_envio_tras_su_borrado() {
+    async fn no_deberia_encontrar_envio_certificado_tras_su_borrado() {
         // Preparar
-        let repositorio = RepositorioEnvioEnMemoria::new();
-        let mut entidad = nuevo_envio();
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
+        let mut entidad = nuevo_envio_certificado();
         entidad.borrado = true;
         entidad.borrado_en = Some(entidad.actualizado_en);
         repositorio.guardar(&entidad).await.unwrap();
@@ -4089,7 +4284,7 @@ mod tests {
         // Actuar
         let encontrado = repositorio.buscar_por_id(entidad.id).await.unwrap();
         let pagina = repositorio
-            .buscar_todos(PeticionPagina::default(), FiltroEnvio::default())
+            .buscar_todos(PeticionPagina::default(), FiltroEnvioCertificado::default())
             .await
             .unwrap();
 
@@ -4101,16 +4296,19 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_la_pagina_pedida_de_una_lista_mayor() {
         // Preparar
-        let repositorio = RepositorioEnvioEnMemoria::new();
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
         for _ in 0..3 {
-            repositorio.guardar(&nuevo_envio()).await.unwrap();
+            repositorio
+                .guardar(&nuevo_envio_certificado())
+                .await
+                .unwrap();
         }
 
         // Actuar
         let pagina = repositorio
             .buscar_todos(
                 PeticionPagina::new(Some(2), Some(2)),
-                FiltroEnvio::default(),
+                FiltroEnvioCertificado::default(),
             )
             .await
             .unwrap();
@@ -4124,10 +4322,10 @@ mod tests {
     #[tokio::test]
     async fn deberia_rechazar_un_duplicado_de_pedido_id() {
         // Preparar
-        let repositorio = RepositorioEnvioEnMemoria::new();
-        let primero = nuevo_envio();
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
+        let primero = nuevo_envio_certificado();
         repositorio.guardar(&primero).await.unwrap();
-        let mut segundo = nuevo_envio();
+        let mut segundo = nuevo_envio_certificado();
         segundo.pedido_id = primero.pedido_id;
 
         // Actuar
@@ -4138,22 +4336,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_listar_solo_envios_con_ese_valor_de_pedido_id() {
-        // Preparar: una entidad envio con este valor de pedido_id y otra sin él.
-        let repositorio = RepositorioEnvioEnMemoria::new();
+    async fn deberia_listar_solo_envios_certificado_con_ese_valor_de_pedido_id() {
+        // Preparar: una entidad envio_certificado con este valor de pedido_id y otra sin él.
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
         let pedido_id = IdPedido::generar();
-        let mut esperado = nuevo_envio();
+        let mut esperado = nuevo_envio_certificado();
         esperado.pedido_id = pedido_id;
         repositorio.guardar(&esperado).await.unwrap();
-        repositorio.guardar(&nuevo_envio()).await.unwrap();
+        repositorio
+            .guardar(&nuevo_envio_certificado())
+            .await
+            .unwrap();
 
         // Actuar
         let pagina = repositorio
             .buscar_todos(
                 PeticionPagina::default(),
-                FiltroEnvio {
+                FiltroEnvioCertificado {
                     pedido_id: Some(pedido_id),
                     destinatario_id: None,
+                    anteriores: None,
                 },
             )
             .await
@@ -4172,22 +4374,64 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_listar_solo_envios_con_ese_valor_de_destinatario_id() {
-        // Preparar: una entidad envio con este valor de destinatario_id y otra sin él.
-        let repositorio = RepositorioEnvioEnMemoria::new();
+    async fn deberia_listar_solo_envios_certificado_con_ese_valor_de_destinatario_id() {
+        // Preparar: una entidad envio_certificado con este valor de destinatario_id y otra sin él.
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
         let destinatario_id = IdCliente::generar();
-        let mut esperado = nuevo_envio();
+        let mut esperado = nuevo_envio_certificado();
         esperado.destinatario_id = Some(destinatario_id);
         repositorio.guardar(&esperado).await.unwrap();
-        repositorio.guardar(&nuevo_envio()).await.unwrap();
+        repositorio
+            .guardar(&nuevo_envio_certificado())
+            .await
+            .unwrap();
 
         // Actuar
         let pagina = repositorio
             .buscar_todos(
                 PeticionPagina::default(),
-                FiltroEnvio {
+                FiltroEnvioCertificado {
                     pedido_id: None,
                     destinatario_id: Some(destinatario_id),
+                    anteriores: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        // Comprobar
+        assert_eq!(
+            pagina
+                .elementos
+                .iter()
+                .map(|fila| fila.id)
+                .collect::<Vec<_>>(),
+            vec![esperado.id]
+        );
+        assert_eq!(pagina.total, 1);
+    }
+
+    #[tokio::test]
+    async fn deberia_listar_solo_envios_certificado_con_ese_valor_de_anteriores() {
+        // Preparar: una entidad envio_certificado con este valor de anteriores y otra sin él.
+        let repositorio = RepositorioEnvioCertificadoEnMemoria::new();
+        let anteriores = IdEnvioCertificado::generar();
+        let mut esperado = nuevo_envio_certificado();
+        esperado.anteriores = vec![anteriores];
+        repositorio.guardar(&esperado).await.unwrap();
+        repositorio
+            .guardar(&nuevo_envio_certificado())
+            .await
+            .unwrap();
+
+        // Actuar
+        let pagina = repositorio
+            .buscar_todos(
+                PeticionPagina::default(),
+                FiltroEnvioCertificado {
+                    pedido_id: None,
+                    destinatario_id: None,
+                    anteriores: Some(anteriores),
                 },
             )
             .await
@@ -4206,15 +4450,15 @@ mod tests {
     }
 }
 
-=== contextos/envio/rest/Cargo.toml ===
+=== contextos/envio_certificado/rest/Cargo.toml ===
 [package]
-name = "rest_envio"
+name = "rest_envio_certificado"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-aplicacion_envio = { workspace = true }
-dominio_envio = { workspace = true }
+aplicacion_envio_certificado = { workspace = true }
+dominio_envio_certificado = { workspace = true }
 dominio_cliente = { workspace = true }
 dominio_pedido = { workspace = true }
 puerto-nucleo = { workspace = true }
@@ -4225,65 +4469,68 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
-aplicacion_envio = { workspace = true, features = ["pruebas"] }
-dominio_envio = { workspace = true, features = ["pruebas"] }
+aplicacion_envio_certificado = { workspace = true, features = ["pruebas"] }
+dominio_envio_certificado = { workspace = true, features = ["pruebas"] }
 dominio_cliente = { workspace = true, features = ["pruebas"] }
 dominio_pedido = { workspace = true, features = ["pruebas"] }
 poem = { workspace = true, features = ["test"] }
 tokio = { workspace = true }
 
-=== contextos/envio/rest/src/dto.rs ===
-use dominio_envio::modelo::Envio;
+=== contextos/envio_certificado/rest/src/dto.rs ===
+use dominio_envio_certificado::modelo::EnvioCertificado;
 use poem_openapi::Object;
 use puerto_nucleo::Pagina;
 use uuid::Uuid;
 
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
-pub struct DtoEnvio {
+pub struct DtoEnvioCertificado {
     pub id: Uuid,
     pub pedido_id: Uuid,
     pub destinatario_id: Option<Uuid>,
     pub carrier: String,
+    pub anteriores: Vec<Uuid>,
 }
 
-impl DtoEnvio {
-    pub fn from_dominio(entidad: &Envio) -> Self {
+impl DtoEnvioCertificado {
+    pub fn from_dominio(entidad: &EnvioCertificado) -> Self {
         Self {
             id: entidad.id.valor(),
             pedido_id: entidad.pedido_id.valor(),
             destinatario_id: entidad.destinatario_id.map(|v| v.valor()),
             carrier: entidad.carrier.clone(),
+            anteriores: entidad.anteriores.iter().map(|v| v.valor()).collect(),
         }
     }
 }
 
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
-pub struct PeticionCrearEnvio {
+pub struct PeticionCrearEnvioCertificado {
     pub pedido_id: Uuid,
     pub destinatario_id: Option<Uuid>,
     pub carrier: String,
+    pub anteriores: Vec<Uuid>,
 }
 
-/// Una página de Envios: `total` es el recuento completo y `limite`, el que aplicó
+/// Una página de EnviosCertificado: `total` es el recuento completo y `limite`, el que aplicó
 /// la API.
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
-pub struct DtoPaginaEnvio {
-    pub elementos: Vec<DtoEnvio>,
+pub struct DtoPaginaEnvioCertificado {
+    pub elementos: Vec<DtoEnvioCertificado>,
     pub total: u64,
     pub limite: u32,
     pub desplazamiento: u32,
 }
 
-impl DtoPaginaEnvio {
-    pub fn from_dominio(pagina: &Pagina<Envio>) -> Self {
+impl DtoPaginaEnvioCertificado {
+    pub fn from_dominio(pagina: &Pagina<EnvioCertificado>) -> Self {
         Self {
             elementos: pagina
                 .elementos
                 .iter()
-                .map(DtoEnvio::from_dominio)
+                .map(DtoEnvioCertificado::from_dominio)
                 .collect(),
             total: pagina.total,
             limite: pagina.limite,
@@ -4294,29 +4541,30 @@ impl DtoPaginaEnvio {
 
 #[derive(Debug, Object)]
 #[oai(rename_all = "camelCase")]
-pub struct PeticionActualizarEnvio {
+pub struct PeticionActualizarEnvioCertificado {
     pub pedido_id: Uuid,
     pub destinatario_id: Option<Uuid>,
     pub carrier: String,
+    pub anteriores: Vec<Uuid>,
 }
 
-=== contextos/envio/rest/src/errores.rs ===
-use dominio_envio::errores::ErrorEnvio;
+=== contextos/envio_certificado/rest/src/errores.rs ===
+use dominio_envio_certificado::errores::ErrorEnvioCertificado;
 use poem::http::StatusCode;
 use poem_openapi::payload::Json;
 use puerto_web::RespuestaError;
 
-/// Un error de envio como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
+/// Un error de envio_certificado como su estado HTTP y su cuerpo (ADR-0007 de Puerto): los fallos de
 /// validación y los objetos valor inválidos son 422 — la petición estaba bien formada (poem
 /// responde 400 a una que no lo está), pero incumple una regla del dominio. Exhaustivo a propósito:
 /// una variante de error nueva no compila hasta que tiene un estado.
-pub fn a_respuesta_error(err: ErrorEnvio) -> (StatusCode, Json<RespuestaError>) {
+pub fn a_respuesta_error(err: ErrorEnvioCertificado) -> (StatusCode, Json<RespuestaError>) {
     let status = match &err {
-        ErrorEnvio::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        ErrorEnvio::NoEncontrado => StatusCode::NOT_FOUND,
-        ErrorEnvio::Duplicado => StatusCode::CONFLICT,
-        ErrorEnvio::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
-        ErrorEnvio::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorEnvioCertificado::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorEnvioCertificado::NoEncontrado => StatusCode::NOT_FOUND,
+        ErrorEnvioCertificado::Duplicado => StatusCode::CONFLICT,
+        ErrorEnvioCertificado::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorEnvioCertificado::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, Json(RespuestaError::from_codigo(err.to_string())))
 }
@@ -4329,61 +4577,61 @@ mod tests {
     fn deberia_mapear_validacion_a_422_con_su_codigo() {
         // Actuar
         let (status, Json(cuerpo)) =
-            a_respuesta_error(ErrorEnvio::Validacion("nombre_vacio".into()));
+            a_respuesta_error(ErrorEnvioCertificado::Validacion("nombre_vacio".into()));
 
         // Comprobar
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(cuerpo.codigo, "envio.validacion.nombre_vacio");
+        assert_eq!(cuerpo.codigo, "envio_certificado.validacion.nombre_vacio");
     }
 
     #[test]
     fn deberia_mapear_no_encontrado_a_404_con_su_codigo() {
         // Actuar
-        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvio::NoEncontrado);
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvioCertificado::NoEncontrado);
 
         // Comprobar
         assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(cuerpo.codigo, "envio.no_encontrado");
+        assert_eq!(cuerpo.codigo, "envio_certificado.no_encontrado");
     }
 
     #[test]
     fn deberia_mapear_duplicado_a_409_con_su_codigo() {
         // Actuar
-        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvio::Duplicado);
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvioCertificado::Duplicado);
 
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(cuerpo.codigo, "envio.duplicado");
+        assert_eq!(cuerpo.codigo, "envio_certificado.duplicado");
     }
 
     #[test]
     fn deberia_mapear_repositorio_a_500_con_su_codigo() {
         // Actuar
-        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvio::Repositorio);
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvioCertificado::Repositorio);
 
         // Comprobar
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(cuerpo.codigo, "envio.repositorio");
+        assert_eq!(cuerpo.codigo, "envio_certificado.repositorio");
     }
 
     #[test]
     fn deberia_mapear_desconocido_a_500_con_su_codigo() {
         // Actuar
-        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvio::Desconocido);
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEnvioCertificado::Desconocido);
 
         // Comprobar
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(cuerpo.codigo, "envio.desconocido");
+        assert_eq!(cuerpo.codigo, "envio_certificado.desconocido");
     }
 }
 
-=== contextos/envio/rest/src/lib.rs ===
+=== contextos/envio_certificado/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
 pub mod respuestas;
 pub mod rutas;
 
-=== contextos/envio/rest/src/respuestas.rs ===
+=== contextos/envio_certificado/rest/src/respuestas.rs ===
 // La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
 // entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
 // en un `Box` solo añadiría una reserva de memoria.
@@ -4393,12 +4641,12 @@ use poem::http::StatusCode;
 use poem_openapi::{ApiResponse, payload::Json};
 use puerto_web::RespuestaError;
 
-use crate::dto::{DtoEnvio, DtoPaginaEnvio};
+use crate::dto::{DtoEnvioCertificado, DtoPaginaEnvioCertificado};
 
 #[derive(ApiResponse)]
-pub enum RespuestaCrearEnvio {
+pub enum RespuestaCrearEnvioCertificado {
     #[oai(status = 201)]
-    Creado(Json<DtoEnvio>),
+    Creado(Json<DtoEnvioCertificado>),
     #[oai(status = 422)]
     NoProcesable(Json<RespuestaError>),
     #[oai(status = 401)]
@@ -4411,7 +4659,7 @@ pub enum RespuestaCrearEnvio {
     ErrorInterno(Json<RespuestaError>),
 }
 
-impl RespuestaCrearEnvio {
+impl RespuestaCrearEnvioCertificado {
     pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
         match status {
             StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
@@ -4424,9 +4672,9 @@ impl RespuestaCrearEnvio {
 }
 
 #[derive(ApiResponse)]
-pub enum RespuestaObtenerEnvio {
+pub enum RespuestaObtenerEnvioCertificado {
     #[oai(status = 200)]
-    Ok(Json<DtoEnvio>),
+    Ok(Json<DtoEnvioCertificado>),
     #[oai(status = 401)]
     NoAutorizado(Json<RespuestaError>),
     #[oai(status = 403)]
@@ -4437,7 +4685,7 @@ pub enum RespuestaObtenerEnvio {
     ErrorInterno(Json<RespuestaError>),
 }
 
-impl RespuestaObtenerEnvio {
+impl RespuestaObtenerEnvioCertificado {
     pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
         match status {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
@@ -4449,9 +4697,9 @@ impl RespuestaObtenerEnvio {
 }
 
 #[derive(ApiResponse)]
-pub enum RespuestaListarEnvios {
+pub enum RespuestaListarEnviosCertificado {
     #[oai(status = 200)]
-    Ok(Json<DtoPaginaEnvio>),
+    Ok(Json<DtoPaginaEnvioCertificado>),
     #[oai(status = 401)]
     NoAutorizado(Json<RespuestaError>),
     #[oai(status = 403)]
@@ -4460,7 +4708,7 @@ pub enum RespuestaListarEnvios {
     ErrorInterno(Json<RespuestaError>),
 }
 
-impl RespuestaListarEnvios {
+impl RespuestaListarEnviosCertificado {
     pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
         match status {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
@@ -4471,9 +4719,9 @@ impl RespuestaListarEnvios {
 }
 
 #[derive(ApiResponse)]
-pub enum RespuestaActualizarEnvio {
+pub enum RespuestaActualizarEnvioCertificado {
     #[oai(status = 200)]
-    Ok(Json<DtoEnvio>),
+    Ok(Json<DtoEnvioCertificado>),
     #[oai(status = 422)]
     NoProcesable(Json<RespuestaError>),
     #[oai(status = 401)]
@@ -4488,7 +4736,7 @@ pub enum RespuestaActualizarEnvio {
     ErrorInterno(Json<RespuestaError>),
 }
 
-impl RespuestaActualizarEnvio {
+impl RespuestaActualizarEnvioCertificado {
     pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
         match status {
             StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
@@ -4502,7 +4750,7 @@ impl RespuestaActualizarEnvio {
 }
 
 #[derive(ApiResponse)]
-pub enum RespuestaBorrarEnvio {
+pub enum RespuestaBorrarEnvioCertificado {
     #[oai(status = 204)]
     SinContenido,
     #[oai(status = 401)]
@@ -4515,7 +4763,7 @@ pub enum RespuestaBorrarEnvio {
     ErrorInterno(Json<RespuestaError>),
 }
 
-impl RespuestaBorrarEnvio {
+impl RespuestaBorrarEnvioCertificado {
     pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
         match status {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
@@ -4526,18 +4774,18 @@ impl RespuestaBorrarEnvio {
     }
 }
 
-=== contextos/envio/rest/src/rutas.rs ===
+=== contextos/envio_certificado/rest/src/rutas.rs ===
 use std::sync::Arc;
 
-use aplicacion_envio::{
-    actualizar_envio::{ActualizarEnvio, ParamsActualizarEnvio},
-    borrar_envio::{BorrarEnvio, ParamsBorrarEnvio},
-    crear_envio::{CrearEnvio, ParamsCrearEnvio},
-    listar_envios::{ListarEnvios, ParamsListarEnvios},
-    obtener_envio::{ObtenerEnvio, ParamsObtenerEnvio},
+use aplicacion_envio_certificado::{
+    actualizar_envio_certificado::{ActualizarEnvioCertificado, ParamsActualizarEnvioCertificado},
+    borrar_envio_certificado::{BorrarEnvioCertificado, ParamsBorrarEnvioCertificado},
+    crear_envio_certificado::{CrearEnvioCertificado, ParamsCrearEnvioCertificado},
+    listar_envios_certificado::{ListarEnviosCertificado, ParamsListarEnviosCertificado},
+    obtener_envio_certificado::{ObtenerEnvioCertificado, ParamsObtenerEnvioCertificado},
 };
 use dominio_cliente::modelo::IdCliente;
-use dominio_envio::modelo::IdEnvio;
+use dominio_envio_certificado::modelo::IdEnvioCertificado;
 use dominio_pedido::modelo::IdPedido;
 use poem_openapi::{
     OpenApi, Tags,
@@ -4547,132 +4795,181 @@ use poem_openapi::{
 use puerto_nucleo::PeticionPagina;
 use uuid::Uuid;
 
-use crate::dto::{DtoEnvio, DtoPaginaEnvio, PeticionActualizarEnvio, PeticionCrearEnvio};
+use crate::dto::{
+    DtoEnvioCertificado, DtoPaginaEnvioCertificado, PeticionActualizarEnvioCertificado,
+    PeticionCrearEnvioCertificado,
+};
 use crate::errores::a_respuesta_error;
 use crate::respuestas::{
-    RespuestaActualizarEnvio, RespuestaBorrarEnvio, RespuestaCrearEnvio, RespuestaListarEnvios,
-    RespuestaObtenerEnvio,
+    RespuestaActualizarEnvioCertificado, RespuestaBorrarEnvioCertificado,
+    RespuestaCrearEnvioCertificado, RespuestaListarEnviosCertificado,
+    RespuestaObtenerEnvioCertificado,
 };
 
 #[derive(Tags)]
 enum ApiTags {
-    Envio,
+    EnvioCertificado,
 }
 
 /// Guarda los puertos de los casos de uso; `generado/bootstrap.rs` conecta las implementaciones.
-pub struct ApiEnvio {
-    pub crear_envio: Arc<dyn CrearEnvio>,
-    pub obtener_envio: Arc<dyn ObtenerEnvio>,
-    pub listar_envios: Arc<dyn ListarEnvios>,
-    pub actualizar_envio: Arc<dyn ActualizarEnvio>,
-    pub borrar_envio: Arc<dyn BorrarEnvio>,
+pub struct ApiEnvioCertificado {
+    pub crear_envio_certificado: Arc<dyn CrearEnvioCertificado>,
+    pub obtener_envio_certificado: Arc<dyn ObtenerEnvioCertificado>,
+    pub listar_envios_certificado: Arc<dyn ListarEnviosCertificado>,
+    pub actualizar_envio_certificado: Arc<dyn ActualizarEnvioCertificado>,
+    pub borrar_envio_certificado: Arc<dyn BorrarEnvioCertificado>,
 }
 
 #[OpenApi]
-impl ApiEnvio {
-    /// Crea: Envio
-    #[oai(path = "/envios", method = "post", tag = "ApiTags::Envio")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearEnvio>) -> RespuestaCrearEnvio {
+impl ApiEnvioCertificado {
+    /// Crea: EnvioCertificado
+    #[oai(
+        path = "/envios_certificado",
+        method = "post",
+        tag = "ApiTags::EnvioCertificado"
+    )]
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearEnvioCertificado>,
+    ) -> RespuestaCrearEnvioCertificado {
         match self
-            .crear_envio
-            .ejecutar(ParamsCrearEnvio {
+            .crear_envio_certificado
+            .ejecutar(ParamsCrearEnvioCertificado {
                 pedido_id: IdPedido::from_uuid(cuerpo.pedido_id),
                 destinatario_id: cuerpo.destinatario_id.map(IdCliente::from_uuid),
                 carrier: cuerpo.carrier.clone(),
+                anteriores: cuerpo
+                    .anteriores
+                    .iter()
+                    .copied()
+                    .map(IdEnvioCertificado::from_uuid)
+                    .collect(),
             })
             .await
         {
-            Ok(entidad) => RespuestaCrearEnvio::Creado(Json(DtoEnvio::from_dominio(&entidad))),
+            Ok(entidad) => RespuestaCrearEnvioCertificado::Creado(Json(
+                DtoEnvioCertificado::from_dominio(&entidad),
+            )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                RespuestaCrearEnvio::from_status(status, error)
+                RespuestaCrearEnvioCertificado::from_status(status, error)
             }
         }
     }
 
-    /// Obtiene: Envio por id
-    #[oai(path = "/envios/:id", method = "get", tag = "ApiTags::Envio")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerEnvio {
+    /// Obtiene: EnvioCertificado por id
+    #[oai(
+        path = "/envios_certificado/:id",
+        method = "get",
+        tag = "ApiTags::EnvioCertificado"
+    )]
+    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerEnvioCertificado {
         match self
-            .obtener_envio
-            .ejecutar(ParamsObtenerEnvio {
-                id: IdEnvio::from_uuid(id.0),
+            .obtener_envio_certificado
+            .ejecutar(ParamsObtenerEnvioCertificado {
+                id: IdEnvioCertificado::from_uuid(id.0),
             })
             .await
         {
-            Ok(entidad) => RespuestaObtenerEnvio::Ok(Json(DtoEnvio::from_dominio(&entidad))),
+            Ok(entidad) => RespuestaObtenerEnvioCertificado::Ok(Json(
+                DtoEnvioCertificado::from_dominio(&entidad),
+            )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerEnvio::from_status(status, error)
+                RespuestaObtenerEnvioCertificado::from_status(status, error)
             }
         }
     }
 
-    /// Lista Envios, página a página (el dominio acota `limite`)
-    #[oai(path = "/envios", method = "get", tag = "ApiTags::Envio")]
+    /// Lista EnviosCertificado, página a página (el dominio acota `limite`)
+    #[oai(
+        path = "/envios_certificado",
+        method = "get",
+        tag = "ApiTags::EnvioCertificado"
+    )]
     async fn listar(
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
         #[oai(name = "pedidoId")] pedido_id: Query<Option<Uuid>>,
         #[oai(name = "destinatarioId")] destinatario_id: Query<Option<Uuid>>,
-    ) -> RespuestaListarEnvios {
+        #[oai(name = "anteriores")] anteriores: Query<Option<Uuid>>,
+    ) -> RespuestaListarEnviosCertificado {
         match self
-            .listar_envios
-            .ejecutar(ParamsListarEnvios {
+            .listar_envios_certificado
+            .ejecutar(ParamsListarEnviosCertificado {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
                 pedido_id: pedido_id.0.map(IdPedido::from_uuid),
                 destinatario_id: destinatario_id.0.map(IdCliente::from_uuid),
+                anteriores: anteriores.0.map(IdEnvioCertificado::from_uuid),
             })
             .await
         {
-            Ok(pagina) => RespuestaListarEnvios::Ok(Json(DtoPaginaEnvio::from_dominio(&pagina))),
+            Ok(pagina) => RespuestaListarEnviosCertificado::Ok(Json(
+                DtoPaginaEnvioCertificado::from_dominio(&pagina),
+            )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                RespuestaListarEnvios::from_status(status, error)
+                RespuestaListarEnviosCertificado::from_status(status, error)
             }
         }
     }
 
-    /// Actualiza: Envio
-    #[oai(path = "/envios/:id", method = "put", tag = "ApiTags::Envio")]
+    /// Actualiza: EnvioCertificado
+    #[oai(
+        path = "/envios_certificado/:id",
+        method = "put",
+        tag = "ApiTags::EnvioCertificado"
+    )]
     async fn actualizar(
         &self,
         id: Path<Uuid>,
-        cuerpo: Json<PeticionActualizarEnvio>,
-    ) -> RespuestaActualizarEnvio {
+        cuerpo: Json<PeticionActualizarEnvioCertificado>,
+    ) -> RespuestaActualizarEnvioCertificado {
         match self
-            .actualizar_envio
-            .ejecutar(ParamsActualizarEnvio {
-                id: IdEnvio::from_uuid(id.0),
+            .actualizar_envio_certificado
+            .ejecutar(ParamsActualizarEnvioCertificado {
+                id: IdEnvioCertificado::from_uuid(id.0),
                 pedido_id: IdPedido::from_uuid(cuerpo.pedido_id),
                 destinatario_id: cuerpo.destinatario_id.map(IdCliente::from_uuid),
                 carrier: cuerpo.carrier.clone(),
+                anteriores: cuerpo
+                    .anteriores
+                    .iter()
+                    .copied()
+                    .map(IdEnvioCertificado::from_uuid)
+                    .collect(),
             })
             .await
         {
-            Ok(entidad) => RespuestaActualizarEnvio::Ok(Json(DtoEnvio::from_dominio(&entidad))),
+            Ok(entidad) => RespuestaActualizarEnvioCertificado::Ok(Json(
+                DtoEnvioCertificado::from_dominio(&entidad),
+            )),
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarEnvio::from_status(status, error)
+                RespuestaActualizarEnvioCertificado::from_status(status, error)
             }
         }
     }
 
-    /// Borra: Envio
-    #[oai(path = "/envios/:id", method = "delete", tag = "ApiTags::Envio")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarEnvio {
+    /// Borra: EnvioCertificado
+    #[oai(
+        path = "/envios_certificado/:id",
+        method = "delete",
+        tag = "ApiTags::EnvioCertificado"
+    )]
+    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarEnvioCertificado {
         match self
-            .borrar_envio
-            .ejecutar(ParamsBorrarEnvio {
-                id: IdEnvio::from_uuid(id.0),
+            .borrar_envio_certificado
+            .ejecutar(ParamsBorrarEnvioCertificado {
+                id: IdEnvioCertificado::from_uuid(id.0),
             })
             .await
         {
-            Ok(()) => RespuestaBorrarEnvio::SinContenido,
+            Ok(()) => RespuestaBorrarEnvioCertificado::SinContenido,
             Err(err) => {
                 let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarEnvio::from_status(status, error)
+                RespuestaBorrarEnvioCertificado::from_status(status, error)
             }
         }
     }
@@ -4680,13 +4977,15 @@ impl ApiEnvio {
 
 #[cfg(test)]
 mod tests {
-    use aplicacion_envio::{
-        actualizar_envio::dobles::MockActualizarEnvio, borrar_envio::dobles::MockBorrarEnvio,
-        crear_envio::dobles::MockCrearEnvio, listar_envios::dobles::MockListarEnvios,
-        obtener_envio::dobles::MockObtenerEnvio,
+    use aplicacion_envio_certificado::{
+        actualizar_envio_certificado::dobles::MockActualizarEnvioCertificado,
+        borrar_envio_certificado::dobles::MockBorrarEnvioCertificado,
+        crear_envio_certificado::dobles::MockCrearEnvioCertificado,
+        listar_envios_certificado::dobles::MockListarEnviosCertificado,
+        obtener_envio_certificado::dobles::MockObtenerEnvioCertificado,
     };
-    use dominio_envio::errores::ErrorEnvio;
-    use dominio_envio::pruebas::madres::MadreEnvio;
+    use dominio_envio_certificado::errores::ErrorEnvioCertificado;
+    use dominio_envio_certificado::pruebas::madres::MadreEnvioCertificado;
     use poem::{Route, http::StatusCode, test::TestClient};
     use poem_openapi::{OpenApiService, types::ToJSON};
     use puerto_nucleo::Pagina;
@@ -4697,59 +4996,61 @@ mod tests {
     /// una ruta que recurra a otro caso de uso entra en pánico en vez de pasar.
     #[derive(Default)]
     struct Dobles {
-        crear: MockCrearEnvio,
-        obtener: MockObtenerEnvio,
-        listar: MockListarEnvios,
-        actualizar: MockActualizarEnvio,
-        borrar: MockBorrarEnvio,
+        crear: MockCrearEnvioCertificado,
+        obtener: MockObtenerEnvioCertificado,
+        listar: MockListarEnviosCertificado,
+        actualizar: MockActualizarEnvioCertificado,
+        borrar: MockBorrarEnvioCertificado,
     }
 
     impl Dobles {
         fn cliente(self) -> TestClient<Route> {
-            let api = ApiEnvio {
-                crear_envio: Arc::new(self.crear),
-                obtener_envio: Arc::new(self.obtener),
-                listar_envios: Arc::new(self.listar),
-                actualizar_envio: Arc::new(self.actualizar),
-                borrar_envio: Arc::new(self.borrar),
+            let api = ApiEnvioCertificado {
+                crear_envio_certificado: Arc::new(self.crear),
+                obtener_envio_certificado: Arc::new(self.obtener),
+                listar_envios_certificado: Arc::new(self.listar),
+                actualizar_envio_certificado: Arc::new(self.actualizar),
+                borrar_envio_certificado: Arc::new(self.borrar),
             };
             TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
         }
     }
 
-    fn peticion_crear() -> PeticionCrearEnvio {
-        PeticionCrearEnvio {
+    fn peticion_crear() -> PeticionCrearEnvioCertificado {
+        PeticionCrearEnvioCertificado {
             pedido_id: Uuid::new_v4(),
             destinatario_id: None,
             carrier: "example".to_string(),
+            anteriores: vec![],
         }
     }
 
-    fn peticion_actualizar() -> PeticionActualizarEnvio {
-        PeticionActualizarEnvio {
+    fn peticion_actualizar() -> PeticionActualizarEnvioCertificado {
+        PeticionActualizarEnvioCertificado {
             pedido_id: Uuid::new_v4(),
             destinatario_id: None,
             carrier: "example".to_string(),
+            anteriores: vec![],
         }
     }
 
     fn ruta_elemento() -> String {
-        format!("/envios/{}", Uuid::new_v4())
+        format!("/envios_certificado/{}", Uuid::new_v4())
     }
 
     #[tokio::test]
-    async fn deberia_responder_201_cuando_se_crea_envio() {
+    async fn deberia_responder_201_cuando_se_crea_envio_certificado() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .crear
             .expect_ejecutar()
-            .returning(|_| Ok(MadreEnvio::aleatorio()));
+            .returning(|_| Ok(MadreEnvioCertificado::aleatorio()));
 
         // Actuar
         let respuesta = dobles
             .cliente()
-            .post("/envios")
+            .post("/envios_certificado")
             .body_json(&peticion_crear().to_json())
             .send()
             .await;
@@ -4759,18 +5060,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_responder_422_cuando_envio_no_supera_la_validacion() {
+    async fn deberia_responder_422_cuando_envio_certificado_no_supera_la_validacion() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .crear
             .expect_ejecutar()
-            .returning(|_| Err(ErrorEnvio::Validacion("invalid".to_string())));
+            .returning(|_| Err(ErrorEnvioCertificado::Validacion("invalid".to_string())));
 
         // Actuar
         let respuesta = dobles
             .cliente()
-            .post("/envios")
+            .post("/envios_certificado")
             .body_json(&peticion_crear().to_json())
             .send()
             .await;
@@ -4784,7 +5085,7 @@ mod tests {
         // Preparar: en la base de datos no hay Pedido con ese id (ADR-0022 de Puerto).
         let mut dobles = Dobles::default();
         dobles.crear.expect_ejecutar().returning(|_| {
-            Err(ErrorEnvio::Validacion(
+            Err(ErrorEnvioCertificado::Validacion(
                 "pedido_id_no_encontrado".to_string(),
             ))
         });
@@ -4792,7 +5093,7 @@ mod tests {
         // Actuar
         let respuesta = dobles
             .cliente()
-            .post("/envios")
+            .post("/envios_certificado")
             .body_json(&peticion_crear().to_json())
             .send()
             .await;
@@ -4805,7 +5106,7 @@ mod tests {
             .value()
             .object()
             .get("codigo")
-            .assert_string("envio.validacion.pedido_id_no_encontrado");
+            .assert_string("envio_certificado.validacion.pedido_id_no_encontrado");
     }
 
     #[tokio::test]
@@ -4813,7 +5114,7 @@ mod tests {
         // Preparar: en la base de datos no hay Cliente con ese id (ADR-0022 de Puerto).
         let mut dobles = Dobles::default();
         dobles.crear.expect_ejecutar().returning(|_| {
-            Err(ErrorEnvio::Validacion(
+            Err(ErrorEnvioCertificado::Validacion(
                 "destinatario_id_no_encontrado".to_string(),
             ))
         });
@@ -4821,7 +5122,7 @@ mod tests {
         // Actuar
         let respuesta = dobles
             .cliente()
-            .post("/envios")
+            .post("/envios_certificado")
             .body_json(&peticion_crear().to_json())
             .send()
             .await;
@@ -4834,17 +5135,46 @@ mod tests {
             .value()
             .object()
             .get("codigo")
-            .assert_string("envio.validacion.destinatario_id_no_encontrado");
+            .assert_string("envio_certificado.validacion.destinatario_id_no_encontrado");
     }
 
     #[tokio::test]
-    async fn deberia_responder_200_cuando_envio_existe() {
+    async fn deberia_responder_422_cuando_no_existe_la_referencia_de_anteriores() {
+        // Preparar: en la base de datos no hay EnvioCertificado con ese id (ADR-0022 de Puerto).
+        let mut dobles = Dobles::default();
+        dobles.crear.expect_ejecutar().returning(|_| {
+            Err(ErrorEnvioCertificado::Validacion(
+                "anteriores_no_encontrado".to_string(),
+            ))
+        });
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .post("/envios_certificado")
+            .body_json(&peticion_crear().to_json())
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("envio_certificado.validacion.anteriores_no_encontrado");
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_envio_certificado_existe() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .obtener
             .expect_ejecutar()
-            .returning(|_| Ok(MadreEnvio::aleatorio()));
+            .returning(|_| Ok(MadreEnvioCertificado::aleatorio()));
 
         // Actuar
         let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
@@ -4854,13 +5184,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_responder_404_cuando_envio_no_existe() {
+    async fn deberia_responder_404_cuando_envio_certificado_no_existe() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .obtener
             .expect_ejecutar()
-            .returning(|_| Err(ErrorEnvio::NoEncontrado));
+            .returning(|_| Err(ErrorEnvioCertificado::NoEncontrado));
 
         // Actuar
         let respuesta = dobles.cliente().get(ruta_elemento()).send().await;
@@ -4870,16 +5200,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_responder_200_con_una_pagina_de_envios_cuando_se_listan() {
+    async fn deberia_responder_200_con_una_pagina_de_envios_certificado_cuando_se_listan() {
         // Preparar
         let mut dobles = Dobles::default();
-        dobles
-            .listar
-            .expect_ejecutar()
-            .returning(|params| Ok(Pagina::new(MadreEnvio::aleatorios(2), 7, params.pagina)));
+        dobles.listar.expect_ejecutar().returning(|params| {
+            Ok(Pagina::new(
+                MadreEnvioCertificado::aleatorios(2),
+                7,
+                params.pagina,
+            ))
+        });
 
         // Actuar
-        let respuesta = dobles.cliente().get("/envios").send().await;
+        let respuesta = dobles.cliente().get("/envios_certificado").send().await;
 
         // Comprobar
         respuesta.assert_status(StatusCode::OK);
@@ -4902,7 +5235,7 @@ mod tests {
         // Actuar
         let respuesta = dobles
             .cliente()
-            .get("/envios?limite=5&desplazamiento=10")
+            .get("/envios_certificado?limite=5&desplazamiento=10")
             .send()
             .await;
 
@@ -4924,7 +5257,7 @@ mod tests {
         // Actuar
         let respuesta = dobles
             .cliente()
-            .get(format!("/envios?pedidoId={pedido_id}"))
+            .get(format!("/envios_certificado?pedidoId={pedido_id}"))
             .send()
             .await;
 
@@ -4948,7 +5281,33 @@ mod tests {
         // Actuar
         let respuesta = dobles
             .cliente()
-            .get(format!("/envios?destinatarioId={destinatario_id}"))
+            .get(format!(
+                "/envios_certificado?destinatarioId={destinatario_id}"
+            ))
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn deberia_pasar_el_filtro_por_anteriores_al_caso_de_uso() {
+        // Preparar
+        let anteriores = Uuid::new_v4();
+        let mut dobles = Dobles::default();
+        dobles
+            .listar
+            .expect_ejecutar()
+            .withf(move |params| {
+                params.anteriores == Some(IdEnvioCertificado::from_uuid(anteriores))
+            })
+            .returning(|params| Ok(Pagina::new(vec![], 0, params.pagina)));
+
+        // Actuar
+        let respuesta = dobles
+            .cliente()
+            .get(format!("/envios_certificado?anteriores={anteriores}"))
             .send()
             .await;
 
@@ -4963,23 +5322,23 @@ mod tests {
         dobles
             .listar
             .expect_ejecutar()
-            .returning(|_| Err(ErrorEnvio::Repositorio));
+            .returning(|_| Err(ErrorEnvioCertificado::Repositorio));
 
         // Actuar
-        let respuesta = dobles.cliente().get("/envios").send().await;
+        let respuesta = dobles.cliente().get("/envios_certificado").send().await;
 
         // Comprobar
         respuesta.assert_status(StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[tokio::test]
-    async fn deberia_responder_200_cuando_se_actualiza_envio() {
+    async fn deberia_responder_200_cuando_se_actualiza_envio_certificado() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .actualizar
             .expect_ejecutar()
-            .returning(|_| Ok(MadreEnvio::aleatorio()));
+            .returning(|_| Ok(MadreEnvioCertificado::aleatorio()));
 
         // Actuar
         let respuesta = dobles
@@ -4994,13 +5353,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_responder_404_cuando_se_actualiza_envio_inexistente() {
+    async fn deberia_responder_404_cuando_se_actualiza_envio_certificado_inexistente() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .actualizar
             .expect_ejecutar()
-            .returning(|_| Err(ErrorEnvio::NoEncontrado));
+            .returning(|_| Err(ErrorEnvioCertificado::NoEncontrado));
 
         // Actuar
         let respuesta = dobles
@@ -5015,7 +5374,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_responder_204_cuando_se_borra_envio() {
+    async fn deberia_responder_204_cuando_se_borra_envio_certificado() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles.borrar.expect_ejecutar().returning(|_| Ok(()));
@@ -5028,13 +5387,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deberia_responder_404_cuando_se_borra_envio_inexistente() {
+    async fn deberia_responder_404_cuando_se_borra_envio_certificado_inexistente() {
         // Preparar
         let mut dobles = Dobles::default();
         dobles
             .borrar
             .expect_ejecutar()
-            .returning(|_| Err(ErrorEnvio::NoEncontrado));
+            .returning(|_| Err(ErrorEnvioCertificado::NoEncontrado));
 
         // Actuar
         let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
@@ -9965,7 +10324,7 @@ rest_saludo = { workspace = true }
 rest_etiqueta = { workspace = true }
 rest_cliente = { workspace = true }
 rest_pedido = { workspace = true }
-rest_envio = { workspace = true }
+rest_envio_certificado = { workspace = true }
 
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
@@ -9973,14 +10332,14 @@ aplicacion_saludo = { workspace = true, features = ["pruebas"] }
 aplicacion_etiqueta = { workspace = true, features = ["pruebas"] }
 aplicacion_cliente = { workspace = true, features = ["pruebas"] }
 aplicacion_pedido = { workspace = true, features = ["pruebas"] }
-aplicacion_envio = { workspace = true, features = ["pruebas"] }
+aplicacion_envio_certificado = { workspace = true, features = ["pruebas"] }
 
 === presentacion/api/src/generado/bootstrap.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
 use poem::Endpoint;
 use poem_openapi::OpenApiService;
 use rest_cliente::rutas::ApiCliente;
-use rest_envio::rutas::ApiEnvio;
+use rest_envio_certificado::rutas::ApiEnvioCertificado;
 use rest_etiqueta::rutas::ApiEtiqueta;
 use rest_pedido::rutas::ApiPedido;
 use rest_saludo::rutas::ApiSaludo;
@@ -10019,20 +10378,26 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         borrar_pedido: casos_pedido.borrar_pedido,
     };
 
-    let casos_envio = cableado::envio::construir();
-    let api_envio = ApiEnvio {
-        crear_envio: casos_envio.crear_envio,
-        obtener_envio: casos_envio.obtener_envio,
-        listar_envios: casos_envio.listar_envios,
-        actualizar_envio: casos_envio.actualizar_envio,
-        borrar_envio: casos_envio.borrar_envio,
+    let casos_envio_certificado = cableado::envio_certificado::construir();
+    let api_envio_certificado = ApiEnvioCertificado {
+        crear_envio_certificado: casos_envio_certificado.crear_envio_certificado,
+        obtener_envio_certificado: casos_envio_certificado.obtener_envio_certificado,
+        listar_envios_certificado: casos_envio_certificado.listar_envios_certificado,
+        actualizar_envio_certificado: casos_envio_certificado.actualizar_envio_certificado,
+        borrar_envio_certificado: casos_envio_certificado.borrar_envio_certificado,
     };
 
     let disponible = puerto_web::health::siempre_disponible();
 
     // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
     Ok(crate::app::configurar(puerto_web::rutas(
-        servicio_openapi((api_saludo, api_etiqueta, api_cliente, api_pedido, api_envio)),
+        servicio_openapi((
+            api_saludo,
+            api_etiqueta,
+            api_cliente,
+            api_pedido,
+            api_envio_certificado,
+        )),
         &config,
         disponible,
     )))
@@ -10107,22 +10472,28 @@ mod tests {
                 borrar_pedido: Arc::new(MockBorrarPedido::new()),
             }
         };
-        let api_envio = {
-            use aplicacion_envio::actualizar_envio::dobles::MockActualizarEnvio;
-            use aplicacion_envio::borrar_envio::dobles::MockBorrarEnvio;
-            use aplicacion_envio::crear_envio::dobles::MockCrearEnvio;
-            use aplicacion_envio::listar_envios::dobles::MockListarEnvios;
-            use aplicacion_envio::obtener_envio::dobles::MockObtenerEnvio;
-            ApiEnvio {
-                crear_envio: Arc::new(MockCrearEnvio::new()),
-                obtener_envio: Arc::new(MockObtenerEnvio::new()),
-                listar_envios: Arc::new(MockListarEnvios::new()),
-                actualizar_envio: Arc::new(MockActualizarEnvio::new()),
-                borrar_envio: Arc::new(MockBorrarEnvio::new()),
+        let api_envio_certificado = {
+            use aplicacion_envio_certificado::actualizar_envio_certificado::dobles::MockActualizarEnvioCertificado;
+            use aplicacion_envio_certificado::borrar_envio_certificado::dobles::MockBorrarEnvioCertificado;
+            use aplicacion_envio_certificado::crear_envio_certificado::dobles::MockCrearEnvioCertificado;
+            use aplicacion_envio_certificado::listar_envios_certificado::dobles::MockListarEnviosCertificado;
+            use aplicacion_envio_certificado::obtener_envio_certificado::dobles::MockObtenerEnvioCertificado;
+            ApiEnvioCertificado {
+                crear_envio_certificado: Arc::new(MockCrearEnvioCertificado::new()),
+                obtener_envio_certificado: Arc::new(MockObtenerEnvioCertificado::new()),
+                listar_envios_certificado: Arc::new(MockListarEnviosCertificado::new()),
+                actualizar_envio_certificado: Arc::new(MockActualizarEnvioCertificado::new()),
+                borrar_envio_certificado: Arc::new(MockBorrarEnvioCertificado::new()),
             }
         };
-        let spec =
-            servicio_openapi((api_saludo, api_etiqueta, api_cliente, api_pedido, api_envio)).spec();
+        let spec = servicio_openapi((
+            api_saludo,
+            api_etiqueta,
+            api_cliente,
+            api_pedido,
+            api_envio_certificado,
+        ))
+        .spec();
 
         let ruta = std::path::Path::new(OPENAPI_JSON);
         if std::env::var_os("UPDATE_OPENAPI").is_some() || !ruta.exists() {
@@ -10161,9 +10532,9 @@ infra_cliente = { workspace = true }
 aplicacion_pedido = { workspace = true }
 dominio_pedido = { workspace = true }
 infra_pedido = { workspace = true }
-aplicacion_envio = { workspace = true }
-dominio_envio = { workspace = true }
-infra_envio = { workspace = true }
+aplicacion_envio_certificado = { workspace = true }
+dominio_envio_certificado = { workspace = true }
+infra_envio_certificado = { workspace = true }
 
 
 === presentacion/cableado/src/cliente/casos.rs ===
@@ -10222,56 +10593,70 @@ pub fn borrar_cliente(
     })
 }
 
-=== presentacion/cableado/src/envio/casos.rs ===
-//! Cómo se construye cada caso de uso de `envio`. Es tuyo: lo escribe una vez `puerto generar
+=== presentacion/cableado/src/envio_certificado/casos.rs ===
+//! Cómo se construye cada caso de uso de `envio_certificado`. Es tuyo: lo escribe una vez `puerto generar
 //! bootstrap` (y los comandos que lo llaman), que después solo añade al final la función de un caso
 //! de uso nuevo; nunca reescribe las que hay.
 //!
-//! `cableado::envio::construir` llama a una función por caso de uso con las `Dependencias` que
+//! `cableado::envio_certificado::construir` llama a una función por caso de uso con las `Dependencias` que
 //! Puerto sabe construir. Para darle a un caso de uso algo más (otro puerto, un reloj…): un campo
-//! en su `Impl`, su adaptador en `infra_envio`, aquí la línea que lo construye y, en
+//! en su `Impl`, su adaptador en `infra_envio_certificado`, aquí la línea que lo construye y, en
 //! sus tests, la de su `caso_de_uso`.
 
 use std::sync::Arc;
 
-use aplicacion_envio as aplicacion;
+use aplicacion_envio_certificado as aplicacion;
 
 use super::Dependencias;
 
-pub fn crear_envio(dependencias: &Dependencias) -> Arc<dyn aplicacion::crear_envio::CrearEnvio> {
-    Arc::new(aplicacion::crear_envio::CrearEnvioImpl {
-        repositorio: Arc::clone(&dependencias.repositorio),
-    })
-}
-
-pub fn obtener_envio(
+pub fn crear_envio_certificado(
     dependencias: &Dependencias,
-) -> Arc<dyn aplicacion::obtener_envio::ObtenerEnvio> {
-    Arc::new(aplicacion::obtener_envio::ObtenerEnvioImpl {
-        repositorio: Arc::clone(&dependencias.repositorio),
-    })
+) -> Arc<dyn aplicacion::crear_envio_certificado::CrearEnvioCertificado> {
+    Arc::new(
+        aplicacion::crear_envio_certificado::CrearEnvioCertificadoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+        },
+    )
 }
 
-pub fn listar_envios(
+pub fn obtener_envio_certificado(
     dependencias: &Dependencias,
-) -> Arc<dyn aplicacion::listar_envios::ListarEnvios> {
-    Arc::new(aplicacion::listar_envios::ListarEnviosImpl {
-        repositorio: Arc::clone(&dependencias.repositorio),
-    })
+) -> Arc<dyn aplicacion::obtener_envio_certificado::ObtenerEnvioCertificado> {
+    Arc::new(
+        aplicacion::obtener_envio_certificado::ObtenerEnvioCertificadoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+        },
+    )
 }
 
-pub fn actualizar_envio(
+pub fn listar_envios_certificado(
     dependencias: &Dependencias,
-) -> Arc<dyn aplicacion::actualizar_envio::ActualizarEnvio> {
-    Arc::new(aplicacion::actualizar_envio::ActualizarEnvioImpl {
-        repositorio: Arc::clone(&dependencias.repositorio),
-    })
+) -> Arc<dyn aplicacion::listar_envios_certificado::ListarEnviosCertificado> {
+    Arc::new(
+        aplicacion::listar_envios_certificado::ListarEnviosCertificadoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+        },
+    )
 }
 
-pub fn borrar_envio(dependencias: &Dependencias) -> Arc<dyn aplicacion::borrar_envio::BorrarEnvio> {
-    Arc::new(aplicacion::borrar_envio::BorrarEnvioImpl {
-        repositorio: Arc::clone(&dependencias.repositorio),
-    })
+pub fn actualizar_envio_certificado(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::actualizar_envio_certificado::ActualizarEnvioCertificado> {
+    Arc::new(
+        aplicacion::actualizar_envio_certificado::ActualizarEnvioCertificadoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+        },
+    )
+}
+
+pub fn borrar_envio_certificado(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::borrar_envio_certificado::BorrarEnvioCertificado> {
+    Arc::new(
+        aplicacion::borrar_envio_certificado::BorrarEnvioCertificadoImpl {
+            repositorio: Arc::clone(&dependencias.repositorio),
+        },
+    )
 }
 
 === presentacion/cableado/src/etiqueta/casos.rs ===
@@ -10492,44 +10877,44 @@ pub mod pedido {
     }
 }
 
-pub mod envio {
+pub mod envio_certificado {
     use std::sync::Arc;
 
-    use aplicacion_envio::actualizar_envio::ActualizarEnvio;
-    use aplicacion_envio::borrar_envio::BorrarEnvio;
-    use aplicacion_envio::crear_envio::CrearEnvio;
-    use aplicacion_envio::listar_envios::ListarEnvios;
-    use aplicacion_envio::obtener_envio::ObtenerEnvio;
-    use dominio_envio::repositorio::RepositorioEnvio;
-    use infra_envio::repositorio::RepositorioEnvioEnMemoria;
+    use aplicacion_envio_certificado::actualizar_envio_certificado::ActualizarEnvioCertificado;
+    use aplicacion_envio_certificado::borrar_envio_certificado::BorrarEnvioCertificado;
+    use aplicacion_envio_certificado::crear_envio_certificado::CrearEnvioCertificado;
+    use aplicacion_envio_certificado::listar_envios_certificado::ListarEnviosCertificado;
+    use aplicacion_envio_certificado::obtener_envio_certificado::ObtenerEnvioCertificado;
+    use dominio_envio_certificado::repositorio::RepositorioEnvioCertificado;
+    use infra_envio_certificado::repositorio::RepositorioEnvioCertificadoEnMemoria;
 
-    /// Cómo se construye cada caso de uso de `envio`: tuyo, en `src/envio/casos.rs`.
+    /// Cómo se construye cada caso de uso de `envio_certificado`: tuyo, en `src/envio_certificado/casos.rs`.
     pub mod casos;
 
-    /// Lo que Puerto sabe construir para los casos de uso de `envio`.
+    /// Lo que Puerto sabe construir para los casos de uso de `envio_certificado`.
     pub struct Dependencias {
-        pub repositorio: Arc<dyn RepositorioEnvio>,
+        pub repositorio: Arc<dyn RepositorioEnvioCertificado>,
     }
 
-    /// Los casos de uso de `envio`, sobre sus adaptadores.
+    /// Los casos de uso de `envio_certificado`, sobre sus adaptadores.
     pub struct CasosDeUso {
-        pub crear_envio: Arc<dyn CrearEnvio>,
-        pub obtener_envio: Arc<dyn ObtenerEnvio>,
-        pub listar_envios: Arc<dyn ListarEnvios>,
-        pub actualizar_envio: Arc<dyn ActualizarEnvio>,
-        pub borrar_envio: Arc<dyn BorrarEnvio>,
+        pub crear_envio_certificado: Arc<dyn CrearEnvioCertificado>,
+        pub obtener_envio_certificado: Arc<dyn ObtenerEnvioCertificado>,
+        pub listar_envios_certificado: Arc<dyn ListarEnviosCertificado>,
+        pub actualizar_envio_certificado: Arc<dyn ActualizarEnvioCertificado>,
+        pub borrar_envio_certificado: Arc<dyn BorrarEnvioCertificado>,
     }
 
     pub fn construir() -> CasosDeUso {
         let dependencias = Dependencias {
-            repositorio: Arc::new(RepositorioEnvioEnMemoria::new()),
+            repositorio: Arc::new(RepositorioEnvioCertificadoEnMemoria::new()),
         };
         CasosDeUso {
-            crear_envio: casos::crear_envio(&dependencias),
-            obtener_envio: casos::obtener_envio(&dependencias),
-            listar_envios: casos::listar_envios(&dependencias),
-            actualizar_envio: casos::actualizar_envio(&dependencias),
-            borrar_envio: casos::borrar_envio(&dependencias),
+            crear_envio_certificado: casos::crear_envio_certificado(&dependencias),
+            obtener_envio_certificado: casos::obtener_envio_certificado(&dependencias),
+            listar_envios_certificado: casos::listar_envios_certificado(&dependencias),
+            actualizar_envio_certificado: casos::actualizar_envio_certificado(&dependencias),
+            borrar_envio_certificado: casos::borrar_envio_certificado(&dependencias),
         }
     }
 }
@@ -10701,13 +11086,13 @@ tipo = "Vec<Uuid>"
 referencia = "Pedido"
 
 [[entidad]]
-nombre = "Envio"
+nombre = "EnvioCertificado"
 casos_de_uso = [
-    "crear_envio",
-    "obtener_envio",
-    "listar_envios",
-    "actualizar_envio",
-    "borrar_envio",
+    "crear_envio_certificado",
+    "obtener_envio_certificado",
+    "listar_envios_certificado",
+    "actualizar_envio_certificado",
+    "borrar_envio_certificado",
 ]
 
 [[entidad.campos]]
@@ -10724,6 +11109,11 @@ referencia = "Cliente"
 [[entidad.campos]]
 nombre = "carrier"
 tipo = "String"
+
+[[entidad.campos]]
+nombre = "anteriores"
+tipo = "Vec<Uuid>"
+referencia = "EnvioCertificado"
 
 === web/src/api/cliente.ts ===
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";
@@ -10816,7 +11206,7 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
-import { EnlaceCrearEnvio } from "../../envio/contenedores/enlace-crear-envio";
+import { EnlaceCrearEnvioCertificado } from "../../envio-certificado/contenedores/enlace-crear-envio-certificado";
 import { EnlaceCrearPedido } from "../../pedido/contenedores/enlace-crear-pedido";
 import { VistaDetalleCliente } from "../vistas/detalle-cliente";
 
@@ -10857,7 +11247,7 @@ export function ContenedorDetalleCliente({ id }: { id: string }) {
             <VistaDetalleCliente cliente={cliente.datos} etiquetaCliente={etiquetaCliente} />
             <div className="card-actions justify-end">
               <EnlaceCrearPedido campo="clienteId" id={id} />
-              <EnlaceCrearEnvio campo="destinatarioId" id={id} />
+              <EnlaceCrearEnvioCertificado campo="destinatarioId" id={id} />
               <Link href={`/clientes/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -11509,23 +11899,26 @@ export function VistaListaCliente({
   );
 }
 
-=== web/src/contextos/envio/contenedores/detalle-envio.test.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/detalle-envio-certificado.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
-import { coleccionEnvio, MadreEnvio } from "../../../pruebas/envio";
+import {
+  coleccionEnvioCertificado,
+  MadreEnvioCertificado,
+} from "../../../pruebas/envio-certificado";
 import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
-import { ContenedorDetalleEnvio } from "./detalle-envio";
+import { ContenedorDetalleEnvioCertificado } from "./detalle-envio-certificado";
 
-describe("ContenedorDetalleEnvio", () => {
+describe("ContenedorDetalleEnvioCertificado", () => {
   test("debería mostrar el detalle cuando existe", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
-    const api = apiFalsa([coleccionEnvio([sembrado])]);
+    const sembrado = MadreEnvioCertificado.aleatorio();
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado])]);
 
-    const pantalla = <ContenedorDetalleEnvio id={sembrado.id} />;
+    const pantalla = <ContenedorDetalleEnvioCertificado id={sembrado.id} />;
 
     // Actuar
     renderizarPantalla(pantalla, { api });
@@ -11536,10 +11929,10 @@ describe("ContenedorDetalleEnvio", () => {
 
   test("debería enlazar Pedido con su página y su etiqueta", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio();
     const objetivo = MadrePedido.aleatorio({ id: sembrado.pedidoId });
-    const api = apiFalsa([coleccionEnvio([sembrado]), coleccionPedido([objetivo])]);
-    const pantalla = <ContenedorDetalleEnvio id={sembrado.id} />;
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado]), coleccionPedido([objetivo])]);
+    const pantalla = <ContenedorDetalleEnvioCertificado id={sembrado.id} />;
 
     // Actuar
     renderizarPantalla(pantalla, { api });
@@ -11550,10 +11943,10 @@ describe("ContenedorDetalleEnvio", () => {
 
   test("debería enlazar Destinatario con su página y su etiqueta", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio();
     const objetivo = MadreCliente.aleatorio({ id: sembrado.destinatarioId ?? crypto.randomUUID() });
-    const api = apiFalsa([coleccionEnvio([sembrado]), coleccionCliente([objetivo])]);
-    const pantalla = <ContenedorDetalleEnvio id={sembrado.id} />;
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado]), coleccionCliente([objetivo])]);
+    const pantalla = <ContenedorDetalleEnvioCertificado id={sembrado.id} />;
 
     // Actuar
     renderizarPantalla(pantalla, { api });
@@ -11562,24 +11955,38 @@ describe("ContenedorDetalleEnvio", () => {
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
   });
 
+  test("debería enlazar Anteriores con su página y su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreEnvioCertificado.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio({ anteriores: [objetivo.id] });
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado, objetivo])]);
+    const pantalla = <ContenedorDetalleEnvioCertificado id={sembrado.id} />;
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/envios_certificado/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.carrier, { selector })).toBeTruthy();
+  });
+
   test("debería mostrar el código de no encontrado cuando no existe", async () => {
     // Preparar
-    const api = apiFalsa([coleccionEnvio()]);
-    const pantalla = <ContenedorDetalleEnvio id={crypto.randomUUID()} />;
+    const api = apiFalsa([coleccionEnvioCertificado()]);
+    const pantalla = <ContenedorDetalleEnvioCertificado id={crypto.randomUUID()} />;
 
     // Actuar
     renderizarPantalla(pantalla, { api });
 
     // Comprobar
-    expect((await screen.findByRole("alert")).textContent).toBe("envio.no_encontrado");
+    expect((await screen.findByRole("alert")).textContent).toBe("envio_certificado.no_encontrado");
   });
 
   test("debería borrar solo tras confirmar el borrado", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
-    const guardados = coleccionEnvio([sembrado]);
+    const sembrado = MadreEnvioCertificado.aleatorio();
+    const guardados = coleccionEnvioCertificado([sembrado]);
     const api = apiFalsa([guardados]);
-    const pantalla = <ContenedorDetalleEnvio id={sembrado.id} />;
+    const pantalla = <ContenedorDetalleEnvioCertificado id={sembrado.id} />;
     const { historial } = renderizarPantalla(pantalla, { api });
     fireEvent.click(await screen.findByText("Borrar", { selector: ".card-actions button" }));
     expect(guardados.elementos.has(sembrado.id)).toBe(true);
@@ -11588,12 +11995,12 @@ describe("ContenedorDetalleEnvio", () => {
     fireEvent.click(screen.getByText("Borrar", { selector: ".modal-action button" }));
 
     // Comprobar
-    await waitFor(() => expect(historial.at(-1)).toBe("/envios"));
+    await waitFor(() => expect(historial.at(-1)).toBe("/envios_certificado"));
     expect(guardados.elementos.has(sembrado.id)).toBe(false);
   });
 });
 
-=== web/src/contextos/envio/contenedores/detalle-envio.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/detalle-envio-certificado.tsx ===
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { desenvolver } from "../../../api/http";
@@ -11601,12 +12008,12 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
-import { VistaDetalleEnvio } from "../vistas/detalle-envio";
+import { VistaDetalleEnvioCertificado } from "../vistas/detalle-envio-certificado";
 
-export function ContenedorDetalleEnvio({ id }: { id: string }) {
+export function ContenedorDetalleEnvioCertificado({ id }: { id: string }) {
   const { api } = useDependencias();
-  const envio = useCarga(
-    () => desenvolver(api.GET("/envios/{id}", { params: { path: { id } } })),
+  const envioCertificado = useCarga(
+    () => desenvolver(api.GET("/envios_certificado/{id}", { params: { path: { id } } })),
     [api, id],
   );
   const [, navegar] = useLocation();
@@ -11616,8 +12023,8 @@ export function ContenedorDetalleEnvio({ id }: { id: string }) {
   const borrar = async () => {
     setConfirmando(false);
     try {
-      await desenvolver(api.DELETE("/envios/{id}", { params: { path: { id } } }));
-      navegar("/envios");
+      await desenvolver(api.DELETE("/envios_certificado/{id}", { params: { path: { id } } }));
+      navegar("/envios_certificado");
     } catch (error) {
       setFallo(error);
     }
@@ -11632,23 +12039,29 @@ export function ContenedorDetalleEnvio({ id }: { id: string }) {
     const encontrado = await desenvolver(api.GET("/clientes/{id}", { params }));
     return encontrado.name;
   };
+  const etiquetaEnvioCertificado = async (objetivo: string) => {
+    const params = { path: { id: objetivo } };
+    const encontrado = await desenvolver(api.GET("/envios_certificado/{id}", { params }));
+    return encontrado.carrier;
+  };
 
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-bold">Envio</h1>
+      <h1 className="text-2xl font-bold">Envio certificado</h1>
       {fallo !== null && <AlertaError error={fallo} />}
-      {envio.estado === "cargando" && <span className="loading loading-spinner" />}
-      {envio.estado === "error" && <AlertaError error={envio.error} />}
-      {envio.estado === "listo" && (
+      {envioCertificado.estado === "cargando" && <span className="loading loading-spinner" />}
+      {envioCertificado.estado === "error" && <AlertaError error={envioCertificado.error} />}
+      {envioCertificado.estado === "listo" && (
         <div className="card bg-base-100">
           <div className="card-body">
-            <VistaDetalleEnvio
-              envio={envio.datos}
+            <VistaDetalleEnvioCertificado
+              envioCertificado={envioCertificado.datos}
               etiquetaPedido={etiquetaPedido}
               etiquetaCliente={etiquetaCliente}
+              etiquetaEnvioCertificado={etiquetaEnvioCertificado}
             />
             <div className="card-actions justify-end">
-              <Link href={`/envios/${id}/editar`} className="btn">
+              <Link href={`/envios_certificado/${id}/editar`} className="btn">
                 Editar
               </Link>
               <button type="button" className="btn btn-error" onClick={() => setConfirmando(true)}>
@@ -11658,12 +12071,12 @@ export function ContenedorDetalleEnvio({ id }: { id: string }) {
           </div>
         </div>
       )}
-      <Link href="/envios" className="link">
-        Volver a envios
+      <Link href="/envios_certificado" className="link">
+        Volver a envios certificado
       </Link>
       <DialogoConfirmar
         abierto={confirmando}
-        mensaje="¿Borrar envio?"
+        mensaje="¿Borrar envio certificado?"
         alConfirmar={borrar}
         alCancelar={() => setConfirmando(false)}
       />
@@ -11671,35 +12084,35 @@ export function ContenedorDetalleEnvio({ id }: { id: string }) {
   );
 }
 
-=== web/src/contextos/envio/contenedores/enlace-crear-envio.test.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/enlace-crear-envio-certificado.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { screen } from "@testing-library/react";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
-import { EnlaceCrearEnvio } from "./enlace-crear-envio";
+import { EnlaceCrearEnvioCertificado } from "./enlace-crear-envio-certificado";
 
-describe("EnlaceCrearEnvio", () => {
+describe("EnlaceCrearEnvioCertificado", () => {
   test("debería llevar al formulario con lo que referencia ya elegido", async () => {
     // Preparar
     const id = crypto.randomUUID();
-    const pantalla = <EnlaceCrearEnvio campo="pedidoId" id={id} />;
+    const pantalla = <EnlaceCrearEnvioCertificado campo="pedidoId" id={id} />;
 
     // Actuar
     renderizarPantalla(pantalla, {});
 
     // Comprobar
-    const ruta = `/envios/nuevo?pedidoId=${id}`;
-    expect((await screen.findByText("Crear envio")).getAttribute("href")).toBe(ruta);
+    const ruta = `/envios_certificado/nuevo?pedidoId=${id}`;
+    expect((await screen.findByText("Crear envio certificado")).getAttribute("href")).toBe(ruta);
   });
 });
 
-=== web/src/contextos/envio/contenedores/enlace-crear-envio.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/enlace-crear-envio-certificado.tsx ===
 import { Link } from "wouter";
 
 /**
- * «Crear envio» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
+ * «Crear envio certificado» desde lo que referencia: el formulario llega con ello elegido. Es tuyo: cambia
  * aquí el texto (p. ej. «Comprar»). `base`, fuera de la app (la portada): `rutaApp`.
  */
-export function EnlaceCrearEnvio({
+export function EnlaceCrearEnvioCertificado({
   campo,
   id,
   base = "",
@@ -11709,24 +12122,27 @@ export function EnlaceCrearEnvio({
   base?: string;
 }) {
   return (
-    <Link href={`${base}/envios/nuevo?${campo}=${id}`} className="btn btn-primary">
-      Crear envio
+    <Link href={`${base}/envios_certificado/nuevo?${campo}=${id}`} className="btn btn-primary">
+      Crear envio certificado
     </Link>
   );
 }
 
-=== web/src/contextos/envio/contenedores/formulario-envio.test.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/formulario-envio-certificado.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Esquemas } from "../../../api/cliente";
 import { textoDe } from "../../../compartido/formularios";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
-import { coleccionEnvio, MadreEnvio } from "../../../pruebas/envio";
+import {
+  coleccionEnvioCertificado,
+  MadreEnvioCertificado,
+} from "../../../pruebas/envio-certificado";
 import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
 import { aProblema } from "../mensajes";
-import { ContenedorFormularioEnvio } from "./formulario-envio";
+import { ContenedorFormularioEnvioCertificado } from "./formulario-envio-certificado";
 
 function escribir(etiqueta: string, valor: string) {
   fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
@@ -11740,7 +12156,7 @@ async function elegir(etiqueta: string, id: string) {
 }
 
 /** Las colecciones que leen los selects, con lo que referencia `dueno`. */
-function referenciadosPor(dueno: Partial<Esquemas["DtoEnvio"]>) {
+function referenciadosPor(dueno: Partial<Esquemas["DtoEnvioCertificado"]>) {
   return [
     coleccionPedido([MadrePedido.aleatorio({ id: dueno.pedidoId ?? crypto.randomUUID() })]),
     coleccionCliente([MadreCliente.aleatorio({ id: dueno.destinatarioId ?? crypto.randomUUID() })]),
@@ -11748,20 +12164,20 @@ function referenciadosPor(dueno: Partial<Esquemas["DtoEnvio"]>) {
 }
 
 /** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
-async function rellenar(peticion: Esquemas["PeticionCrearEnvio"]) {
+async function rellenar(peticion: Esquemas["PeticionCrearEnvioCertificado"]) {
   await screen.findByText("Guardar");
   await elegir("Pedido", peticion.pedidoId);
   await elegir("Destinatario", textoDe(peticion.destinatarioId));
   escribir("Carrier", peticion.carrier);
 }
 
-describe("ContenedorFormularioEnvio", () => {
+describe("ContenedorFormularioEnvioCertificado", () => {
   test("debería crear con lo escrito e ir a su detalle", async () => {
     // Preparar
-    const peticion = MadreEnvio.peticion();
-    const guardados = coleccionEnvio();
+    const peticion = MadreEnvioCertificado.peticion();
+    const guardados = coleccionEnvioCertificado();
     const api = apiFalsa([guardados, ...referenciadosPor(peticion)]);
-    const pantalla = <ContenedorFormularioEnvio />;
+    const pantalla = <ContenedorFormularioEnvioCertificado />;
     const { historial } = renderizarPantalla(pantalla, { api });
     await rellenar(peticion);
 
@@ -11769,18 +12185,18 @@ describe("ContenedorFormularioEnvio", () => {
     fireEvent.click(screen.getByText("Guardar"));
 
     // Comprobar
-    await waitFor(() => expect(historial.at(-1)).toStartWith("/envios/"));
+    await waitFor(() => expect(historial.at(-1)).toStartWith("/envios_certificado/"));
     const [creado] = guardados.elementos.values();
     expect(creado).toMatchObject(peticion);
-    expect(historial.at(-1)).toBe(`/envios/${creado?.id}`);
+    expect(historial.at(-1)).toBe(`/envios_certificado/${creado?.id}`);
   });
 
   test("debería guardar la edición cuando se envía el formulario", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
-    const guardados = coleccionEnvio([sembrado]);
+    const sembrado = MadreEnvioCertificado.aleatorio();
+    const guardados = coleccionEnvioCertificado([sembrado]);
     const api = apiFalsa([guardados, ...referenciadosPor(sembrado)]);
-    const pantalla = <ContenedorFormularioEnvio id={sembrado.id} />;
+    const pantalla = <ContenedorFormularioEnvioCertificado id={sembrado.id} />;
     const { historial } = renderizarPantalla(pantalla, { api });
     // Un select obligatorio sin la opción de lo que referencia no deja enviar el formulario.
     await screen.findByText("Guardar");
@@ -11790,17 +12206,17 @@ describe("ContenedorFormularioEnvio", () => {
     fireEvent.click(screen.getByText("Guardar"));
 
     // Comprobar
-    await waitFor(() => expect(historial.at(-1)).toBe(`/envios/${sembrado.id}`));
+    await waitFor(() => expect(historial.at(-1)).toBe(`/envios_certificado/${sembrado.id}`));
     expect(guardados.elementos.get(sembrado.id)).toEqual(sembrado);
   });
 
   test("debería mostrar el propio código cuando la API responde uno que el formulario no conoce", async () => {
     // Preparar
-    const peticion = MadreEnvio.peticion();
-    const codigo = "envio.validacion.invalido";
-    const fallos = { "POST /envios": codigo };
-    const api = apiFalsa([coleccionEnvio(), ...referenciadosPor(peticion)], fallos);
-    renderizarPantalla(<ContenedorFormularioEnvio />, { api });
+    const peticion = MadreEnvioCertificado.peticion();
+    const codigo = "envio_certificado.validacion.invalido";
+    const fallos = { "POST /envios_certificado": codigo };
+    const api = apiFalsa([coleccionEnvioCertificado(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado />, { api });
     await rellenar(peticion);
 
     // Actuar
@@ -11812,11 +12228,11 @@ describe("ContenedorFormularioEnvio", () => {
 
   test("debería decir bajo su input que Pedido ya está en uso cuando la API responde un duplicado", async () => {
     // Preparar
-    const peticion = MadreEnvio.peticion();
-    const codigo = "envio.duplicado";
-    const fallos = { "POST /envios": codigo };
-    const api = apiFalsa([coleccionEnvio(), ...referenciadosPor(peticion)], fallos);
-    renderizarPantalla(<ContenedorFormularioEnvio />, { api });
+    const peticion = MadreEnvioCertificado.peticion();
+    const codigo = "envio_certificado.duplicado";
+    const fallos = { "POST /envios_certificado": codigo };
+    const api = apiFalsa([coleccionEnvioCertificado(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado />, { api });
     await rellenar(peticion);
 
     // Actuar
@@ -11835,7 +12251,7 @@ describe("ContenedorFormularioEnvio", () => {
     const api = apiFalsa([coleccionPedido([pedido])]);
 
     // Actuar
-    renderizarPantalla(<ContenedorFormularioEnvio />, { api });
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado />, { api });
 
     // Comprobar
     const opciones = await screen.findAllByRole("option", { name: pedido.id });
@@ -11848,20 +12264,39 @@ describe("ContenedorFormularioEnvio", () => {
     const api = apiFalsa([coleccionCliente([cliente])]);
 
     // Actuar
-    renderizarPantalla(<ContenedorFormularioEnvio />, { api });
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado />, { api });
 
     // Comprobar
     const opciones = await screen.findAllByRole("option", { name: cliente.name });
     expect(opciones).toHaveLength(1);
   });
 
+  test("debería quitar de Anteriores lo que se edita", async () => {
+    // Preparar: una autorreferencia no apunta a su propia fila.
+    const objetivo = MadreEnvioCertificado.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio();
+    const api = apiFalsa([
+      coleccionEnvioCertificado([sembrado, objetivo]),
+      ...referenciadosPor(sembrado),
+    ]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado id={sembrado.id} />, { api });
+
+    // Comprobar
+    const select = await screen.findByRole("group", { name: "Anteriores" });
+    const selector = `input[value="${objetivo.id}"]`;
+    await waitFor(() => expect(select.querySelector(selector)).not.toBeNull());
+    expect(select.querySelector(`input[value="${sembrado.id}"]`)).toBeNull();
+  });
+
   test("debería mostrar el mensaje bajo su input cuando la API rechaza un campo", async () => {
     // Preparar
-    const peticion = MadreEnvio.peticion();
-    const codigo = "envio.validacion.pedido_id_no_encontrado";
-    const fallos = { "POST /envios": codigo };
-    const api = apiFalsa([coleccionEnvio(), ...referenciadosPor(peticion)], fallos);
-    renderizarPantalla(<ContenedorFormularioEnvio />, { api });
+    const peticion = MadreEnvioCertificado.peticion();
+    const codigo = "envio_certificado.validacion.pedido_id_no_encontrado";
+    const fallos = { "POST /envios_certificado": codigo };
+    const api = apiFalsa([coleccionEnvioCertificado(), ...referenciadosPor(peticion)], fallos);
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado />, { api });
     await rellenar(peticion);
 
     // Actuar
@@ -11875,13 +12310,13 @@ describe("ContenedorFormularioEnvio", () => {
   });
 
   test("debería dejar elegido Pedido cuando la URL lo trae", async () => {
-    // Preparar: «Comprar» desde Pedido lleva a `/envios/nuevo?pedidoId=…`
-    const peticion = MadreEnvio.peticion();
-    const api = apiFalsa([coleccionEnvio(), ...referenciadosPor(peticion)]);
-    const ruta = `/envios/nuevo?pedidoId=${peticion.pedidoId}`;
+    // Preparar: «Comprar» desde Pedido lleva a `/envios_certificado/nuevo?pedidoId=…`
+    const peticion = MadreEnvioCertificado.peticion();
+    const api = apiFalsa([coleccionEnvioCertificado(), ...referenciadosPor(peticion)]);
+    const ruta = `/envios_certificado/nuevo?pedidoId=${peticion.pedidoId}`;
 
     // Actuar
-    renderizarPantalla(<ContenedorFormularioEnvio />, { api }, ruta);
+    renderizarPantalla(<ContenedorFormularioEnvioCertificado />, { api }, ruta);
 
     // Comprobar
     const select = (await screen.findByLabelText("Pedido")) as HTMLSelectElement;
@@ -11889,7 +12324,7 @@ describe("ContenedorFormularioEnvio", () => {
   });
 });
 
-=== web/src/contextos/envio/contenedores/formulario-envio.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/formulario-envio-certificado.tsx ===
 import { useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
@@ -11899,52 +12334,64 @@ import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
 import { aProblema } from "../mensajes";
-import { aFormularioEnvio, aPeticionEnvio, VistaFormularioEnvio } from "../vistas/formulario-envio";
+import {
+  aFormularioEnvioCertificado,
+  aPeticionEnvioCertificado,
+  VistaFormularioEnvioCertificado,
+} from "../vistas/formulario-envio-certificado";
 
-type Envio = Esquemas["DtoEnvio"];
+type EnvioCertificado = Esquemas["DtoEnvioCertificado"];
 
 /** La primera página de cada entidad referenciada: lo que ofrecen sus selects. */
 const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 
-/** Crear, o editar con `id`: el formulario de envios. */
-export function ContenedorFormularioEnvio({ id }: { id?: string }) {
+/** Crear, o editar con `id`: el formulario de envios certificado. */
+export function ContenedorFormularioEnvioCertificado({ id }: { id?: string }) {
   const { api } = useDependencias();
   const existente = useCarga(
     () =>
       id === undefined
         ? Promise.resolve(null)
-        : desenvolver(api.GET("/envios/{id}", { params: { path: { id } } })),
+        : desenvolver(api.GET("/envios_certificado/{id}", { params: { path: { id } } })),
     [api, id],
   );
-  const titulo = id === undefined ? "Crear envio" : "Editar envio";
+  const titulo = id === undefined ? "Crear envio certificado" : "Editar envio certificado";
 
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-bold">{titulo}</h1>
       {existente.estado === "cargando" && <span className="loading loading-spinner" />}
       {existente.estado === "error" && <AlertaError error={existente.error} />}
-      {existente.estado === "listo" && <FormularioEnvio existente={existente.datos} />}
-      <Link href={id === undefined ? "/envios" : `/envios/${id}`} className="link">
+      {existente.estado === "listo" && <FormularioEnvioCertificado existente={existente.datos} />}
+      <Link
+        href={id === undefined ? "/envios_certificado" : `/envios_certificado/${id}`}
+        className="link"
+      >
         Cancelar
       </Link>
     </section>
   );
 }
 
-function FormularioEnvio({ existente }: { existente: Envio | null }) {
+function FormularioEnvioCertificado({ existente }: { existente: EnvioCertificado | null }) {
   const { api } = useDependencias();
   const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
   const clientes = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
+  const enviosCertificado = useCarga(
+    () => desenvolver(api.GET("/envios_certificado", PRIMERA_PAGINA)),
+    [api],
+  );
   const [, navegar] = useLocation();
   // 27.19: al crear, la referencia que trae la URL (`?pedidoId=…`) llega elegida.
   const desdeUrl = new URLSearchParams(useSearch());
   const [valores, setValores] = useState(() => {
-    const iniciales = aFormularioEnvio(existente);
+    const iniciales = aFormularioEnvioCertificado(existente);
     if (existente !== null) return iniciales;
     return {
       ...iniciales,
       pedidoId: desdeUrl.get("pedidoId") ?? iniciales.pedidoId,
       destinatarioId: desdeUrl.get("destinatarioId") ?? iniciales.destinatarioId,
+      anteriores: desdeUrl.getAll("anteriores"),
     };
   });
   const [guardando, setGuardando] = useState(false);
@@ -11955,13 +12402,16 @@ function FormularioEnvio({ existente }: { existente: Envio | null }) {
     setGuardando(true);
     setFallo(null);
     try {
-      const cuerpo = aPeticionEnvio(valores);
+      const cuerpo = aPeticionEnvioCertificado(valores);
       const guardado = await desenvolver(
         existente === null
-          ? api.POST("/envios", { body: cuerpo })
-          : api.PUT("/envios/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
+          ? api.POST("/envios_certificado", { body: cuerpo })
+          : api.PUT("/envios_certificado/{id}", {
+              params: { path: { id: existente.id } },
+              body: cuerpo,
+            }),
       );
-      navegar(`/envios/${guardado.id}`);
+      navegar(`/envios_certificado/${guardado.id}`);
     } catch (error) {
       setFallo(error);
       setGuardando(false);
@@ -11974,11 +12424,16 @@ function FormularioEnvio({ existente }: { existente: Envio | null }) {
         {problema?.campo === null && <AlertaError error={fallo} mensaje={problema.texto} />}
         {pedidos.estado === "error" && <AlertaError error={pedidos.error} />}
         {clientes.estado === "error" && <AlertaError error={clientes.error} />}
-        <VistaFormularioEnvio
+        {enviosCertificado.estado === "error" && <AlertaError error={enviosCertificado.error} />}
+        <VistaFormularioEnvioCertificado
           valores={valores}
           opciones={{
             pedidoId: opcionesReferencia(pedidos, (pedido) => pedido.id),
             destinatarioId: opcionesReferencia(clientes, (cliente) => cliente.name),
+            anteriores: opcionesReferencia(
+              enviosCertificado,
+              (envioCertificado) => envioCertificado.carrier,
+            ).filter((opcion) => opcion.id !== existente?.id),
           }}
           guardando={guardando}
           problema={problema}
@@ -11990,24 +12445,27 @@ function FormularioEnvio({ existente }: { existente: Envio | null }) {
   );
 }
 
-=== web/src/contextos/envio/contenedores/lista-envio.test.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/lista-envio-certificado.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen } from "@testing-library/react";
 import { apiFalsa } from "../../../pruebas/api-falsa";
 import { coleccionCliente, MadreCliente } from "../../../pruebas/cliente";
-import { coleccionEnvio, MadreEnvio } from "../../../pruebas/envio";
+import {
+  coleccionEnvioCertificado,
+  MadreEnvioCertificado,
+} from "../../../pruebas/envio-certificado";
 import { coleccionPedido, MadrePedido } from "../../../pruebas/pedido";
 import { renderizarPantalla } from "../../../pruebas/renderizar";
-import { ContenedorListaEnvio } from "./lista-envio";
+import { ContenedorListaEnvioCertificado } from "./lista-envio-certificado";
 
-describe("ContenedorListaEnvio", () => {
-  test("debería mostrar una fila por cada envio", async () => {
+describe("ContenedorListaEnvioCertificado", () => {
+  test("debería mostrar una fila por cada envio certificado", async () => {
     // Preparar
-    const semilla = [MadreEnvio.aleatorio(), MadreEnvio.aleatorio()];
-    const api = apiFalsa([coleccionEnvio(semilla)]);
+    const semilla = [MadreEnvioCertificado.aleatorio(), MadreEnvioCertificado.aleatorio()];
+    const api = apiFalsa([coleccionEnvioCertificado(semilla)]);
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
 
     // Comprobar
     expect(await screen.findAllByText("Ver")).toHaveLength(2);
@@ -12015,9 +12473,9 @@ describe("ContenedorListaEnvio", () => {
 
   test("debería mostrar la página siguiente cuando se pulsa Siguiente", async () => {
     // Preparar
-    const semilla = Array.from({ length: 25 }, () => MadreEnvio.aleatorio());
-    const api = apiFalsa([coleccionEnvio(semilla)]);
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    const semilla = Array.from({ length: 25 }, () => MadreEnvioCertificado.aleatorio());
+    const api = apiFalsa([coleccionEnvioCertificado(semilla)]);
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
     expect(await screen.findAllByText("Ver")).toHaveLength(20);
 
     // Actuar
@@ -12030,48 +12488,48 @@ describe("ContenedorListaEnvio", () => {
 
   test("debería abrir la página que nombra la URL", async () => {
     // Preparar
-    const semilla = Array.from({ length: 25 }, () => MadreEnvio.aleatorio());
-    const api = apiFalsa([coleccionEnvio(semilla)]);
-    const ruta = "/envios?pagina=2";
+    const semilla = Array.from({ length: 25 }, () => MadreEnvioCertificado.aleatorio());
+    const api = apiFalsa([coleccionEnvioCertificado(semilla)]);
+    const ruta = "/envios_certificado?pagina=2";
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api }, ruta);
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api }, ruta);
 
     // Comprobar
     expect(await screen.findByText("21–25 de 25")).toBeTruthy();
   });
 
-  test("debería decirlo cuando no hay envios", async () => {
+  test("debería decirlo cuando no hay envios certificado", async () => {
     // Preparar
-    const api = apiFalsa([coleccionEnvio()]);
+    const api = apiFalsa([coleccionEnvioCertificado()]);
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
 
     // Comprobar
-    expect(await screen.findByText("Todavía no hay envios.")).toBeTruthy();
+    expect(await screen.findByText("Todavía no hay envios certificado.")).toBeTruthy();
   });
 
   test("debería mostrar el código del error cuando la API no da la lista", async () => {
     // Preparar
-    const fallos = { "GET /envios": "envio.repositorio" };
-    const api = apiFalsa([coleccionEnvio()], fallos);
+    const fallos = { "GET /envios_certificado": "envio_certificado.repositorio" };
+    const api = apiFalsa([coleccionEnvioCertificado()], fallos);
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
 
     // Comprobar
-    expect((await screen.findByRole("alert")).textContent).toBe("envio.repositorio");
+    expect((await screen.findByRole("alert")).textContent).toBe("envio_certificado.repositorio");
   });
 
   test("debería nombrar Pedido por su etiqueta", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio();
     const objetivo = MadrePedido.aleatorio({ id: sembrado.pedidoId });
-    const api = apiFalsa([coleccionEnvio([sembrado]), coleccionPedido([objetivo])]);
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado]), coleccionPedido([objetivo])]);
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
     expect(await screen.findByText(objetivo.id, { selector })).toBeTruthy();
@@ -12079,24 +12537,37 @@ describe("ContenedorListaEnvio", () => {
 
   test("debería nombrar Destinatario por su etiqueta", async () => {
     // Preparar
-    const sembrado = MadreEnvio.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio();
     const objetivo = MadreCliente.aleatorio({ id: sembrado.destinatarioId ?? crypto.randomUUID() });
-    const api = apiFalsa([coleccionEnvio([sembrado]), coleccionCliente([objetivo])]);
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado]), coleccionCliente([objetivo])]);
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
     // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
     const selector = `a[href="/clientes/${sembrado.destinatarioId}"]`;
     expect(await screen.findByText(objetivo.name, { selector })).toBeTruthy();
   });
 
-  test("debería nombrar Pedido por su id cuando no se puede cargar", async () => {
-    // Preparar: sin Pedido en la API falsa, su lista responde un 404.
-    const sembrado = MadreEnvio.aleatorio();
-    const api = apiFalsa([coleccionEnvio([sembrado])]);
+  test("debería nombrar Anteriores por su etiqueta", async () => {
+    // Preparar
+    const objetivo = MadreEnvioCertificado.aleatorio();
+    const sembrado = MadreEnvioCertificado.aleatorio({ anteriores: [objetivo.id] });
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado, objetivo])]);
 
     // Actuar
-    renderizarPantalla(<ContenedorListaEnvio />, { api });
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
+    // Comprobar: por su href; dos referencias al mismo objetivo pueden tener la misma etiqueta.
+    const selector = `a[href="/envios_certificado/${objetivo.id}"]`;
+    expect(await screen.findByText(objetivo.carrier, { selector })).toBeTruthy();
+  });
+
+  test("debería nombrar Pedido por su id cuando no se puede cargar", async () => {
+    // Preparar: sin Pedido en la API falsa, su lista responde un 404.
+    const sembrado = MadreEnvioCertificado.aleatorio();
+    const api = apiFalsa([coleccionEnvioCertificado([sembrado])]);
+
+    // Actuar
+    renderizarPantalla(<ContenedorListaEnvioCertificado />, { api });
 
     // Comprobar
     const selector = `a[href="/pedidos/${sembrado.pedidoId}"]`;
@@ -12104,7 +12575,7 @@ describe("ContenedorListaEnvio", () => {
   });
 });
 
-=== web/src/contextos/envio/contenedores/lista-envio.tsx ===
+=== web/src/contextos/envio-certificado/contenedores/lista-envio-certificado.tsx ===
 import { Link, useLocation, useSearch } from "wouter";
 import { desenvolver, LIMITE_PAGINA_MAXIMO, TAMANO_PAGINA } from "../../../api/http";
 import { etiquetasReferencia } from "../../../compartido/formularios";
@@ -12113,51 +12584,57 @@ import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../../../compar
 import { SinElementos } from "../../../compartido/ui/sin-elementos";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
-import { VistaListaEnvio } from "../vistas/lista-envio";
+import { VistaListaEnvioCertificado } from "../vistas/lista-envio-certificado";
 
 /** La primera página de cada entidad referenciada: las etiquetas de sus enlaces. */
 const PRIMERA_PAGINA = { params: { query: { limite: LIMITE_PAGINA_MAXIMO } } };
 
 /** La lista, página a página; la página va en la URL (`?pagina=2`): recargar y volver la mantienen. */
-export function ContenedorListaEnvio() {
+export function ContenedorListaEnvioCertificado() {
   const { api } = useDependencias();
   const [ubicacion, navegar] = useLocation();
   const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
   const irA = (siguiente: number) => navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA));
   const consulta = { limite: TAMANO_PAGINA, desplazamiento };
-  const envios = useCarga(
-    () => desenvolver(api.GET("/envios", { params: { query: consulta } })),
+  const enviosCertificado = useCarga(
+    () => desenvolver(api.GET("/envios_certificado", { params: { query: consulta } })),
     [api, desplazamiento],
   );
   const pedidos = useCarga(() => desenvolver(api.GET("/pedidos", PRIMERA_PAGINA)), [api]);
   const etiquetasPedido = etiquetasReferencia(pedidos, "id");
   const clientes = useCarga(() => desenvolver(api.GET("/clientes", PRIMERA_PAGINA)), [api]);
   const etiquetasCliente = etiquetasReferencia(clientes, "name");
+  const objetivos = useCarga(
+    () => desenvolver(api.GET("/envios_certificado", PRIMERA_PAGINA)),
+    [api],
+  );
+  const etiquetasEnvioCertificado = etiquetasReferencia(objetivos, "carrier");
 
   return (
     <section className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Envios</h1>
-        <Link href="/envios/nuevo" className="btn btn-primary">
-          Crear envio
+        <h1 className="text-2xl font-bold">Envios certificado</h1>
+        <Link href="/envios_certificado/nuevo" className="btn btn-primary">
+          Crear envio certificado
         </Link>
       </div>
-      {envios.estado === "cargando" && <span className="loading loading-spinner" />}
-      {envios.estado === "error" && <AlertaError error={envios.error} />}
-      {envios.estado === "listo" &&
-        (envios.datos.total === 0 ? (
-          <SinElementos mensaje="Todavía no hay envios." />
+      {enviosCertificado.estado === "cargando" && <span className="loading loading-spinner" />}
+      {enviosCertificado.estado === "error" && <AlertaError error={enviosCertificado.error} />}
+      {enviosCertificado.estado === "listo" &&
+        (enviosCertificado.datos.total === 0 ? (
+          <SinElementos mensaje="Todavía no hay envios certificado." />
         ) : (
           <>
-            <VistaListaEnvio
-              envios={envios.datos.elementos}
+            <VistaListaEnvioCertificado
+              enviosCertificado={enviosCertificado.datos.elementos}
               etiquetasPedido={etiquetasPedido}
               etiquetasCliente={etiquetasCliente}
+              etiquetasEnvioCertificado={etiquetasEnvioCertificado}
             />
             <Paginacion
-              total={envios.datos.total}
-              limite={envios.datos.limite}
-              desplazamiento={envios.datos.desplazamiento}
+              total={enviosCertificado.datos.total}
+              limite={enviosCertificado.datos.limite}
+              desplazamiento={enviosCertificado.datos.desplazamiento}
               alCambiarDesplazamiento={irA}
             />
           </>
@@ -12166,9 +12643,9 @@ export function ContenedorListaEnvio() {
   );
 }
 
-=== web/src/contextos/envio/mensajes.ts ===
+=== web/src/contextos/envio-certificado/mensajes.ts ===
 /** Lo que una pantalla muestra de un error de la API: bajo el input del que trata, o en la alerta. */
-export interface ProblemaEnvio {
+export interface ProblemaEnvioCertificado {
   campo: string | null;
   texto: string;
 }
@@ -12178,107 +12655,139 @@ export interface ProblemaEnvio {
  * no está aquí se muestra tal cual.
  */
 const TEXTOS: Record<string, string> = {
-  "envio.validacion.pedido_id_no_encontrado": "Pedido: no existe",
-  "envio.validacion.destinatario_id_no_encontrado": "Destinatario: no existe",
-  "envio.validacion.carrier_vacio": "Carrier: campo obligatorio",
-  "envio.duplicado": "Pedido: ya está en uso",
-  "envio.no_encontrado": "Ya no existe",
-  "envio.repositorio": "No se ha podido guardar; inténtalo más tarde",
-  "envio.desconocido": "Algo ha ido mal",
+  "envio_certificado.validacion.pedido_id_no_encontrado": "Pedido: no existe",
+  "envio_certificado.validacion.destinatario_id_no_encontrado": "Destinatario: no existe",
+  "envio_certificado.validacion.carrier_vacio": "Carrier: campo obligatorio",
+  "envio_certificado.validacion.anteriores_no_encontrado": "Anteriores: no existe",
+  "envio_certificado.validacion.anteriores_repetido": "Anteriores: hay uno repetido",
+  "envio_certificado.validacion.anteriores_demasiados": "Anteriores: demasiados",
+  "envio_certificado.duplicado": "Pedido: ya está en uso",
+  "envio_certificado.no_encontrado": "Ya no existe",
+  "envio_certificado.repositorio": "No se ha podido guardar; inténtalo más tarde",
+  "envio_certificado.desconocido": "Algo ha ido mal",
 };
 
 /** El input del que trata el código de cada campo. */
 const CAMPOS: Record<string, string> = {
-  "envio.validacion.pedido_id_no_encontrado": "pedidoId",
-  "envio.validacion.destinatario_id_no_encontrado": "destinatarioId",
-  "envio.validacion.carrier_vacio": "carrier",
-  "envio.duplicado": "pedidoId",
+  "envio_certificado.validacion.pedido_id_no_encontrado": "pedidoId",
+  "envio_certificado.validacion.destinatario_id_no_encontrado": "destinatarioId",
+  "envio_certificado.validacion.carrier_vacio": "carrier",
+  "envio_certificado.validacion.anteriores_no_encontrado": "anteriores",
+  "envio_certificado.validacion.anteriores_repetido": "anteriores",
+  "envio_certificado.validacion.anteriores_demasiados": "anteriores",
+  "envio_certificado.duplicado": "pedidoId",
 };
 
-export function aProblema(codigo: string): ProblemaEnvio {
+export function aProblema(codigo: string): ProblemaEnvioCertificado {
   return { campo: CAMPOS[codigo] ?? null, texto: TEXTOS[codigo] ?? codigo };
 }
 
-=== web/src/contextos/envio/vistas/detalle-envio.tsx ===
+=== web/src/contextos/envio-certificado/vistas/detalle-envio-certificado.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 
-type Envio = Esquemas["DtoEnvio"];
+type EnvioCertificado = Esquemas["DtoEnvioCertificado"];
 
-/** `envio`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
-export function VistaDetalleEnvio({
-  envio,
+/** `envioCertificado`, y cómo se cargan las etiquetas de lo que referencia, para sus enlaces. */
+export function VistaDetalleEnvioCertificado({
+  envioCertificado,
   etiquetaPedido,
   etiquetaCliente,
+  etiquetaEnvioCertificado,
 }: {
-  envio: Envio;
+  envioCertificado: EnvioCertificado;
   etiquetaPedido: (id: string) => Promise<string>;
   etiquetaCliente: (id: string) => Promise<string>;
+  etiquetaEnvioCertificado: (id: string) => Promise<string>;
 }) {
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
       <dt className="font-semibold">Pedido</dt>
       <dd>
-        <EnlaceReferencia ruta="/pedidos" id={envio.pedidoId} cargar={etiquetaPedido} />
+        <EnlaceReferencia ruta="/pedidos" id={envioCertificado.pedidoId} cargar={etiquetaPedido} />
       </dd>
       <dt className="font-semibold">Destinatario</dt>
       <dd>
-        <EnlaceReferencia ruta="/clientes" id={envio.destinatarioId} cargar={etiquetaCliente} />
+        <EnlaceReferencia
+          ruta="/clientes"
+          id={envioCertificado.destinatarioId}
+          cargar={etiquetaCliente}
+        />
       </dd>
       <dt className="font-semibold">Carrier</dt>
-      <dd>{envio.carrier}</dd>
+      <dd>{envioCertificado.carrier}</dd>
+      <dt className="font-semibold">Anteriores</dt>
+      <dd className="space-x-2">
+        {envioCertificado.anteriores.map((id) => (
+          <EnlaceReferencia
+            key={id}
+            ruta="/envios_certificado"
+            id={id}
+            cargar={etiquetaEnvioCertificado}
+          />
+        ))}
+      </dd>
     </dl>
   );
 }
 
-=== web/src/contextos/envio/vistas/formulario-envio.tsx ===
+=== web/src/contextos/envio-certificado/vistas/formulario-envio-certificado.tsx ===
 import type { Esquemas } from "../../../api/cliente";
 import { type OpcionReferencia, textoDe, textoOpcional } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
-import type { ProblemaEnvio } from "../mensajes";
+import type { ProblemaEnvioCertificado } from "../mensajes";
 
-type Envio = Esquemas["DtoEnvio"];
-type PeticionEnvio = Esquemas["PeticionCrearEnvio"];
+type EnvioCertificado = Esquemas["DtoEnvioCertificado"];
+type PeticionEnvioCertificado = Esquemas["PeticionCrearEnvioCertificado"];
 
 /** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
-export interface ValoresFormularioEnvio {
+export interface ValoresFormularioEnvioCertificado {
   pedidoId: string;
   destinatarioId: string;
   carrier: string;
+  anteriores: string[];
 }
 
-/** Los inputs de `envio`, vacíos cuando todavía no hay ninguno. */
-export function aFormularioEnvio(envio: Envio | null): ValoresFormularioEnvio {
-  if (envio === null) {
+/** Los inputs de `envioCertificado`, vacíos cuando todavía no hay ninguno. */
+export function aFormularioEnvioCertificado(
+  envioCertificado: EnvioCertificado | null,
+): ValoresFormularioEnvioCertificado {
+  if (envioCertificado === null) {
     return {
       pedidoId: "",
       destinatarioId: "",
       carrier: "",
+      anteriores: [],
     };
   }
   return {
-    pedidoId: envio.pedidoId,
-    destinatarioId: textoDe(envio.destinatarioId),
-    carrier: envio.carrier,
+    pedidoId: envioCertificado.pedidoId,
+    destinatarioId: textoDe(envioCertificado.destinatarioId),
+    carrier: envioCertificado.carrier,
+    anteriores: envioCertificado.anteriores,
   };
 }
 
 /** Lo que ofrece el select de cada referencia. */
-export interface OpcionesFormularioEnvio {
+export interface OpcionesFormularioEnvioCertificado {
   pedidoId: OpcionReferencia[];
   destinatarioId: OpcionReferencia[];
+  anteriores: OpcionReferencia[];
 }
 
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
-export function aPeticionEnvio(valores: ValoresFormularioEnvio): PeticionEnvio {
+export function aPeticionEnvioCertificado(
+  valores: ValoresFormularioEnvioCertificado,
+): PeticionEnvioCertificado {
   return {
     pedidoId: valores.pedidoId,
     destinatarioId: textoOpcional(valores.destinatarioId),
     carrier: valores.carrier,
+    anteriores: valores.anteriores,
   };
 }
 
-export function VistaFormularioEnvio({
+export function VistaFormularioEnvioCertificado({
   valores,
   opciones,
   guardando,
@@ -12286,12 +12795,12 @@ export function VistaFormularioEnvio({
   alCambiar,
   alEnviar,
 }: {
-  valores: ValoresFormularioEnvio;
-  opciones: OpcionesFormularioEnvio;
+  valores: ValoresFormularioEnvioCertificado;
+  opciones: OpcionesFormularioEnvioCertificado;
   guardando: boolean;
   /** Lo que dijo la API del último envío: se muestra bajo su input. */
-  problema: ProblemaEnvio | null;
-  alCambiar: (valores: ValoresFormularioEnvio) => void;
+  problema: ProblemaEnvioCertificado | null;
+  alCambiar: (valores: ValoresFormularioEnvioCertificado) => void;
   alEnviar: () => void;
 }) {
   return (
@@ -12349,6 +12858,29 @@ export function VistaFormularioEnvio({
         />
       </label>
       <ErrorCampo problema={problema} campo="carrier" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Anteriores</legend>
+        {opciones.anteriores.map((opcion) => (
+          <label key={opcion.id} className="label">
+            <input
+              className="checkbox"
+              type="checkbox"
+              value={opcion.id}
+              checked={valores.anteriores.includes(opcion.id)}
+              onChange={(event) =>
+                alCambiar({
+                  ...valores,
+                  anteriores: event.target.checked
+                    ? [...valores.anteriores, opcion.id]
+                    : valores.anteriores.filter((id) => id !== opcion.id),
+                })
+              }
+            />
+            {opcion.etiqueta}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorCampo problema={problema} campo="anteriores" />
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -12356,22 +12888,24 @@ export function VistaFormularioEnvio({
   );
 }
 
-=== web/src/contextos/envio/vistas/lista-envio.tsx ===
+=== web/src/contextos/envio-certificado/vistas/lista-envio-certificado.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
 import { EnlaceReferencia } from "../../../compartido/ui/enlace-referencia";
 
-type Envio = Esquemas["DtoEnvio"];
+type EnvioCertificado = Esquemas["DtoEnvioCertificado"];
 
-/** Los `envios`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
-export function VistaListaEnvio({
-  envios,
+/** Los `enviosCertificado`, y la etiqueta de cada elemento que referencian, para sus enlaces. */
+export function VistaListaEnvioCertificado({
+  enviosCertificado,
   etiquetasPedido,
   etiquetasCliente,
+  etiquetasEnvioCertificado,
 }: {
-  envios: Envio[];
+  enviosCertificado: EnvioCertificado[];
   etiquetasPedido: Map<string, string>;
   etiquetasCliente: Map<string, string>;
+  etiquetasEnvioCertificado: Map<string, string>;
 }) {
   return (
     <div className="overflow-x-auto rounded-box bg-base-100">
@@ -12381,25 +12915,40 @@ export function VistaListaEnvio({
             <th>Pedido</th>
             <th>Destinatario</th>
             <th>Carrier</th>
+            <th>Anteriores</th>
             <th />
           </tr>
         </thead>
         <tbody>
-          {envios.map((envio) => (
-            <tr key={envio.id}>
+          {enviosCertificado.map((envioCertificado) => (
+            <tr key={envioCertificado.id}>
               <td>
-                <EnlaceReferencia ruta="/pedidos" id={envio.pedidoId} etiquetas={etiquetasPedido} />
+                <EnlaceReferencia
+                  ruta="/pedidos"
+                  id={envioCertificado.pedidoId}
+                  etiquetas={etiquetasPedido}
+                />
               </td>
               <td>
                 <EnlaceReferencia
                   ruta="/clientes"
-                  id={envio.destinatarioId}
+                  id={envioCertificado.destinatarioId}
                   etiquetas={etiquetasCliente}
                 />
               </td>
-              <td>{envio.carrier}</td>
+              <td>{envioCertificado.carrier}</td>
+              <td className="space-x-2">
+                {envioCertificado.anteriores.map((id) => (
+                  <EnlaceReferencia
+                    key={id}
+                    ruta="/envios_certificado"
+                    id={id}
+                    etiquetas={etiquetasEnvioCertificado}
+                  />
+                ))}
+              </td>
               <td className="text-right">
-                <Link href={`/envios/${envio.id}`} className="link">
+                <Link href={`/envios_certificado/${envioCertificado.id}`} className="link">
                   Ver
                 </Link>
               </td>
@@ -13125,7 +13674,7 @@ import { AlertaError } from "../../../compartido/ui/alerta-error";
 import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
-import { EnlaceCrearEnvio } from "../../envio/contenedores/enlace-crear-envio";
+import { EnlaceCrearEnvioCertificado } from "../../envio-certificado/contenedores/enlace-crear-envio-certificado";
 import { VistaDetallePedido } from "../vistas/detalle-pedido";
 
 export function ContenedorDetallePedido({ id }: { id: string }) {
@@ -13179,7 +13728,7 @@ export function ContenedorDetallePedido({ id }: { id: string }) {
               etiquetaEtiqueta={etiquetaEtiqueta}
             />
             <div className="card-actions justify-end">
-              <EnlaceCrearEnvio campo="pedidoId" id={id} />
+              <EnlaceCrearEnvioCertificado campo="pedidoId" id={id} />
               <Link href={`/pedidos/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -14225,9 +14774,9 @@ import type { EntradaMenu } from "../compartido/ui/marco";
 import { ContenedorDetalleCliente } from "../contextos/cliente/contenedores/detalle-cliente";
 import { ContenedorFormularioCliente } from "../contextos/cliente/contenedores/formulario-cliente";
 import { ContenedorListaCliente } from "../contextos/cliente/contenedores/lista-cliente";
-import { ContenedorDetalleEnvio } from "../contextos/envio/contenedores/detalle-envio";
-import { ContenedorFormularioEnvio } from "../contextos/envio/contenedores/formulario-envio";
-import { ContenedorListaEnvio } from "../contextos/envio/contenedores/lista-envio";
+import { ContenedorDetalleEnvioCertificado } from "../contextos/envio-certificado/contenedores/detalle-envio-certificado";
+import { ContenedorFormularioEnvioCertificado } from "../contextos/envio-certificado/contenedores/formulario-envio-certificado";
+import { ContenedorListaEnvioCertificado } from "../contextos/envio-certificado/contenedores/lista-envio-certificado";
 import { ContenedorDetalleEtiqueta } from "../contextos/etiqueta/contenedores/detalle-etiqueta";
 import { ContenedorFormularioEtiqueta } from "../contextos/etiqueta/contenedores/formulario-etiqueta";
 import { ContenedorListaEtiqueta } from "../contextos/etiqueta/contenedores/lista-etiqueta";
@@ -14248,9 +14797,9 @@ export const entradasMenu: EntradaMenu[] = [
     total: ({ api }) => contarTotal(api.GET("/clientes", PAGINA_DE_UNO)),
   },
   {
-    etiqueta: "Envios",
-    href: "/envios",
-    total: ({ api }) => contarTotal(api.GET("/envios", PAGINA_DE_UNO)),
+    etiqueta: "Envios certificado",
+    href: "/envios_certificado",
+    total: ({ api }) => contarTotal(api.GET("/envios_certificado", PAGINA_DE_UNO)),
   },
   {
     etiqueta: "Etiquetas",
@@ -14281,16 +14830,18 @@ export function RutasApp() {
         {(params) => <ContenedorFormularioCliente id={params.id} />}
       </Route>
       <Route path="/clientes/:id">{(params) => <ContenedorDetalleCliente id={params.id} />}</Route>
-      <Route path="/envios">
-        <ContenedorListaEnvio />
+      <Route path="/envios_certificado">
+        <ContenedorListaEnvioCertificado />
       </Route>
-      <Route path="/envios/nuevo">
-        <ContenedorFormularioEnvio />
+      <Route path="/envios_certificado/nuevo">
+        <ContenedorFormularioEnvioCertificado />
       </Route>
-      <Route path="/envios/:id/editar">
-        {(params) => <ContenedorFormularioEnvio id={params.id} />}
+      <Route path="/envios_certificado/:id/editar">
+        {(params) => <ContenedorFormularioEnvioCertificado id={params.id} />}
       </Route>
-      <Route path="/envios/:id">{(params) => <ContenedorDetalleEnvio id={params.id} />}</Route>
+      <Route path="/envios_certificado/:id">
+        {(params) => <ContenedorDetalleEnvioCertificado id={params.id} />}
+      </Route>
       <Route path="/etiquetas">
         <ContenedorListaEtiqueta />
       </Route>
@@ -14541,32 +15092,33 @@ export function coleccionCliente(semilla: Cliente[] = []) {
   return coleccion("/clientes", "cliente", semilla);
 }
 
-=== web/src/pruebas/envio.ts ===
+=== web/src/pruebas/envio-certificado.ts ===
 import type { Esquemas } from "../api/cliente";
 import { coleccion } from "./api-falsa";
 
-type Envio = Esquemas["DtoEnvio"];
-type PeticionEnvio = Esquemas["PeticionCrearEnvio"];
+type EnvioCertificado = Esquemas["DtoEnvioCertificado"];
+type PeticionEnvioCertificado = Esquemas["PeticionCrearEnvioCertificado"];
 
-/** Datos válidos de envios; en `cambios`, los campos de los que trata el test. */
-export const MadreEnvio = {
-  peticion(cambios: Partial<PeticionEnvio> = {}): PeticionEnvio {
+/** Datos válidos de envios certificado; en `cambios`, los campos de los que trata el test. */
+export const MadreEnvioCertificado = {
+  peticion(cambios: Partial<PeticionEnvioCertificado> = {}): PeticionEnvioCertificado {
     return {
       pedidoId: crypto.randomUUID(),
       destinatarioId: crypto.randomUUID(),
       carrier: "example",
+      anteriores: [],
       ...cambios,
     };
   },
 
-  aleatorio(cambios: Partial<Envio> = {}): Envio {
-    return { id: crypto.randomUUID(), ...MadreEnvio.peticion(), ...cambios };
+  aleatorio(cambios: Partial<EnvioCertificado> = {}): EnvioCertificado {
+    return { id: crypto.randomUUID(), ...MadreEnvioCertificado.peticion(), ...cambios };
   },
 };
 
-/** El `/envios` de la API falsa, con `semilla`. */
-export function coleccionEnvio(semilla: Envio[] = []) {
-  return coleccion("/envios", "envio", semilla);
+/** El `/envios_certificado` de la API falsa, con `semilla`. */
+export function coleccionEnvioCertificado(semilla: EnvioCertificado[] = []) {
+  return coleccion("/envios_certificado", "envio_certificado", semilla);
 }
 
 === web/src/pruebas/etiqueta.ts ===

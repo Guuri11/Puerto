@@ -233,8 +233,8 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
 };
 
 /// Phase 18 (ADR-0022): references — required, optional, two to one target, a chain
-/// (`Envio` → `Pedido` → `Cliente`), a unique one (one-to-one) and two targets on one form
-/// (`Envio` → `Pedido`, `Cliente`). Fase 29: self references, alone (`Cliente`) and beside
+/// (`EnvioCertificado` → `Pedido` → `Cliente`), a unique one (one-to-one) and two targets on one
+/// form (`EnvioCertificado` → `Pedido`, `Cliente`). Fase 29: self references, alone (`Cliente`) and beside
 /// another target (`Pedido`), on an entity others reference.
 const REFERENCE_ENTITIES: &[(&str, &[&str])] = &[
     // Fase 32: the target of a set.
@@ -260,11 +260,13 @@ const REFERENCE_ENTITIES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Envio",
+        "EnvioCertificado",
         &[
             "pedido_id:ref:Pedido!",
             "destinatario_id:ref:opt:Cliente",
             "carrier:String",
+            // A set whose links do not fit on one line of the detail; `relacionados`' do.
+            "anteriores:vec:ref:EnvioCertificado",
         ],
     ),
 ];
