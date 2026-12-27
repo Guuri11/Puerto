@@ -3,8 +3,8 @@ title: El manifiesto puerto.toml
 description: El esquema completo de puerto.toml, el manifiesto que leen y actualizan los generadores - proyecto, entidades, campos, objetos valor, consumidores y correos.
 ---
 
-`puerto.toml` es la fuente de verdad de un proyecto. Lo escriben los generadores; `cableado`,
-`bootstrap.rs`, `eventos.rs`, `registro.rs` y los ficheros generados del frontend salen de él; y
+`puerto.toml` es la fuente de verdad de un proyecto. Lo escriben los generadores; el `lib.rs` de
+`cableado`, `bootstrap.rs`, `eventos.rs`, `registro.rs` y los ficheros generados del frontend salen de él; y
 `puerto validar` comprueba el código contra él. Puedes editarlo a mano; ejecuta después
 `puerto generar bootstrap` y `puerto validar`.
 

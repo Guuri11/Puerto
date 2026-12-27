@@ -47,9 +47,10 @@ dependencias la impone Cargo ([ADR-0023](/docs/decisions/adr/0023-crates-por-con
 </FileTree>
 
 Cada crate tiene su `Cargo.toml` y un `lib.rs` plano. El scaffold también añade los crates al
-`Cargo.toml` raíz y a `presentacion/api/Cargo.toml`, añade la entidad a `puerto.toml`, regenera
-`presentacion/cableado/` y `presentacion/api/src/generado/bootstrap.rs` y, en un proyecto con web,
-la tabla de rutas del frontend. Después ejecuta `cargo fmt`.
+`Cargo.toml` raíz y a los de `presentacion/`, añade la entidad a `puerto.toml`, escribe
+`presentacion/cableado/src/pedido/casos.rs`, regenera `presentacion/cableado/src/lib.rs` y
+`presentacion/api/src/generado/bootstrap.rs` y, en un proyecto con web, la tabla de rutas del
+frontend. Después ejecuta `cargo fmt`.
 
 ## Los cinco endpoints
 

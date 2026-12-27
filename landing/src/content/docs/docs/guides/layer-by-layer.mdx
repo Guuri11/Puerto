@@ -38,8 +38,8 @@ dependa de él, o para darle a un agente una capa cada vez.
    ```
 
 4. **La presentación**: el crate `rest_factura`, con sus rutas, DTO, respuestas y errores HTTP.
-   Regenera `presentacion/cableado/` y `bootstrap.rs`, así que es ahora cuando la entidad se
-   cablea y se sirve.
+   Regenera `presentacion/cableado/src/lib.rs` y `bootstrap.rs`, así que es ahora cuando la
+   entidad se cablea y se sirve.
 
    ```bash
    puerto generar presentacion Factura
@@ -60,12 +60,14 @@ comando siguiente.
 
 ## Regenerar el cableado
 
-`presentacion/cableado/` y `bootstrap.rs` cablean lo que declara `puerto.toml`. Si el manifiesto
+`presentacion/cableado/src/lib.rs` y `bootstrap.rs` cablean lo que declara `puerto.toml`, y se
+reescriben enteros. Lo tuyo se conserva: al `casos.rs` de cada contexto solo se le añade la función
+de un caso de uso que no la tenga, y al `Cargo.toml` de `cableado`, los crates que falten. Si el manifiesto
 lista una entidad cuyos ficheros aún no están en disco, `puerto generar bootstrap` se niega en
 lugar de escribir Rust que no compila; `--permitir-faltantes` lo escribe igualmente, para mitad de
 una sesión capa a capa.
 
 ```bash
 puerto validar              # lo que dice puerto.toml contra lo que hay en disco
-puerto generar bootstrap    # reescribe cableado/ y bootstrap.rs (y eventos.rs, registro.rs, los ficheros generados de la web)
+puerto generar bootstrap    # reescribe cableado/src/lib.rs y bootstrap.rs (y eventos.rs, registro.rs, los ficheros generados de la web)
 ```

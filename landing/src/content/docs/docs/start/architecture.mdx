@@ -77,21 +77,32 @@ El dominio nunca ve JSON, y la ruta nunca ve SQL.
 
 ¿Quién decide que `ApiProducto::crear_producto` es un `CrearProductoImpl` sobre un
 `RepositorioProductoPostgres`? Un crate: `presentacion/cableado`, la **raíz de composición**.
-Puerto lo genera desde `puerto.toml`, como Rust normal que puedes leer:
+Puerto genera su `lib.rs` desde `puerto.toml`, como Rust normal que puedes leer:
 
 ```rust title="presentacion/cableado/src/lib.rs (fragmento, --db)"
 pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
-    let repositorio: Arc<dyn RepositorioProducto> =
-        Arc::new(RepositorioProductoPostgres::new(pool.clone()));
+    let dependencias = Dependencias {
+        repositorio: Arc::new(RepositorioProductoPostgres::new(pool.clone())),
+        pool: pool.clone(),
+    };
     CasosDeUso {
-        crear_producto: Arc::new(CrearProductoImpl {
-            repositorio: Arc::clone(&repositorio),
-        }),
-        obtener_producto: Arc::new(ObtenerProductoImpl {
-            repositorio: Arc::clone(&repositorio),
-        }),
+        crear_producto: casos::crear_producto(&dependencias),
+        obtener_producto: casos::obtener_producto(&dependencias),
         // listar_productos, actualizar_producto, borrar_producto: lo mismo
     }
+}
+```
+
+Cómo se construye cada caso de uso es tuyo, en `casos.rs`: Puerto escribe la función una vez y no
+la vuelve a tocar.
+
+```rust title="presentacion/cableado/src/producto/casos.rs (fragmento)"
+pub fn crear_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::crear_producto::CrearProducto> {
+    Arc::new(aplicacion::crear_producto::CrearProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+    })
 }
 ```
 
@@ -99,7 +110,8 @@ pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
 `cableado::producto::construir(&pool)`, le da cada caso de uso a `ApiProducto` y monta las rutas.
 No hay contenedor en ejecución, ni reflexión, ni macros que registren rutas a tus espaldas. «Ir a
 la definición» funciona en todas partes, para ti y para un agente. El precio es que nunca editas
-estos ficheros a mano: cambia `puerto.toml` y ejecuta `puerto generar bootstrap`.
+a mano ni `cableado/src/lib.rs` ni `bootstrap.rs`: cambia `puerto.toml` y ejecuta
+`puerto generar bootstrap`.
 
 Tu propio cableado, middleware de más o rutas fuera del servicio OpenAPI va en
 `presentacion/api/src/app.rs`, un fichero que Puerto escribe una vez y no vuelve a tocar.

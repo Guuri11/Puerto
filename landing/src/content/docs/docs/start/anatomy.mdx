@@ -40,7 +40,10 @@ es `tienda`, con una entidad, tras `puerto generar scaffold Producto`:
         - respuestas.rs un enum de respuesta por endpoint
         - errores.rs a_respuesta_error: ErrorProducto → estado HTTP
 - presentacion/
-  - cableado/ la raíz de composición: repositorios y casos de uso, regenerada
+  - cableado/ **la raíz de composición**
+    - src/
+      - lib.rs los repositorios y los casos de uso de cada contexto, regenerado
+      - producto/casos.rs tuyo: cómo se construye cada caso de uso
   - api/ **el binario**
     - src/
       - main.rs arranca el servidor de puerto-web
@@ -77,7 +80,7 @@ generador.
 
 | Fichero | Lo reescribe |
 |---|---|
-| `presentacion/cableado/`, `presentacion/api/src/generado/bootstrap.rs` | `scaffold`, `caso-de-uso`, `presentacion`, `bootstrap` |
+| `presentacion/cableado/src/lib.rs`, `presentacion/api/src/generado/bootstrap.rs` | `scaffold`, `caso-de-uso`, `presentacion`, `bootstrap` |
 | `contextos/<c>/dominio/src/eventos.rs` | `scaffold`, `evento`, `bootstrap` (proyectos con eventos) |
 | `presentacion/worker/src/generado/registro.rs` | `consumidor`, `correo --tras`, `bootstrap` (proyectos con eventos) |
 | `web/src/generado/*` | `scaffold`, `web`, `bootstrap` (proyectos con web) |
@@ -88,9 +91,12 @@ tocarlos. Modelos, casos de uso, repositorios, rutas, consumidores, plantillas d
 pantallas: casi todo. Edítalos con libertad. `puerto generar scaffold` se niega a sobrescribir una
 entidad que ya tiene ficheros, y `--forzar` es la forma explícita de descartar tus cambios.
 
-**Parcheados.** Unos pocos ficheros reciben una línea y nada más: `aplicacion_<c>/src/lib.rs` y
-`rutas.rs` (un `pub mod` y un campo de `Api<Entidad>` por cada caso de uso nuevo), el
-`Cargo.toml` raíz y `presentacion/api/Cargo.toml` (los crates de un contexto nuevo), y el propio
+**Parcheados.** Unos pocos ficheros reciben lo que falta y conservan todo lo demás, también lo que
+escribiste tú: `aplicacion_<c>/src/lib.rs` y `rutas.rs` (un `pub mod` y un campo de `Api<Entidad>`
+por cada caso de uso nuevo), `presentacion/cableado/src/<c>/casos.rs` (la función que construye
+cada caso de uso nuevo; mira
+[Darle una dependencia más a un caso de uso](/docs/guides/use-cases/#darle-una-dependencia-más-a-un-caso-de-uso)),
+el `Cargo.toml` raíz y los de `presentacion/` (los crates de un contexto nuevo), y el propio
 `puerto.toml`.
 
 <Aside type="tip">

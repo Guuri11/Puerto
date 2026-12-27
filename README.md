@@ -86,7 +86,7 @@ mi-app/
 │       ├── infraestructura/ # infra_producto: adaptadores en memoria o Postgres
 │       └── rest/           # rest_producto: rutas poem-openapi, DTO, errores HTTP
 ├── presentacion/
-│   ├── cableado/           # La raíz de composición, generada desde puerto.toml
+│   ├── cableado/           # La raíz de composición: lib.rs, generado; casos.rs, tuyo
 │   └── api/                # El binario (+ worker/ con eventos de dominio)
 ├── migraciones/ + migrador/ # Todas las migraciones SQL y el MIGRADOR (--db)
 └── web/                    # React 19 + daisyUI sobre Bun, tipado desde la especificación OpenAPI

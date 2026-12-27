@@ -128,8 +128,9 @@ página se capturó de una ejecución real.
   tests unitarios contra un repositorio doblado.
 - `contextos/producto/rest/src/rutas.rs` tiene los cinco endpoints. Sus tests usan el
   `OpenApiService` real con casos de uso doblados.
-- `presentacion/cableado/` y `presentacion/api/src/generado/bootstrap.rs` lo cablean todo. Nunca
-  los editas.
+- `presentacion/cableado/src/lib.rs` y `presentacion/api/src/generado/bootstrap.rs` lo cablean
+  todo. Nunca los editas; cómo se construye cada caso de uso sí es tuyo, en
+  `presentacion/cableado/src/producto/casos.rs`.
 
 <Aside type="tip">
 Ejecuta `git diff` tras cualquier comando `puerto generar`. Ahí está cada cambio que hizo, ya
