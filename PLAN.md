@@ -6339,3 +6339,67 @@ para el id, los enums y el contrato del repositorio quita unas 120 líneas por e
 y los errores se entienden, pero mete otra forma de leer el dominio a cambio del 4 % del código. Se retoma si Rust
 estabiliza los `derive` con `macro_rules!` (rust-lang/rust#143549) o si una app real dice que ese código le
 estorba.
+
+## Fase 47 — Capa a capa: una entidad a medias no rompe el proyecto ✅
+
+**Estado:** hecha el 2026-12-27, sin publicar (aprobada por Sergio ese día). Sale de Despensa (una app hecha sin `scaffold`, con la 0.33) y
+de repetir su camino con la 0.35. `dominio → aplicacion → repositorio → presentacion → web`, seguido y en ese orden,
+funciona; en otro orden, o con otro comando en medio, no:
+
+- `presentacion` antes que `repositorio`: nadie cablea la entidad. `repositorio` sugiere `generar presentacion`, que ya
+  está, y tras `generar web`, `puerto validar` da el proyecto por bueno con una API que no sirve sus rutas.
+- Con una entidad a medias, `scaffold` de otra, `caso-de-uso`, `transicion` o `evento` reescriben el cableado con
+  crates que no existen: Cargo no carga el workspace, ni siquiera para lo que ya funcionaba.
+- `caso-de-uso` antes de `aplicacion`: «No such file or directory», con el caso de uso ya en `puerto.toml` y un
+  directorio sin `Cargo.toml` que tampoco deja cargar el workspace.
+- Con `--db`, `campo` antes de `repositorio` escribe un `ALTER TABLE` anterior al `CREATE TABLE`: las migraciones fallan.
+- `puerto validar` sale con 1 tras cada capa, aunque todo vaya bien.
+
+### 47.1 — El cableado, solo con lo que está en disco ✅
+
+- `regenerate_bootstrap` no añade una entidad a la que le falta un fichero que el cableado importa. La que ya estaba
+  cableada sigue: si se borró un fichero suyo, el compilador tiene que decirlo, y no perderse sus rutas en silencio.
+- Lo mismo en `web/src/generado/*` con las pantallas.
+- Los `eventos.rs` y el registro del worker salen, como hasta ahora, del manifiesto entero.
+- `generar bootstrap` ya no se niega por una entidad a medias: cablea las demás y avisa. Sí por una sin código o con un
+  fichero borrado; con `--permitir-faltantes`, lo escribe sin ella.
+
+Escenarios: con una entidad que solo tiene dominio, `scaffold` de otra cablea la otra y no nombra la primera ni en
+`cableado`, ni en `api`, ni en `web/src/generado/`; un fichero borrado de una entidad cableada no la descablea.
+
+### 47.2 — Cada capa cablea si es la última, y dice la que falta ✅
+
+- `generar aplicacion|repositorio|presentacion|web` terminan igual: si ya están todas las capas de la API, regeneran el
+  cableado; y «Siguiente:» sale de lo que falta en disco, no de un orden fijo. Al cablearse, lo que cambia es la API:
+  la pista de `task web:sync` o `task api:openapi`.
+
+Escenarios: en los dos órdenes de `repositorio` y `presentacion`, lo generado capa a capa es byte a byte lo que escribe
+`scaffold` (con db, eventos, auth y web), salvo el orden de los crates en el `Cargo.toml` raíz.
+
+### 47.3 — `puerto validar` distingue una entidad a medias de una rota ✅
+
+- A medias (tiene dominio, le faltan capas enteras y nada generado la nombra): un aviso con las capas que faltan y el
+  comando siguiente. Sale con 0.
+- Con todas sus capas y sin cablear, o con pantallas que `rutas.tsx` no monta: un error, con `puerto generar bootstrap`.
+- Lo demás sigue siendo un error: una entidad sin código, un fichero borrado, una cableada a la que le falta algo.
+
+### 47.4 — `caso-de-uso` y `campo` sobre una entidad a medias ✅
+
+- `generar caso-de-uso` sin crate de aplicación se niega antes de escribir nada, con el comando que falta.
+- `generar campo` con `--db` y sin repositorio no escribe migración: el `CREATE TABLE` de `generar repositorio` ya lleva
+  el campo. Sin cablear, tampoco dice que la API cambió.
+
+### 47.5 — Dos entidades a medias, una que referencia a la otra ✅
+
+- La referencia a una entidad con dominio y sin tabla sugiere `generar repositorio`, no `scaffold`, que lo reescribiría.
+- El detalle de `Cliente` no importa el enlace para crear un `Pedido` hasta que existe: lo añaden las pantallas de
+  `Pedido`, como ya hacían.
+
+Escenario: `Cliente` y `Pedido` (`cliente_id:ref:Cliente`), con sus capas intercaladas, acaban como con dos `scaffold`.
+
+### Fuera de alcance (Fase 47)
+
+Lo demás que encontró Despensa: el conflicto de `generar campo` cuando el usuario añadió tests justo donde va el nuevo;
+`consumidor --usa` no añade `dominio_<c>` al worker; el `todo!()` de `caso-de-uso`; `--textos` y `--ejemplo` en
+`generar dominio`; los plurales de dos palabras en la web («Lineas lista»). Y `consumidor --usa` de una entidad a
+medias, que no compila hasta que se cablea.

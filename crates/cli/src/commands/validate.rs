@@ -580,11 +580,16 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
 
     // The manifest can be internally consistent and still describe code that is not there —
     // `generate bootstrap` would then emit imports for modules that do not exist.
-    for line in crate::generators::consistency::drift_lines(
-        &crate::generators::consistency::missing_entity_files(cwd, &config),
-    ) {
-        errors.push(line);
-    }
+    // An entity being written a layer at a time is not one of those (47.3).
+    let (pending, broken): (Vec<_>, Vec<_>) =
+        crate::generators::consistency::missing_entity_files(cwd, &config)
+            .into_iter()
+            .partition(|d| d.pending);
+    errors.extend(crate::generators::consistency::drift_lines(&broken));
+    warnings.extend(crate::generators::consistency::drift_lines(&pending));
+    errors.extend(crate::generators::consistency::unwired_entities(
+        cwd, &config,
+    ));
     errors.extend(crate::generators::consistency::auth_drift(cwd, &config));
     for orphan in crate::generators::consistency::orphan_entity_dirs(cwd, &config) {
         warnings.push(format!(

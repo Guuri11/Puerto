@@ -350,7 +350,8 @@ fn bootstrap_command_refuses_when_declared_code_is_missing() {
 }
 
 #[test]
-fn bootstrap_command_writes_anyway_with_allow_missing() {
+fn bootstrap_command_writes_the_rest_with_allow_missing() {
+    // Naming the crates of an entity without code, Cargo loaded nothing (47.1).
     let dir = temp_dir("drift_bootstrap_allow");
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -361,7 +362,7 @@ fn bootstrap_command_writes_anyway_with_allow_missing() {
     scaffold::run_bootstrap_command(&output, true).unwrap();
 
     let bootstrap = wiring(&output);
-    assert!(bootstrap.contains("ApiFactura"));
+    assert!(bootstrap.contains("ApiSaludo") && !bootstrap.contains("ApiFactura"));
 
     cleanup(&dir);
 }

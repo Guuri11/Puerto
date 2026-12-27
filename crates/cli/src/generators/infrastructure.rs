@@ -723,7 +723,5 @@ pub fn run_generate_repository(
         "✓ {}/: {repo_label}",
         layout::crate_dir(&snake, Layer::Infrastructure)
     );
-    println!();
-    println!("  Siguiente: puerto generar presentacion {pascal}");
-    Ok(())
+    crate::generators::bootstrap::finish_layer(base, &pascal, Some(Layer::Infrastructure))
 }

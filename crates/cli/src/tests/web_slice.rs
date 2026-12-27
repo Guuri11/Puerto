@@ -170,17 +170,20 @@ fn rescaffold_without_force_refuses_when_only_web_files_exist() {
 
 #[test]
 fn generate_web_is_the_last_step_of_the_layered_flow() {
-    // `generate presentation` regenerates `generado/*` with the entity, whose screens do not
-    // exist yet: the drift warning points at `generate web`, which writes them.
+    // `generate presentation` wires the API; `generado/*` waits for the screens, and `validar` says
+    // which command writes them (47.1).
     let (dir, output) = web_project("web_generate_web");
     let factura = fields(&["amount:i64"]);
     scaffold::run_generate_domain("Factura", &output, &factura).unwrap();
     scaffold::run_generate_application("Factura", &output, OverwritePolicy::Ask).unwrap();
     scaffold::run_generate_repository("Factura", &output, OverwritePolicy::Ask).unwrap();
     scaffold::run_generate_presentation("Factura", &output, OverwritePolicy::Ask).unwrap();
+    let routes = output.join("web/src/generado/rutas.tsx");
+    assert!(!fs::read_to_string(&routes).unwrap().contains("Factura"));
+    let warnings = validate::report(&output).unwrap().warnings.join("\n");
     assert!(
-        validate::run_validate(&output).is_err(),
-        "the screens are missing"
+        warnings.contains("puerto generar web Factura"),
+        "{warnings}"
     );
 
     scaffold::run_generate_web("Factura", &output, OverwritePolicy::Ask).unwrap();
@@ -188,6 +191,7 @@ fn generate_web_is_the_last_step_of_the_layered_flow() {
     for file in web_entity_files("factura") {
         assert!(output.join(&file).exists(), "{} missing", file.display());
     }
+    assert!(fs::read_to_string(&routes).unwrap().contains("Factura"));
     assert!(validate::run_validate(&output).is_ok());
     let again = scaffold::run_generate_web("Factura", &output, OverwritePolicy::Ask);
     assert!(

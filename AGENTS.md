@@ -82,8 +82,9 @@ derivación de identificadores, en `.claude/rules/puerto-toml.md`.
   `aplicacion_<c>` con su `pub mod` y añade su campo a `Api<Entidad>` en `rutas.rs`
 - `puerto nuevo --nombre`: minúsculas, dígitos, `-` y `_`, y empieza por letra
 - `puerto validar` comprueba además los tipos (el registro de tipos), que cada `[[entidad]]` tiene
-  código en disco (si no, `cableado` y `bootstrap.rs` importan crates que no existen) y que ninguna
-  referencia cierra un ciclo entre contextos
+  código en disco y está cableada, y que ninguna referencia cierra un ciclo entre contextos. Una
+  entidad a medias (con dominio y sin alguna capa) solo es un aviso: el cableado no la nombra hasta
+  que tiene todas (Fase 47)
 
 ## Arquitectura del proyecto generado
 

@@ -1362,11 +1362,8 @@ fn compiles_with_domain_first_layered_flow_and_fields() {
     .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
     .collect();
 
-    // Formatted after each step, like the CLI. Until the last layer exists a declared module has
-    // no file and `cargo fmt` fails — the CLI only warns, so the steps here ignore it too.
-    let format = || {
-        let _ = crate::generators::format::format_project(&output);
-    };
+    // Formatted after each step, like the CLI: `cargo fmt` fails if the workspace does not load.
+    let format = || crate::generators::format::format_project(&output).unwrap();
     format();
     scaffold::run_generate_domain("Factura", &output, &fields).unwrap();
     format();
@@ -1376,8 +1373,13 @@ fn compiles_with_domain_first_layered_flow_and_fields() {
     format();
     scaffold::run_generate_presentation("Factura", &output, OverwritePolicy::Ask).unwrap();
     format();
-    // The flow's last step in a web project: `generated/*` already routes Factura.
+    // The flow's last step in a web project: `generado/*` routes Factura from here on.
     scaffold::run_generate_web("Factura", &output, OverwritePolicy::Ask).unwrap();
+    // One left half way, with a use case of its own: the project compiles without it (47.1).
+    scaffold::run_generate_domain("Albaran", &output, &fields).unwrap();
+    scaffold::run_generate_application("Albaran", &output, OverwritePolicy::Ask).unwrap();
+    scaffold::run_use_case("Albaran", "archivar_albaran", &output).unwrap();
+    format();
 
     assert_generated_project_is_clean(&output, "layered_fields", &[]);
 

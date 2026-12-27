@@ -22,6 +22,9 @@ pub struct EntityDrift {
     /// Some missing file sits in a directory that is on disk: it was deleted, not yet generated.
     /// Regenerating its layer would overwrite the files next to it (Fase 33.1).
     pub deleted: bool,
+    /// Its domain is there, whole layers are not, and no generated file names them: it is being
+    /// written a layer at a time, and the project compiles without it (Fase 47).
+    pub pending: bool,
 }
 
 /// The files `bootstrap.rs` will import for this entity.
@@ -76,6 +79,74 @@ pub fn required_files(entity: &Entity, web: bool) -> Vec<PathBuf> {
     files
 }
 
+fn any_missing(base: &Path, files: &[PathBuf]) -> bool {
+    files.iter().any(|f| !base.join(f).exists())
+}
+
+/// Whether `cableado` builds this context.
+pub fn is_wired(base: &Path, snake: &str) -> bool {
+    std::fs::read_to_string(base.join(layout::CABLEADO_LIB))
+        .is_ok_and(|src| src.contains(&format!("pub mod {snake} {{")))
+}
+
+/// Whether `web/src/generado/rutas.tsx` mounts its screens.
+fn is_routed(base: &Path, snake: &str) -> bool {
+    let kebab = crate::generators::naming::snake_to_kebab(snake);
+    std::fs::read_to_string(base.join(layout::WEB_ROUTES))
+        .is_ok_and(|src| src.contains(&format!("/contextos/{kebab}/")))
+}
+
+/// The entities the wiring may name (47.1): one whose code is not all there waits for it. One that
+/// was already wired stays, whatever it lacks: the compiler has to say so, instead of the API
+/// losing its routes in silence.
+pub fn wireable(base: &Path, config: &PuertoConfig) -> PuertoConfig {
+    let mut config = config.clone();
+    config.entity.retain(|e| {
+        !any_missing(base, &bootstrap_required_files(e))
+            || is_wired(base, &pascal_to_snake(&e.name))
+    });
+    config
+}
+
+/// [`wireable`], for the screens `web/src/generado/*` imports.
+pub fn routable(base: &Path, config: &PuertoConfig) -> PuertoConfig {
+    let mut config = config.clone();
+    config.entity.retain(|e| {
+        !any_missing(base, &crate::generators::web::web_required_files(e))
+            || is_routed(base, &pascal_to_snake(&e.name))
+    });
+    config
+}
+
+/// One line per entity that is all there and that the generated code does not name: it compiles,
+/// and the API or the web serve nothing of it.
+pub fn unwired_entities(base: &Path, config: &PuertoConfig) -> Vec<String> {
+    if !base.join(layout::CABLEADO_LIB).exists() {
+        return vec![];
+    }
+    let mut lines = vec![];
+    for entity in &config.entity {
+        let snake = pascal_to_snake(&entity.name);
+        let what =
+            if !any_missing(base, &bootstrap_required_files(entity)) && !is_wired(base, &snake) {
+                "tiene todas sus capas, pero el cableado no la nombra: la API no sirve sus rutas"
+            } else if config.project.web
+                && crate::generators::web::has_web_slice(entity)
+                && !any_missing(base, &crate::generators::web::web_required_files(entity))
+                && !is_routed(base, &snake)
+            {
+                "tiene pantallas, pero la web no las monta"
+            } else {
+                continue;
+            };
+        lines.push(format!(
+            "la entidad '{}' {what}. Ejecuta `puerto generar bootstrap`",
+            entity.name
+        ));
+    }
+    lines
+}
+
 /// Entities declared in the manifest whose code is missing.
 pub fn missing_entity_files(base: &Path, config: &PuertoConfig) -> Vec<EntityDrift> {
     if !has_generated_tree(base) {
@@ -92,10 +163,19 @@ pub fn missing_entity_files(base: &Path, config: &PuertoConfig) -> Vec<EntityDri
             let deleted = missing
                 .iter()
                 .any(|f| base.join(f).parent().is_some_and(Path::is_dir));
+            let snake = pascal_to_snake(&entity.name);
+            let is_screen = |f: &PathBuf| f.starts_with(layout::WEB_DIR);
+            let pending = !deleted
+                && base
+                    .join(layout::domain_file(&snake, "repositorio"))
+                    .exists()
+                && (missing.iter().all(is_screen) || !is_wired(base, &snake))
+                && (!missing.iter().any(is_screen) || !is_routed(base, &snake));
             (!missing.is_empty()).then(|| EntityDrift {
                 entity: entity.name.clone(),
                 missing,
                 deleted,
+                pending,
             })
         })
         .collect()
@@ -197,26 +277,44 @@ pub fn orphan_entity_dirs(base: &Path, config: &PuertoConfig) -> Vec<String> {
     orphans
 }
 
-/// The command that fixes this drift.
+/// The `generar` subcommands that write what is missing, in the order they go.
 ///
 /// Mid-way through the domain-first workflow the domain layer is already written and only the
 /// later ones are missing — telling the user to run `scaffold` there is wrong twice over: it would
 /// refuse (the files exist) and, forced, it would overwrite the domain they just wrote.
-fn suggested_command(entity: &str, missing: &[PathBuf]) -> String {
-    let is_missing = |needle: &str| missing.iter().any(|p| p.to_string_lossy().contains(needle));
-
-    let layer = |l: Layer| format!("/{}/", l.dir());
-    if is_missing(&layer(Layer::Domain)) {
-        format!("puerto generar scaffold {entity}")
-    } else if is_missing(&layer(Layer::Application)) {
-        format!("puerto generar aplicacion {entity}")
-    } else if is_missing(&layer(Layer::Infrastructure)) {
-        format!("puerto generar repositorio {entity}")
-    } else if is_missing(&layer(Layer::Rest)) {
-        format!("puerto generar presentacion {entity}")
-    } else {
-        format!("puerto generar web {entity}")
+fn missing_layers(missing: &[PathBuf]) -> Vec<&'static str> {
+    let layers = [
+        (Layer::Domain, "scaffold"),
+        (Layer::Application, "aplicacion"),
+        (Layer::Infrastructure, "repositorio"),
+        (Layer::Rest, "presentacion"),
+    ];
+    let mut commands: Vec<&str> = layers
+        .into_iter()
+        .filter(|(layer, _)| {
+            let dir = format!("/{}/", layer.dir());
+            missing.iter().any(|p| p.to_string_lossy().contains(&dir))
+        })
+        .map(|(_, command)| command)
+        .collect();
+    if missing.iter().any(|p| p.starts_with(layout::WEB_DIR)) {
+        commands.push("web");
     }
+    commands
+}
+
+/// The command that fixes this drift.
+fn suggested_command(entity: &str, missing: &[PathBuf]) -> String {
+    let command = missing_layers(missing).first().copied().unwrap_or("web");
+    format!("puerto generar {command} {entity}")
+}
+
+/// The layer to generate next, read from disk: they can be written in any order.
+pub fn next_layer(base: &Path, config: &PuertoConfig, entity: &str) -> Option<String> {
+    missing_entity_files(base, config)
+        .into_iter()
+        .find(|d| d.entity == entity && d.pending)
+        .map(|d| suggested_command(&d.entity, &d.missing))
 }
 
 /// One human-readable line per drifted entity, for error and warning output.
@@ -224,6 +322,19 @@ pub fn drift_lines(drifts: &[EntityDrift]) -> Vec<String> {
     drifts
         .iter()
         .map(|d| {
+            if d.pending {
+                let layers = missing_layers(&d.missing);
+                let layers = match layers.split_last() {
+                    Some((last, [])) => last.to_string(),
+                    Some((last, rest)) => format!("{} y {last}", rest.join(", ")),
+                    None => String::new(),
+                };
+                return format!(
+                    "la entidad '{}' está a medias: falta generar {layers}. Siguiente: `{}`",
+                    d.entity,
+                    suggested_command(&d.entity, &d.missing)
+                );
+            }
             let paths: Vec<String> = d.missing.iter().map(|p| p.display().to_string()).collect();
             let fix = if d.deleted {
                 "Recupéralo; o, si lo quitaste a propósito, quítalo también de puerto.toml (de \

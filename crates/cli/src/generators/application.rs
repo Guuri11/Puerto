@@ -298,7 +298,5 @@ pub fn run_generate_application(
         layout::crate_dir(&snake, Layer::Application),
         crate::generators::scaffold::verbs(CrudWrites::of(base, &pascal))
     );
-    println!();
-    println!("  Siguiente: puerto generar repositorio {pascal}");
-    Ok(())
+    crate::generators::bootstrap::finish_layer(base, &pascal, Some(Layer::Application))
 }

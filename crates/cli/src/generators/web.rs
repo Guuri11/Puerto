@@ -2337,6 +2337,7 @@ pub fn regenerate_web(
     if !config.project.web {
         return Ok(());
     }
+    let config = &crate::generators::consistency::routable(base, config);
     let generated = base.join("web/src/generado");
     write_file(
         &generated.join("dependencias.ts"),
@@ -2420,15 +2421,11 @@ pub fn run_generate_web(
     guard_files_overwrite(base, &snake, &web_entity_files(&snake), overwrite)?;
 
     write_web_files(&pascal, base, &entity.fields)?;
-    regenerate_web(base, &config)?;
 
     let kebab = snake_to_kebab(&snake);
     println!("✓ web/src/contextos/{kebab}/: contenedores, vistas, mensajes");
     println!("✓ web/src/generado/: dependencias.ts, rutas.tsx");
-    println!(
-        "\nSiguiente: task web:sync   (exporta la especificación y regenera los tipos de la web)"
-    );
-    Ok(())
+    crate::generators::bootstrap::finish_layer(base, &pascal, None)
 }
 
 // ── Import order ──────────────────────────────────────────────────────────────

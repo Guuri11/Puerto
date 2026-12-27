@@ -421,3 +421,225 @@ fn should_not_suggest_rewriting_the_layer_when_one_of_its_files_was_deleted() {
 
     cleanup(&dir);
 }
+
+// ── Fase 47: an entity whose layers are not all there ─────────────────────
+
+const LAYERS: [(&str, LayerCommand); 4] = [
+    ("aplicacion", scaffold::run_generate_application),
+    ("repositorio", scaffold::run_generate_repository),
+    ("presentacion", scaffold::run_generate_presentation),
+    ("web", scaffold::run_generate_web),
+];
+
+/// Generates the layers `names` of `entity`, in that order.
+fn generate_layers(entity: &str, names: &[&str], output: &Path) {
+    for name in names {
+        let (_, command) = LAYERS.iter().find(|(layer, _)| layer == name).unwrap();
+        command(entity, output, OverwritePolicy::Ask).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
+/// A project with everything the wiring depends on: Postgres, events, auth and `web/`.
+fn full_project(name: &str) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let options = crate::commands::new::NewOptions {
+        db: true,
+        events: Some("db".into()),
+        auth: Some("local".into()),
+        no_portada: true,
+        ..Default::default()
+    };
+    // The same name in every directory: it is in the files.
+    let output =
+        crate::commands::new::new_project(Some("capas".into()), options, Some(dir.clone()))
+            .unwrap();
+    (dir, output)
+}
+
+/// Every file of a project, without the timestamp its migrations start with and with the root
+/// manifest's lines sorted: each crate is declared there as it is written.
+fn files_of(output: &Path) -> crate::tree::Snapshot {
+    crate::tree::snapshot(output)
+        .unwrap()
+        .into_iter()
+        .map(|(path, content)| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let name = name.trim_start_matches(|c: char| c.is_ascii_digit());
+            let mut content = content;
+            if path == Path::new("Cargo.toml") {
+                let mut lines: Vec<&[u8]> = content.split(|b| *b == b'\n').collect();
+                lines.sort();
+                content = lines.join(&b'\n');
+            }
+            (path.with_file_name(name), content)
+        })
+        .collect()
+}
+
+/// Whether anything the compiler reads outside its own context names `snake`.
+fn is_named(output: &Path, snake: &str) -> bool {
+    [
+        "presentacion/cableado/Cargo.toml",
+        "presentacion/cableado/src/lib.rs",
+        "presentacion/api/Cargo.toml",
+        "presentacion/api/src/generado/bootstrap.rs",
+        "web/src/generado/dependencias.ts",
+        "web/src/generado/rutas.tsx",
+    ]
+    .iter()
+    .any(|file| {
+        fs::read_to_string(output.join(file))
+            .unwrap()
+            .to_lowercase()
+            .contains(snake)
+    })
+}
+
+fn report(output: &Path) -> validate::Report {
+    validate::report(output).unwrap()
+}
+
+#[test]
+fn should_write_what_scaffold_writes_when_the_layers_come_one_by_one_in_any_order() {
+    // Repository after presentation: nothing wired the entity, and nothing said so.
+    let fields = [
+        puerto_toml::parse_field_arg("nombre:String").unwrap(),
+        puerto_toml::parse_field_arg("estado:Estado:enum:Activa/Cerrada").unwrap(),
+    ];
+    let (dir, scaffolded) = full_project("layers_scaffold");
+    scaffold::run_scaffold("Lista", &scaffolded, &fields, OverwritePolicy::Ask).unwrap();
+    let expected = files_of(&scaffolded);
+    cleanup(&dir);
+
+    for (project, order) in [
+        (
+            "layers_in_order",
+            ["aplicacion", "repositorio", "presentacion", "web"],
+        ),
+        (
+            "layers_repository_last",
+            ["aplicacion", "presentacion", "web", "repositorio"],
+        ),
+    ] {
+        let (dir, output) = full_project(project);
+        scaffold::run_generate_domain("Lista", &output, &fields).unwrap();
+        generate_layers("Lista", &order, &output);
+
+        let changes = crate::tree::changes(&expected, &files_of(&output));
+        assert!(changes.is_empty(), "{order:?}: {changes:?}");
+        assert!(report(&output).valid, "{order:?}");
+        cleanup(&dir);
+    }
+}
+
+#[test]
+fn should_not_wire_an_entity_until_its_layers_are_there() {
+    // Each of these rewrote the wiring with crates that do not exist: Cargo loaded nothing.
+    let (dir, output) = full_project("half_written_not_wired");
+    scaffold::run_generate_domain("Factura", &output, &[]).unwrap();
+
+    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
+    assert!(!is_named(&output, "factura"), "after scaffolding another");
+    assert!(is_named(&output, "producto"));
+
+    generate_layers("Factura", &["aplicacion"], &output);
+    scaffold::run_use_case("Factura", "archivar_factura", &output).unwrap();
+    assert!(!is_named(&output, "factura"), "after a use case");
+    crate::generators::events::run_generate_event("Factura", "archivada", &output).unwrap();
+    assert!(!is_named(&output, "factura"), "after an event");
+    scaffold::run_bootstrap_command(&output, false).unwrap();
+    assert!(!is_named(&output, "factura"), "after generar bootstrap");
+
+    // The use case written meanwhile is wired with the rest.
+    generate_layers("Factura", &["repositorio", "presentacion"], &output);
+    assert!(wiring(&output).contains("archivar_factura: casos::archivar_factura(&dependencias)"));
+    let routes = fs::read_to_string(output.join("web/src/generado/rutas.tsx")).unwrap();
+    assert!(!routes.contains("lista-factura"), "its screens are missing");
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_keep_an_entity_wired_when_one_of_its_files_is_deleted() {
+    // Unwired, its routes would be gone from the API with everything compiling.
+    let (dir, output) = full_project("wired_stays_wired");
+    scaffold::run_scaffold("Lista", &output, &[], OverwritePolicy::Ask).unwrap();
+    let before = wiring(&output);
+    fs::remove_dir_all(output.join("contextos/lista/rest")).unwrap();
+
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+
+    assert_eq!(wiring(&output), before);
+    let report = report(&output);
+    assert!(!report.valid);
+    assert!(
+        report.errors.join("\n").contains("contextos/lista/rest"),
+        "{:?}",
+        report.errors
+    );
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_warn_of_a_half_written_entity_and_name_its_next_layer() {
+    let (dir, output) = full_project("half_written_warns");
+    scaffold::run_generate_domain("Lista", &output, &[]).unwrap();
+
+    for (layer, missing) in [
+        ("aplicacion", "aplicacion, repositorio, presentacion y web"),
+        ("presentacion", "repositorio, presentacion y web"),
+        ("repositorio", "repositorio y web"),
+        ("web", "web"),
+    ] {
+        let report = report(&output);
+        assert!(report.valid, "before {layer}: {:?}", report.errors);
+        let warnings = report.warnings.join("\n");
+        assert!(
+            warnings.contains(&format!("falta generar {missing}.")),
+            "before {layer}: {warnings}"
+        );
+        let next = missing.split([',', ' ']).next().unwrap();
+        assert!(
+            warnings.contains(&format!("puerto generar {next} Lista")),
+            "before {layer}: {warnings}"
+        );
+        generate_layers("Lista", &[layer], &output);
+    }
+    let report = report(&output);
+    assert!(
+        report.valid && report.warnings.is_empty(),
+        "{:?}",
+        report.warnings
+    );
+
+    cleanup(&dir);
+}
+
+#[test]
+fn should_fail_validation_when_a_whole_entity_is_not_wired() {
+    // What 0.35 left behind: every layer written, and an API without its routes.
+    let (dir, output) = full_project("whole_not_wired");
+    let generated = [
+        "presentacion/cableado/src/lib.rs",
+        "presentacion/api/src/generado/bootstrap.rs",
+        "web/src/generado/rutas.tsx",
+    ];
+    let before = generated.map(|f| fs::read_to_string(output.join(f)).unwrap());
+    scaffold::run_scaffold("Lista", &output, &[], OverwritePolicy::Ask).unwrap();
+    for (file, content) in generated.iter().zip(before) {
+        fs::write(output.join(file), content).unwrap();
+    }
+
+    let errors = report(&output).errors;
+
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("Lista"), "{errors:?}");
+    assert!(errors[0].contains("puerto generar bootstrap"), "{errors:?}");
+    scaffold::run_bootstrap_command(&output, false).unwrap();
+    assert!(report(&output).valid);
+
+    cleanup(&dir);
+}

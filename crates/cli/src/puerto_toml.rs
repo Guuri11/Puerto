@@ -8,7 +8,7 @@ use crate::validation::{is_pascal_case, pascal_help};
 
 // ── Config types ──────────────────────────────────────────────────────────────
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
 pub struct PuertoConfig {
     #[serde(rename = "proyecto")]
     pub project: Project,

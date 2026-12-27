@@ -262,11 +262,13 @@ pub fn run_bootstrap_command(
     base: &Path,
     allow_missing: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let config = crate::puerto_toml::read(base)?;
+    let (pending, broken): (Vec<_>, Vec<_>) =
+        crate::generators::consistency::missing_entity_files(base, &config)
+            .into_iter()
+            .partition(|d| d.pending);
     if !allow_missing {
-        let config = crate::puerto_toml::read(base)?;
-        let mut lines = crate::generators::consistency::drift_lines(
-            &crate::generators::consistency::missing_entity_files(base, &config),
-        );
+        let mut lines = crate::generators::consistency::drift_lines(&broken);
         lines.extend(crate::generators::consistency::missing_consumer_files(
             base, &config,
         ));
@@ -285,8 +287,11 @@ pub fn run_bootstrap_command(
     }
     regenerate_bootstrap(base)?;
     println!("✓ bootstrap.rs regenerado.");
-    if crate::puerto_toml::read(base).is_ok_and(|c| c.project.web) {
+    if config.project.web {
         println!("✓ web/src/generado/ regenerado.");
+    }
+    for line in crate::generators::consistency::drift_lines(&pending) {
+        eprintln!("⚠ {line}");
     }
     Ok(())
 }
@@ -312,30 +317,60 @@ pub fn api_changed(base: &Path) -> String {
     format!("\nLa API cambió. Siguiente: {command}   ({does})")
 }
 
+/// What `generar aplicacion|repositorio|presentacion|web` end with (47.2): the wiring, once the
+/// last layer of the API is there, and what comes next. Both read from disk: the layers can be
+/// written in any order. `layer` is `None` for the screens, whose types come from the spec.
+pub fn finish_layer(
+    base: &Path,
+    pascal: &str,
+    layer: Option<Layer>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::generators::consistency::{is_wired, next_layer};
+    let config = crate::puerto_toml::read(base)?;
+    let snake = pascal_to_snake(pascal);
+    let was_wired = is_wired(base, &snake);
+    regenerate_bootstrap(base)?;
+    let wired = is_wired(base, &snake);
+    if wired && !was_wired {
+        println!("✓ {pascal} cableada: la API sirve sus rutas");
+    }
+    let api = wired && (!was_wired || matches!(layer, Some(Layer::Rest) | None));
+    if api {
+        println!("{}", api_changed(base));
+    }
+    if let Some(next) = next_layer(base, &config, pascal) {
+        println!("\n  {}: {next}", if api { "Después" } else { "Siguiente" });
+    }
+    Ok(())
+}
+
 /// Read puerto.toml and overwrite the generated wiring: `presentacion/cableado/src/lib.rs`,
 /// `presentacion/api/src/generado/bootstrap.rs` and, in a web project, `web/src/generado/*`. The
 /// `cableado` and `api` crates gain the crates of every context.
 ///
 /// Warns — rather than refuses — on manifest/filesystem drift: this runs inside `scaffold`, where
-/// the entity being generated is fine and it is some *other* declared entity that is missing.
+/// the entity being generated is fine and it is some *other* declared entity that is missing. That
+/// one is not wired (47.1): its crates are not there, and Cargo would load nothing.
 pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
 
-    for line in crate::generators::consistency::drift_lines(
-        &crate::generators::consistency::missing_entity_files(base, &config),
-    )
-    .into_iter()
-    .chain(crate::generators::consistency::missing_consumer_files(
-        base, &config,
-    ))
-    .chain(crate::generators::consistency::missing_scheduled_task_files(base, &config))
-    .chain(crate::generators::consistency::missing_mail_files(
-        base, &config,
-    )) {
+    let mut broken = crate::generators::consistency::missing_entity_files(base, &config);
+    broken.retain(|d| !d.pending);
+    for line in crate::generators::consistency::drift_lines(&broken)
+        .into_iter()
+        .chain(crate::generators::consistency::missing_consumer_files(
+            base, &config,
+        ))
+        .chain(crate::generators::consistency::missing_scheduled_task_files(base, &config))
+        .chain(crate::generators::consistency::missing_mail_files(
+            base, &config,
+        ))
+    {
         eprintln!("⚠ {line}");
     }
 
-    let mut ctx = build_context(&config.entity, &config.project);
+    let wired = crate::generators::consistency::wireable(base, &config);
+    let mut ctx = build_context(&wired.entity, &config.project);
     // A local project from before Fase 39 has no account cycle (ADR-0035): wiring it would name use
     // cases it lacks. It is wired once `solicitar_restablecimiento` is there.
     let cycle = layout::crate_file(
@@ -362,14 +397,14 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         &base.join(layout::BOOTSTRAP_RS),
         &render("bootstrap/bootstrap.tera", &ctx)?,
     )?;
-    if config
+    if wired
         .entity
         .iter()
         .any(|e| !crate::generators::file_fields(&e.fields).is_empty())
     {
         add_files_to_project(base)?;
     }
-    for entity in &config.entity {
+    for entity in &wired.entity {
         let snake = pascal_to_snake(&entity.name);
         add_crate_dependency(
             base,
@@ -390,7 +425,7 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         }
     }
 
-    write_use_case_builders(base, &config)?;
+    write_use_case_builders(base, &wired)?;
 
     crate::generators::crates::sync_workspace_dependencies(base)?;
     crate::generators::events::regenerate_events(base, &config)?;

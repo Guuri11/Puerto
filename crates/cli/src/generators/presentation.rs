@@ -3,7 +3,7 @@ use serde_json::json;
 use std::path::Path;
 
 use crate::generators::auth::Access;
-use crate::generators::bootstrap::regenerate_bootstrap;
+use crate::generators::bootstrap::finish_layer;
 use crate::generators::crates::ContextDeps;
 use crate::generators::effective_fields;
 use crate::generators::naming::{
@@ -301,26 +301,5 @@ pub fn run_generate_presentation(
         layout::crate_dir(&snake, Layer::Rest)
     );
 
-    // The routes only need the domain and the application crates. The wiring also names the
-    // repository adapter, so it waits for it — written now, it would not compile.
-    let entity = config.entity.iter().find(|e| e.name == pascal);
-    let missing: Vec<_> = entity
-        .map(crate::generators::consistency::bootstrap_required_files)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|path| !base.join(path).exists())
-        .collect();
-    if missing.is_empty() {
-        regenerate_bootstrap(base)?;
-        println!("✓ bootstrap.rs regenerado");
-        println!();
-        println!("  Todas las capas cableadas. Arranca con `task run`.");
-        return Ok(());
-    }
-
-    let next = "repositorio";
-    println!();
-    println!("  bootstrap.rs aún sin regenerar: {pascal} no tiene la capa {next}.");
-    println!("  Siguiente: puerto generar {next} {pascal}, y después `puerto generar bootstrap`.");
-    Ok(())
+    finish_layer(base, &pascal, Some(Layer::Rest))
 }

@@ -19,6 +19,7 @@ pub const NUCLEO_SRC: &str = "nucleo/src";
 
 // ── the frontend (`[proyecto] web`) ───────────────────────────────────────────────────────────
 pub const WEB_DIR: &str = "web";
+pub const WEB_ROUTES: &str = "web/src/generado/rutas.tsx";
 
 // ── migrations (`--db`) ───────────────────────────────────────────────────────────────────────
 pub const MIGRATIONS_DIR: &str = "migraciones";
