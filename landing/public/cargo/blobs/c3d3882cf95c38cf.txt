@@ -1,2 +1,2 @@
 comando = "puerto generar scaffold Cliente -- email:Email:String! nombre:String etiquetas:Etiqueta:vec:String"
-version = "0.34.1"
+version = "0.34.2"

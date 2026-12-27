@@ -6222,7 +6222,7 @@ letras, Biome partía 24 líneas de las pantallas y sus tests: con `--propietari
 - `references_auth` gana `ReparacionElectrodomestico`, con propietario y rol para crear: el proyecto pasa
   por Biome. Los demás snapshots no cambian.
 
-Lo demás que alarga una línea (0.34.2), medido igual, de 5 a 27 letras: lo que añaden una transición, una
+Lo demás que alarga una línea (en la 0.34.2), medido igual, de 5 a 27 letras: lo que añaden una transición, una
 referencia, un fichero y un enum, y además un nombre de campo largo o una fecha opcional. Tres fallos no
 pedían un nombre raro:
 

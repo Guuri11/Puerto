@@ -1,3 +1,29 @@
+## [0.34.2] - 2026-12-27
+
+La web recién generada pasa su propio `task web:lint` con nombres largos (PLAN Fase 45.7). Era solo
+formato: el proyecto compilaba y sus tests pasaban, pero Biome fallaba nada más generarlo. Subir no pide
+ningún paso a mano, y las pantallas que ya tienes no cambian; si alguna no pasa el lint, `bun run format`
+en `web/` la arregla.
+
+### Fixed
+
+Lo que fallaba con entidades de nombre corriente:
+
+- Un campo de nombre largo (`fecha_prevista_de_entrega`), en el formulario de cualquier entidad.
+- Una fecha opcional (`ocurrido_en:opt:DateTime`), en la lista de una entidad de 9 letras o más, y un enum,
+  desde 11 a 14 según lo largo de su campo.
+- El detalle de una entidad con propietario, un rol para actualizarla y un fichero.
+- Una entidad de 11 a 14 letras que se referencia a sí misma.
+- La lista y su test de una entidad con `--propietario`, desde 11 letras (`OrdenTrabajo`).
+
+Y con nombres más largos, hasta 27 letras: las demás pantallas y sus tests, los botones de las transiciones,
+los mensajes de los ficheros, las referencias, `EnlaceCrear<Entidad>` y el escaparate de la portada (este,
+hasta 20).
+
+### Release
+
+- Los crates del runtime no cambian; se publican a la versión de la CLI. Mismo orden que la 0.34.1.
+
 ## [0.34.1] - 2026-12-27
 
 Lo que encontraron las dos primeras apps hechas con la 0.34 (PLAN Fases 43 y 44): una red social de

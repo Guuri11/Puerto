@@ -1,2 +1,2 @@
 comando = "puerto generar scaffold Producto -- nombre:String precio:i64 sku:String!"
-version = "0.34.1"
+version = "0.34.2"
