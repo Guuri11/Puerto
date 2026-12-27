@@ -336,8 +336,8 @@ const SUPPLY_ENTREGA: (&str, &[&str]) = (
     ],
 );
 
-/// Every column type, references, and a scheduled task: without events, the first one writes the
-/// worker, with neither relay nor consumers (Fase 40).
+/// Every column type, references, and a scheduled task read in a zone: without events, the first one
+/// writes the worker, with neither relay nor consumers (Fase 40).
 pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     name: "postgres_every_type",
     db: true,
@@ -418,7 +418,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     scheduled: &[(
         "avisar_vencidos",
         "*/15 * * * *",
-        None,
+        Some("Europe/Madrid"),
         &["listar_recordatorios"],
     )],
     blocks: &[],

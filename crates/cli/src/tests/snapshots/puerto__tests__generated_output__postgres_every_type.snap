@@ -20606,7 +20606,7 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
     Ok(Bucles::new(&config)
         .tarea_programada(
             "avisar_vencidos",
-            Programacion::new("*/15 * * * *", None)
+            Programacion::new("*/15 * * * *", Some("Europe/Madrid"))
                 .map_err(|e| format!("la tarea programada avisar_vencidos: {e}"))?,
             AvisarVencidos::construir(&pool),
             ejecuciones.clone(),
@@ -20642,7 +20642,7 @@ pub mod avisar_vencidos;
 pub mod limpiar_registros;
 
 === presentacion/worker/src/tareas_programadas/avisar_vencidos.rs ===
-//! `avisar_vencidos`: se ejecuta `*/15 * * * *` (UTC). Lo escribe una vez
+//! `avisar_vencidos`: se ejecuta `*/15 * * * *` (Europe/Madrid). Lo escribe una vez
 //! `puerto generar tarea-programada`; desde entonces es tuyo. Para cambiar la hora, edita su
 //! `[[tarea_programada]]` en puerto.toml y ejecuta `puerto generar bootstrap`.
 //!
@@ -21085,6 +21085,7 @@ tipo = "i64"
 [[tarea_programada]]
 nombre = "avisar_vencidos"
 cron = "*/15 * * * *"
+zona = "Europe/Madrid"
 
 [[tarea_programada]]
 nombre = "limpiar_registros"
