@@ -37,7 +37,8 @@ paths:
 - Logs con `tracing` directamente — sin puerto de logger (ADR-0006)
 - Errores: `RespuestaError { codigo, mensaje }` con el código en `codigo`; validación → 422; cada
   `rest_<c>/errores.rs` exporta la función libre `a_respuesta_error(err)`, con un test por rama
-  (ADR-0007, ADR-0023 § 8)
+  (ADR-0007, ADR-0023 § 8). Los handlers responden `Result<…, Error…>` con los tipos de
+  `puerto_web::respuestas` (ADR-0039): una entidad no escribe sus enums de respuesta
 - `/health`, `/health/ready`, apagado ordenado con SIGTERM (ADR-0008)
 - Toolchain fijada + edition 2024 (ADR-0009); `AGENTS.md` + `CLAUDE.md` en la raíz, y
   `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010); la skill
@@ -190,7 +191,7 @@ paths:
   El demo Saludo es público. `scaffold` en un proyecto con auth: cada handler CRUD recibe
   `auth: BearerAuth` salvo los `--publico`, `--rol` añade `#[requiere_rol]` (los dos quedan en
   `[[entidad]] publicos` / `roles`); los params protegidos llevan `actor: Principal` y sus
-  respuestas un 503 `NoDisponible`; `Error<Entidad>::Prohibido` (403, `<entidad>.prohibido`) con
+  respuestas un 503 `NoDisponible` (documentado en todas las rutas); `Error<Entidad>::Prohibido` (403, `<entidad>.prohibido`) con
   su test; los tests de rutas inician sesión con un `MockAutenticador` (un llamante con todos los
   roles y otro sin ninguno) y añaden un 401 por ruta protegida y un 403 por ruta con rol. Los tests
   construyen el actor con `puerto_nucleo::auth::dobles::MadrePrincipal`

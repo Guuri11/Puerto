@@ -129,9 +129,8 @@ puerto generar scaffold Producto \
 /// Borra: Producto
 #[oai(path = "/productos/:id", method = "delete", tag = "ApiTags::Producto")]
 #[requiere_rol("admin")]
-async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarProducto {
-    match self
-        .borrar_producto
+async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+    self.borrar_producto
         .ejecutar(ParamsBorrarProducto {
             actor: auth.0,
             id: IdProducto::from_uuid(id.0),

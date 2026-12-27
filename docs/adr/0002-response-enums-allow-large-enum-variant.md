@@ -1,6 +1,6 @@
 # 0002 — Response enums allow `large_enum_variant`
 
-**Status:** Accepted (2026-10-10)
+**Status:** Superseded by [0039](0039-las-respuestas-de-la-api-compartidas.md) (2026-12-27); accepted 2026-10-10
 
 ## Context
 

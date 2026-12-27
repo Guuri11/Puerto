@@ -44,7 +44,7 @@ que la CLI `puerto`) y que cada miembro hereda con `{ workspace = true }`.
 | Crate | Es dueño de | Lo importan |
 |---|---|---|
 | `puerto-nucleo` | `ErrorRepositorio` (con lo que falla todo puerto de repositorio), `PeticionPagina` / `Pagina<T>` (listas paginadas, límite máximo de 100) | todos los crates: `use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};` |
-| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError` | `rest_*` y `presentacion/api` |
+| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError`, las respuestas comunes (`respuestas`) | `rest_*` y `presentacion/api` |
 | `puerto-sqlx` (proyectos `--db`) | el pool de Postgres, las migraciones en el arranque, el `ping` de disponibilidad, `mapear_error_sqlx` (error del driver → `ErrorRepositorio`) | `infra_*` y los binarios |
 
 `puerto-nucleo` solo depende de `thiserror`, así que el dominio puede usarlo; `puerto-web` arrastra
@@ -225,7 +225,7 @@ la de `fn caso_de_uso`, que es el único sitio donde lo construyen). El crate qu
    defecto de la madre, cámbialo en la madre: los tests generados toman de ahí sus valores. Después
    los `Params`, el trait y la impl del caso de uso, en un solo fichero.
 5. **El endpoint, API primero.** `generar caso-de-uso` pone el caso de uso en `Api<Entidad>` pero no
-   añade ninguna ruta: escribe `dto.rs`, `respuestas.rs`, el brazo de `errores.rs` de cada error
+   añade ninguna ruta: escribe `dto.rs`, el brazo de `errores.rs` de cada error
    nuevo (con su test), después el handler en `rutas.rs` y un test de ruta por cada código de estado
    (`contextos/AGENTS.md`).
 6. **Comprueba.** Todo lo de *Comprueba antes de terminar*, y después un commit.
@@ -2077,151 +2077,7 @@ mod tests {
 === contextos/articulo/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/articulo/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoArticulo, DtoPaginaArticulo};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearArticulo {
-    #[oai(status = 201)]
-    Creado(Json<DtoArticulo>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearArticulo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerArticulo {
-    #[oai(status = 200)]
-    Ok(Json<DtoArticulo>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerArticulo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarArticulos {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaArticulo>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarArticulos {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarArticulo {
-    #[oai(status = 200)]
-    Ok(Json<DtoArticulo>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarArticulo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarArticulo {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarArticulo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/articulo/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -2240,16 +2096,15 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{
     DtoArticulo, DtoPaginaArticulo, PeticionActualizarArticulo, PeticionCrearArticulo,
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarArticulo, RespuestaBorrarArticulo, RespuestaCrearArticulo,
-    RespuestaListarArticulos, RespuestaObtenerArticulo,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -2269,8 +2124,11 @@ pub struct ApiArticulo {
 impl ApiArticulo {
     /// Crea: Articulo
     #[oai(path = "/articulos", method = "post", tag = "ApiTags::Articulo")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearArticulo>) -> RespuestaCrearArticulo {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearArticulo>,
+    ) -> Result<Creado<DtoArticulo>, ErrorCrear> {
+        let entidad = self
             .crear_articulo
             .ejecutar(ParamsCrearArticulo {
                 name: cuerpo.name.clone(),
@@ -2278,33 +2136,21 @@ impl ApiArticulo {
                 weight: cuerpo.weight,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaCrearArticulo::Creado(Json(DtoArticulo::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearArticulo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoArticulo::from_dominio(&entidad))))
     }
 
     /// Obtiene: Articulo por id
     #[oai(path = "/articulos/:id", method = "get", tag = "ApiTags::Articulo")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerArticulo {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoArticulo>, ErrorObtener> {
+        let entidad = self
             .obtener_articulo
             .ejecutar(ParamsObtenerArticulo {
                 id: IdArticulo::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerArticulo::Ok(Json(DtoArticulo::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerArticulo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoArticulo::from_dominio(&entidad)))
     }
 
     /// Lista Articulos, página a página (el dominio acota `limite`)
@@ -2313,22 +2159,15 @@ impl ApiArticulo {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarArticulos {
-        match self
+    ) -> Result<Json<DtoPaginaArticulo>, ErrorListar> {
+        let pagina = self
             .listar_articulos
             .ejecutar(ParamsListarArticulos {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarArticulos::Ok(Json(DtoPaginaArticulo::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarArticulos::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaArticulo::from_dominio(&pagina)))
     }
 
     /// Actualiza: Articulo
@@ -2337,8 +2176,8 @@ impl ApiArticulo {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarArticulo>,
-    ) -> RespuestaActualizarArticulo {
-        match self
+    ) -> Result<Json<DtoArticulo>, ErrorActualizar> {
+        let entidad = self
             .actualizar_articulo
             .ejecutar(ParamsActualizarArticulo {
                 id: IdArticulo::from_uuid(id.0),
@@ -2347,33 +2186,20 @@ impl ApiArticulo {
                 weight: cuerpo.weight,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaActualizarArticulo::Ok(Json(DtoArticulo::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarArticulo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoArticulo::from_dominio(&entidad)))
     }
 
     /// Borra: Articulo
     #[oai(path = "/articulos/:id", method = "delete", tag = "ApiTags::Articulo")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarArticulo {
-        match self
-            .borrar_articulo
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_articulo
             .ejecutar(ParamsBorrarArticulo {
                 id: IdArticulo::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarArticulo::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarArticulo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -3949,151 +3775,7 @@ mod tests {
 === contextos/billete/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/billete/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoBillete, DtoPaginaBillete};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearBillete {
-    #[oai(status = 201)]
-    Creado(Json<DtoBillete>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearBillete {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerBillete {
-    #[oai(status = 200)]
-    Ok(Json<DtoBillete>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerBillete {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarBilletes {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaBillete>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarBilletes {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarBillete {
-    #[oai(status = 200)]
-    Ok(Json<DtoBillete>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarBillete {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarBillete {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarBillete {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/billete/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -4112,14 +3794,13 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoBillete, DtoPaginaBillete, PeticionActualizarBillete, PeticionCrearBillete};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarBillete, RespuestaBorrarBillete, RespuestaCrearBillete,
-    RespuestaListarBilletes, RespuestaObtenerBillete,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -4139,38 +3820,31 @@ pub struct ApiBillete {
 impl ApiBillete {
     /// Crea: Billete
     #[oai(path = "/billetes", method = "post", tag = "ApiTags::Billete")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearBillete>) -> RespuestaCrearBillete {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearBillete>,
+    ) -> Result<Creado<DtoBillete>, ErrorCrear> {
+        let entidad = self
             .crear_billete
             .ejecutar(ParamsCrearBillete {
                 state: cuerpo.state.clone(),
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearBillete::Creado(Json(DtoBillete::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearBillete::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoBillete::from_dominio(&entidad))))
     }
 
     /// Obtiene: Billete por id
     #[oai(path = "/billetes/:id", method = "get", tag = "ApiTags::Billete")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerBillete {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoBillete>, ErrorObtener> {
+        let entidad = self
             .obtener_billete
             .ejecutar(ParamsObtenerBillete {
                 id: IdBillete::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerBillete::Ok(Json(DtoBillete::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerBillete::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoBillete::from_dominio(&entidad)))
     }
 
     /// Lista Billetes, página a página (el dominio acota `limite`)
@@ -4179,22 +3853,15 @@ impl ApiBillete {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarBilletes {
-        match self
+    ) -> Result<Json<DtoPaginaBillete>, ErrorListar> {
+        let pagina = self
             .listar_billetes
             .ejecutar(ParamsListarBilletes {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarBilletes::Ok(Json(DtoPaginaBillete::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarBilletes::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaBillete::from_dominio(&pagina)))
     }
 
     /// Actualiza: Billete
@@ -4203,39 +3870,28 @@ impl ApiBillete {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarBillete>,
-    ) -> RespuestaActualizarBillete {
-        match self
+    ) -> Result<Json<DtoBillete>, ErrorActualizar> {
+        let entidad = self
             .actualizar_billete
             .ejecutar(ParamsActualizarBillete {
                 id: IdBillete::from_uuid(id.0),
                 state: cuerpo.state.clone(),
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarBillete::Ok(Json(DtoBillete::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarBillete::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoBillete::from_dominio(&entidad)))
     }
 
     /// Borra: Billete
     #[oai(path = "/billetes/:id", method = "delete", tag = "ApiTags::Billete")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarBillete {
-        match self
-            .borrar_billete
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_billete
             .ejecutar(ParamsBorrarBillete {
                 id: IdBillete::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarBillete::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarBillete::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -6349,151 +6005,7 @@ mod tests {
 === contextos/case/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/case/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoCase, DtoPaginaCase};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearCase {
-    #[oai(status = 201)]
-    Creado(Json<DtoCase>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearCase {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerCase {
-    #[oai(status = 200)]
-    Ok(Json<DtoCase>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerCase {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarCases {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaCase>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarCases {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarCase {
-    #[oai(status = 200)]
-    Ok(Json<DtoCase>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarCase {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarCase {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarCase {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/case/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -6512,14 +6024,13 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoCase, DtoPaginaCase, PeticionActualizarCase, PeticionCrearCase};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarCase, RespuestaBorrarCase, RespuestaCrearCase, RespuestaListarCases,
-    RespuestaObtenerCase,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -6539,8 +6050,8 @@ pub struct ApiCase {
 impl ApiCase {
     /// Crea: Case
     #[oai(path = "/cases", method = "post", tag = "ApiTags::Case")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearCase>) -> RespuestaCrearCase {
-        match self
+    async fn crear(&self, cuerpo: Json<PeticionCrearCase>) -> Result<Creado<DtoCase>, ErrorCrear> {
+        let entidad = self
             .crear_case
             .ejecutar(ParamsCrearCase {
                 title: cuerpo.title.clone(),
@@ -6558,31 +6069,21 @@ impl ApiCase {
                 labels: cuerpo.labels.clone(),
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearCase::Creado(Json(DtoCase::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearCase::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoCase::from_dominio(&entidad))))
     }
 
     /// Obtiene: Case por id
     #[oai(path = "/cases/:id", method = "get", tag = "ApiTags::Case")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerCase {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoCase>, ErrorObtener> {
+        let entidad = self
             .obtener_case
             .ejecutar(ParamsObtenerCase {
                 id: IdCase::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerCase::Ok(Json(DtoCase::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerCase::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCase::from_dominio(&entidad)))
     }
 
     /// Lista Cases, página a página (el dominio acota `limite`)
@@ -6591,20 +6092,15 @@ impl ApiCase {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarCases {
-        match self
+    ) -> Result<Json<DtoPaginaCase>, ErrorListar> {
+        let pagina = self
             .listar_cases
             .ejecutar(ParamsListarCases {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => RespuestaListarCases::Ok(Json(DtoPaginaCase::from_dominio(&pagina))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarCases::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaCase::from_dominio(&pagina)))
     }
 
     /// Actualiza: Case
@@ -6613,8 +6109,8 @@ impl ApiCase {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarCase>,
-    ) -> RespuestaActualizarCase {
-        match self
+    ) -> Result<Json<DtoCase>, ErrorActualizar> {
+        let entidad = self
             .actualizar_case
             .ejecutar(ParamsActualizarCase {
                 id: IdCase::from_uuid(id.0),
@@ -6633,31 +6129,20 @@ impl ApiCase {
                 labels: cuerpo.labels.clone(),
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarCase::Ok(Json(DtoCase::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarCase::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCase::from_dominio(&entidad)))
     }
 
     /// Borra: Case
     #[oai(path = "/cases/:id", method = "delete", tag = "ApiTags::Case")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarCase {
-        match self
-            .borrar_case
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_case
             .ejecutar(ParamsBorrarCase {
                 id: IdCase::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarCase::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarCase::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -8375,151 +7860,7 @@ mod tests {
 === contextos/categoria/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/categoria/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoCategoria, DtoPaginaCategoria};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearCategoria {
-    #[oai(status = 201)]
-    Creado(Json<DtoCategoria>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearCategoria {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerCategoria {
-    #[oai(status = 200)]
-    Ok(Json<DtoCategoria>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerCategoria {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarCategorias {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaCategoria>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarCategorias {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarCategoria {
-    #[oai(status = 200)]
-    Ok(Json<DtoCategoria>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarCategoria {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarCategoria {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarCategoria {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/categoria/rest/src/rutas.rs ===
 use aplicacion_categoria::ver_muro::VerMuro;
@@ -8539,16 +7880,15 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{
     DtoCategoria, DtoPaginaCategoria, PeticionActualizarCategoria, PeticionCrearCategoria,
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarCategoria, RespuestaBorrarCategoria, RespuestaCrearCategoria,
-    RespuestaListarCategorias, RespuestaObtenerCategoria,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -8571,42 +7911,31 @@ pub struct ApiCategoria {
 impl ApiCategoria {
     /// Crea: Categoria
     #[oai(path = "/categorias", method = "post", tag = "ApiTags::Categoria")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearCategoria>) -> RespuestaCrearCategoria {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearCategoria>,
+    ) -> Result<Creado<DtoCategoria>, ErrorCrear> {
+        let entidad = self
             .crear_categoria
             .ejecutar(ParamsCrearCategoria {
                 name: cuerpo.name.clone(),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaCrearCategoria::Creado(Json(DtoCategoria::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearCategoria::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoCategoria::from_dominio(&entidad))))
     }
 
     /// Obtiene: Categoria por id
     #[oai(path = "/categorias/:id", method = "get", tag = "ApiTags::Categoria")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerCategoria {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoCategoria>, ErrorObtener> {
+        let entidad = self
             .obtener_categoria
             .ejecutar(ParamsObtenerCategoria {
                 id: IdCategoria::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaObtenerCategoria::Ok(Json(DtoCategoria::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerCategoria::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCategoria::from_dominio(&entidad)))
     }
 
     /// Lista Categorias, página a página (el dominio acota `limite`)
@@ -8615,22 +7944,15 @@ impl ApiCategoria {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarCategorias {
-        match self
+    ) -> Result<Json<DtoPaginaCategoria>, ErrorListar> {
+        let pagina = self
             .listar_categorias
             .ejecutar(ParamsListarCategorias {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarCategorias::Ok(Json(DtoPaginaCategoria::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarCategorias::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaCategoria::from_dominio(&pagina)))
     }
 
     /// Actualiza: Categoria
@@ -8639,23 +7961,16 @@ impl ApiCategoria {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarCategoria>,
-    ) -> RespuestaActualizarCategoria {
-        match self
+    ) -> Result<Json<DtoCategoria>, ErrorActualizar> {
+        let entidad = self
             .actualizar_categoria
             .ejecutar(ParamsActualizarCategoria {
                 id: IdCategoria::from_uuid(id.0),
                 name: cuerpo.name.clone(),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaActualizarCategoria::Ok(Json(DtoCategoria::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarCategoria::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCategoria::from_dominio(&entidad)))
     }
 
     /// Borra: Categoria
@@ -8664,20 +7979,14 @@ impl ApiCategoria {
         method = "delete",
         tag = "ApiTags::Categoria"
     )]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarCategoria {
-        match self
-            .borrar_categoria
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_categoria
             .ejecutar(ParamsBorrarCategoria {
                 id: IdCategoria::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarCategoria::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarCategoria::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -10582,151 +9891,7 @@ mod tests {
 === contextos/cliente/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/cliente/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoCliente, DtoPaginaCliente};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearCliente {
-    #[oai(status = 201)]
-    Creado(Json<DtoCliente>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearCliente {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerCliente {
-    #[oai(status = 200)]
-    Ok(Json<DtoCliente>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerCliente {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarClientes {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaCliente>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarClientes {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarCliente {
-    #[oai(status = 200)]
-    Ok(Json<DtoCliente>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarCliente {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarCliente {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarCliente {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/cliente/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -10745,14 +9910,13 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoCliente, DtoPaginaCliente, PeticionActualizarCliente, PeticionCrearCliente};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarCliente, RespuestaBorrarCliente, RespuestaCrearCliente,
-    RespuestaListarClientes, RespuestaObtenerCliente,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -10772,8 +9936,11 @@ pub struct ApiCliente {
 impl ApiCliente {
     /// Crea: Cliente
     #[oai(path = "/clientes", method = "post", tag = "ApiTags::Cliente")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearCliente>) -> RespuestaCrearCliente {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearCliente>,
+    ) -> Result<Creado<DtoCliente>, ErrorCrear> {
+        let entidad = self
             .crear_cliente
             .ejecutar(ParamsCrearCliente {
                 name: cuerpo.name.clone(),
@@ -10786,31 +9953,21 @@ impl ApiCliente {
                 address_numero: cuerpo.address.numero,
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearCliente::Creado(Json(DtoCliente::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearCliente::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoCliente::from_dominio(&entidad))))
     }
 
     /// Obtiene: Cliente por id
     #[oai(path = "/clientes/:id", method = "get", tag = "ApiTags::Cliente")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerCliente {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoCliente>, ErrorObtener> {
+        let entidad = self
             .obtener_cliente
             .ejecutar(ParamsObtenerCliente {
                 id: IdCliente::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerCliente::Ok(Json(DtoCliente::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerCliente::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCliente::from_dominio(&entidad)))
     }
 
     /// Lista Clientes, página a página (el dominio acota `limite`)
@@ -10819,22 +9976,15 @@ impl ApiCliente {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarClientes {
-        match self
+    ) -> Result<Json<DtoPaginaCliente>, ErrorListar> {
+        let pagina = self
             .listar_clientes
             .ejecutar(ParamsListarClientes {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarClientes::Ok(Json(DtoPaginaCliente::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarClientes::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaCliente::from_dominio(&pagina)))
     }
 
     /// Actualiza: Cliente
@@ -10843,8 +9993,8 @@ impl ApiCliente {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarCliente>,
-    ) -> RespuestaActualizarCliente {
-        match self
+    ) -> Result<Json<DtoCliente>, ErrorActualizar> {
+        let entidad = self
             .actualizar_cliente
             .ejecutar(ParamsActualizarCliente {
                 id: IdCliente::from_uuid(id.0),
@@ -10858,31 +10008,20 @@ impl ApiCliente {
                 address_numero: cuerpo.address.numero,
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarCliente::Ok(Json(DtoCliente::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarCliente::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCliente::from_dominio(&entidad)))
     }
 
     /// Borra: Cliente
     #[oai(path = "/clientes/:id", method = "delete", tag = "ApiTags::Cliente")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarCliente {
-        match self
-            .borrar_cliente
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_cliente
             .ejecutar(ParamsBorrarCliente {
                 id: IdCliente::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarCliente::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarCliente::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -13464,151 +12603,7 @@ mod tests {
 === contextos/cuenta/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/cuenta/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoCuenta, DtoPaginaCuenta};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearCuenta {
-    #[oai(status = 201)]
-    Creado(Json<DtoCuenta>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearCuenta {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerCuenta {
-    #[oai(status = 200)]
-    Ok(Json<DtoCuenta>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerCuenta {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarCuentas {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaCuenta>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarCuentas {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarCuenta {
-    #[oai(status = 200)]
-    Ok(Json<DtoCuenta>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarCuenta {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarCuenta {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarCuenta {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/cuenta/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -13627,14 +12622,13 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoCuenta, DtoPaginaCuenta, PeticionActualizarCuenta, PeticionCrearCuenta};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarCuenta, RespuestaBorrarCuenta, RespuestaCrearCuenta, RespuestaListarCuentas,
-    RespuestaObtenerCuenta,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -13654,8 +12648,11 @@ pub struct ApiCuenta {
 impl ApiCuenta {
     /// Crea: Cuenta
     #[oai(path = "/cuentas", method = "post", tag = "ApiTags::Cuenta")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearCuenta>) -> RespuestaCrearCuenta {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearCuenta>,
+    ) -> Result<Creado<DtoCuenta>, ErrorCrear> {
+        let entidad = self
             .crear_cuenta
             .ejecutar(ParamsCrearCuenta {
                 title: cuerpo.title.clone(),
@@ -13669,31 +12666,21 @@ impl ApiCuenta {
                 fee: cuerpo.fee,
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearCuenta::Creado(Json(DtoCuenta::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearCuenta::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoCuenta::from_dominio(&entidad))))
     }
 
     /// Obtiene: Cuenta por id
     #[oai(path = "/cuentas/:id", method = "get", tag = "ApiTags::Cuenta")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerCuenta {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoCuenta>, ErrorObtener> {
+        let entidad = self
             .obtener_cuenta
             .ejecutar(ParamsObtenerCuenta {
                 id: IdCuenta::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerCuenta::Ok(Json(DtoCuenta::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerCuenta::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCuenta::from_dominio(&entidad)))
     }
 
     /// Lista Cuentas, página a página (el dominio acota `limite`)
@@ -13702,20 +12689,15 @@ impl ApiCuenta {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarCuentas {
-        match self
+    ) -> Result<Json<DtoPaginaCuenta>, ErrorListar> {
+        let pagina = self
             .listar_cuentas
             .ejecutar(ParamsListarCuentas {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => RespuestaListarCuentas::Ok(Json(DtoPaginaCuenta::from_dominio(&pagina))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarCuentas::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaCuenta::from_dominio(&pagina)))
     }
 
     /// Actualiza: Cuenta
@@ -13724,8 +12706,8 @@ impl ApiCuenta {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarCuenta>,
-    ) -> RespuestaActualizarCuenta {
-        match self
+    ) -> Result<Json<DtoCuenta>, ErrorActualizar> {
+        let entidad = self
             .actualizar_cuenta
             .ejecutar(ParamsActualizarCuenta {
                 id: IdCuenta::from_uuid(id.0),
@@ -13741,31 +12723,20 @@ impl ApiCuenta {
                 fee: cuerpo.fee,
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarCuenta::Ok(Json(DtoCuenta::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarCuenta::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoCuenta::from_dominio(&entidad)))
     }
 
     /// Borra: Cuenta
     #[oai(path = "/cuentas/:id", method = "delete", tag = "ApiTags::Cuenta")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarCuenta {
-        match self
-            .borrar_cuenta
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_cuenta
             .ejecutar(ParamsBorrarCuenta {
                 id: IdCuenta::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarCuenta::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarCuenta::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -15742,151 +14713,7 @@ mod tests {
 === contextos/linea_pedido/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/linea_pedido/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoLineaPedido, DtoPaginaLineaPedido};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearLineaPedido {
-    #[oai(status = 201)]
-    Creado(Json<DtoLineaPedido>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearLineaPedido {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerLineaPedido {
-    #[oai(status = 200)]
-    Ok(Json<DtoLineaPedido>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerLineaPedido {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarLineasPedido {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaLineaPedido>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarLineasPedido {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarLineaPedido {
-    #[oai(status = 200)]
-    Ok(Json<DtoLineaPedido>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarLineaPedido {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarLineaPedido {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarLineaPedido {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/linea_pedido/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -15905,16 +14732,15 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{
     DtoLineaPedido, DtoPaginaLineaPedido, PeticionActualizarLineaPedido, PeticionCrearLineaPedido,
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarLineaPedido, RespuestaBorrarLineaPedido, RespuestaCrearLineaPedido,
-    RespuestaListarLineasPedido, RespuestaObtenerLineaPedido,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -15934,8 +14760,11 @@ pub struct ApiLineaPedido {
 impl ApiLineaPedido {
     /// Crea: LineaPedido
     #[oai(path = "/lineas_pedido", method = "post", tag = "ApiTags::LineaPedido")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearLineaPedido>) -> RespuestaCrearLineaPedido {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearLineaPedido>,
+    ) -> Result<Creado<DtoLineaPedido>, ErrorCrear> {
+        let entidad = self
             .crear_linea_pedido
             .ejecutar(ParamsCrearLineaPedido {
                 title: cuerpo.title.clone(),
@@ -15948,15 +14777,8 @@ impl ApiLineaPedido {
                 size_alto: cuerpo.size.alto,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaCrearLineaPedido::Creado(Json(DtoLineaPedido::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearLineaPedido::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoLineaPedido::from_dominio(&entidad))))
     }
 
     /// Obtiene: LineaPedido por id
@@ -15965,22 +14787,15 @@ impl ApiLineaPedido {
         method = "get",
         tag = "ApiTags::LineaPedido"
     )]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerLineaPedido {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoLineaPedido>, ErrorObtener> {
+        let entidad = self
             .obtener_linea_pedido
             .ejecutar(ParamsObtenerLineaPedido {
                 id: IdLineaPedido::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaObtenerLineaPedido::Ok(Json(DtoLineaPedido::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerLineaPedido::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoLineaPedido::from_dominio(&entidad)))
     }
 
     /// Lista LineasPedido, página a página (el dominio acota `limite`)
@@ -15989,22 +14804,15 @@ impl ApiLineaPedido {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarLineasPedido {
-        match self
+    ) -> Result<Json<DtoPaginaLineaPedido>, ErrorListar> {
+        let pagina = self
             .listar_lineas_pedido
             .ejecutar(ParamsListarLineasPedido {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarLineasPedido::Ok(Json(DtoPaginaLineaPedido::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarLineasPedido::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaLineaPedido::from_dominio(&pagina)))
     }
 
     /// Actualiza: LineaPedido
@@ -16017,8 +14825,8 @@ impl ApiLineaPedido {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarLineaPedido>,
-    ) -> RespuestaActualizarLineaPedido {
-        match self
+    ) -> Result<Json<DtoLineaPedido>, ErrorActualizar> {
+        let entidad = self
             .actualizar_linea_pedido
             .ejecutar(ParamsActualizarLineaPedido {
                 id: IdLineaPedido::from_uuid(id.0),
@@ -16032,15 +14840,8 @@ impl ApiLineaPedido {
                 size_alto: cuerpo.size.alto,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaActualizarLineaPedido::Ok(Json(DtoLineaPedido::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarLineaPedido::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoLineaPedido::from_dominio(&entidad)))
     }
 
     /// Borra: LineaPedido
@@ -16049,20 +14850,14 @@ impl ApiLineaPedido {
         method = "delete",
         tag = "ApiTags::LineaPedido"
     )]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarLineaPedido {
-        match self
-            .borrar_linea_pedido
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_linea_pedido
             .ejecutar(ParamsBorrarLineaPedido {
                 id: IdLineaPedido::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarLineaPedido::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarLineaPedido::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -17848,151 +16643,7 @@ mod tests {
 === contextos/persona/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/persona/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoPaginaPersona, DtoPersona};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearPersona {
-    #[oai(status = 201)]
-    Creado(Json<DtoPersona>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearPersona {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerPersona {
-    #[oai(status = 200)]
-    Ok(Json<DtoPersona>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerPersona {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarPersonas {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaPersona>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarPersonas {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarPersona {
-    #[oai(status = 200)]
-    Ok(Json<DtoPersona>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarPersona {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarPersona {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarPersona {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/persona/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -18011,14 +16662,13 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoPaginaPersona, DtoPersona, PeticionActualizarPersona, PeticionCrearPersona};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarPersona, RespuestaBorrarPersona, RespuestaCrearPersona,
-    RespuestaListarPersonas, RespuestaObtenerPersona,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -18038,8 +16688,11 @@ pub struct ApiPersona {
 impl ApiPersona {
     /// Crea: Persona
     #[oai(path = "/personas", method = "post", tag = "ApiTags::Persona")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearPersona>) -> RespuestaCrearPersona {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearPersona>,
+    ) -> Result<Creado<DtoPersona>, ErrorCrear> {
+        let entidad = self
             .crear_persona
             .ejecutar(ParamsCrearPersona {
                 name: cuerpo.name.clone(),
@@ -18047,31 +16700,21 @@ impl ApiPersona {
                 tags: cuerpo.tags.clone(),
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearPersona::Creado(Json(DtoPersona::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearPersona::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoPersona::from_dominio(&entidad))))
     }
 
     /// Obtiene: Persona por id
     #[oai(path = "/personas/:id", method = "get", tag = "ApiTags::Persona")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerPersona {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoPersona>, ErrorObtener> {
+        let entidad = self
             .obtener_persona
             .ejecutar(ParamsObtenerPersona {
                 id: IdPersona::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerPersona::Ok(Json(DtoPersona::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerPersona::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPersona::from_dominio(&entidad)))
     }
 
     /// Lista Personas, página a página (el dominio acota `limite`)
@@ -18080,22 +16723,15 @@ impl ApiPersona {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarPersonas {
-        match self
+    ) -> Result<Json<DtoPaginaPersona>, ErrorListar> {
+        let pagina = self
             .listar_personas
             .ejecutar(ParamsListarPersonas {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarPersonas::Ok(Json(DtoPaginaPersona::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarPersonas::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaPersona::from_dominio(&pagina)))
     }
 
     /// Actualiza: Persona
@@ -18104,8 +16740,8 @@ impl ApiPersona {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarPersona>,
-    ) -> RespuestaActualizarPersona {
-        match self
+    ) -> Result<Json<DtoPersona>, ErrorActualizar> {
+        let entidad = self
             .actualizar_persona
             .ejecutar(ParamsActualizarPersona {
                 id: IdPersona::from_uuid(id.0),
@@ -18114,31 +16750,20 @@ impl ApiPersona {
                 tags: cuerpo.tags.clone(),
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarPersona::Ok(Json(DtoPersona::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarPersona::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPersona::from_dominio(&entidad)))
     }
 
     /// Borra: Persona
     #[oai(path = "/personas/:id", method = "delete", tag = "ApiTags::Persona")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarPersona {
-        match self
-            .borrar_persona
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_persona
             .ejecutar(ParamsBorrarPersona {
                 id: IdPersona::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarPersona::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarPersona::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -20113,16 +18738,12 @@ poem = { workspace = true, features = ["test"] }
 tokio = { workspace = true }
 
 === contextos/producto/rest/src/archivar_producto.rs ===
-// La variante de éxito lleva el DTO entero (ver `respuestas.rs`).
-#![allow(clippy::large_enum_variant)]
-
 use std::sync::Arc;
 
 use aplicacion_producto::archivar_producto::{ArchivarProducto, ParamsArchivarProducto};
 use dominio_producto::modelo::IdProducto;
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, OpenApi, Tags, param::Path, payload::Json};
-use puerto_web::RespuestaError;
+use poem_openapi::{OpenApi, Tags, param::Path, payload::Json};
+use puerto_web::respuestas::ErrorActualizar;
 use uuid::Uuid;
 
 use crate::dto::DtoProducto;
@@ -20148,51 +18769,15 @@ impl ApiArchivarProducto {
         method = "post",
         tag = "ApiTags::Producto"
     )]
-    async fn archivar(&self, id: Path<Uuid>) -> RespuestaArchivarProducto {
-        match self
+    async fn archivar(&self, id: Path<Uuid>) -> Result<Json<DtoProducto>, ErrorActualizar> {
+        let entidad = self
             .archivar_producto
             .ejecutar(ParamsArchivarProducto {
                 id: IdProducto::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaArchivarProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaArchivarProducto::from_status(status, error)
-            }
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaArchivarProducto {
-    #[oai(status = 200)]
-    Ok(Json<DtoProducto>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaArchivarProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoProducto::from_dominio(&entidad)))
     }
 }
 
@@ -20201,7 +18786,7 @@ mod tests {
     use aplicacion_producto::archivar_producto::dobles::MockArchivarProducto;
     use dominio_producto::errores::ErrorProducto;
     use dominio_producto::pruebas::madres::MadreProducto;
-    use poem::{Route, test::TestClient};
+    use poem::{Route, http::StatusCode, test::TestClient};
     use poem_openapi::OpenApiService;
 
     use super::*;
@@ -20442,151 +19027,7 @@ mod tests {
 pub mod archivar_producto;
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/producto/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoPaginaProducto, DtoProducto};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearProducto {
-    #[oai(status = 201)]
-    Creado(Json<DtoProducto>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerProducto {
-    #[oai(status = 200)]
-    Ok(Json<DtoProducto>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarProductos {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaProducto>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarProductos {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarProducto {
-    #[oai(status = 200)]
-    Ok(Json<DtoProducto>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarProducto {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/producto/rest/src/rutas.rs ===
 use aplicacion_producto::archive_producto::ArchiveProducto;
@@ -20607,16 +19048,15 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{
     DtoPaginaProducto, DtoProducto, PeticionActualizarProducto, PeticionCrearProducto,
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarProducto, RespuestaBorrarProducto, RespuestaCrearProducto,
-    RespuestaListarProductos, RespuestaObtenerProducto,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -20642,8 +19082,11 @@ pub struct ApiProducto {
 impl ApiProducto {
     /// Crea: Producto
     #[oai(path = "/productos", method = "post", tag = "ApiTags::Producto")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearProducto>) -> RespuestaCrearProducto {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearProducto>,
+    ) -> Result<Creado<DtoProducto>, ErrorCrear> {
+        let entidad = self
             .crear_producto
             .ejecutar(ParamsCrearProducto {
                 title: cuerpo.title.clone(),
@@ -20655,33 +19098,21 @@ impl ApiProducto {
                 categoria_id: cuerpo.categoria_id,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaCrearProducto::Creado(Json(DtoProducto::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoProducto::from_dominio(&entidad))))
     }
 
     /// Obtiene: Producto por id
     #[oai(path = "/productos/:id", method = "get", tag = "ApiTags::Producto")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerProducto {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoProducto>, ErrorObtener> {
+        let entidad = self
             .obtener_producto
             .ejecutar(ParamsObtenerProducto {
                 id: IdProducto::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoProducto::from_dominio(&entidad)))
     }
 
     /// Lista Productos, página a página (el dominio acota `limite`)
@@ -20690,22 +19121,15 @@ impl ApiProducto {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarProductos {
-        match self
+    ) -> Result<Json<DtoPaginaProducto>, ErrorListar> {
+        let pagina = self
             .listar_productos
             .ejecutar(ParamsListarProductos {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarProductos::Ok(Json(DtoPaginaProducto::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarProductos::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaProducto::from_dominio(&pagina)))
     }
 
     /// Actualiza: Producto
@@ -20714,8 +19138,8 @@ impl ApiProducto {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarProducto>,
-    ) -> RespuestaActualizarProducto {
-        match self
+    ) -> Result<Json<DtoProducto>, ErrorActualizar> {
+        let entidad = self
             .actualizar_producto
             .ejecutar(ParamsActualizarProducto {
                 id: IdProducto::from_uuid(id.0),
@@ -20728,33 +19152,20 @@ impl ApiProducto {
                 categoria_id: cuerpo.categoria_id,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaActualizarProducto::Ok(Json(DtoProducto::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoProducto::from_dominio(&entidad)))
     }
 
     /// Borra: Producto
     #[oai(path = "/productos/:id", method = "delete", tag = "ApiTags::Producto")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarProducto {
-        match self
-            .borrar_producto
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_producto
             .ejecutar(ParamsBorrarProducto {
                 id: IdProducto::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarProducto::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -22439,151 +20850,7 @@ mod tests {
 === contextos/reserva/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/reserva/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoPaginaReserva, DtoReserva};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearReserva {
-    #[oai(status = 201)]
-    Creado(Json<DtoReserva>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearReserva {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerReserva {
-    #[oai(status = 200)]
-    Ok(Json<DtoReserva>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerReserva {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarReservas {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaReserva>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarReservas {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarReserva {
-    #[oai(status = 200)]
-    Ok(Json<DtoReserva>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarReserva {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarReserva {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarReserva {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/reserva/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -22602,14 +20869,13 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoPaginaReserva, DtoReserva, PeticionActualizarReserva, PeticionCrearReserva};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarReserva, RespuestaBorrarReserva, RespuestaCrearReserva,
-    RespuestaListarReservas, RespuestaObtenerReserva,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -22629,39 +20895,32 @@ pub struct ApiReserva {
 impl ApiReserva {
     /// Crea: Reserva
     #[oai(path = "/reservas", method = "post", tag = "ApiTags::Reserva")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearReserva>) -> RespuestaCrearReserva {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearReserva>,
+    ) -> Result<Creado<DtoReserva>, ErrorCrear> {
+        let entidad = self
             .crear_reserva
             .ejecutar(ParamsCrearReserva {
                 reference: cuerpo.reference.clone(),
                 tenant_id: cuerpo.tenant_id,
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearReserva::Creado(Json(DtoReserva::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearReserva::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoReserva::from_dominio(&entidad))))
     }
 
     /// Obtiene: Reserva por id
     #[oai(path = "/reservas/:id", method = "get", tag = "ApiTags::Reserva")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerReserva {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoReserva>, ErrorObtener> {
+        let entidad = self
             .obtener_reserva
             .ejecutar(ParamsObtenerReserva {
                 id: IdReserva::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerReserva::Ok(Json(DtoReserva::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerReserva::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoReserva::from_dominio(&entidad)))
     }
 
     /// Lista Reservas, página a página (el dominio acota `limite`)
@@ -22670,22 +20929,15 @@ impl ApiReserva {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarReservas {
-        match self
+    ) -> Result<Json<DtoPaginaReserva>, ErrorListar> {
+        let pagina = self
             .listar_reservas
             .ejecutar(ParamsListarReservas {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarReservas::Ok(Json(DtoPaginaReserva::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarReservas::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaReserva::from_dominio(&pagina)))
     }
 
     /// Actualiza: Reserva
@@ -22694,8 +20946,8 @@ impl ApiReserva {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarReserva>,
-    ) -> RespuestaActualizarReserva {
-        match self
+    ) -> Result<Json<DtoReserva>, ErrorActualizar> {
+        let entidad = self
             .actualizar_reserva
             .ejecutar(ParamsActualizarReserva {
                 id: IdReserva::from_uuid(id.0),
@@ -22703,31 +20955,20 @@ impl ApiReserva {
                 tenant_id: cuerpo.tenant_id,
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarReserva::Ok(Json(DtoReserva::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarReserva::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoReserva::from_dominio(&entidad)))
     }
 
     /// Borra: Reserva
     #[oai(path = "/reservas/:id", method = "delete", tag = "ApiTags::Reserva")]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarReserva {
-        match self
-            .borrar_reserva
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_reserva
             .ejecutar(ParamsBorrarReserva {
                 id: IdReserva::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarReserva::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarReserva::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 

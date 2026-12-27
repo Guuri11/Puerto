@@ -16,6 +16,7 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido};
 {% if bearer and optional_auth %}use puerto_web::auth::{BearerAuth, BearerAuthOpcional};
 {% elif bearer %}use puerto_web::auth::BearerAuth;
 {% elif optional_auth %}use puerto_web::auth::BearerAuthOpcional;
@@ -26,10 +27,6 @@ use crate::dto::{
     PeticionCrear{{ pascal }}, PeticionActualizar{{ pascal }}, Dto{{ pascal }}, DtoPagina{{ pascal }},
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaCrear{{ pascal }}, RespuestaBorrar{{ pascal }}, RespuestaObtener{{ pascal }}, RespuestaListar{{ plural_pascal }},
-    RespuestaActualizar{{ pascal }},
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -51,8 +48,8 @@ impl Api{{ pascal }} {
     /// Crea: {{ pascal }}
     #[oai(path = "/{{ plural }}", method = "post", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.create.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn crear(&self, {% if access.create.protected %}auth: BearerAuth, {% elif access.create.optional %}auth: BearerAuthOpcional, {% endif %}{% if not create_fields %}_{% endif %}cuerpo: Json<PeticionCrear{{ pascal }}>) -> RespuestaCrear{{ pascal }} {
-        match self
+{% endfor %}    async fn crear(&self, {% if access.create.protected %}auth: BearerAuth, {% elif access.create.optional %}auth: BearerAuthOpcional, {% endif %}{% if not create_fields %}_{% endif %}cuerpo: Json<PeticionCrear{{ pascal }}>) -> Result<Creado<Dto{{ pascal }}>, ErrorCrear> {
+        let entidad = self
             .crear_{{ snake }}
             .ejecutar(ParamsCrear{{ pascal }} {
 {% if access.create.protected %}                actor: auth.0,
@@ -60,30 +57,20 @@ impl Api{{ pascal }} {
 {% endfor %}{% else %}                {{ f.name }}: {{ f.from_body }},
 {% endif %}{% endfor %}            })
             .await
-        {
-            Ok(entidad) => RespuestaCrear{{ pascal }}::Creado(Json({% if access.create.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrear{{ pascal }}::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json({% if access.create.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})))
     }
 
     /// Obtiene: {{ pascal }} por id
     #[oai(path = "/{{ plural }}/:id", method = "get", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.get.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn obtener(&self, {% if access.get.protected %}auth: BearerAuth, {% elif access.get.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>) -> RespuestaObtener{{ pascal }} {
-        match self
+{% endfor %}    async fn obtener(&self, {% if access.get.protected %}auth: BearerAuth, {% elif access.get.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>) -> Result<Json<Dto{{ pascal }}>, ErrorObtener> {
+        let entidad = self
             .obtener_{{ snake }}
             .ejecutar(ParamsObtener{{ pascal }} { {% if access.get.protected %}actor: auth.0, {% endif %}id: Id{{ pascal }}::from_uuid(id.0) })
             .await
-        {
-            Ok(entidad) => RespuestaObtener{{ pascal }}::Ok(Json({% if access.get.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtener{{ pascal }}::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json({% if access.get.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %}))
     }
 
     /// Lista {{ plural_pascal }}, página a página (el dominio acota `limite`)
@@ -91,8 +78,8 @@ impl Api{{ pascal }} {
 {% if refs | length > 4 or (refs | length > 3 and (access.list.protected or access.list.optional)) %}    // Un filtro por referencia: los parámetros de la consulta son los de la ruta.
     #[allow(clippy::too_many_arguments)]
 {% endif %}{% for role in access.list.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn listar(&self, {% if access.list.protected %}auth: BearerAuth, {% elif access.list.optional %}auth: BearerAuthOpcional, {% endif %}limite: Query<Option<u32>>, desplazamiento: Query<Option<u32>>{% for r in refs %}, #[oai(name = "{{ r.camel }}")] {{ r.name }}: Query<Option<Uuid>>{% endfor %}) -> RespuestaListar{{ plural_pascal }} {
-        match self
+{% endfor %}    async fn listar(&self, {% if access.list.protected %}auth: BearerAuth, {% elif access.list.optional %}auth: BearerAuthOpcional, {% endif %}limite: Query<Option<u32>>, desplazamiento: Query<Option<u32>>{% for r in refs %}, #[oai(name = "{{ r.camel }}")] {{ r.name }}: Query<Option<Uuid>>{% endfor %}) -> Result<Json<DtoPagina{{ pascal }}>, ErrorListar> {
+        let pagina = self
             .listar_{{ plural }}
             .ejecutar(ParamsListar{{ plural_pascal }} {
 {% if access.list.protected %}                actor: auth.0,
@@ -100,43 +87,33 @@ impl Api{{ pascal }} {
 {% for r in refs %}                {{ r.name }}: {{ r.name }}.0.map(Id{{ r.ref_target }}::from_uuid),
 {% endfor %}            })
             .await
-        {
-            Ok(pagina) => RespuestaListar{{ plural_pascal }}::Ok(Json({% if access.list.optional %}if auth.0.is_some() {
-                DtoPagina{{ pascal }}::from_dominio(&pagina)
-            } else {
-                DtoPagina{{ pascal }}::from_dominio_publico(&pagina)
-            }{% else %}DtoPagina{{ pascal }}::from_dominio(&pagina){% endif %})),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListar{{ plural_pascal }}::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json({% if access.list.optional %}if auth.0.is_some() {
+            DtoPagina{{ pascal }}::from_dominio(&pagina)
+        } else {
+            DtoPagina{{ pascal }}::from_dominio_publico(&pagina)
+        }{% else %}DtoPagina{{ pascal }}::from_dominio(&pagina){% endif %}))
     }
 
 {% if owner %}    /// Lista las de quien llama (`{{ owner }}`), página a página
     #[oai(path = "/mis_{{ plural }}", method = "get", tag = "ApiTags::{{ pascal }}")]
-    async fn listar_mis(&self, auth: BearerAuth, limite: Query<Option<u32>>, desplazamiento: Query<Option<u32>>) -> RespuestaListar{{ plural_pascal }} {
-        match self
+    async fn listar_mis(&self, auth: BearerAuth, limite: Query<Option<u32>>, desplazamiento: Query<Option<u32>>) -> Result<Json<DtoPagina{{ pascal }}>, ErrorListar> {
+        let pagina = self
             .listar_mis_{{ plural }}
             .ejecutar(ParamsListarMis{{ plural_pascal }} {
                 actor: auth.0,
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => RespuestaListar{{ plural_pascal }}::Ok(Json(DtoPagina{{ pascal }}::from_dominio(&pagina))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListar{{ plural_pascal }}::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPagina{{ pascal }}::from_dominio(&pagina)))
     }
 
 {% endif %}    /// Actualiza: {{ pascal }}
     #[oai(path = "/{{ plural }}/:id", method = "put", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.update.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn actualizar(&self, {% if access.update.protected %}auth: BearerAuth, {% elif access.update.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>, {% if not update_fields %}_{% endif %}cuerpo: Json<PeticionActualizar{{ pascal }}>) -> RespuestaActualizar{{ pascal }} {
-        match self
+{% endfor %}    async fn actualizar(&self, {% if access.update.protected %}auth: BearerAuth, {% elif access.update.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>, {% if not update_fields %}_{% endif %}cuerpo: Json<PeticionActualizar{{ pascal }}>) -> Result<Json<Dto{{ pascal }}>, ErrorActualizar> {
+        let entidad = self
             .actualizar_{{ snake }}
             .ejecutar(ParamsActualizar{{ pascal }} {
 {% if access.update.protected %}                actor: auth.0,
@@ -145,30 +122,20 @@ impl Api{{ pascal }} {
 {% endfor %}{% else %}                {{ f.name }}: {{ f.from_body }},
 {% endif %}{% endfor %}            })
             .await
-        {
-            Ok(entidad) => RespuestaActualizar{{ pascal }}::Ok(Json({% if access.update.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %})),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizar{{ pascal }}::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json({% if access.update.optional %}dto(&auth, &entidad){% else %}Dto{{ pascal }}::from_dominio(&entidad){% endif %}))
     }
 
     /// Borra: {{ pascal }}
     #[oai(path = "/{{ plural }}/:id", method = "delete", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.delete.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn borrar(&self, {% if access.delete.protected %}auth: BearerAuth, {% endif %}id: Path<Uuid>) -> RespuestaBorrar{{ pascal }} {
-        match self
+{% endfor %}    async fn borrar(&self, {% if access.delete.protected %}auth: BearerAuth, {% endif %}id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self
             .borrar_{{ snake }}
             .ejecutar(ParamsBorrar{{ pascal }} { {% if access.delete.protected %}actor: auth.0, {% endif %}id: Id{{ pascal }}::from_uuid(id.0) })
             .await
-        {
-            Ok(()) => RespuestaBorrar{{ pascal }}::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrar{{ pascal }}::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 

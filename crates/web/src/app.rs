@@ -166,7 +166,10 @@ mod tests {
     use poem::{handler, http::StatusCode, test::TestClient};
 
     use super::*;
+    use crate::RespuestaError;
     use crate::health::{siempre_disponible, sondear};
+    use crate::respuestas::ErrorObtener;
+    use poem_openapi::payload::Json;
 
     #[handler]
     fn hello() -> &'static str {
@@ -233,6 +236,36 @@ mod tests {
         // Assert
         response.assert_status(StatusCode::FORBIDDEN);
         response.assert_header_is_not_exist("access-control-allow-origin");
+    }
+
+    /// A handler answers its failures as an `Err` (46.3): without these headers, the browser would
+    /// hide the status and the code from a web on another origin.
+    #[tokio::test]
+    async fn should_let_an_allowed_origin_read_an_error_response() {
+        // Arrange
+        #[handler]
+        fn missing() -> poem::Result<()> {
+            let error = RespuestaError::from_codigo("producto.no_encontrado");
+            Err(ErrorObtener::from((StatusCode::NOT_FOUND, Json(error))).into())
+        }
+        let client = TestClient::new(wrap(
+            &allowing("http://localhost:5173"),
+            Route::new().at("/api/x", poem::get(missing)),
+        ));
+
+        // Act
+        let response = client
+            .get("/api/x")
+            .header("Origin", "http://localhost:5173")
+            .send()
+            .await;
+
+        // Assert
+        response.assert_status(StatusCode::NOT_FOUND);
+        response.assert_header("access-control-allow-origin", "http://localhost:5173");
+        let body = response.json().await;
+        let code = body.value().object().get("codigo").string().to_string();
+        assert_eq!(code, "producto.no_encontrado");
     }
 
     #[tokio::test]

@@ -25,6 +25,7 @@ pub mod ficheros;
 pub mod health;
 pub mod notificaciones;
 pub mod respuesta_error;
+pub mod respuestas;
 
 pub use app::{App, rutas};
 pub use config::{Config, ErrorConfig};

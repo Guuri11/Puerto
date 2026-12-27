@@ -82,7 +82,7 @@ que la CLI `puerto`) y que cada miembro hereda con `{ workspace = true }`.
 | Crate | Es dueño de | Lo importan |
 |---|---|---|
 | `puerto-nucleo` | `ErrorRepositorio` (con lo que falla todo puerto de repositorio), `PeticionPagina` / `Pagina<T>` (listas paginadas, límite máximo de 100) | todos los crates: `use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};` |
-| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError` | `rest_*` y `presentacion/api` |
+| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError`, las respuestas comunes (`respuestas`) | `rest_*` y `presentacion/api` |
 | `puerto-sqlx` (proyectos `--db`) | el pool de Postgres, las migraciones en el arranque, el `ping` de disponibilidad, `mapear_error_sqlx` (error del driver → `ErrorRepositorio`) | `infra_*` y los binarios |
 
 `puerto-nucleo` solo depende de `thiserror`, así que el dominio puede usarlo; `puerto-web` arrastra
@@ -263,7 +263,7 @@ la de `fn caso_de_uso`, que es el único sitio donde lo construyen). El crate qu
    defecto de la madre, cámbialo en la madre: los tests generados toman de ahí sus valores. Después
    los `Params`, el trait y la impl del caso de uso, en un solo fichero.
 5. **El endpoint, API primero.** `generar caso-de-uso` pone el caso de uso en `Api<Entidad>` pero no
-   añade ninguna ruta: escribe `dto.rs`, `respuestas.rs`, el brazo de `errores.rs` de cada error
+   añade ninguna ruta: escribe `dto.rs`, el brazo de `errores.rs` de cada error
    nuevo (con su test), después el handler en `rutas.rs` y un test de ruta por cada código de estado
    (`contextos/AGENTS.md`).
 6. **Comprueba.** Todo lo de *Comprueba antes de terminar*, y después un commit.
@@ -3278,171 +3278,7 @@ mod tests {
 === contextos/encargo/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/encargo/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoEncargo, DtoPaginaEncargo};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearEncargo {
-    #[oai(status = 201)]
-    Creado(Json<DtoEncargo>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearEncargo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerEncargo {
-    #[oai(status = 200)]
-    Ok(Json<DtoEncargo>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerEncargo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarEncargos {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaEncargo>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarEncargos {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarEncargo {
-    #[oai(status = 200)]
-    Ok(Json<DtoEncargo>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarEncargo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarEncargo {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarEncargo {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/encargo/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -3464,14 +3300,13 @@ use poem_openapi::{
 };
 use puerto_nucleo::PeticionPagina;
 use puerto_web::auth::BearerAuth;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoEncargo, DtoPaginaEncargo, PeticionActualizarEncargo, PeticionCrearEncargo};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarEncargo, RespuestaBorrarEncargo, RespuestaCrearEncargo,
-    RespuestaListarEncargos, RespuestaObtenerEncargo,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -3496,8 +3331,8 @@ impl ApiEncargo {
         &self,
         auth: BearerAuth,
         cuerpo: Json<PeticionCrearEncargo>,
-    ) -> RespuestaCrearEncargo {
-        match self
+    ) -> Result<Creado<DtoEncargo>, ErrorCrear> {
+        let entidad = self
             .crear_encargo
             .ejecutar(ParamsCrearEncargo {
                 actor: auth.0,
@@ -3505,32 +3340,26 @@ impl ApiEncargo {
                 revisor_id: IdUsuario::from_uuid(cuerpo.revisor_id),
             })
             .await
-        {
-            Ok(entidad) => RespuestaCrearEncargo::Creado(Json(DtoEncargo::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearEncargo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoEncargo::from_dominio(&entidad))))
     }
 
     /// Obtiene: Encargo por id
     #[oai(path = "/encargos/:id", method = "get", tag = "ApiTags::Encargo")]
-    async fn obtener(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaObtenerEncargo {
-        match self
+    async fn obtener(
+        &self,
+        auth: BearerAuth,
+        id: Path<Uuid>,
+    ) -> Result<Json<DtoEncargo>, ErrorObtener> {
+        let entidad = self
             .obtener_encargo
             .ejecutar(ParamsObtenerEncargo {
                 actor: auth.0,
                 id: IdEncargo::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerEncargo::Ok(Json(DtoEncargo::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerEncargo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoEncargo::from_dominio(&entidad)))
     }
 
     /// Lista Encargos, página a página (el dominio acota `limite`)
@@ -3541,8 +3370,8 @@ impl ApiEncargo {
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
         #[oai(name = "revisorId")] revisor_id: Query<Option<Uuid>>,
-    ) -> RespuestaListarEncargos {
-        match self
+    ) -> Result<Json<DtoPaginaEncargo>, ErrorListar> {
+        let pagina = self
             .listar_encargos
             .ejecutar(ParamsListarEncargos {
                 actor: auth.0,
@@ -3550,15 +3379,8 @@ impl ApiEncargo {
                 revisor_id: revisor_id.0.map(IdUsuario::from_uuid),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarEncargos::Ok(Json(DtoPaginaEncargo::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarEncargos::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaEncargo::from_dominio(&pagina)))
     }
 
     /// Lista las de quien llama (`titular_id`), página a página
@@ -3568,23 +3390,16 @@ impl ApiEncargo {
         auth: BearerAuth,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarEncargos {
-        match self
+    ) -> Result<Json<DtoPaginaEncargo>, ErrorListar> {
+        let pagina = self
             .listar_mis_encargos
             .ejecutar(ParamsListarMisEncargos {
                 actor: auth.0,
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarEncargos::Ok(Json(DtoPaginaEncargo::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarEncargos::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaEncargo::from_dominio(&pagina)))
     }
 
     /// Actualiza: Encargo
@@ -3594,8 +3409,8 @@ impl ApiEncargo {
         auth: BearerAuth,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarEncargo>,
-    ) -> RespuestaActualizarEncargo {
-        match self
+    ) -> Result<Json<DtoEncargo>, ErrorActualizar> {
+        let entidad = self
             .actualizar_encargo
             .ejecutar(ParamsActualizarEncargo {
                 actor: auth.0,
@@ -3604,32 +3419,21 @@ impl ApiEncargo {
                 revisor_id: IdUsuario::from_uuid(cuerpo.revisor_id),
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarEncargo::Ok(Json(DtoEncargo::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarEncargo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoEncargo::from_dominio(&entidad)))
     }
 
     /// Borra: Encargo
     #[oai(path = "/encargos/:id", method = "delete", tag = "ApiTags::Encargo")]
-    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarEncargo {
-        match self
-            .borrar_encargo
+    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_encargo
             .ejecutar(ParamsBorrarEncargo {
                 actor: auth.0,
                 id: IdEncargo::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarEncargo::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarEncargo::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -6275,171 +6079,7 @@ mod tests {
 === contextos/marca/rest/src/lib.rs ===
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/marca/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoMarca, DtoPaginaMarca};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearMarca {
-    #[oai(status = 201)]
-    Creado(Json<DtoMarca>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearMarca {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerMarca {
-    #[oai(status = 200)]
-    Ok(Json<DtoMarca>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerMarca {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarMarcas {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaMarca>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarMarcas {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarMarca {
-    #[oai(status = 200)]
-    Ok(Json<DtoMarca>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarMarca {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarMarca {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarMarca {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/marca/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -6460,14 +6100,13 @@ use poem_openapi::{
 };
 use puerto_nucleo::PeticionPagina;
 use puerto_web::auth::BearerAuth;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{DtoMarca, DtoPaginaMarca, PeticionActualizarMarca, PeticionCrearMarca};
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarMarca, RespuestaBorrarMarca, RespuestaCrearMarca, RespuestaListarMarcas,
-    RespuestaObtenerMarca,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -6492,37 +6131,31 @@ impl ApiMarca {
         &self,
         auth: BearerAuth,
         _cuerpo: Json<PeticionCrearMarca>,
-    ) -> RespuestaCrearMarca {
-        match self
+    ) -> Result<Creado<DtoMarca>, ErrorCrear> {
+        let entidad = self
             .crear_marca
             .ejecutar(ParamsCrearMarca { actor: auth.0 })
             .await
-        {
-            Ok(entidad) => RespuestaCrearMarca::Creado(Json(DtoMarca::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearMarca::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoMarca::from_dominio(&entidad))))
     }
 
     /// Obtiene: Marca por id
     #[oai(path = "/marcas/:id", method = "get", tag = "ApiTags::Marca")]
-    async fn obtener(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaObtenerMarca {
-        match self
+    async fn obtener(
+        &self,
+        auth: BearerAuth,
+        id: Path<Uuid>,
+    ) -> Result<Json<DtoMarca>, ErrorObtener> {
+        let entidad = self
             .obtener_marca
             .ejecutar(ParamsObtenerMarca {
                 actor: auth.0,
                 id: IdMarca::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerMarca::Ok(Json(DtoMarca::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerMarca::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoMarca::from_dominio(&entidad)))
     }
 
     /// Lista Marcas, página a página (el dominio acota `limite`)
@@ -6532,21 +6165,16 @@ impl ApiMarca {
         auth: BearerAuth,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarMarcas {
-        match self
+    ) -> Result<Json<DtoPaginaMarca>, ErrorListar> {
+        let pagina = self
             .listar_marcas
             .ejecutar(ParamsListarMarcas {
                 actor: auth.0,
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => RespuestaListarMarcas::Ok(Json(DtoPaginaMarca::from_dominio(&pagina))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarMarcas::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaMarca::from_dominio(&pagina)))
     }
 
     /// Lista las de quien llama (`propietario_id`), página a página
@@ -6556,21 +6184,16 @@ impl ApiMarca {
         auth: BearerAuth,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarMarcas {
-        match self
+    ) -> Result<Json<DtoPaginaMarca>, ErrorListar> {
+        let pagina = self
             .listar_mis_marcas
             .ejecutar(ParamsListarMisMarcas {
                 actor: auth.0,
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => RespuestaListarMarcas::Ok(Json(DtoPaginaMarca::from_dominio(&pagina))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarMarcas::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaMarca::from_dominio(&pagina)))
     }
 
     /// Actualiza: Marca
@@ -6580,40 +6203,29 @@ impl ApiMarca {
         auth: BearerAuth,
         id: Path<Uuid>,
         _cuerpo: Json<PeticionActualizarMarca>,
-    ) -> RespuestaActualizarMarca {
-        match self
+    ) -> Result<Json<DtoMarca>, ErrorActualizar> {
+        let entidad = self
             .actualizar_marca
             .ejecutar(ParamsActualizarMarca {
                 actor: auth.0,
                 id: IdMarca::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaActualizarMarca::Ok(Json(DtoMarca::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarMarca::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoMarca::from_dominio(&entidad)))
     }
 
     /// Borra: Marca
     #[oai(path = "/marcas/:id", method = "delete", tag = "ApiTags::Marca")]
-    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarMarca {
-        match self
-            .borrar_marca
+    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_marca
             .ejecutar(ParamsBorrarMarca {
                 actor: auth.0,
                 id: IdMarca::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarMarca::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarMarca::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 
@@ -10051,18 +9663,14 @@ poem = { workspace = true, features = ["test"] }
 tokio = { workspace = true }
 
 === contextos/producto/rest/src/cancelar_producto.rs ===
-// La variante de éxito lleva el DTO entero (ver `respuestas.rs`).
-#![allow(clippy::large_enum_variant)]
-
 use std::sync::Arc;
 
 use aplicacion_producto::cancelar_producto::{CancelarProducto, ParamsCancelarProducto};
 use dominio_producto::modelo::IdProducto;
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, OpenApi, Tags, param::Path, payload::Json};
-use puerto_web::RespuestaError;
+use poem_openapi::{OpenApi, Tags, param::Path, payload::Json};
 use puerto_web::auth::BearerAuth;
 use puerto_web::requiere_rol;
+use puerto_web::respuestas::ErrorActualizar;
 use uuid::Uuid;
 
 use crate::dto::DtoProducto;
@@ -10089,56 +9697,20 @@ impl ApiCancelarProducto {
         tag = "ApiTags::Producto"
     )]
     #[requiere_rol("admin")]
-    async fn cancelar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaCancelarProducto {
-        match self
+    async fn cancelar(
+        &self,
+        auth: BearerAuth,
+        id: Path<Uuid>,
+    ) -> Result<Json<DtoProducto>, ErrorActualizar> {
+        let entidad = self
             .cancelar_producto
             .ejecutar(ParamsCancelarProducto {
                 actor: auth.0,
                 id: IdProducto::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaCancelarProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCancelarProducto::from_status(status, error)
-            }
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaCancelarProducto {
-    #[oai(status = 200)]
-    Ok(Json<DtoProducto>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCancelarProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoProducto::from_dominio(&entidad)))
     }
 }
 
@@ -10147,7 +9719,7 @@ mod tests {
     use aplicacion_producto::cancelar_producto::dobles::MockCancelarProducto;
     use dominio_producto::errores::ErrorProducto;
     use dominio_producto::pruebas::madres::MadreProducto;
-    use poem::{EndpointExt, Route, test::TestClient};
+    use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
     use poem_openapi::OpenApiService;
     use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};
     use puerto_nucleo::auth::{Autenticador, ErrorAuth};
@@ -10509,167 +10081,7 @@ mod tests {
 pub mod cancelar_producto;
 pub mod dto;
 pub mod errores;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/producto/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoPaginaProducto, DtoProducto};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearProducto {
-    #[oai(status = 201)]
-    Creado(Json<DtoProducto>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerProducto {
-    #[oai(status = 200)]
-    Ok(Json<DtoProducto>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarProductos {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaProducto>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarProductos {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarProducto {
-    #[oai(status = 200)]
-    Ok(Json<DtoProducto>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarProducto {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarProducto {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/producto/rest/src/rutas.rs ===
 use aplicacion_producto::publish_producto::PublishProducto;
@@ -10691,16 +10103,15 @@ use poem_openapi::{
 use puerto_nucleo::PeticionPagina;
 use puerto_web::auth::BearerAuth;
 use puerto_web::requiere_rol;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{
     DtoPaginaProducto, DtoProducto, PeticionActualizarProducto, PeticionCrearProducto,
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarProducto, RespuestaBorrarProducto, RespuestaCrearProducto,
-    RespuestaListarProductos, RespuestaObtenerProducto,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -10727,8 +10138,8 @@ impl ApiProducto {
         &self,
         auth: BearerAuth,
         cuerpo: Json<PeticionCrearProducto>,
-    ) -> RespuestaCrearProducto {
-        match self
+    ) -> Result<Creado<DtoProducto>, ErrorCrear> {
+        let entidad = self
             .crear_producto
             .ejecutar(ParamsCrearProducto {
                 actor: auth.0,
@@ -10745,34 +10156,26 @@ impl ApiProducto {
                 origin_numero: cuerpo.origin.numero,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaCrearProducto::Creado(Json(DtoProducto::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoProducto::from_dominio(&entidad))))
     }
 
     /// Obtiene: Producto por id
     #[oai(path = "/productos/:id", method = "get", tag = "ApiTags::Producto")]
-    async fn obtener(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaObtenerProducto {
-        match self
+    async fn obtener(
+        &self,
+        auth: BearerAuth,
+        id: Path<Uuid>,
+    ) -> Result<Json<DtoProducto>, ErrorObtener> {
+        let entidad = self
             .obtener_producto
             .ejecutar(ParamsObtenerProducto {
                 actor: auth.0,
                 id: IdProducto::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoProducto::from_dominio(&entidad)))
     }
 
     /// Lista Productos, página a página (el dominio acota `limite`)
@@ -10781,22 +10184,15 @@ impl ApiProducto {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarProductos {
-        match self
+    ) -> Result<Json<DtoPaginaProducto>, ErrorListar> {
+        let pagina = self
             .listar_productos
             .ejecutar(ParamsListarProductos {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarProductos::Ok(Json(DtoPaginaProducto::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarProductos::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaProducto::from_dominio(&pagina)))
     }
 
     /// Actualiza: Producto
@@ -10806,8 +10202,8 @@ impl ApiProducto {
         auth: BearerAuth,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarProducto>,
-    ) -> RespuestaActualizarProducto {
-        match self
+    ) -> Result<Json<DtoProducto>, ErrorActualizar> {
+        let entidad = self
             .actualizar_producto
             .ejecutar(ParamsActualizarProducto {
                 actor: auth.0,
@@ -10825,35 +10221,22 @@ impl ApiProducto {
                 origin_numero: cuerpo.origin.numero,
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaActualizarProducto::Ok(Json(DtoProducto::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoProducto::from_dominio(&entidad)))
     }
 
     /// Borra: Producto
     #[oai(path = "/productos/:id", method = "delete", tag = "ApiTags::Producto")]
     #[requiere_rol("admin")]
-    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarProducto {
-        match self
-            .borrar_producto
+    async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_producto
             .ejecutar(ParamsBorrarProducto {
                 actor: auth.0,
                 id: IdProducto::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarProducto::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarProducto::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 

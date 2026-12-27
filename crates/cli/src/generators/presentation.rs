@@ -168,7 +168,7 @@ fn build_routes_crud_ctx(
     ctx
 }
 
-/// The context's REST crate: DTOs, responses, the error mapping and the routes with their tests,
+/// The context's REST crate: DTOs, the error mapping and the routes with their tests,
 /// then its `Cargo.toml` and `lib.rs`.
 pub fn write_presentation_files(
     pascal: &str,
@@ -177,13 +177,6 @@ pub fn write_presentation_files(
     fields: &[Field],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let access = Access::of(base, pascal);
-    let mut responses_ctx = build_simple_ctx(pascal, snake);
-    insert_access(
-        &mut responses_ctx,
-        snake,
-        &access,
-        effective_fields(fields).iter().any(|f| f.private),
-    );
     let mut error_mapper_ctx = build_error_mapper_ctx(pascal, snake, fields);
     // `{Entity}Error::Forbidden` exists in every CRUD entity of an auth project.
     error_mapper_ctx.insert("auth", &access.is_auth());
@@ -192,10 +185,6 @@ pub fn write_presentation_files(
     write_file(
         &base.join(layout::rest_file(snake, "dto")),
         &render("presentation/dto.tera", &dto_ctx)?,
-    )?;
-    write_file(
-        &base.join(layout::rest_file(snake, "respuestas")),
-        &render("presentation/responses_crud.tera", &responses_ctx)?,
     )?;
     write_file(
         &base.join(layout::rest_file(snake, "errores")),
@@ -297,7 +286,7 @@ pub fn run_generate_presentation(
     write_presentation_files(&pascal, &snake, base, &fields)?;
     crate::patchers::routes_rs::patch_routes_from_manifest(base, &pascal, &snake)?;
     println!(
-        "✓ {}/: rutas, dto, respuestas, errores",
+        "✓ {}/: rutas, dto, errores",
         layout::crate_dir(&snake, Layer::Rest)
     );
 

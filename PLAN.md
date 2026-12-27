@@ -6277,10 +6277,27 @@ proyecto cuyo `login.rs` no los usa. El e2e del proyecto local: diez contraseña
 
 La segunda mitad de 43.2 (b). La especificación, al llegar.
 
-### 46.3 — Las respuestas de la API, compartidas
+### 46.3 — Las respuestas de la API, compartidas ✅
 
 Cada entidad escribe en `respuestas.rs` cinco enums de respuesta y sus `from_status`, unas 170 líneas que solo
-cambian en el nombre. La especificación, al llegar.
+cambian en el nombre; cada transición, otro.
+
+- `puerto_web::respuestas`: `Creado<T>` (201), `SinContenido` (204) y un error por operación, `ErrorCrear`,
+  `ErrorObtener` (`ErrorBorrar` es un alias), `ErrorListar` y `ErrorActualizar`, que se construyen del
+  `(StatusCode, Json<RespuestaError>)` de `a_respuesta_error`. Un estado que el tipo no documenta es 500.
+- Los handlers CRUD y los de las transiciones responden `Result<…, Error…>` y llaman al caso de uso con
+  `.map_err(a_respuesta_error)?`. Una entidad nueva no tiene `respuestas.rs`.
+- `#[requiere_rol]` entiende un handler que responde un `Result` y uno con un enum propio con `from_status`.
+- El 503 queda documentado en todas las rutas. ADR-0039.
+- Los snippets `poem-endpoint…` usan estos tipos; `poem-response-enum` queda para una ruta con estados propios.
+- No se tocan: las rutas de los ficheros (400, 413), las de `/auth/*` y el demo `Saludo`, que tienen sus propios
+  estados.
+- Una entidad de antes sigue como está. `scaffold --forzar` sobre ella deja su `respuestas.rs` sin usar: puede
+  tener enums de rutas del usuario.
+
+Escenarios: cada tipo responde los estados que documenta y 500 en los demás; el 403 de `#[requiere_rol]` en un
+handler que responde un `Result`; un error lleva las cabeceras CORS; los proyectos de la matriz pasan sus tests de
+rutas de siempre; `generar campo` sobre una entidad de la 0.34 se fusiona igual que con la 0.34.
 
 ### 46.4 — El plural de las palabras acabadas en consonante ✅
 

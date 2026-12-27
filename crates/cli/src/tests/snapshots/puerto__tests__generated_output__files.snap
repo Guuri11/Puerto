@@ -65,7 +65,7 @@ que la CLI `puerto`) y que cada miembro hereda con `{ workspace = true }`.
 | Crate | Es dueño de | Lo importan |
 |---|---|---|
 | `puerto-nucleo` | `ErrorRepositorio` (con lo que falla todo puerto de repositorio), `PeticionPagina` / `Pagina<T>` (listas paginadas, límite máximo de 100) | todos los crates: `use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};` |
-| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError` | `rest_*` y `presentacion/api` |
+| `puerto-web` | el servidor (`App`: tracing, CORS, apagado ordenado), `Config` (leída del entorno y de `.env`), las sondas `/health` y `/health/ready`, `RespuestaError`, las respuestas comunes (`respuestas`) | `rest_*` y `presentacion/api` |
 | `puerto-sqlx` (proyectos `--db`) | el pool de Postgres, las migraciones en el arranque, el `ping` de disponibilidad, `mapear_error_sqlx` (error del driver → `ErrorRepositorio`) | `infra_*` y los binarios |
 
 `puerto-nucleo` solo depende de `thiserror`, así que el dominio puede usarlo; `puerto-web` arrastra
@@ -246,7 +246,7 @@ la de `fn caso_de_uso`, que es el único sitio donde lo construyen). El crate qu
    defecto de la madre, cámbialo en la madre: los tests generados toman de ahí sus valores. Después
    los `Params`, el trait y la impl del caso de uso, en un solo fichero.
 5. **El endpoint, API primero.** `generar caso-de-uso` pone el caso de uso en `Api<Entidad>` pero no
-   añade ninguna ruta: escribe `dto.rs`, `respuestas.rs`, el brazo de `errores.rs` de cada error
+   añade ninguna ruta: escribe `dto.rs`, el brazo de `errores.rs` de cada error
    nuevo (con su test), después el handler en `rutas.rs` y un test de ruta por cada código de estado
    (`contextos/AGENTS.md`).
 6. **Comprueba.** Todo lo de *Comprueba antes de terminar*, y después un commit.
@@ -4036,151 +4036,7 @@ mod tests {
 pub mod dto;
 pub mod errores;
 pub mod ficheros;
-pub mod respuestas;
 pub mod rutas;
-
-=== contextos/documento/rest/src/respuestas.rs ===
-// La variante de éxito lleva el DTO entero, así que crece más que las de error a medida que la
-// entidad gana campos. Una respuesta se construye una vez por petición y se devuelve: meter el DTO
-// en un `Box` solo añadiría una reserva de memoria.
-#![allow(clippy::large_enum_variant)]
-
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, payload::Json};
-use puerto_web::RespuestaError;
-
-use crate::dto::{DtoDocumento, DtoPaginaDocumento};
-
-#[derive(ApiResponse)]
-pub enum RespuestaCrearDocumento {
-    #[oai(status = 201)]
-    Creado(Json<DtoDocumento>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaCrearDocumento {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaObtenerDocumento {
-    #[oai(status = 200)]
-    Ok(Json<DtoDocumento>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaObtenerDocumento {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaListarDocumentos {
-    #[oai(status = 200)]
-    Ok(Json<DtoPaginaDocumento>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaListarDocumentos {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaActualizarDocumento {
-    #[oai(status = 200)]
-    Ok(Json<DtoDocumento>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaActualizarDocumento {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum RespuestaBorrarDocumento {
-    #[oai(status = 204)]
-    SinContenido,
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl RespuestaBorrarDocumento {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            _ => Self::ErrorInterno(error),
-        }
-    }
-}
 
 === contextos/documento/rest/src/rutas.rs ===
 use std::sync::Arc;
@@ -4199,16 +4055,15 @@ use poem_openapi::{
     payload::Json,
 };
 use puerto_nucleo::PeticionPagina;
+use puerto_web::respuestas::{
+    Creado, ErrorActualizar, ErrorBorrar, ErrorCrear, ErrorListar, ErrorObtener, SinContenido,
+};
 use uuid::Uuid;
 
 use crate::dto::{
     DtoDocumento, DtoPaginaDocumento, PeticionActualizarDocumento, PeticionCrearDocumento,
 };
 use crate::errores::a_respuesta_error;
-use crate::respuestas::{
-    RespuestaActualizarDocumento, RespuestaBorrarDocumento, RespuestaCrearDocumento,
-    RespuestaListarDocumentos, RespuestaObtenerDocumento,
-};
 
 #[derive(Tags)]
 enum ApiTags {
@@ -4228,42 +4083,31 @@ pub struct ApiDocumento {
 impl ApiDocumento {
     /// Crea: Documento
     #[oai(path = "/documentos", method = "post", tag = "ApiTags::Documento")]
-    async fn crear(&self, cuerpo: Json<PeticionCrearDocumento>) -> RespuestaCrearDocumento {
-        match self
+    async fn crear(
+        &self,
+        cuerpo: Json<PeticionCrearDocumento>,
+    ) -> Result<Creado<DtoDocumento>, ErrorCrear> {
+        let entidad = self
             .crear_documento
             .ejecutar(ParamsCrearDocumento {
                 titulo: cuerpo.titulo.clone(),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaCrearDocumento::Creado(Json(DtoDocumento::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaCrearDocumento::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Creado::Creado(Json(DtoDocumento::from_dominio(&entidad))))
     }
 
     /// Obtiene: Documento por id
     #[oai(path = "/documentos/:id", method = "get", tag = "ApiTags::Documento")]
-    async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerDocumento {
-        match self
+    async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoDocumento>, ErrorObtener> {
+        let entidad = self
             .obtener_documento
             .ejecutar(ParamsObtenerDocumento {
                 id: IdDocumento::from_uuid(id.0),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaObtenerDocumento::Ok(Json(DtoDocumento::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaObtenerDocumento::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoDocumento::from_dominio(&entidad)))
     }
 
     /// Lista Documentos, página a página (el dominio acota `limite`)
@@ -4272,22 +4116,15 @@ impl ApiDocumento {
         &self,
         limite: Query<Option<u32>>,
         desplazamiento: Query<Option<u32>>,
-    ) -> RespuestaListarDocumentos {
-        match self
+    ) -> Result<Json<DtoPaginaDocumento>, ErrorListar> {
+        let pagina = self
             .listar_documentos
             .ejecutar(ParamsListarDocumentos {
                 pagina: PeticionPagina::new(limite.0, desplazamiento.0),
             })
             .await
-        {
-            Ok(pagina) => {
-                RespuestaListarDocumentos::Ok(Json(DtoPaginaDocumento::from_dominio(&pagina)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaListarDocumentos::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoPaginaDocumento::from_dominio(&pagina)))
     }
 
     /// Actualiza: Documento
@@ -4296,23 +4133,16 @@ impl ApiDocumento {
         &self,
         id: Path<Uuid>,
         cuerpo: Json<PeticionActualizarDocumento>,
-    ) -> RespuestaActualizarDocumento {
-        match self
+    ) -> Result<Json<DtoDocumento>, ErrorActualizar> {
+        let entidad = self
             .actualizar_documento
             .ejecutar(ParamsActualizarDocumento {
                 id: IdDocumento::from_uuid(id.0),
                 titulo: cuerpo.titulo.clone(),
             })
             .await
-        {
-            Ok(entidad) => {
-                RespuestaActualizarDocumento::Ok(Json(DtoDocumento::from_dominio(&entidad)))
-            }
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaActualizarDocumento::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(DtoDocumento::from_dominio(&entidad)))
     }
 
     /// Borra: Documento
@@ -4321,20 +4151,14 @@ impl ApiDocumento {
         method = "delete",
         tag = "ApiTags::Documento"
     )]
-    async fn borrar(&self, id: Path<Uuid>) -> RespuestaBorrarDocumento {
-        match self
-            .borrar_documento
+    async fn borrar(&self, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
+        self.borrar_documento
             .ejecutar(ParamsBorrarDocumento {
                 id: IdDocumento::from_uuid(id.0),
             })
             .await
-        {
-            Ok(()) => RespuestaBorrarDocumento::SinContenido,
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                RespuestaBorrarDocumento::from_status(status, error)
-            }
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(SinContenido::SinContenido)
     }
 }
 

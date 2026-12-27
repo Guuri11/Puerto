@@ -237,7 +237,7 @@ Con `nombre = "LineaPedido"` y `casos_de_uso = ["crear_linea_pedido", "listar_li
 | fila              | `FilaLineaPedido`                   | `infra_<c>/src/fila.rs`                    |
 | madre             | `MadreLineaPedido`                  | `dominio_<c>::pruebas::madres`             |
 | api / dto         | `ApiLineaPedido`, `DtoLineaPedido`, `DtoPaginaLineaPedido` | REST              |
-| petición / respuesta | `PeticionCrearLineaPedido`, `RespuestaCrearLineaPedido` | REST              |
+| petición         | `PeticionCrearLineaPedido`          | REST                                       |
 | eventos           | `EventoLineaPedido`, `SnapshotLineaPedido`, `linea_pedido_creado`, `LINEA_PEDIDO_CREADO` | Proyectos con eventos |
 
 ### Reglas de derivación
@@ -281,7 +281,7 @@ contextos/producto/dominio/src/{lib,modelo,errores,repositorio}.rs   (+ valores.
 contextos/producto/dominio/src/pruebas/madres.rs
 contextos/producto/aplicacion/src/{crear_producto,obtener_producto,listar_productos,actualizar_producto,borrar_producto}.rs
 contextos/producto/infraestructura/src/repositorio.rs                (+ fila.rs, unit_of_work.rs, pruebas/siembra.rs con --db)
-contextos/producto/rest/src/{rutas,dto,respuestas,errores}.rs
+contextos/producto/rest/src/{rutas,dto,errores}.rs
 migraciones/<versión>_<nombre>.sql                                   (--db)
 ```
 

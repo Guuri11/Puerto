@@ -29,7 +29,6 @@ contextos/<c>/
     └── src/
         ├── rutas.rs              # Api<Entidad>: impl #[OpenApi] con los endpoints + los tests de ruta
         ├── dto.rs                # structs de petición y respuesta (#[derive(Object)], JSON en camelCase)
-        ├── respuestas.rs         # enums #[derive(ApiResponse)]
         └── errores.rs            # `a_respuesta_error(err)`: estado + cuerpo (+ un test por brazo)
 ```
 
@@ -91,8 +90,11 @@ Postgres) están tras la feature `pruebas` de cada crate, que los demás crates 
   `DatosInvalidos`. Una entidad con referencias escribe a través de `mapear_error_sqlx_con`, con sus
   `ClaveForanea`.
 - **REST**: los DTO nunca exponen modelos de dominio (`Dto<Entidad>::from_dominio(&entidad)`); los
-  mapeos de errores son exhaustivos y cada brazo tiene un test; cada enum `ApiResponse` tiene
-  `from_status`.
+  mapeos de errores son exhaustivos y cada brazo tiene un test. Un handler responde
+  `Result<éxito, error>` con los tipos de `puerto_web::respuestas` (`Json`, `Creado`,
+  `SinContenido`; `ErrorCrear`, `ErrorObtener`, `ErrorListar`, `ErrorActualizar`, `ErrorBorrar`). Solo
+  una ruta con otros estados declara su propio enum `ApiResponse`, con `from_status`, en
+  `respuestas.rs`, como el demo `saludo`.
 
 ## Tests
 

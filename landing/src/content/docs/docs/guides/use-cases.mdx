@@ -122,8 +122,7 @@ un importe positivo. Cada fragmento de abajo se compiló y se probó en un proye
    que cambia si el caso de uso gana una dependencia.
 
 6. **Exponlo.** Puerto no genera el endpoint: el nombre de una acción no dice nada del método, la
-   ruta o el cuerpo. Añade un DTO de petición y un enum de respuesta junto a los generados, y
-   después la ruta. El campo `cambiar_precio_producto` de `ApiProducto` lleva
+   ruta o el cuerpo. Añade un DTO de petición junto a los generados, y después la ruta. El campo `cambiar_precio_producto` de `ApiProducto` lleva
    `#[allow(dead_code)]` hasta que una ruta lo llama; quita ahora el atributo.
 
    ```rust title="contextos/producto/rest/src/rutas.rs"
@@ -137,24 +136,16 @@ un importe positivo. Cada fragmento de abajo se compiló y se probó en un proye
        &self,
        id: Path<Uuid>,
        cuerpo: Json<PeticionCambiarPrecioProducto>,
-   ) -> RespuestaCambiarPrecioProducto {
-       match self
+   ) -> Result<Json<DtoProducto>, ErrorActualizar> {
+       let entidad = self
            .cambiar_precio_producto
            .ejecutar(ParamsCambiarPrecioProducto {
                id: IdProducto::from_uuid(id.0),
                precio: cuerpo.precio,
            })
            .await
-       {
-           Ok(entidad) => {
-               RespuestaCambiarPrecioProducto::Ok(Json(DtoProducto::from_dominio(&entidad)))
-           }
-           Err(err) => {
-               let (status, error) = a_respuesta_error(err);
-               tracing::warn!(codigo = %error.0.codigo, "cambiar_precio_producto falló");
-               RespuestaCambiarPrecioProducto::from_status(status, error)
-           }
-       }
+           .map_err(a_respuesta_error)?;
+       Ok(Json(DtoProducto::from_dominio(&entidad)))
    }
    ```
 
@@ -166,29 +157,10 @@ un importe positivo. Cada fragmento de abajo se compiló y se probó en un proye
    }
    ```
 
-   ```rust title="contextos/producto/rest/src/respuestas.rs"
-   #[derive(ApiResponse)]
-   pub enum RespuestaCambiarPrecioProducto {
-       #[oai(status = 200)]
-       Ok(Json<DtoProducto>),
-       #[oai(status = 404)]
-       NoEncontrado(Json<RespuestaError>),
-       #[oai(status = 422)]
-       NoProcesable(Json<RespuestaError>),
-       #[oai(status = 500)]
-       ErrorInterno(Json<RespuestaError>),
-   }
-
-   impl RespuestaCambiarPrecioProducto {
-       pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-           match status {
-               StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-               StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-               _ => Self::ErrorInterno(error),
-           }
-       }
-   }
-   ```
+   `ErrorActualizar` es de `puerto_web::respuestas`, que `rutas.rs` ya importa: los estados de una operación sobre
+   una entidad (422, 401, 403, 404, 409, 503 y 500), los que da `a_respuesta_error`. Una ruta con otros
+   declara su propio enum `#[derive(ApiResponse)]`
+   ([ADR-0039](/docs/decisions/adr/0039-las-respuestas-de-la-api-compartidas/)).
 
 7. **Prueba la ruta.** Los tests de rutas ya tienen un struct `Dobles` con un doble de tu caso de
    uso. Usa el `OpenApiService` real:

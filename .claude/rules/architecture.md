@@ -176,7 +176,7 @@ de uso que necesita el cliente se lo pide a su repositorio.
 ## REST (`rest_<c>`)
 
 - `rutas.rs` (`Api<Entidad>`; handlers `crear`, `obtener`, `listar`, `actualizar`, `borrar` en
-  `/productos` y `/productos/:id`; tests de rutas), `dto.rs`, `respuestas.rs`, `errores.rs`. **API
+  `/productos` y `/productos/:id`; tests de rutas), `dto.rs`, `errores.rs`. **API
   primero**: `rutas.rs` + `dto.rs` antes que la implementación
 - Los DTO derivan el `Object` de poem-openapi (no serde), en camelCase (`publicado_en` →
   `publicadoEn`), con los tipos OpenAPI del registro. Un modelo de dominio nunca sale en una
@@ -188,9 +188,13 @@ de uso que necesita el cliente se lo pide a su repositorio.
   con un test por rama, que construye `RespuestaError::from_codigo(err.to_string())`. Validación y
   objeto valor inválido → 422, no encontrado → 404, duplicado → 409, prohibido → 403, repositorio
   y desconocido → 500; el 400 es de poem (cuerpos mal formados)
-- Cada enum `ApiResponse` tiene `from_status(StatusCode, Json<RespuestaError>)`; variantes `Ok`,
-  `Creado`, `SinContenido`, `NoProcesable`, `NoAutorizado`, `Prohibido`, `NoEncontrado`,
-  `Conflicto`, `NoDisponible`, `ErrorInterno`
+- **Respuestas** (ADR-0039): un handler responde `Result<éxito, error>` con los tipos de
+  `puerto_web::respuestas` — `Json<T>` (200), `Creado<T>`, `SinContenido`; `ErrorCrear`,
+  `ErrorObtener`, `ErrorListar`, `ErrorActualizar`, `ErrorBorrar` — y llama al caso de uso con
+  `.map_err(a_respuesta_error)?`. Una ruta con otros estados declara su enum `ApiResponse`, con
+  `from_status(StatusCode, Json<RespuestaError>)`; las variantes: `Ok`, `Creado`, `SinContenido`,
+  `NoProcesable`, `NoAutorizado`, `Prohibido`, `NoEncontrado`, `Conflicto`, `NoDisponible`,
+  `ErrorInterno`
 - Tests de rutas (ADR-0012): `poem::test::TestClient` sobre el `OpenApiService` real, un caso de
   uso doblado por test, un test por camino de estado; `rest_<c>` declara `aplicacion_<c>` con
   `features = ["pruebas"]` en `[dev-dependencies]`

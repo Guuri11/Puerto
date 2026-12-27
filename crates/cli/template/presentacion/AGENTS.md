@@ -65,16 +65,18 @@ En `contextos/<c>/rest/src/rutas.rs`:
 
 ```rust
 #[oai(path = "/productos/:id", method = "get", tag = "ApiTags::Producto")]
-async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtenerProducto {
-    match self.obtener_producto.ejecutar(ParamsObtenerProducto { id: IdProducto::from_uuid(id.0) }).await {
-        Ok(entidad) => RespuestaObtenerProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
-        Err(err) => {
-            let (status, error) = a_respuesta_error(err);
-            RespuestaObtenerProducto::from_status(status, error)
-        }
-    }
+async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoProducto>, ErrorObtener> {
+    let entidad = self
+        .obtener_producto
+        .ejecutar(ParamsObtenerProducto { id: IdProducto::from_uuid(id.0) })
+        .await
+        .map_err(a_respuesta_error)?;
+    Ok(Json(DtoProducto::from_dominio(&entidad)))
 }
 ```
+
+`ErrorObtener` es de `puerto_web::respuestas`, que tiene uno por operación con los estados que
+documenta; para un caso de uso propio sobre una entidad, `ErrorActualizar` los tiene todos.
 
 Un caso de uso añadido con `puerto generar caso-de-uso` gana un campo en `Api<Entidad>`; exponlo
 añadiendo un endpoint a `rutas.rs`, con un test de ruta por estado.

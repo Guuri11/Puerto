@@ -110,7 +110,7 @@ pub fn infra_file(c: &str, module: &str) -> String {
     crate_file(c, Layer::Infrastructure, module)
 }
 
-/// `rutas`, `dto`, `respuestas`, `errores`.
+/// `rutas`, `dto`, `errores`.
 pub fn rest_file(c: &str, module: &str) -> String {
     crate_file(c, Layer::Rest, module)
 }

@@ -47,7 +47,7 @@ Lo marcado **pendiente** se decide en su fase, antes de escribir código.
 | `ProductUnitOfWork`, `ProductUnitOfWorkFactory`, `PgProductUnitOfWorkFactory` | `UnitOfWorkProducto`, `UnitOfWorkFactoryProducto`, `UnitOfWorkFactoryProductoPostgres` |
 | `ProductFilter` | `FiltroProducto` |
 | `ProductApi`, `ProductDto`, `ProductPageDto` | `ApiProducto`, `DtoProducto`, `DtoPaginaProducto` |
-| `CreateProductRequest`, `CreateProductResponse` | `PeticionCrearProducto`, `RespuestaCrearProducto` |
+| `CreateProductRequest`, `CreateProductResponse` | `PeticionCrearProducto`, `RespuestaCrearProducto` (un enum propio; desde la 0.35 lo generado usa los de la Fase 46) |
 | `WelcomeMail`, `WelcomeMailer`, `TemplateWelcomeMailer`, `SendWelcomeMail` | `CorreoBienvenida`, `EnviadorCorreoBienvenida`, `EnviadorCorreoBienvenidaPlantilla`, `EnviarCorreoBienvenida` |
 
 ## Funciones y métodos
@@ -567,6 +567,7 @@ se decidieron por el camino (Sergio puede cambiarlos).
 | sqlx | `IntentosPostgres`; la tabla `intentos_login` (`hash_email`, `intentos`, `empezado_en`); la migración `intentos_login` |
 | el login | `INTENTOS_MAXIMOS`, `VENTANA_INTENTOS`; el campo `intentos` de `LoginImpl` |
 | códigos y REST | `auth.demasiados_intentos` (`ErrorUsuario::DemasiadosIntentos`), la variante de respuesta `DemasiadosIntentos` (429) |
+| web (runtime) | `puerto_web::respuestas`: `Creado<T>`, `SinContenido`, `ErrorCrear`, `ErrorObtener`, `ErrorBorrar`, `ErrorListar`, `ErrorActualizar`, con las variantes de respuesta de siempre |
 | textos | «Demasiados intentos; prueba otra vez dentro de unos minutos» |
 
 ## Pendiente

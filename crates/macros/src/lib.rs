@@ -11,13 +11,15 @@ use syn::{FnArg, ImplItemFn, LitStr, Pat, ReturnType, Type, parse_quote};
 /// ```ignore
 /// #[oai(path = "/productos/:id", method = "delete")]
 /// #[requiere_rol("admin")]
-/// async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> RespuestaBorrarProducto {
+/// async fn borrar(&self, auth: BearerAuth, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
 ///     // …
 /// }
 /// ```
 ///
-/// The return type must have `from_status(StatusCode, Json<RespuestaError>)`, as every generated
-/// response enum does. The 403 is not documented by the macro: the enum's `Prohibido` variant is.
+/// The handler returns a `Result` whose error is made from `(StatusCode, Json<RespuestaError>)`, as
+/// those of `puerto_web::respuestas` are, or a response enum of its own with
+/// `from_status(StatusCode, Json<RespuestaError>)`. The 403 is not documented by the macro: the
+/// `Prohibido` variant is.
 #[proc_macro_attribute]
 pub fn requiere_rol(
     attr: proc_macro::TokenStream,
@@ -66,14 +68,21 @@ fn role_check(attr: TokenStream, handler: &ImplItemFn) -> syn::Result<TokenStrea
         ReturnType::Default => {
             return Err(syn::Error::new_spanned(
                 &handler.sig,
-                "#[requiere_rol] needs a handler returning a response enum with `from_status`",
+                "#[requiere_rol] needs a handler returning a `Result` or a response enum with `from_status`",
             ));
+        }
+    };
+    let forbidden = if is_named(ret, "Result") {
+        quote!(return ::core::result::Result::Err(::puerto_web::auth::prohibido().into());)
+    } else {
+        quote! {
+            let (status, error) = ::puerto_web::auth::prohibido();
+            return <#ret>::from_status(status, error);
         }
     };
     Ok(quote! {
         if !#auth.0.tiene_rol(#role) {
-            let (status, error) = ::puerto_web::auth::prohibido();
-            return <#ret>::from_status(status, error);
+            #forbidden
         }
     })
 }
@@ -84,7 +93,7 @@ fn bearer_auth_param(handler: &ImplItemFn) -> syn::Result<&syn::Ident> {
         let FnArg::Typed(param) = input else {
             continue;
         };
-        if !is_bearer_auth(&param.ty) {
+        if !is_named(&param.ty, "BearerAuth") {
             continue;
         }
         return match &*param.pat {
@@ -101,13 +110,14 @@ fn bearer_auth_param(handler: &ImplItemFn) -> syn::Result<&syn::Ident> {
     ))
 }
 
-fn is_bearer_auth(ty: &Type) -> bool {
+/// Whether the last segment of the type's path is `name`: `BearerAuth`, `puerto_web::auth::BearerAuth`.
+fn is_named(ty: &Type, name: &str) -> bool {
     match ty {
         Type::Path(path) => path
             .path
             .segments
             .last()
-            .is_some_and(|segment| segment.ident == "BearerAuth"),
+            .is_some_and(|segment| segment.ident == name),
         _ => false,
     }
 }
@@ -153,6 +163,27 @@ mod tests {
             }
         };
         assert_eq!(output, expected.to_string());
+    }
+
+    #[test]
+    fn should_answer_the_403_as_an_err_when_the_handler_returns_a_result() {
+        // Act
+        let output = expanded(
+            quote!("admin"),
+            quote! {
+                async fn borrar(&self, auth: BearerAuth) -> Result<SinContenido, ErrorBorrar> {
+                    Ok(SinContenido::SinContenido)
+                }
+            },
+        );
+
+        // Assert
+        let check = quote! {
+            if !auth.0.tiene_rol("admin") {
+                return ::core::result::Result::Err(::puerto_web::auth::prohibido().into());
+            }
+        };
+        assert!(output.contains(&check.to_string()), "{output}");
     }
 
     #[test]

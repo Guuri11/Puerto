@@ -1,15 +1,11 @@
-// La variante de éxito lleva el DTO entero (ver `respuestas.rs`).
-#![allow(clippy::large_enum_variant)]
-
 use std::sync::Arc;
 
 use aplicacion_{{ snake }}::{{ uc }}::{{ "{" }}{{ uc_pascal }}, Params{{ uc_pascal }}};
 use dominio_{{ snake }}::modelo::Id{{ pascal }};
-use poem::http::StatusCode;
-use poem_openapi::{ApiResponse, OpenApi, Tags, param::Path, payload::Json};
+use poem_openapi::{OpenApi, Tags, param::Path, payload::Json};
 {% if protected %}use puerto_web::auth::BearerAuth;
 {% endif %}{% if roles %}use puerto_web::requiere_rol;
-{% endif %}use puerto_web::RespuestaError;
+{% endif %}use puerto_web::respuestas::ErrorActualizar;
 use uuid::Uuid;
 
 use crate::dto::Dto{{ pascal }};
@@ -32,53 +28,13 @@ impl Api{{ uc_pascal }} {
     /// {{ verb_label }}: {{ pascal }}
     #[oai(path = "/{{ plural }}/:id/{{ verb }}", method = "post", tag = "ApiTags::{{ pascal }}")]
 {% for role in roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn {{ verb }}(&self, {% if protected %}auth: BearerAuth, {% endif %}id: Path<Uuid>) -> Respuesta{{ uc_pascal }} {
-        match self
+{% endfor %}    async fn {{ verb }}(&self, {% if protected %}auth: BearerAuth, {% endif %}id: Path<Uuid>) -> Result<Json<Dto{{ pascal }}>, ErrorActualizar> {
+        let entidad = self
             .{{ uc }}
             .ejecutar(Params{{ uc_pascal }} { {% if protected %}actor: auth.0, {% endif %}id: Id{{ pascal }}::from_uuid(id.0) })
             .await
-        {
-            Ok(entidad) => Respuesta{{ uc_pascal }}::Ok(Json(Dto{{ pascal }}::from_dominio(&entidad))),
-            Err(err) => {
-                let (status, error) = a_respuesta_error(err);
-                Respuesta{{ uc_pascal }}::from_status(status, error)
-            }
-        }
-    }
-}
-
-#[derive(ApiResponse)]
-pub enum Respuesta{{ uc_pascal }} {
-    #[oai(status = 200)]
-    Ok(Json<Dto{{ pascal }}>),
-    #[oai(status = 422)]
-    NoProcesable(Json<RespuestaError>),
-    #[oai(status = 401)]
-    NoAutorizado(Json<RespuestaError>),
-    #[oai(status = 403)]
-    Prohibido(Json<RespuestaError>),
-    #[oai(status = 404)]
-    NoEncontrado(Json<RespuestaError>),
-    #[oai(status = 409)]
-    Conflicto(Json<RespuestaError>),
-{% if protected %}    /// No se pudo comprobar el token: el proveedor o la base de datos no responden (`BearerAuth`).
-    #[oai(status = 503)]
-    NoDisponible(Json<RespuestaError>),
-{% endif %}    #[oai(status = 500)]
-    ErrorInterno(Json<RespuestaError>),
-}
-
-impl Respuesta{{ uc_pascal }} {
-    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
-        match status {
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
-            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
-            StatusCode::FORBIDDEN => Self::Prohibido(error),
-            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::CONFLICT => Self::Conflicto(error),
-{% if protected %}            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
-{% endif %}            _ => Self::ErrorInterno(error),
-        }
+            .map_err(a_respuesta_error)?;
+        Ok(Json(Dto{{ pascal }}::from_dominio(&entidad)))
     }
 }
 
@@ -87,11 +43,11 @@ mod tests {
     use aplicacion_{{ snake }}::{{ uc }}::dobles::Mock{{ uc_pascal }};
     use dominio_{{ snake }}::errores::Error{{ pascal }};
     use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
-{% if protected %}    use poem::{EndpointExt, Route, test::TestClient};
+{% if protected %}    use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
     use poem_openapi::OpenApiService;
     use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};
     use puerto_nucleo::auth::{Autenticador, ErrorAuth};
-{% else %}    use poem::{Route, test::TestClient};
+{% else %}    use poem::{Route, http::StatusCode, test::TestClient};
     use poem_openapi::OpenApiService;
 {% endif %}
     use super::*;

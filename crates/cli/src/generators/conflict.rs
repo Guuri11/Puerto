@@ -42,7 +42,6 @@ pub fn entity_files(snake: &str, db: bool, web: bool) -> Vec<PathBuf> {
         layout::infra_file(snake, "repositorio"),
         layout::rest_file(snake, "dto"),
         layout::rest_file(snake, "rutas"),
-        layout::rest_file(snake, "respuestas"),
         layout::rest_file(snake, "errores"),
     ]
     .into_iter()

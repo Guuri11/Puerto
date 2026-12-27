@@ -230,11 +230,6 @@ fn generate_presentation_creates_all_files_and_regenerates_bootstrap() {
     assert!(output.join("contextos/artilugio/rest/src/dto.rs").exists());
     assert!(
         output
-            .join("contextos/artilugio/rest/src/respuestas.rs")
-            .exists()
-    );
-    assert!(
-        output
             .join("contextos/artilugio/rest/src/errores.rs")
             .exists()
     );

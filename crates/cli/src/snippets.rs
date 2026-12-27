@@ -647,7 +647,7 @@ pub const SNIPPETS_JSON: &str = r##"{
       "\t}",
       "}"
     ],
-    "description": "Enum ApiResponse con el helper from_status() (201 Creado; 200 Ok para un endpoint de acción)."
+    "description": "Un enum ApiResponse propio, para una ruta con estados que no tiene ninguno de puerto_web::respuestas; from_status() la hace valer con #[requiere_rol]."
   },
   "Presentación — errores.rs: el mapeo de errores": {
     "prefix": "poem-error-mapper",
@@ -693,10 +693,10 @@ pub const SNIPPETS_JSON: &str = r##"{
       "",
       "use aplicacion_${1:entidad}::${3:accion}::{Params${4:Accion}${2:Entidad}, ${4:Accion}${2:Entidad}};",
       "use poem_openapi::{OpenApi, Tags, payload::Json};",
+      "use puerto_web::respuestas::{Creado, ErrorCrear};",
       "",
       "use crate::dto::{Peticion${4:Accion}${2:Entidad}, Dto${2:Entidad}};",
       "use crate::errores::a_respuesta_error;",
-      "use crate::respuestas::Respuesta${4:Accion}${2:Entidad};",
       "",
       "#[derive(Tags)]",
       "enum ApiTags {",
@@ -711,14 +711,13 @@ pub const SNIPPETS_JSON: &str = r##"{
       "impl Api${2:Entidad} {",
       "\t/// ${4:Accion}: ${2:Entidad}",
       "\t#[oai(path = \"/${1:entidad}s\", method = \"post\", tag = \"ApiTags::${2:Entidad}\")]",
-      "\tasync fn ${3:accion}(&self, cuerpo: Json<Peticion${4:Accion}${2:Entidad}>) -> Respuesta${4:Accion}${2:Entidad} {",
-      "\t\tmatch self.${3:accion}.ejecutar(Params${4:Accion}${2:Entidad} { nombre: cuerpo.nombre.clone() }).await {",
-      "\t\t\tOk(entidad) => Respuesta${4:Accion}${2:Entidad}::Creado(Json(Dto${2:Entidad}::from_dominio(&entidad))),",
-      "\t\t\tErr(err) => {",
-      "\t\t\t\tlet (status, error) = a_respuesta_error(err);",
-      "\t\t\t\tRespuesta${4:Accion}${2:Entidad}::from_status(status, error)",
-      "\t\t\t}",
-      "\t\t}",
+      "\tasync fn ${3:accion}(&self, cuerpo: Json<Peticion${4:Accion}${2:Entidad}>) -> Result<Creado<Dto${2:Entidad}>, ErrorCrear> {",
+      "\t\tlet entidad = self",
+      "\t\t\t.${3:accion}",
+      "\t\t\t.ejecutar(Params${4:Accion}${2:Entidad} { nombre: cuerpo.nombre.clone() })",
+      "\t\t\t.await",
+      "\t\t\t.map_err(a_respuesta_error)?;",
+      "\t\tOk(Creado::Creado(Json(Dto${2:Entidad}::from_dominio(&entidad))))",
       "\t}",
       "}"
     ],
@@ -729,31 +728,29 @@ pub const SNIPPETS_JSON: &str = r##"{
     "body": [
       "/// ${1:descripcion}",
       "#[oai(path = \"/${2:entidad}s\", method = \"${3:post}\", tag = \"ApiTags::${6:Entidad}\")]",
-      "async fn ${4:accion}(&self, cuerpo: Json<Peticion${5:Accion}${6:Entidad}>) -> Respuesta${5:Accion}${6:Entidad} {",
-      "\tmatch self.${4:accion}.ejecutar(Params${5:Accion}${6:Entidad} { nombre: cuerpo.nombre.clone() }).await {",
-      "\t\tOk(entidad) => Respuesta${5:Accion}${6:Entidad}::Creado(Json(Dto${6:Entidad}::from_dominio(&entidad))),",
-      "\t\tErr(err) => {",
-      "\t\t\tlet (status, error) = a_respuesta_error(err);",
-      "\t\t\tRespuesta${5:Accion}${6:Entidad}::from_status(status, error)",
-      "\t\t}",
-      "\t}",
+      "async fn ${4:accion}(&self, cuerpo: Json<Peticion${5:Accion}${6:Entidad}>) -> Result<Creado<Dto${6:Entidad}>, ErrorCrear> {",
+      "\tlet entidad = self",
+      "\t\t.${4:accion}",
+      "\t\t.ejecutar(Params${5:Accion}${6:Entidad} { nombre: cuerpo.nombre.clone() })",
+      "\t\t.await",
+      "\t\t.map_err(a_respuesta_error)?;",
+      "\tOk(Creado::Creado(Json(Dto${6:Entidad}::from_dominio(&entidad))))",
       "}"
     ],
-    "description": "Handler de endpoint #[oai]: ejecutar → mapear la respuesta."
+    "description": "Handler de endpoint #[oai]: ejecutar → 201 o el error mapeado (puerto_web::respuestas)."
   },
   "Presentación — endpoint GET por id": {
     "prefix": "poem-endpoint-get",
     "body": [
       "/// ${1:Entidad} por id",
       "#[oai(path = \"/${2:entidad}s/:id\", method = \"get\", tag = \"ApiTags::${1:Entidad}\")]",
-      "async fn obtener(&self, id: Path<Uuid>) -> RespuestaObtener${1:Entidad} {",
-      "\tmatch self.obtener_${2:entidad}.ejecutar(ParamsObtener${1:Entidad} { id: Id${1:Entidad}::from_uuid(id.0) }).await {",
-      "\t\tOk(entidad) => RespuestaObtener${1:Entidad}::Ok(Json(Dto${1:Entidad}::from_dominio(&entidad))),",
-      "\t\tErr(err) => {",
-      "\t\t\tlet (status, error) = a_respuesta_error(err);",
-      "\t\t\tRespuestaObtener${1:Entidad}::from_status(status, error)",
-      "\t\t}",
-      "\t}",
+      "async fn obtener(&self, id: Path<Uuid>) -> Result<Json<Dto${1:Entidad}>, ErrorObtener> {",
+      "\tlet entidad = self",
+      "\t\t.obtener_${2:entidad}",
+      "\t\t.ejecutar(ParamsObtener${1:Entidad} { id: Id${1:Entidad}::from_uuid(id.0) })",
+      "\t\t.await",
+      "\t\t.map_err(a_respuesta_error)?;",
+      "\tOk(Json(Dto${1:Entidad}::from_dominio(&entidad)))",
       "}"
     ],
     "description": "Endpoint GET /entidades/:id: Path<Uuid> → IdEntidad → 200 o el error mapeado."
@@ -763,21 +760,16 @@ pub const SNIPPETS_JSON: &str = r##"{
     "body": [
       "/// ${1:Accion}: ${2:Entidad}",
       "#[oai(path = \"/${3:entidades}/:id/${4:verbo}\", method = \"post\", tag = \"ApiTags::${2:Entidad}\")]",
-      "async fn ${5:accion}(&self, id: Path<Uuid>) -> Respuesta${1:Accion}${2:Entidad} {",
-      "\tmatch self",
+      "async fn ${5:accion}(&self, id: Path<Uuid>) -> Result<Json<Dto${2:Entidad}>, ErrorActualizar> {",
+      "\tlet entidad = self",
       "\t\t.${5:accion}",
       "\t\t.ejecutar(Params${1:Accion}${2:Entidad} { id: Id${2:Entidad}::from_uuid(id.0) })",
       "\t\t.await",
-      "\t{",
-      "\t\tOk(entidad) => Respuesta${1:Accion}${2:Entidad}::Ok(Json(Dto${2:Entidad}::from_dominio(&entidad))),",
-      "\t\tErr(err) => {",
-      "\t\t\tlet (status, error) = a_respuesta_error(err);",
-      "\t\t\tRespuesta${1:Accion}${2:Entidad}::from_status(status, error)",
-      "\t\t}",
-      "\t}",
+      "\t\t.map_err(a_respuesta_error)?;",
+      "\tOk(Json(Dto${2:Entidad}::from_dominio(&entidad)))",
       "}"
     ],
-    "description": "POST /entidades/:id/<verbo> para un caso de uso propio: Path<Uuid> → IdEntidad → caso de uso → 200 o el error mapeado. Su enum de respuesta: poem-response-enum con estado 200 y la variante Ok."
+    "description": "POST /entidades/:id/<verbo> para un caso de uso propio: Path<Uuid> → IdEntidad → caso de uso → 200 o el error mapeado."
   },
   "Test — test de ruta": {
     "prefix": "poem-route-test",

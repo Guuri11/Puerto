@@ -10,7 +10,7 @@ ADR; supersede it with a new one and link both ways.
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-enum-value-objects-implement-fromstr.md) | Enum value objects implement `FromStr` | Accepted |
-| [0002](0002-response-enums-allow-large-enum-variant.md) | Response enums allow `large_enum_variant` | Accepted |
+| [0002](0002-response-enums-allow-large-enum-variant.md) | Response enums allow `large_enum_variant` | Superseded by 0039 |
 | [0003](0003-unique-indexes-are-partial.md) | Unique indexes are partial (`WHERE deleted = false`) | Accepted |
 | [0004](0004-generate-use-case-never-overwrites.md) | `generate use-case` never overwrites and patches `routes.rs` | Accepted |
 | [0005](0005-sql-reserved-words-only-in-db-projects.md) | SQL reserved words rejected only in `--db` projects | Accepted |
@@ -47,3 +47,4 @@ ADR; supersede it with a new one and link both ways.
 | [0036](0036-las-tareas-programadas.md) | Las tareas programadas: un bucle del worker y una fila por disparo | Aceptada |
 | [0037](0037-en-vivo.md) | En vivo: un aviso por SSE, repartido con `pg_notify` | Aceptada |
 | [0038](0038-los-intentos-del-login.md) | Los intentos del login: por email, en Postgres y con la regla en el proyecto | Aceptada |
+| [0039](0039-las-respuestas-de-la-api-compartidas.md) | Las respuestas de la API, compartidas en `puerto-web` | Aceptada |

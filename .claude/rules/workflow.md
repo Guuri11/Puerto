@@ -216,9 +216,8 @@ Actualiza `rutas.rs` + `dto.rs` ANTES de escribir el handler. Después, en orden
 `contextos/producto/rest/src/`:
 
 1. `dto.rs`
-2. `respuestas.rs`
-3. `errores.rs`
-4. `rutas.rs`
+2. `errores.rs`
+3. `rutas.rs`
 
 #### 8. Cablear
 

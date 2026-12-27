@@ -615,28 +615,13 @@ fn compose_publish_from_snippets(output: &Path) {
     )
     .unwrap();
 
-    // The endpoint, its response and its route test.
-    let responses = "contextos/producto/rest/src/respuestas.rs";
-    let response = expand_snippet(
-        &s["poem-response-enum"],
-        &[
-            ("entidad", "producto"),
-            ("Entidad", "Producto"),
-            ("Accion", "Publish"),
-            ("201", "200"),
-            ("Creado", "Ok"),
-        ],
-    );
-    let enum_only = &response[response.find("#[derive(ApiResponse)]").unwrap()..];
-    let src = fs::read_to_string(output.join(responses)).unwrap();
-    fs::write(output.join(responses), format!("{src}\n{enum_only}")).unwrap();
-
+    // The endpoint and its route test.
     let routes = "contextos/producto/rest/src/rutas.rs";
     replace_in(
         output,
         routes,
         "use crate::errores::a_respuesta_error;\n",
-        "use crate::errores::a_respuesta_error;\nuse crate::respuestas::RespuestaPublishProducto;\nuse aplicacion_producto::publish_producto::ParamsPublishProducto;\n",
+        "use crate::errores::a_respuesta_error;\nuse aplicacion_producto::publish_producto::ParamsPublishProducto;\n",
     );
     replace_in(
         output,

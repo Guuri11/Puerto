@@ -11,6 +11,7 @@ use puerto_web::{
     RespuestaError,
     auth::{BearerAuth, BearerAuthOpcional},
     requiere_rol,
+    respuestas::ErrorObtener,
 };
 use uuid::Uuid;
 
@@ -50,6 +51,12 @@ impl Api {
     #[oai(path = "/admin-first", method = "get")]
     async fn admin_first(&self, auth: BearerAuth) -> WhoResponse {
         WhoResponse::Ok(Json(auth.0.sujeto))
+    }
+
+    #[oai(path = "/admin-result", method = "get")]
+    #[requiere_rol("admin")]
+    async fn admin_result(&self, auth: BearerAuth) -> Result<Json<String>, ErrorObtener> {
+        Ok(Json(auth.0.sujeto))
     }
 
     #[oai(path = "/open", method = "get")]
@@ -190,7 +197,7 @@ async fn should_answer_500_not_configured_when_no_authenticator_is_registered() 
 
 #[tokio::test]
 async fn should_answer_403_forbidden_when_the_caller_lacks_the_role() {
-    for path in ["/admin", "/admin-first"] {
+    for path in ["/admin", "/admin-first", "/admin-result"] {
         // Act
         let response = client()
             .get(path)
@@ -205,7 +212,7 @@ async fn should_answer_403_forbidden_when_the_caller_lacks_the_role() {
 
 #[tokio::test]
 async fn should_run_the_handler_when_the_caller_holds_the_role() {
-    for path in ["/admin", "/admin-first"] {
+    for path in ["/admin", "/admin-first", "/admin-result"] {
         // Act
         let response = client()
             .get(path)
@@ -244,7 +251,7 @@ fn should_list_the_bearer_scheme_on_protected_routes_only_when_the_spec_is_built
 
     // Assert
     let bearer = serde_json::json!([{ "BearerAuth": [] }]);
-    for path in ["/who", "/admin", "/admin-first"] {
+    for path in ["/who", "/admin", "/admin-first", "/admin-result"] {
         assert_eq!(spec["paths"][path]["get"]["security"], bearer, "{path}");
     }
     assert!(spec["paths"]["/open"]["get"].get("security").is_none());

@@ -36,7 +36,7 @@ pub fn run(
     println!("✓ {dir}/dominio/         modelo, errores, puerto del repositorio, Madre{pascal}");
     println!("✓ {dir}/aplicacion/      crear, obtener, listar, actualizar, borrar");
     println!("✓ {dir}/infraestructura/ {repo_name}");
-    println!("✓ {dir}/rest/            rutas, dto, respuestas, errores");
+    println!("✓ {dir}/rest/            rutas, dto, errores");
     if web {
         let width = format!("{dir}/infraestructura/").len();
         println!(
