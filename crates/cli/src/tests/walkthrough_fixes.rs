@@ -145,33 +145,3 @@ tipo = "Vec<Fichero>"
         "{report}"
     );
 }
-
-// ── `generate use-case` ─────────────────────────────────────────────────────
-
-#[test]
-fn generated_use_case_logs_no_payload_and_its_test_is_marked_to_write() {
-    let dir = temp_dir("walkthrough_use_case");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    setup_use_case_stubs(&dir);
-
-    scaffold::run_use_case("Producto", "archive_producto", &dir).unwrap();
-
-    let impl_rs = read(
-        &dir,
-        "contextos/producto/aplicacion/src/archive_producto.rs",
-    );
-    // The params are user data (architecture.md): the log names the use case only.
-    assert!(!impl_rs.contains("?params"), "{impl_rs}");
-    assert!(impl_rs.contains(
-        "#[tracing::instrument(name = \"archive_producto\", skip_all, err(level = \"warn\"))]"
-    ));
-    // An empty test body passed: `cargo test` said the use case was tested.
-    assert!(
-        impl_rs.contains("#[ignore = \"escribe este test\"]"),
-        "{impl_rs}"
-    );
-    assert!(!impl_rs.contains("TODO: implement test body"));
-
-    cleanup(&dir);
-}

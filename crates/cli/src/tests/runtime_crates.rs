@@ -99,59 +99,6 @@ fn saludo_takes_the_repository_error_from_puerto_nucleo() {
 }
 
 #[test]
-fn scaffold_imports_the_runtime_types_from_puerto_nucleo() {
-    for (name, db) in [
-        ("runtime_scaffold_mem", false),
-        ("runtime_scaffold_pg", true),
-    ] {
-        let dir = temp_dir(name);
-        cleanup(&dir);
-        setup_puerto_stubs(&dir);
-        if db {
-            fs::create_dir_all(dir.join("migraciones")).unwrap();
-        }
-        scaffold::run("Producto", &dir, db, &[], &[]).unwrap();
-
-        for (path, import) in [
-            (
-                "contextos/producto/dominio/src/errores.rs",
-                "use puerto_nucleo::ErrorRepositorio;",
-            ),
-            (
-                "contextos/producto/dominio/src/repositorio.rs",
-                "use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};",
-            ),
-            (
-                "contextos/producto/aplicacion/src/listar_productos.rs",
-                "use puerto_nucleo::{Pagina, PeticionPagina};",
-            ),
-            (
-                "contextos/producto/infraestructura/src/repositorio.rs",
-                "use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};",
-            ),
-            (
-                "contextos/producto/rest/src/rutas.rs",
-                "use puerto_nucleo::PeticionPagina;",
-            ),
-            (
-                "contextos/producto/rest/src/dto.rs",
-                "use puerto_nucleo::Pagina;",
-            ),
-        ] {
-            let source = read(&dir, path);
-            assert!(source.contains(import), "{name}: {path}");
-            assert!(!source.contains("shared::pagination"), "{name}: {path}");
-            assert!(
-                !source.contains("shared::repository_error"),
-                "{name}: {path}"
-            );
-        }
-
-        cleanup(&dir);
-    }
-}
-
-#[test]
 fn snippets_import_the_runtime_types_from_puerto_nucleo() {
     let snippets = format!(
         "{}{}",
@@ -382,33 +329,6 @@ fn app_hook_survives_scaffold_force_and_bootstrap_byte_for_byte() {
     assert_eq!(fs::read_to_string(&hook).unwrap(), custom);
 
     cleanup(&dir);
-}
-
-#[test]
-fn scaffold_takes_the_error_body_from_puerto_web() {
-    for name in ["runtime_web_crud"] {
-        let dir = temp_dir(name);
-        cleanup(&dir);
-        setup_puerto_stubs(&dir);
-        scaffold::run("Producto", &dir, false, &[], &[]).unwrap();
-
-        for (path, import) in [
-            (
-                "contextos/producto/rest/src/errores.rs",
-                "use puerto_web::RespuestaError;",
-            ),
-            (
-                "contextos/producto/rest/src/respuestas.rs",
-                "use puerto_web::RespuestaError;",
-            ),
-        ] {
-            let source = read(&dir, path);
-            assert!(source.contains(import), "{name}: {path}\n{source}");
-            assert!(!source.contains("error::RespuestaError"), "{name}: {path}");
-        }
-
-        cleanup(&dir);
-    }
 }
 
 #[test]

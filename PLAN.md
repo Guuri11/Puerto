@@ -6196,6 +6196,14 @@ borradas en 45.4, los demás tests vieron 8, y solo una que no vieran los snapsh
 - Se quitan las que repiten un snapshot. Se quedan los tests de lógica (errores, `--forzar`, `generar
   campo`, `deshacer`, lo que un comando conserva) y los que vigilan algo que ningún escenario genera.
 - Antes de quitar una, se rompe lo que vigilaba: cada trozo de plantilla del que salía su texto se borra,
-  uno a uno, y tiene que fallar un snapshot. Para lo que escribe Rust, los mutantes de su generador.
+  uno a uno, y tiene que fallar un snapshot. Lo que escribe Rust tiene que estar tal cual en uno.
 - Con ellas se van las funciones de los generadores que solo usaban los tests.
+- Cada snapshot pasa además `puerto validar`, que varios de los tests quitados comprobaban sueltos.
+- Lo que solo vigilaba un `contains` y cabía en un escenario se ha añadido a uno que ya había: un consumidor
+  y una tarea sin `--usa`, una transición con evento sin auth y una tarea con zona sin eventos.
+- Los snapshots esconden la versión de una migración: su orden y que no salga dos veces lo siguen mirando
+  tests sueltos.
+- Quedan 865 `contains` (eran 2.319) y 737 tests rápidos (eran 1.010): rechazos, lo que un comando conserva,
+  y lo que va en la plantilla estática, en `sembrar.sh`, en los snippets o en formas que ningún escenario
+  genera.
 - La regla, en `.claude/rules/testing.md` § Los tests de Puerto.

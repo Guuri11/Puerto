@@ -149,4 +149,3 @@ use compile_matrix::test_database_server;
 use new_project::new_project_non_interactive;
 use project_checks::{assert_generated_project_is_clean, scenario_workspace};
 use scaffolding::{scaffold_test_field, setup_puerto_stubs, setup_puerto_stubs_with_project_db};
-use use_cases::setup_use_case_stubs;

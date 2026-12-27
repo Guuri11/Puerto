@@ -317,29 +317,6 @@ fn generate_presentation_errors_without_prior_domain() {
     cleanup(&dir);
 }
 
-#[test]
-fn generate_scaffold_includes_object_mother() {
-    let dir = temp_dir("scaffold_with_mother");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let output = generate_project("myapp", &dir).unwrap();
-
-    scaffold::run("Artilugio", &output, false, &[], &[]).unwrap();
-
-    assert!(
-        output
-            .join("contextos/artilugio/dominio/src/pruebas/madres.rs")
-            .exists()
-    );
-    let mother =
-        fs::read_to_string(output.join("contextos/artilugio/dominio/src/pruebas/madres.rs"))
-            .unwrap();
-    assert!(mother.contains("MadreArtilugio"));
-    assert!(mother.contains("pub fn aleatorio()"));
-
-    cleanup(&dir);
-}
-
 // ── Fase 33.1: the per-layer commands do not overwrite without --forzar ──
 
 /// A scaffolded `Artilugio` with `// a mano` appended to one file of each layer.

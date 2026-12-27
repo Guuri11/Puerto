@@ -21,28 +21,6 @@ fn bootstrap_with_entity_without_use_cases_is_syntactically_valid() {
     assert!(content.contains("let api_factura = ApiFactura {};"));
 }
 
-#[test]
-fn bootstrap_with_use_cases_lists_them_in_the_api_initializer() {
-    let entities = vec![puerto_toml::Entity {
-        name: "Producto".to_string(),
-        use_cases: vec!["crear_producto".into(), "obtener_producto".into()],
-        db: false,
-        fields: vec![],
-        ..Default::default()
-    }];
-
-    let content =
-        crate::generators::bootstrap::generate_bootstrap_content(&entities, false).unwrap();
-
-    assert!(
-        content.contains(
-            "let api_producto = ApiProducto { crear_producto: casos_producto.crear_producto, \
-             obtener_producto: casos_producto.obtener_producto };"
-        ),
-        "{content}"
-    );
-}
-
 // ── Phase 9.1: the OpenAPI spec export ────────────────────────────────────
 
 fn producto_with_crud() -> Vec<puerto_toml::Entity> {
@@ -53,21 +31,6 @@ fn producto_with_crud() -> Vec<puerto_toml::Entity> {
         fields: vec![],
         ..Default::default()
     }]
-}
-
-#[test]
-fn web_bootstrap_exports_the_spec_from_mocked_use_cases() {
-    let content =
-        crate::generators::bootstrap::generate_bootstrap_content(&producto_with_crud(), true)
-            .unwrap();
-
-    assert!(content.contains("fn la_spec_openapi_coincide_con_docs_api_openapi_json()"));
-    assert!(
-        content.contains("use aplicacion_producto::listar_productos::dobles::MockListarProductos;")
-    );
-    assert!(content.contains("listar_productos: Arc::new(MockListarProductos::new())"));
-    assert!(content.contains("UPDATE_OPENAPI"));
-    assert!(content.contains("docs/api/openapi.json"));
 }
 
 /// 43.1: two contexts can name a use case the same, `usuario` included; imported, their doubles
