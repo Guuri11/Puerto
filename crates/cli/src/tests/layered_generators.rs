@@ -681,3 +681,40 @@ fn should_leave_a_field_added_before_the_repository_to_its_create_table() {
 
     cleanup(&dir);
 }
+
+#[test]
+fn should_write_what_scaffold_writes_when_two_related_entities_grow_at_once() {
+    // The screens of Cliente imported a link to create a Pedido that nobody had written yet.
+    let pedido = [
+        puerto_toml::parse_field_arg("total:i64").unwrap(),
+        puerto_toml::parse_field_arg("cliente_id:ref:Cliente").unwrap(),
+    ];
+    let (dir, scaffolded) = full_project("layers_related_scaffold");
+    scaffold::run_scaffold("Cliente", &scaffolded, &[], OverwritePolicy::Ask).unwrap();
+    scaffold::run_scaffold("Pedido", &scaffolded, &pedido, OverwritePolicy::Ask).unwrap();
+    let expected = files_of(&scaffolded);
+    cleanup(&dir);
+
+    let (dir, output) = full_project("layers_related");
+    scaffold::run_generate_domain("Cliente", &output, &[]).unwrap();
+    let err = scaffold::run_generate_domain("Pedido", &output, &pedido)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("puerto generar repositorio Cliente"), "{err}");
+    generate_layers("Cliente", &["repositorio"], &output);
+    scaffold::run_generate_domain("Pedido", &output, &pedido).unwrap();
+    generate_layers("Cliente", &["aplicacion", "presentacion", "web"], &output);
+    let link = "web/src/contextos/pedido/contenedores/enlace-crear-pedido.tsx";
+    let detail = "web/src/contextos/cliente/contenedores/detalle-cliente.tsx";
+    let detail = fs::read_to_string(output.join(detail)).unwrap();
+    assert!(!output.join(link).exists() && !detail.contains("enlace-crear-pedido"));
+    generate_layers(
+        "Pedido",
+        &["aplicacion", "repositorio", "presentacion", "web"],
+        &output,
+    );
+
+    let changes = crate::tree::changes(&expected, &files_of(&output));
+    assert!(changes.is_empty(), "{changes:?}");
+    cleanup(&dir);
+}

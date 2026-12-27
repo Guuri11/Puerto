@@ -372,7 +372,7 @@ fn should_refuse_to_scaffold_a_reference_to_a_target_whose_table_is_not_created(
         .to_string();
 
     // Assert
-    assert!(err.contains("puerto generar scaffold Cliente"), "{err}");
+    assert!(err.contains("puerto generar repositorio Cliente"), "{err}");
     cleanup(&dir);
 }
 

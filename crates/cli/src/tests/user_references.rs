@@ -39,7 +39,7 @@ fn the_public_escaparate_leaves_a_user_out() {
     let config = puerto_toml::read(&output).unwrap();
 
     // Act
-    let ctx = crate::generators::web::escaparate_ctx(&config, "Tarea").unwrap();
+    let ctx = crate::generators::web::escaparate_ctx(&output, &config, "Tarea").unwrap();
 
     // Assert: `GET /usuarios` needs a session.
     let shown = ctx.get("shown").unwrap().to_string();

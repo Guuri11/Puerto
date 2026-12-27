@@ -652,6 +652,7 @@ fn web_references(
 }
 
 fn entity_template_ctx(
+    base: &Path,
     pascal: &str,
     fields: &[Field],
     access: &Access,
@@ -754,7 +755,7 @@ fn entity_template_ctx(
     ctx.insert("coleccion_body", &coleccion_body(&entity, &kept));
     // 28.6: what references it links to creating that child from its detail.
     let children: Vec<ChildLinkCtx> = config
-        .map(|c| child_links(c, pascal, None))
+        .map(|c| child_links(base, c, pascal, None))
         .unwrap_or_default();
     ctx.insert("children", &children);
     ctx.insert(
@@ -1463,6 +1464,7 @@ pub fn add_transition_to_web(
         return Ok(vec![]);
     };
     let ctx = entity_template_ctx(
+        base,
         pascal,
         &entity.fields,
         &Access::in_config(config, pascal),
@@ -1684,7 +1686,11 @@ struct ShownField<'a> {
 /// What `escaparate/tarjetas <Entity>` renders from (27.20): the entity's slice context, the field
 /// that titles each card, the fields it shows — not a private one (the list is public), a bare
 /// `Uuid`, an optional reference, a user or the title — and the targets of the references it names.
-pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Context, String> {
+pub fn escaparate_ctx(
+    base: &Path,
+    config: &PuertoConfig,
+    pascal: &str,
+) -> Result<tera::Context, String> {
     let entity = config
         .entity
         .iter()
@@ -1773,7 +1779,10 @@ pub fn escaparate_ctx(config: &PuertoConfig, pascal: &str) -> Result<tera::Conte
     ctx.insert("helpers", &helpers);
     ctx.insert("targets", &targets);
     // 28.6: each card creates the children that reference it, in the app.
-    ctx.insert("children", &child_links(config, pascal, Some(&web.ident)));
+    ctx.insert(
+        "children",
+        &child_links(base, config, pascal, Some(&web.ident)),
+    );
     ctx.insert(
         "load_inline",
         &fits(&format!(
@@ -1790,10 +1799,11 @@ fn vo_inner(field: &Field) -> String {
 
 /// The escaparate's files (27.20), relative to `web/`: the section and its test.
 pub fn render_escaparate(
+    base: &Path,
     config: &PuertoConfig,
     pascal: &str,
 ) -> Result<Vec<(&'static str, String)>, Box<dyn std::error::Error>> {
-    let ctx = escaparate_ctx(config, pascal)?;
+    let ctx = escaparate_ctx(base, config, pascal)?;
     Ok(vec![
         (
             "src/portada/escaparate.tsx",
@@ -1837,7 +1847,13 @@ pub fn write_web_files(
     fields: &[Field],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base).ok();
-    let ctx = entity_template_ctx(pascal, fields, &Access::of(base, pascal), config.as_ref());
+    let ctx = entity_template_ctx(
+        base,
+        pascal,
+        fields,
+        &Access::of(base, pascal),
+        config.as_ref(),
+    );
     let snake = pascal_to_snake(pascal);
     let crud = CrudWrites::of(base, pascal);
     for (path, template) in web_entity_files(&snake).iter().zip(ENTITY_TEMPLATES) {
@@ -2034,13 +2050,23 @@ struct ChildLinkCtx {
 }
 
 /// The children of `target` with a link (28.6), in `puerto.toml` order: for its detail (`ident`
-/// `None`, the page's `id`) or for the escaparate's cards (`Some(ident)`, under `rutaApp`).
-fn child_links(config: &PuertoConfig, target: &str, card: Option<&str>) -> Vec<ChildLinkCtx> {
+/// `None`, the page's `id`) or for the escaparate's cards (`Some(ident)`, under `rutaApp`). Not one
+/// whose screens are still to be written: they add it to the detail themselves (Fase 47).
+fn child_links(
+    base: &Path,
+    config: &PuertoConfig,
+    target: &str,
+    card: Option<&str>,
+) -> Vec<ChildLinkCtx> {
     let mut links = vec![];
     for child in config
         .entity
         .iter()
         .filter(|e| e.name != target && has_web_slice(e))
+        .filter(|e| {
+            let [link, _] = create_link_files(&pascal_to_snake(&e.name));
+            base.join(link).exists()
+        })
     {
         let Some((field, _)) = create_link_fields(config, child)
             .into_iter()

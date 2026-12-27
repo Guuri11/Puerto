@@ -451,6 +451,7 @@ pub fn run_install_for(
             .into());
         }
         (true, Some(entity)) => crate::generators::web::render_escaparate(
+            base,
             &config,
             &crate::generators::naming::to_pascal_case(entity),
         )?

@@ -1084,10 +1084,18 @@ pub fn validate_references_before_writing(
                     .flatten()
                     .any(|e| e.file_name().to_string_lossy().ends_with(&suffix));
             if !model.exists() || !migrated {
-                errors.push(format!(
-                    "{pascal} referencia {target}, que aún no tiene código: ejecuta antes \
-                     `puerto generar scaffold {target}`"
-                ));
+                // With its domain written, `scaffold` would overwrite it: only its table is missing.
+                errors.push(if model.exists() {
+                    format!(
+                        "{pascal} referencia {target}, que aún no tiene tabla: ejecuta antes \
+                         `puerto generar repositorio {target}`"
+                    )
+                } else {
+                    format!(
+                        "{pascal} referencia {target}, que aún no tiene código: ejecuta antes \
+                         `puerto generar scaffold {target}`"
+                    )
+                });
             }
         }
     }
