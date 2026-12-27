@@ -566,8 +566,17 @@ pub(super) const EVENTS_MAIL_KAFKA: Scenario = Scenario {
 };
 
 /// [`EVENTS_MAIL`] with references and files too: what the unit of work writes, each with its event.
+/// And a transition with an event of its own, without auth.
 pub(super) const EVENTS_ALL: Scenario = Scenario {
     name: "events_all",
+    transitions: &[(
+        "Producto",
+        "cancelar",
+        Some("producto_cancelado"),
+        &[],
+        false,
+        false,
+    )],
     entities: &[
         EVENTS_PRODUCTO,
         SUPPLY_PROVEEDOR,
@@ -579,16 +588,28 @@ pub(super) const EVENTS_ALL: Scenario = Scenario {
 };
 
 /// [`EVENTS_MAIL`] on the `kafka` transport — each mail is a consumer group of its own — and a
-/// scheduled task read in a zone (Fase 40), its loop next to the relay and the consumers.
+/// scheduled task read in a zone (Fase 40), its loop next to the relay and the consumers. Plus a
+/// consumer and a task without `--usa`: a bare struct, their work still to write.
 pub(super) const KAFKA_ALL: Scenario = Scenario {
     name: "kafka_all",
     events: Some("kafka"),
-    scheduled: &[(
-        "resumen_semanal",
-        "0 9 * * 1",
-        Some("Europe/Madrid"),
-        &["obtener_producto"],
-    )],
+    consumers: &[
+        (
+            "notify_new_producto",
+            &["producto_creado", "producto_published"],
+            &["obtener_producto", "listar_productos"],
+        ),
+        ("auditar_producto", &["producto_borrado"], &[]),
+    ],
+    scheduled: &[
+        (
+            "resumen_semanal",
+            "0 9 * * 1",
+            Some("Europe/Madrid"),
+            &["obtener_producto"],
+        ),
+        ("cerrar_dia", "0 0 * * *", None, &[]),
+    ],
     ..EVENTS_MAIL
 };
 

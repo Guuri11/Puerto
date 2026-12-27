@@ -5629,10 +5629,125 @@ dominio_correo = { workspace = true, features = ["pruebas"] }
 
 === presentacion/worker/src/consumidores.rs ===
 //! Un módulo por cada `[[consumidor]]` de puerto.toml: los añade `puerto generar consumidor`.
+pub mod auditar_producto;
 pub mod comun;
 pub mod correo_price_alert;
 pub mod correo_producto_live;
 pub mod notify_new_producto;
+
+=== presentacion/worker/src/consumidores/auditar_producto.rs ===
+//! `auditar_producto`: reacciona a `producto_borrado`. Lo escribe una vez
+//! `puerto generar consumidor`; desde entonces es tuyo.
+//!
+//! La entrega es al menos una vez: el mismo evento (el mismo `evento.id`) puede llegar dos veces,
+//! tras una caída, un timeout o un redespliegue. Lo que haga esto debe ser
+//! **idempotente**: comprueba si ya ocurrió (por `evento.id`) antes de volver a hacerlo.
+//!
+//! `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (el worker vuelve a entregarlo
+//! con una espera creciente y después lo descarta); `ResultadoManejo::descartar(…)` para uno que no
+//! pasará nunca.
+
+use async_trait::async_trait;
+use dominio_producto::eventos::{PRODUCTO_BORRADO, SnapshotProducto};
+use puerto_nucleo::eventos::{
+    MOTIVO_PAYLOAD_INVALIDO, ManejadorEvento, ResultadoManejo, SobreEvento,
+};
+use sqlx::PgPool;
+
+pub struct AuditarProducto;
+
+impl AuditarProducto {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool. Lo que necesite el
+    /// consumidor se construye aquí y se guarda en sus campos: `cableado::<contexto>::construir(pool)`
+    /// da los casos de uso de un contexto (con `cableado` en el `Cargo.toml` del worker;
+    /// `puerto generar consumidor … --usa <caso_de_uso>,…` lo escribe todo).
+    pub fn construir(_pool: &PgPool) -> Self {
+        Self
+    }
+}
+
+#[async_trait]
+impl ManejadorEvento for AuditarProducto {
+    async fn manejar(&self, evento: &SobreEvento) -> ResultadoManejo {
+        match evento.tipo_evento.as_str() {
+            PRODUCTO_BORRADO => match evento.decodificar::<SnapshotProducto>() {
+                Ok(producto) => {
+                    tracing::info!(
+                        id_evento = %evento.id,
+                        id_producto = %producto.id,
+                        "auditar_producto: producto_borrado"
+                    );
+                    ResultadoManejo::Ack
+                }
+                Err(err) => ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle),
+            },
+            // Sin suscripción (puerto.toml `[[consumidor]] eventos`): nada que hacer.
+            _ => ResultadoManejo::Ack,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_producto::eventos::EventoProducto;
+    use dominio_producto::pruebas::madres::MadreProducto;
+
+    fn producto_borrado() -> SobreEvento {
+        let snapshot = SnapshotProducto::from_entidad(&MadreProducto::aleatorio());
+        SobreEvento::new(&EventoProducto::Borrado(snapshot))
+    }
+
+    #[tokio::test]
+    async fn deberia_hacer_ack_cuando_el_evento_producto_borrado_es_valido() {
+        // Preparar
+        let evento = producto_borrado();
+
+        // Actuar
+        let resultado = AuditarProducto.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
+    }
+
+    #[tokio::test]
+    async fn deberia_hacer_ack_otra_vez_cuando_el_mismo_evento_llega_dos_veces() {
+        // Preparar
+        let evento = producto_borrado();
+
+        // Actuar
+        let primero = AuditarProducto.manejar(&evento).await;
+        let segundo = AuditarProducto.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(
+            (primero, segundo),
+            (ResultadoManejo::Ack, ResultadoManejo::Ack)
+        );
+    }
+
+    #[tokio::test]
+    async fn deberia_descartar_cuando_el_payload_esta_mal_formado() {
+        // Preparar
+        let mut evento = producto_borrado();
+        evento.payload = serde_json::json!({ "unexpected": true });
+
+        // Actuar
+        let resultado = AuditarProducto.manejar(&evento).await;
+
+        // Comprobar
+        assert!(
+            matches!(
+                resultado,
+                ResultadoManejo::Descartar {
+                    motivo: MOTIVO_PAYLOAD_INVALIDO,
+                    ..
+                }
+            ),
+            "{resultado:?}"
+        );
+    }
+}
 
 === presentacion/worker/src/consumidores/comun.rs ===
 //! Lo que comparten varios consumidores: una consulta, una regla del worker, un helper de sus
@@ -6219,7 +6334,7 @@ pub mod registro;
 // con `puerto generar tarea-programada <nombre> --cron <expr>`.
 use std::sync::Arc;
 
-use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED};
+use dominio_producto::eventos::{PRODUCTO_BORRADO, PRODUCTO_CREADO, PRODUCTO_PUBLISHED};
 use infra_correo::price_alert::EnviadorCorreoPriceAlertPlantilla;
 use infra_correo::producto_live::EnviadorCorreoProductoLivePlantilla;
 use puerto_correo::{ConfigCorreo, EnviadorCorreoSmtp};
@@ -6229,9 +6344,11 @@ use puerto_sqlx::correo::CorreosEnviadosPostgres;
 use puerto_sqlx::eventos::{DescartadosPostgres, OutboxPostgres};
 use puerto_sqlx::programadas::EjecucionesProgramadasPostgres;
 
+use crate::consumidores::auditar_producto::AuditarProducto;
 use crate::consumidores::correo_price_alert::EnviarCorreoPriceAlert;
 use crate::consumidores::correo_producto_live::EnviarCorreoProductoLive;
 use crate::consumidores::notify_new_producto::NotifyNewProducto;
+use crate::tareas_programadas::cerrar_dia::CerrarDia;
 use crate::tareas_programadas::limpiar_registros::LimpiarRegistros;
 use crate::tareas_programadas::resumen_semanal::ResumenSemanal;
 
@@ -6285,6 +6402,18 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
         .consumidor(
             SuscripcionKafka::new(
                 &kafka,
+                "auditar_producto",
+                &["producto"],
+                &[PRODUCTO_BORRADO],
+                descartados.clone(),
+            )
+            .map_err(|e| format!("no se puede suscribir auditar_producto a Kafka: {e}"))?,
+            AuditarProducto::construir(&pool),
+            descartados.clone(),
+        )
+        .consumidor(
+            SuscripcionKafka::new(
+                &kafka,
                 "correo_producto_live",
                 &["producto"],
                 &[PRODUCTO_CREADO, PRODUCTO_PUBLISHED],
@@ -6324,6 +6453,13 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
             Programacion::new("0 9 * * 1", Some("Europe/Madrid"))
                 .map_err(|e| format!("la tarea programada resumen_semanal: {e}"))?,
             ResumenSemanal::construir(&pool),
+            ejecuciones.clone(),
+        )
+        .tarea_programada(
+            "cerrar_dia",
+            Programacion::new("0 0 * * *", None)
+                .map_err(|e| format!("la tarea programada cerrar_dia: {e}"))?,
+            CerrarDia::construir(&pool),
             ejecuciones,
         ))
 }
@@ -6347,8 +6483,71 @@ async fn main() -> Result<(), puerto_eventos::Error> {
 
 === presentacion/worker/src/tareas_programadas.rs ===
 //! Un módulo por cada `[[tarea_programada]]` de puerto.toml: los añade `puerto generar tarea-programada`.
+pub mod cerrar_dia;
 pub mod limpiar_registros;
 pub mod resumen_semanal;
+
+=== presentacion/worker/src/tareas_programadas/cerrar_dia.rs ===
+//! `cerrar_dia`: se ejecuta `0 0 * * *` (UTC). Lo escribe una vez
+//! `puerto generar tarea-programada`; desde entonces es tuyo. Para cambiar la hora, edita su
+//! `[[tarea_programada]]` en puerto.toml y ejecuta `puerto generar bootstrap`.
+//!
+//! Cada disparo lo ejecuta una sola réplica del worker (`ejecuciones_programadas`). Un disparo
+//! perdido con el worker parado no se recupera, y uno que falla no se reintenta: corre el
+//! siguiente, a su hora. Dos réplicas pueden solaparse si una ejecución dura más que el intervalo
+//! entre disparos: hazla idempotente.
+
+use std::error::Error;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use puerto_nucleo::programadas::TareaProgramada;
+use sqlx::PgPool;
+
+pub struct CerrarDia;
+
+impl CerrarDia {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool. Lo que necesite la tarea
+    /// se construye aquí y se guarda en sus campos: `cableado::<contexto>::construir(pool)` da los
+    /// casos de uso de un contexto (con `cableado` en el `Cargo.toml` del worker;
+    /// `puerto generar tarea-programada … --usa <caso_de_uso>,…` lo escribe todo).
+    pub fn construir(_pool: &PgPool) -> Self {
+        Self
+    }
+}
+
+#[async_trait]
+impl TareaProgramada for CerrarDia {
+    /// `programada_para` es la hora del disparo, no la de ahora. Un `?` sobre el error de un caso de
+    /// uso vale: queda en el log y en `ejecuciones_programadas`.
+    async fn ejecutar(
+        &self,
+        programada_para: DateTime<Utc>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        tracing::info!(%programada_para, "cerrar_dia: todavía no hace nada");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn deberia_terminar_bien_cuando_llega_su_hora() {
+        // Preparar
+        let tarea = CerrarDia;
+        let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();
+
+        // Actuar
+        let resultado = tarea.ejecutar(programada_para).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+}
 
 === presentacion/worker/src/tareas_programadas/limpiar_registros.rs ===
 //! `limpiar_registros`: se ejecuta `0 3 * * *` (UTC). Borra lo que ya no sirve de las tablas
@@ -6577,6 +6776,10 @@ eventos = [
     "producto_published",
 ]
 
+[[consumidor]]
+nombre = "auditar_producto"
+eventos = ["producto_borrado"]
+
 [[correo]]
 nombre = "producto_live"
 tras = [
@@ -6599,6 +6802,10 @@ cron = "0 3 * * *"
 nombre = "resumen_semanal"
 cron = "0 9 * * 1"
 zona = "Europe/Madrid"
+
+[[tarea_programada]]
+nombre = "cerrar_dia"
+cron = "0 0 * * *"
 
 === web/src/api/cliente.ts ===
 import createClient, { type Client, type ClientOptions } from "openapi-fetch";

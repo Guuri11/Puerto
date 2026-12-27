@@ -13291,6 +13291,159 @@ mod tests {
     }
 }
 
+=== contextos/producto/aplicacion/src/cancelar_producto.rs ===
+use std::sync::Arc;
+
+use async_trait::async_trait;
+
+use dominio_producto::{
+    errores::ErrorProducto,
+    modelo::{IdProducto, Producto},
+    repositorio::RepositorioProducto,
+    unit_of_work::UnitOfWorkFactoryProducto,
+};
+
+#[derive(Debug, Clone)]
+pub struct ParamsCancelarProducto {
+    pub id: IdProducto,
+}
+
+/// La transición `cancelar` de Producto (`puerto generar transicion`): la regla está en
+/// `dominio_producto::cancelar`.
+#[async_trait]
+pub trait CancelarProducto: Send + Sync {
+    async fn ejecutar(&self, params: ParamsCancelarProducto) -> Result<Producto, ErrorProducto>;
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+pub mod dobles {
+    use mockall::mock;
+
+    use super::*;
+
+    mock! {
+        pub CancelarProducto {}
+
+        #[async_trait]
+        impl CancelarProducto for CancelarProducto {
+            async fn ejecutar(&self, params: ParamsCancelarProducto) -> Result<Producto, ErrorProducto>;
+        }
+    }
+}
+
+pub struct CancelarProductoImpl {
+    pub repositorio: Arc<dyn RepositorioProducto>,
+    /// Las escrituras pasan por la unidad de trabajo: el método de la entidad emite el evento y
+    /// `uow_factory.guardar(&entidad, evento)` guarda los dos juntos. El repositorio solo lee.
+    pub uow_factory: Arc<dyn UnitOfWorkFactoryProducto>,
+}
+
+#[async_trait]
+impl CancelarProducto for CancelarProductoImpl {
+    #[tracing::instrument(name = "cancelar_producto", skip_all, fields(id = %params.id), err(level = "warn"))]
+    async fn ejecutar(&self, params: ParamsCancelarProducto) -> Result<Producto, ErrorProducto> {
+        let mut entidad = self
+            .repositorio
+            .buscar_por_id(params.id)
+            .await?
+            .ok_or(ErrorProducto::NoEncontrado)?;
+        let evento = entidad.cancelar()?;
+        self.uow_factory.guardar(&entidad, evento).await?;
+        Ok(entidad)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_producto::{
+        pruebas::madres::MadreProducto, repositorio::dobles::MockRepositorioProducto,
+        unit_of_work::dobles::UnitOfWorkFactoryGrabadora,
+    };
+    use puerto_nucleo::EventoDominio;
+
+    /// El repositorio que encuentra `encontrado`.
+    fn repositorio(encontrado: Option<Producto>) -> MockRepositorioProducto {
+        let mut repositorio_doble = MockRepositorioProducto::new();
+        repositorio_doble
+            .expect_buscar_por_id()
+            .returning(move |_| Ok(encontrado.clone()));
+        repositorio_doble
+    }
+
+    /// `CancelarProductoImpl` sobre sus dobles: una dependencia más se le da solo aquí.
+    fn caso_de_uso(
+        repositorio: MockRepositorioProducto,
+        uow_factory: &UnitOfWorkFactoryGrabadora,
+    ) -> CancelarProductoImpl {
+        CancelarProductoImpl {
+            repositorio: Arc::new(repositorio),
+            uow_factory: Arc::new(uow_factory.clone()),
+        }
+    }
+
+    fn params(id: IdProducto) -> ParamsCancelarProducto {
+        ParamsCancelarProducto { id }
+    }
+
+    #[tokio::test]
+    async fn deberia_cancelar_producto_cuando_existe() {
+        // Preparar
+        let entidad = MadreProducto::para_cancelar();
+        let id = entidad.id;
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad)), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(resultado.map(|e| e.id).map_err(|e| e.to_string()), Ok(id));
+        let grabado = uow_factory.grabado();
+        assert!(grabado.confirmado);
+        assert_eq!(grabado.eventos.len(), 1);
+        assert_eq!(grabado.eventos[0].tipo_evento(), "producto_cancelado");
+        assert_eq!(grabado.eventos[0].id_agregado(), id.valor());
+    }
+
+    #[tokio::test]
+    async fn deberia_devolver_no_encontrado_cuando_producto_no_existe() {
+        // Preparar
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio(None), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(IdProducto::generar())).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "producto.no_encontrado"
+        );
+        assert!(uow_factory.grabado().eventos.is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "escribe la regla"]
+    async fn deberia_rechazar_sin_guardar_nada_cuando_producto_no_se_puede_cancelar() {
+        // Preparar: producto que la regla rechaza (`MadreProducto::new().con_…(…).construir()`)
+        let entidad = MadreProducto::aleatorio();
+        let id = entidad.id;
+        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+        let caso_de_uso = caso_de_uso(repositorio(Some(entidad)), &uow_factory);
+
+        // Actuar
+        let resultado = caso_de_uso.ejecutar(params(id)).await;
+
+        // Comprobar
+        assert_eq!(
+            resultado.map(|_| ()).unwrap_err().to_string(),
+            "producto.validacion.no_se_puede_cancelar"
+        );
+        assert!(uow_factory.grabado().guardados.is_empty());
+    }
+}
+
 === contextos/producto/aplicacion/src/crear_producto.rs ===
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -13589,6 +13742,7 @@ mod tests {
 === contextos/producto/aplicacion/src/lib.rs ===
 pub mod actualizar_producto;
 pub mod borrar_producto;
+pub mod cancelar_producto;
 pub mod crear_producto;
 pub mod listar_productos;
 pub mod obtener_producto;
@@ -13950,6 +14104,86 @@ pruebas = ["dep:mockall"]
 mockall = { workspace = true }
 tokio = { workspace = true }
 
+=== contextos/producto/dominio/src/cancelar.rs ===
+use crate::errores::ErrorProducto;
+use crate::eventos::{EventoProducto, SnapshotProducto};
+use crate::modelo::Producto;
+
+/// La transición `cancelar` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
+/// no cambia. La regla y el cambio son tuyos.
+impl Producto {
+    /// La regla: si ahora se puede cancelar. La API responde 422 con su código, y la web
+    /// oculta el botón cuando no (`DtoProducto.puede_cancelar`).
+    pub fn puede_cancelar(&self) -> Result<(), ErrorProducto> {
+        // Cuándo no se puede cancelar:
+        // if <no se puede> {
+        //     return Err(ErrorProducto::Validacion("no_se_puede_cancelar".into()));
+        // }
+        Ok(())
+    }
+
+    pub fn cancelar(&mut self) -> Result<EventoProducto, ErrorProducto> {
+        self.puede_cancelar()?;
+        // El cambio: los campos que pasan a otro valor (p. ej. un estado).
+        self.actualizado_en = chrono::Utc::now();
+        Ok(EventoProducto::Cancelado(SnapshotProducto::from_entidad(
+            self,
+        )))
+    }
+}
+
+#[cfg(any(test, feature = "pruebas"))]
+impl crate::pruebas::madres::MadreProducto {
+    /// De dónde parten los tests que hacen `cancelar`, aquí y en `cancelar_producto`.
+    /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
+    /// `Self::new().con_…(…).construir()`.
+    pub fn para_cancelar() -> Producto {
+        Self::aleatorio()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::pruebas::madres::MadreProducto;
+    use puerto_nucleo::EventoDominio;
+
+    #[test]
+    fn deberia_cancelar_producto_cuando_se_puede() {
+        // Preparar
+        let mut entidad = MadreProducto::para_cancelar();
+        assert!(entidad.puede_cancelar().is_ok());
+
+        // Actuar
+        let resultado = entidad.cancelar();
+
+        // Comprobar
+        match resultado {
+            Ok(evento) => {
+                assert_eq!(evento.tipo_evento(), "producto_cancelado");
+                assert_eq!(evento.id_agregado(), entidad.id.valor());
+            }
+            Err(e) => panic!("cancelar falló: {e}"),
+        }
+    }
+
+    #[test]
+    #[ignore = "escribe la regla"]
+    fn deberia_rechazar_cancelar_producto_cuando_no_se_puede() {
+        // Preparar: producto que la regla rechaza (`MadreProducto::new().con_…(…).construir()`)
+        let mut entidad = MadreProducto::aleatorio();
+
+        // Actuar
+        let resultado = entidad.cancelar();
+
+        // Comprobar
+        assert!(entidad.puede_cancelar().is_err());
+        match resultado {
+            Err(e) => assert_eq!(e.to_string(), "producto.validacion.no_se_puede_cancelar"),
+            Ok(_) => panic!("cancelar debería rechazarlo"),
+        }
+    }
+}
+
 === contextos/producto/dominio/src/errores.rs ===
 use puerto_nucleo::ErrorRepositorio;
 use thiserror::Error;
@@ -14024,6 +14258,7 @@ use crate::modelo::Producto;
 pub const PRODUCTO_CREADO: &str = "producto_creado";
 pub const PRODUCTO_ACTUALIZADO: &str = "producto_actualizado";
 pub const PRODUCTO_BORRADO: &str = "producto_borrado";
+pub const PRODUCTO_CANCELADO: &str = "producto_cancelado";
 pub const PRODUCTO_PUBLISHED: &str = "producto_published";
 
 /// Lo que lleva cada evento de producto: sus datos tal como los muestra la API — primitivos, con
@@ -14082,6 +14317,7 @@ pub enum EventoProducto {
     Creado(SnapshotProducto),
     Actualizado(SnapshotProducto),
     Borrado(SnapshotProducto),
+    Cancelado(SnapshotProducto),
     Published(SnapshotProducto),
 }
 
@@ -14091,6 +14327,7 @@ impl EventoProducto {
             Self::Creado(snapshot)
             | Self::Actualizado(snapshot)
             | Self::Borrado(snapshot)
+            | Self::Cancelado(snapshot)
             | Self::Published(snapshot) => snapshot,
         }
     }
@@ -14102,6 +14339,7 @@ impl EventoDominio for EventoProducto {
             Self::Creado(_) => PRODUCTO_CREADO,
             Self::Actualizado(_) => PRODUCTO_ACTUALIZADO,
             Self::Borrado(_) => PRODUCTO_BORRADO,
+            Self::Cancelado(_) => PRODUCTO_CANCELADO,
             Self::Published(_) => PRODUCTO_PUBLISHED,
         }
     }
@@ -14143,6 +14381,10 @@ mod tests {
             (
                 EventoProducto::Borrado(snapshot.clone()),
                 "producto_borrado",
+            ),
+            (
+                EventoProducto::Cancelado(snapshot.clone()),
+                "producto_cancelado",
             ),
             (
                 EventoProducto::Published(snapshot.clone()),
@@ -14196,6 +14438,7 @@ mod tests {
 }
 
 === contextos/producto/dominio/src/lib.rs ===
+pub mod cancelar;
 pub mod errores;
 pub mod eventos;
 pub mod modelo;
@@ -15384,6 +15627,166 @@ dominio_producto = { workspace = true, features = ["pruebas"] }
 poem = { workspace = true, features = ["test"] }
 tokio = { workspace = true }
 
+=== contextos/producto/rest/src/cancelar_producto.rs ===
+// La variante de éxito lleva el DTO entero (ver `respuestas.rs`).
+#![allow(clippy::large_enum_variant)]
+
+use std::sync::Arc;
+
+use aplicacion_producto::cancelar_producto::{CancelarProducto, ParamsCancelarProducto};
+use dominio_producto::modelo::IdProducto;
+use poem::http::StatusCode;
+use poem_openapi::{ApiResponse, OpenApi, Tags, param::Path, payload::Json};
+use puerto_web::RespuestaError;
+use uuid::Uuid;
+
+use crate::dto::DtoProducto;
+use crate::errores::a_respuesta_error;
+
+/// La misma etiqueta que `rutas.rs`: poem-openapi junta las dos por su nombre.
+#[derive(Tags)]
+enum ApiTags {
+    Producto,
+}
+
+/// La ruta de la transición `cancelar` (`puerto generar transicion`). Va en su propio `Api` para
+/// que `rutas.rs` no cambie; `generado/bootstrap.rs` la monta junto a `ApiProducto`.
+pub struct ApiCancelarProducto {
+    pub cancelar_producto: Arc<dyn CancelarProducto>,
+}
+
+#[OpenApi]
+impl ApiCancelarProducto {
+    /// Cancelar: Producto
+    #[oai(
+        path = "/productos/:id/cancelar",
+        method = "post",
+        tag = "ApiTags::Producto"
+    )]
+    async fn cancelar(&self, id: Path<Uuid>) -> RespuestaCancelarProducto {
+        match self
+            .cancelar_producto
+            .ejecutar(ParamsCancelarProducto {
+                id: IdProducto::from_uuid(id.0),
+            })
+            .await
+        {
+            Ok(entidad) => RespuestaCancelarProducto::Ok(Json(DtoProducto::from_dominio(&entidad))),
+            Err(err) => {
+                let (status, error) = a_respuesta_error(err);
+                RespuestaCancelarProducto::from_status(status, error)
+            }
+        }
+    }
+}
+
+#[derive(ApiResponse)]
+pub enum RespuestaCancelarProducto {
+    #[oai(status = 200)]
+    Ok(Json<DtoProducto>),
+    #[oai(status = 422)]
+    NoProcesable(Json<RespuestaError>),
+    #[oai(status = 401)]
+    NoAutorizado(Json<RespuestaError>),
+    #[oai(status = 403)]
+    Prohibido(Json<RespuestaError>),
+    #[oai(status = 404)]
+    NoEncontrado(Json<RespuestaError>),
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+    #[oai(status = 500)]
+    ErrorInterno(Json<RespuestaError>),
+}
+
+impl RespuestaCancelarProducto {
+    pub fn from_status(status: StatusCode, error: Json<RespuestaError>) -> Self {
+        match status {
+            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+            StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
+            StatusCode::FORBIDDEN => Self::Prohibido(error),
+            StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
+            _ => Self::ErrorInterno(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aplicacion_producto::cancelar_producto::dobles::MockCancelarProducto;
+    use dominio_producto::errores::ErrorProducto;
+    use dominio_producto::pruebas::madres::MadreProducto;
+    use poem::{Route, test::TestClient};
+    use poem_openapi::OpenApiService;
+
+    use super::*;
+
+    /// La ruta sobre `caso_de_uso`.
+    fn cliente(caso_de_uso: MockCancelarProducto) -> TestClient<Route> {
+        let api = ApiCancelarProducto {
+            cancelar_producto: Arc::new(caso_de_uso),
+        };
+        TestClient::new(Route::new().nest("/", OpenApiService::new(api, "test", "1.0")))
+    }
+
+    fn ruta() -> String {
+        format!("/productos/{}/cancelar", Uuid::new_v4())
+    }
+
+    /// El caso de uso, respondiendo `resultado`.
+    fn caso_de_uso(resultado: Result<(), ErrorProducto>) -> MockCancelarProducto {
+        let mut doble = MockCancelarProducto::new();
+        doble
+            .expect_ejecutar()
+            .return_once(move |_| resultado.map(|()| MadreProducto::aleatorio()));
+        doble
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_200_cuando_se_puede_cancelar_producto() {
+        // Preparar
+        let cliente = cliente(caso_de_uso(Ok(())));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status_is_ok();
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_404_cuando_producto_no_existe() {
+        // Preparar
+        let cliente = cliente(caso_de_uso(Err(ErrorProducto::NoEncontrado)));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_422_cuando_producto_no_se_puede_cancelar() {
+        // Preparar
+        let rechazo = ErrorProducto::Validacion("no_se_puede_cancelar".into());
+        let cliente = cliente(caso_de_uso(Err(rechazo)));
+
+        // Actuar
+        let respuesta = cliente.post(ruta()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        respuesta
+            .json()
+            .await
+            .value()
+            .object()
+            .get("codigo")
+            .assert_string("producto.validacion.no_se_puede_cancelar");
+    }
+}
+
 === contextos/producto/rest/src/dto.rs ===
 use chrono::{DateTime, Utc};
 use dominio_producto::modelo::Producto;
@@ -15404,6 +15807,8 @@ pub struct DtoProducto {
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
     pub origin: DtoDireccionProducto,
+    /// Si ahora se puede cancelar (`Producto::puede_cancelar`): la web oculta su botón si no.
+    pub puede_cancelar: bool,
 }
 
 impl DtoProducto {
@@ -15423,6 +15828,7 @@ impl DtoProducto {
                 cp: entidad.origin.cp().map(str::to_string),
                 numero: entidad.origin.numero(),
             },
+            puede_cancelar: entidad.puede_cancelar().is_ok(),
         }
     }
 }
@@ -15600,6 +16006,7 @@ mod tests {
 }
 
 === contextos/producto/rest/src/lib.rs ===
+pub mod cancelar_producto;
 pub mod dto;
 pub mod errores;
 pub mod respuestas;
@@ -19880,6 +20287,7 @@ use rest_compra::rutas::ApiCompra;
 use rest_documento::ficheros::ApiFicherosDocumento;
 use rest_documento::rutas::ApiDocumento;
 use rest_entrega::rutas::ApiEntrega;
+use rest_producto::cancelar_producto::ApiCancelarProducto;
 use rest_producto::rutas::ApiProducto;
 use rest_proveedor::rutas::ApiProveedor;
 use rest_saludo::rutas::ApiSaludo;
@@ -19916,6 +20324,9 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
         actualizar_producto: casos_producto.actualizar_producto,
         borrar_producto: casos_producto.borrar_producto,
         publish_producto: casos_producto.publish_producto,
+    };
+    let api_cancelar_producto = ApiCancelarProducto {
+        cancelar_producto: casos_producto.cancelar_producto,
     };
 
     let casos_proveedor = cableado::proveedor::construir(&pool);
@@ -19982,7 +20393,7 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     Ok(crate::app::configurar(puerto_web::rutas(
         servicio_openapi((
             api_saludo,
-            api_producto,
+            (api_producto, api_cancelar_producto),
             api_proveedor,
             api_compra,
             api_entrega,
@@ -20035,6 +20446,12 @@ mod tests {
                 actualizar_producto: Arc::new(MockActualizarProducto::new()),
                 borrar_producto: Arc::new(MockBorrarProducto::new()),
                 publish_producto: Arc::new(MockPublishProducto::new()),
+            }
+        };
+        let api_cancelar_producto = {
+            use aplicacion_producto::cancelar_producto::dobles::MockCancelarProducto;
+            ApiCancelarProducto {
+                cancelar_producto: Arc::new(MockCancelarProducto::new()),
             }
         };
         let api_proveedor = {
@@ -20113,7 +20530,7 @@ mod tests {
         let api_en_vivo = puerto_web::en_vivo::ApiEnVivo::new(puerto_web::en_vivo::canal());
         let spec = servicio_openapi((
             api_saludo,
-            api_producto,
+            (api_producto, api_cancelar_producto),
             api_proveedor,
             api_compra,
             api_entrega,
@@ -20464,6 +20881,7 @@ pub mod producto {
 
     use aplicacion_producto::actualizar_producto::ActualizarProducto;
     use aplicacion_producto::borrar_producto::BorrarProducto;
+    use aplicacion_producto::cancelar_producto::CancelarProducto;
     use aplicacion_producto::crear_producto::CrearProducto;
     use aplicacion_producto::listar_productos::ListarProductos;
     use aplicacion_producto::obtener_producto::ObtenerProducto;
@@ -20491,6 +20909,7 @@ pub mod producto {
         pub actualizar_producto: Arc<dyn ActualizarProducto>,
         pub borrar_producto: Arc<dyn BorrarProducto>,
         pub publish_producto: Arc<dyn PublishProducto>,
+        pub cancelar_producto: Arc<dyn CancelarProducto>,
     }
 
     pub fn construir(pool: &sqlx::PgPool) -> CasosDeUso {
@@ -20506,6 +20925,7 @@ pub mod producto {
             actualizar_producto: casos::actualizar_producto(&dependencias),
             borrar_producto: casos::borrar_producto(&dependencias),
             publish_producto: casos::publish_producto(&dependencias),
+            cancelar_producto: casos::cancelar_producto(&dependencias),
         }
     }
 }
@@ -20816,6 +21236,15 @@ pub fn publish_producto(
     dependencias: &Dependencias,
 ) -> Arc<dyn aplicacion::publish_producto::PublishProducto> {
     Arc::new(aplicacion::publish_producto::PublishProductoImpl {
+        repositorio: Arc::clone(&dependencias.repositorio),
+        uow_factory: Arc::clone(&dependencias.uow_factory),
+    })
+}
+
+pub fn cancelar_producto(
+    dependencias: &Dependencias,
+) -> Arc<dyn aplicacion::cancelar_producto::CancelarProducto> {
+    Arc::new(aplicacion::cancelar_producto::CancelarProductoImpl {
         repositorio: Arc::clone(&dependencias.repositorio),
         uow_factory: Arc::clone(&dependencias.uow_factory),
     })
@@ -21824,9 +22253,14 @@ casos_de_uso = [
     "actualizar_producto",
     "borrar_producto",
     "publish_producto",
+    "cancelar_producto",
 ]
 db = true
-eventos = ["producto_published"]
+eventos = [
+    "producto_cancelado",
+    "producto_published",
+]
+transiciones = ["cancelar"]
 
 [[entidad.campos]]
 nombre = "name"
@@ -25729,6 +26163,151 @@ export function VistaListaEntrega({
   );
 }
 
+=== web/src/contextos/producto/contenedores/cancelar-producto.test.tsx ===
+import { describe, expect, mock, test } from "bun:test";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { apiFalsa, coleccion } from "../../../pruebas/api-falsa";
+import { MadreProducto } from "../../../pruebas/producto";
+import { renderizarPantalla } from "../../../pruebas/renderizar";
+import { aProblema } from "../mensajes";
+import { BotonCancelarProducto } from "./cancelar-producto";
+
+/** El botón que abre el diálogo, y el que confirma dentro de él. */
+const ABRIR = { selector: ".card-actions > button" };
+const CONFIRMAR = { selector: ".modal-action button" };
+
+describe("BotonCancelarProducto", () => {
+  test("debería cancelar producto tras confirmarlo", async () => {
+    // Preparar
+    const sembrado = MadreProducto.aleatorio();
+    const api = apiFalsa([coleccion("/productos", "producto", [sembrado], { cancelar: {} })]);
+    const alTerminar = mock(() => {});
+    const pantalla = (
+      <div className="card-actions">
+        <BotonCancelarProducto producto={sembrado} alTerminar={alTerminar} />
+      </div>
+    );
+    renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Cancelar producto", ABRIR));
+
+    // Actuar
+    fireEvent.click(screen.getByText("Cancelar producto", CONFIRMAR));
+
+    // Comprobar
+    await waitFor(() => expect(alTerminar).toHaveBeenCalledTimes(1));
+  });
+
+  test("debería explicar el rechazo cuando no se puede cancelar", async () => {
+    // Preparar
+    const sembrado = MadreProducto.aleatorio();
+    const codigo = "producto.validacion.no_se_puede_cancelar";
+    const fallos = { "POST /productos/{id}/cancelar": codigo };
+    const api = apiFalsa([coleccion("/productos", "producto", [sembrado])], fallos);
+    const alTerminar = mock(() => {});
+    const pantalla = (
+      <div className="card-actions">
+        <BotonCancelarProducto producto={sembrado} alTerminar={alTerminar} />
+      </div>
+    );
+    renderizarPantalla(pantalla, { api });
+    fireEvent.click(await screen.findByText("Cancelar producto", ABRIR));
+
+    // Actuar
+    fireEvent.click(screen.getByText("Cancelar producto", CONFIRMAR));
+
+    // Comprobar
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toBe(aProblema(codigo).texto);
+    expect(alTerminar).not.toHaveBeenCalled();
+  });
+
+  test("no debería ofrecer cancelar producto cuando la regla no lo deja", async () => {
+    // Preparar
+    const sembrado = MadreProducto.aleatorio({ puedeCancelar: false });
+    const api = apiFalsa([coleccion("/productos", "producto", [sembrado])]);
+    const pantalla = (
+      <div className="card-actions">
+        <p>Al lado</p>
+        <BotonCancelarProducto producto={sembrado} alTerminar={() => {}} />
+      </div>
+    );
+
+    // Actuar
+    renderizarPantalla(pantalla, { api });
+
+    // Comprobar: con la pantalla ya pintada, cuando se ve lo de al lado
+    expect(await screen.findByText("Al lado")).toBeTruthy();
+    expect(screen.queryByText("Cancelar producto")).toBeNull();
+  });
+});
+
+=== web/src/contextos/producto/contenedores/cancelar-producto.tsx ===
+import { useState } from "react";
+import type { Esquemas } from "../../../api/cliente";
+import { desenvolver } from "../../../api/http";
+import { AlertaError, codigoError } from "../../../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
+import { useDependencias } from "../../../dependencias";
+import { aProblema } from "../mensajes";
+
+type Producto = Esquemas["DtoProducto"];
+
+/**
+ * «Cancelar producto» de `producto`, tras confirmarlo; si la API lo rechaza, el diálogo se queda
+ * abierto y dice por qué. `alTerminar`, cuando se hizo.
+ */
+export function BotonCancelarProducto({
+  producto,
+  alTerminar,
+}: {
+  producto: Producto;
+  alTerminar: () => void;
+}) {
+  const { api } = useDependencias();
+  const [confirmando, setConfirmando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  const confirmar = async () => {
+    setFallo(null);
+    try {
+      await desenvolver(
+        api.POST("/productos/{id}/cancelar", { params: { path: { id: producto.id } } }),
+      );
+      setConfirmando(false);
+      alTerminar();
+    } catch (error) {
+      setFallo(error);
+    }
+  };
+  const volver = () => {
+    setConfirmando(false);
+    setFallo(null);
+  };
+
+  // 28.5: la regla del dominio (`puede_cancelar`) dice si ahora se puede.
+  if (!producto.puedeCancelar) return null;
+
+  return (
+    <>
+      <button type="button" className="btn btn-warning" onClick={() => setConfirmando(true)}>
+        Cancelar producto
+      </button>
+      <DialogoConfirmar
+        abierto={confirmando}
+        mensaje="¿Cancelar producto?"
+        textoConfirmar="Cancelar producto"
+        textoCancelar="Volver"
+        alConfirmar={confirmar}
+        alCancelar={volver}
+      >
+        {fallo !== null && (
+          <AlertaError error={fallo} mensaje={aProblema(codigoError(fallo)).texto} />
+        )}
+      </DialogoConfirmar>
+    </>
+  );
+}
+
 === web/src/contextos/producto/contenedores/detalle-producto.test.tsx ===
 import { describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -25793,6 +26372,7 @@ import { DialogoConfirmar } from "../../../compartido/ui/dialogo-confirmar";
 import { useCarga } from "../../../compartido/use-carga";
 import { useDependencias } from "../../../dependencias";
 import { VistaDetalleProducto } from "../vistas/detalle-producto";
+import { BotonCancelarProducto } from "./cancelar-producto";
 
 export function ContenedorDetalleProducto({ id }: { id: string }) {
   const { api } = useDependencias();
@@ -25826,6 +26406,7 @@ export function ContenedorDetalleProducto({ id }: { id: string }) {
           <div className="card-body">
             <VistaDetalleProducto producto={producto.datos} />
             <div className="card-actions justify-end">
+              <BotonCancelarProducto producto={producto.datos} alTerminar={producto.recargar} />
               <Link href={`/productos/${id}/editar`} className="btn">
                 Editar
               </Link>
@@ -26213,6 +26794,7 @@ const TEXTOS: Record<string, string> = {
   "producto.no_encontrado": "Ya no existe",
   "producto.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "producto.desconocido": "Algo ha ido mal",
+  "producto.validacion.no_se_puede_cancelar": "No se puede cancelar",
 };
 
 /** El input del que trata el código de cada campo. */
@@ -27831,13 +28413,19 @@ export const MadreProducto = {
   },
 
   aleatorio(cambios: Partial<Producto> = {}): Producto {
-    return { id: crypto.randomUUID(), ...MadreProducto.peticion(), ...cambios };
+    return {
+      id: crypto.randomUUID(),
+      ...MadreProducto.peticion(),
+      puedeCancelar: true,
+      ...cambios,
+    };
   },
 };
 
 /** El `/productos` de la API falsa, con `semilla`. */
 export function coleccionProducto(semilla: Producto[] = []) {
-  return coleccion("/productos", "producto", semilla);
+  // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
+  return coleccion("/productos", "producto", semilla, {}, ["puedeCancelar"]);
 }
 
 === web/src/pruebas/proveedor.ts ===
