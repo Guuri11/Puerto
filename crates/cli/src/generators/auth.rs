@@ -111,6 +111,21 @@ impl Access {
         self.roles(use_case)
     }
 
+    /// Who reaches a use case with roles that its owner reaches too (44.4), and the `flag` that
+    /// leaves only the roles: what `scaffold` and `transicion` end with.
+    pub fn owner_note(&self, use_case: &str, flag: &str) -> Option<String> {
+        let roles = self.roles(use_case).join(" y ");
+        if roles.is_empty() || !self.checks_owner(use_case) {
+            return None;
+        }
+        let who = if use_case.starts_with("listar_") {
+            format!("cada propietario lo suyo, y {roles} todo")
+        } else {
+            format!("su propietario o {roles}")
+        };
+        Some(format!("{use_case}: {who} (solo {roles}: {flag})"))
+    }
+
     /// Every role any of `use_cases`' routes requires, once each — what the route tests' caller
     /// holds.
     pub fn all_roles(&self, use_cases: &[String]) -> Vec<String> {

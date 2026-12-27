@@ -48,8 +48,16 @@ pub fn run(
 }
 
 /// The end of a scaffold's output, after its migration line (36.6).
-fn say_done(base: &Path) {
+fn say_done(base: &Path, entity: Option<&crate::puerto_toml::Entity>) {
     println!("✓ Hecho. Sin cablear nada a mano.");
+    if let Some(entity) = entity {
+        let access = crate::generators::auth::Access::of(base, &entity.name);
+        for uc in &entity.use_cases {
+            if let Some(note) = access.owner_note(uc, &format!("--solo-rol {uc}")) {
+                println!("  {note}");
+            }
+        }
+    }
     println!("{}", crate::generators::bootstrap::api_changed(base));
 }
 
@@ -601,19 +609,21 @@ pub fn run_scaffold_with_options(
     record_shape(base, &pascal, db, &fields, shape)?;
 
     run(name, base, db, &fields, &shared_vos)?;
+    let entity = crate::puerto_toml::read(base)?
+        .entity
+        .into_iter()
+        .find(|e| e.name == pascal);
     if db {
         let snake = pascal_to_snake(&pascal);
-        let groups = crate::puerto_toml::read(base)?
-            .entity
-            .into_iter()
-            .find(|e| e.name == pascal)
-            .map(|e| e.uniques)
+        let groups = entity
+            .as_ref()
+            .map(|e| e.uniques.clone())
             .unwrap_or_default();
         let migration_sql =
             crate::generators::infrastructure::create_table_sql_with(&snake, &fields, &groups);
         run_create_table_migration(&snake, base, &migration_sql)?;
     }
-    say_done(base);
+    say_done(base, entity.as_ref());
     Ok(())
 }
 

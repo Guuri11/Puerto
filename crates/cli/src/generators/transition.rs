@@ -199,6 +199,9 @@ pub fn run_generate_transition(
         }
     }
     println!("  puerto.toml, el cableado y bootstrap.rs actualizados.");
+    if let Some(note) = access.owner_note(&uc, "--solo-rol") {
+        println!("  {note}");
+    }
     for line in &missing {
         eprintln!("⚠ {line}");
     }

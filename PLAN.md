@@ -6019,7 +6019,7 @@ los tests de crear y actualizar declaran `props` y no lo usan (6 errores con eve
 
 Escenarios: el compile matrix con una entidad así, con y sin eventos, pasa `clippy` y sus tests.
 
-### 44.4 — `--rol` con propietario: decir quién pasa
+### 44.4 — `--rol` con propietario: decir quién pasa ✅
 
 Con `--propietario`, `--rol actualizar_mensaje=admin` deja pasar al propietario **o** a un admin; solo
 al admin, `--solo-rol`. Está en la ayuda, pero en Radagast se usó lo primero queriendo lo segundo, y el

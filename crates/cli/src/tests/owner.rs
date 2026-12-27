@@ -89,3 +89,51 @@ fn scaffold_refuses_an_owner_it_cannot_check_before_writing() {
     assert!(err.contains("auth"), "{err}");
     cleanup(&dir);
 }
+
+/// 44.4: `--rol` on an owned entity lets the owner through too. In Radagast it was read as "only
+/// the admin", and the owner could rewrite what the assistant had said.
+#[test]
+fn a_role_on_an_owned_entity_says_that_its_owner_passes_too() {
+    let access = |block: &str| {
+        let config: puerto_toml::PuertoConfig = toml::from_str(&format!(
+            "[proyecto]\nnombre = \"app\"\nauth = \"oidc\"\n\n[[entidad]]\nnombre = \"Mensaje\"\n\
+             casos_de_uso = [\"crear_mensaje\", \"listar_mensajes\", \"actualizar_mensaje\", \
+             \"cerrar_mensaje\"]\ntransiciones = [\"cerrar\"]\n{block}\n\
+             roles = {{ crear_mensaje = [\"admin\"], listar_mensajes = [\"admin\"], \
+             actualizar_mensaje = [\"admin\", \"soporte\"] }}\n"
+        ))
+        .unwrap();
+        crate::generators::auth::Access::in_config(&config, "Mensaje")
+    };
+
+    let owned = access("propietario = \"usuario_id\"");
+    assert_eq!(
+        owned.owner_note("actualizar_mensaje", "--solo-rol actualizar_mensaje"),
+        Some(
+            "actualizar_mensaje: su propietario o admin y soporte (solo admin y soporte: \
+             --solo-rol actualizar_mensaje)"
+                .into()
+        )
+    );
+    assert_eq!(
+        owned.owner_note("listar_mensajes", "--solo-rol listar_mensajes"),
+        Some(
+            "listar_mensajes: cada propietario lo suyo, y admin todo (solo admin: --solo-rol \
+             listar_mensajes)"
+                .into()
+        )
+    );
+    // Only its role creates, and `cerrar` has none.
+    assert_eq!(owned.owner_note("crear_mensaje", "--solo-rol"), None);
+    assert_eq!(owned.owner_note("cerrar_mensaje", "--solo-rol"), None);
+
+    let role_only = access("propietario = \"usuario_id\"\nsolo_rol = [\"actualizar_mensaje\"]");
+    assert_eq!(
+        role_only.owner_note("actualizar_mensaje", "--solo-rol"),
+        None
+    );
+    assert_eq!(
+        access("").owner_note("actualizar_mensaje", "--solo-rol"),
+        None
+    );
+}
