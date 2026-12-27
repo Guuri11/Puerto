@@ -6105,3 +6105,45 @@ veces no cambia nada; sobre la copia de Radagast, `generar bootstrap` no cambia 
   ninguna app, y `Recuerdo` (un texto) son unas 3.100 líneas, la mitad tests.
 - El tiempo y el tamaño de compilación (37 crates, `target/` de 75 GB): la forma es la ADR-0023, y lo
   acumulado lo libera `cargo clean`. Sin medir cuánto es de Puerto.
+
+---
+
+## Fase 45 — Las pruebas de Puerto, en minutos y no en una hora ✅
+
+**Estado:** hecha el 2026-12-27. Sergio, 2026-12-27: «el feedback loop es lentísimo». Medido ese día en su máquina
+(16 hilos, 15 GB): `make test` 56 s, `make test/full` 17 min y `make test/db` 21 min. Cerrar una pieza de
+Tier 1 eran 40 minutos. Después: `make test` 17 s; `make test/full` 3 min si cambia todo lo generado, 40 s si no
+cambia nada y 5 min tras `cargo clean`; `make test/db`, 5 min y medio la primera vez.
+
+Dónde se iba: en `test/full`, 30 tests de 1474 son el 86 % del tiempo, y en `test/db`, 22 de 93 son el
+99 %. Cada uno compilaba un proyecto entero en un `target` nuevo que borraba al acabar, con las mismas
+dependencias una y otra vez: 32 s de cargo en frío para un proyecto que sobre un `target` ya usado por
+otro tarda 6. En `make test`, dos tercios eran Tera y cargo-generate compilados sin optimizar.
+
+### 45.1 — Las dependencias, optimizadas
+
+`[profile.dev.package."*"] opt-level = 1` en el `Cargo.toml` raíz. No cambia lo que tarda recompilar
+Puerto (3 s); las dependencias se compilan una vez más despacio (155 s). El nivel 3 no gana nada.
+
+### 45.2 — Los `target` sobreviven al escenario
+
+- `target/compile-matrix/targets/<n>`: uno por escenario a la vez, el primero libre (un `flock`), para la
+  matriz y los e2e. Se conservan entre escenarios y entre ejecuciones; `cargo clean` los borra.
+- Antes de usarlo, `cargo clean --workspace` desde el proyecto: dos proyectos tienen los mismos crates en
+  las mismas rutas relativas y cargo solo los distingue por la fecha. Sin eso, un escenario podría pasar
+  con el código de otro.
+- Sin información de depuración ni compilación incremental: solo pesan.
+
+### 45.3 — Lo que ya pasó y no ha cambiado no se repite
+
+- La huella de un proyecto generado: todos sus ficheros (con el `Cargo.lock` recién resuelto, así que una
+  versión nueva de una dependencia cuenta), los crates del runtime, `rustc`, `bun` y
+  `project_checks.rs`. Al pasar, se guarda en `target/compile-matrix/green/<escenario>`; con la misma
+  huella, el escenario se salta y lo dice.
+- La fecha de las migraciones no cuenta: es lo único que cambia de una generación a otra.
+- En CI (`CI` puesto) nunca se salta. Los e2e tampoco: prueban comportamiento, no solo lo generado.
+- Para repetirlo todo: `rm -r target/compile-matrix/green`.
+
+Escenarios: el mismo proyecto generado más tarde tiene la misma huella, y con una línea distinta, otra;
+una plantilla rota hace fallar sus escenarios aunque la matriz acabe de pasar; un escenario que falla no
+deja huella (estos dos, probados a mano rompiendo `application/create.tera`).

@@ -18,3 +18,7 @@ homepage = "https://puerto-rs.vercel.app"
 puerto-nucleo = { version = "0.34.0", path = "crates/nucleo" }
 puerto-macros = { version = "0.34.0", path = "crates/macros" }
 puerto-web = { version = "0.34.0", path = "crates/web" }
+
+# Tera, cargo-generate and the rest, unoptimised, were two thirds of `make test` (Fase 45).
+[profile.dev.package."*"]
+opt-level = 1
