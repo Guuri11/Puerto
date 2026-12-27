@@ -767,6 +767,20 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     blocks: &[],
 };
 
+const EVENTS_PRODUCTO: (&str, &[&str]) = (
+    "Producto",
+    &[
+        "name:Name:String",
+        "sku:Sku:String!",
+        "price:i64",
+        "status:Status:enum:Draft/Published",
+        "tags:vec:String",
+        "released_at:opt:DateTime",
+        "meta:map",
+        "origin:Direccion",
+    ],
+);
+
 pub(super) const EVENTS_DB: Scenario = Scenario {
     name: "events_db",
     db: true,
@@ -794,19 +808,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
         &["producto_creado", "producto_published"],
         &["obtener_producto", "listar_productos"],
     )],
-    entities: &[(
-        "Producto",
-        &[
-            "name:Name:String",
-            "sku:Sku:String!",
-            "price:i64",
-            "status:Status:enum:Draft/Published",
-            "tags:vec:String",
-            "released_at:opt:DateTime",
-            "meta:map",
-            "origin:Direccion",
-        ],
-    )],
+    entities: &[EVENTS_PRODUCTO],
     shapes: &[],
     role_only: &[],
     portada: None,
@@ -872,6 +874,9 @@ pub(super) const AUTH_OIDC_EVENTS: Scenario = Scenario {
     // Fase 41.4: the inbox, its bell in the frame and its page.
     notificaciones: true,
     notifications: &[],
+    // 44.3: the server sets every field of a Marca.
+    entities: &[EVENTS_PRODUCTO, ("Marca", &["propietario_id:Uuid"])],
+    shapes: &[("Marca", &[], &[], &[], &[], &[], Some("propietario_id"))],
     ..EVENTS_DB
 };
 
@@ -1221,6 +1226,9 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
                 "ojeador_id:ref:opt:Usuario",
             ],
         ),
+        // 44.3, 43.3: the server sets every field, and nothing is typed in its form.
+        ("Marca", &["propietario_id:Uuid"]),
+        ("Favorito", &["propietario_id:Uuid", "equipo_id:ref:Equipo"]),
     ],
     // Equipo's detail for `admin` only (27.8): creating one goes to its list.
     access: &[
@@ -1232,15 +1240,19 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         ("Equipo", &[], &["obtener_equipo=admin"]),
     ],
     // canasta: one shirt number per team, listed by number; a player's email for signed-in callers.
-    shapes: &[(
-        "Jugador",
-        &["equipo_id,dorsal"],
-        &["-dorsal"],
-        &["email"],
-        &[],
-        &[],
-        None,
-    )],
+    shapes: &[
+        (
+            "Jugador",
+            &["equipo_id,dorsal"],
+            &["-dorsal"],
+            &["email"],
+            &[],
+            &[],
+            None,
+        ),
+        ("Marca", &[], &[], &[], &[], &[], Some("propietario_id")),
+        ("Favorito", &[], &[], &[], &[], &[], Some("propietario_id")),
+    ],
     role_only: &[],
     portada: None,
     notificaciones: false,

@@ -51,7 +51,7 @@ impl Api{{ pascal }} {
     /// Crea: {{ pascal }}
     #[oai(path = "/{{ plural }}", method = "post", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.create.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn crear(&self, {% if access.create.protected %}auth: BearerAuth, {% elif access.create.optional %}auth: BearerAuthOpcional, {% endif %}cuerpo: Json<PeticionCrear{{ pascal }}>) -> RespuestaCrear{{ pascal }} {
+{% endfor %}    async fn crear(&self, {% if access.create.protected %}auth: BearerAuth, {% elif access.create.optional %}auth: BearerAuthOpcional, {% endif %}{% if not create_fields %}_{% endif %}cuerpo: Json<PeticionCrear{{ pascal }}>) -> RespuestaCrear{{ pascal }} {
         match self
             .crear_{{ snake }}
             .ejecutar(ParamsCrear{{ pascal }} {
@@ -135,7 +135,7 @@ impl Api{{ pascal }} {
 {% endif %}    /// Actualiza: {{ pascal }}
     #[oai(path = "/{{ plural }}/:id", method = "put", tag = "ApiTags::{{ pascal }}")]
 {% for role in access.update.roles %}    #[requiere_rol("{{ role }}")]
-{% endfor %}    async fn actualizar(&self, {% if access.update.protected %}auth: BearerAuth, {% elif access.update.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>, cuerpo: Json<PeticionActualizar{{ pascal }}>) -> RespuestaActualizar{{ pascal }} {
+{% endfor %}    async fn actualizar(&self, {% if access.update.protected %}auth: BearerAuth, {% elif access.update.optional %}auth: BearerAuthOpcional, {% endif %}id: Path<Uuid>, {% if not update_fields %}_{% endif %}cuerpo: Json<PeticionActualizar{{ pascal }}>) -> RespuestaActualizar{{ pascal }} {
         match self
             .actualizar_{{ snake }}
             .ejecutar(ParamsActualizar{{ pascal }} {

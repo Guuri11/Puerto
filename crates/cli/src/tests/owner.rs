@@ -411,3 +411,87 @@ fn the_web_lists_mine_and_lets_the_owner_edit_and_delete() {
     );
     cleanup(&dir);
 }
+
+// ── 44.3, 43.3: an entity whose only fields are set by the server ─────────────
+
+/// It declared what nothing uses: `props`, the mother's import and the handlers' `cuerpo`, which
+/// fail clippy, and `escribir` and the parameter of `rellenar`, which fail the frontend's typecheck.
+#[test]
+fn an_entity_with_only_its_owner_generates_no_unused_names() {
+    let dir = temp_dir("owner_only");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    for (name, db, events) in [
+        ("owner-only-memory", false, None),
+        ("owner-only-events", true, Some("db".to_string())),
+    ] {
+        let output = new_project(
+            Some(name.into()),
+            NewOptions {
+                db,
+                no_db: !db,
+                events,
+                auth: Some("oidc".into()),
+                no_portada: true,
+                ..Default::default()
+            },
+            Some(dir.clone()),
+        )
+        .unwrap();
+        let fields = [puerto_toml::parse_field_arg("propietario_id:Uuid").unwrap()];
+        // With a role on the update: its `dejar_pasar_…` test declared one too.
+        let roles = ["actualizar_marca=admin".to_string()];
+        scaffold::run_scaffold_with_options(
+            "Marca",
+            &output,
+            &fields,
+            OverwritePolicy::Ask,
+            &scaffold::ScaffoldAccess::from_args(&[], &roles).unwrap(),
+            &scaffold::EntityShape::default().with_owner(Some("propietario_id".into())),
+        )
+        .unwrap();
+
+        for action in ["crear", "actualizar"] {
+            let path = format!("contextos/marca/aplicacion/src/{action}_marca.rs");
+            let use_case = read(&output, &path);
+            assert!(!use_case.contains("let props"), "{name}: {use_case}");
+        }
+        let create = read(&output, "contextos/marca/aplicacion/src/crear_marca.rs");
+        assert!(!create.contains("MadreMarca"), "{name}: {create}");
+        let routes = read(&output, "contextos/marca/rest/src/rutas.rs");
+        for request in ["PeticionCrearMarca", "PeticionActualizarMarca"] {
+            assert!(
+                routes.contains(&format!("_cuerpo: Json<{request}>")),
+                "{name}: {routes}"
+            );
+        }
+        let form = read(
+            &output,
+            "web/src/contextos/marca/contenedores/formulario-marca.test.tsx",
+        );
+        assert!(!form.contains("function escribir("), "{name}: {form}");
+        assert!(form.contains("rellenar(_peticion:"), "{name}: {form}");
+        // Creating asks for nothing: its body is an empty object, whatever the update sends.
+        let container = read(
+            &output,
+            "web/src/contextos/marca/contenedores/formulario-marca.tsx",
+        );
+        assert!(container.contains("{ body: {} }"), "{name}: {container}");
+
+        // Nothing under a checkbox shows a problem either.
+        scaffold::run_scaffold(
+            "Interruptor",
+            &output,
+            &[puerto_toml::parse_field_arg("encendido:bool").unwrap()],
+            OverwritePolicy::Ask,
+        )
+        .unwrap();
+        for entity in ["marca", "interruptor"] {
+            let path = format!("web/src/contextos/{entity}/vistas/formulario-{entity}.tsx");
+            let view = read(&output, &path);
+            assert!(!view.contains("ErrorCampo"), "{name}: {view}");
+        }
+    }
+    cleanup(&dir);
+}

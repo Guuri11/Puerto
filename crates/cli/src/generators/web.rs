@@ -758,6 +758,13 @@ fn entity_template_ctx(
                 .collect::<String>()
         )),
     );
+    // 43.3: without inputs, what the form's functions receive goes unread.
+    let unused = if web_fields.iter().all(|f| f.generated) {
+        "_"
+    } else {
+        ""
+    };
+    ctx.insert("unused", unused);
     // Signatures and calls whose length depends on the entity's name.
     ctx.insert(
         "save_inline",
@@ -769,14 +776,14 @@ fn entity_template_ctx(
     ctx.insert(
         "to_form_inline",
         &fits(&format!(
-            "export function aFormulario{0}({1}: {0} | null): ValoresFormulario{0} {{",
+            "export function aFormulario{0}({unused}{1}: {0} | null): ValoresFormulario{0} {{",
             entity.pascal, entity.ident
         )),
     );
     ctx.insert(
         "to_request_inline",
         &fits(&format!(
-            "export function aPeticion{0}(valores: ValoresFormulario{0}): Peticion{0} {{",
+            "export function aPeticion{0}({unused}valores: ValoresFormulario{0}): Peticion{0} {{",
             entity.pascal
         )),
     );
@@ -831,6 +838,34 @@ fn entity_template_ctx(
     ctx.insert("defaulted", &web_fields.iter().any(|f| f.defaulted));
     ctx.insert("form_fields", &form_fields);
     ctx.insert("create_fields", &create_fields);
+    // 43.3: what the form and its test declare, only if something uses it (`noUnusedLocals`).
+    ctx.insert(
+        "reports",
+        &form_fields.iter().any(|f| {
+            if f.is_composite {
+                f.parts
+                    .iter()
+                    .any(|p| !["checkbox", "select"].contains(&p.input))
+            } else {
+                f.input != "checkbox"
+            }
+        }),
+    );
+    let writes = |input: &str| !["checkbox", "reference", "references"].contains(&input);
+    ctx.insert(
+        "writes",
+        &create_fields.iter().any(|f| {
+            if f.is_composite {
+                f.parts.iter().any(|p| writes(p.input))
+            } else {
+                writes(f.input)
+            }
+        }),
+    );
+    ctx.insert(
+        "fills",
+        &create_fields.iter().any(|f| f.input != "references"),
+    );
     ctx.insert("targets", &targets);
     ctx
 }

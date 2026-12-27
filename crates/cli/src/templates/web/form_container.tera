@@ -93,7 +93,7 @@ function Formulario{{ pascal }}({ existente }: { existente: {{ pascal }} | null 
       const cuerpo = aPeticion{{ pascal }}(valores);
       const guardado = await desenvolver(
         existente === null
-          ? api.POST("/{{ plural }}", { body: cuerpo })
+          ? api.POST("/{{ plural }}", { body: {% if create_fields %}cuerpo{% else %}{}{% endif %} })
 {%- if save_inline %}
           : api.PUT("/{{ plural }}/{id}", { params: { path: { id: existente.id } }, body: cuerpo }),
 {%- else %}

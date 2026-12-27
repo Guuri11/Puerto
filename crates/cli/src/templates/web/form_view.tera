@@ -2,7 +2,9 @@ import type { Esquemas } from "../../../api/cliente";
 {%- if form_helpers %}
 import {% if form_helpers_type_only %}type {% endif %}{ {{ form_helpers | join(sep=", ") }} } from "../../../compartido/formularios";
 {%- endif %}
+{%- if reports %}
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
+{%- endif %}
 {%- set enums = form_fields | filter(attribute="is_enum", value=true) %}
 {%- if enums %}
 import { {% for f in enums %}{{ f.texts_const }}{% if not loop.last %}, {% endif %}{% endfor %} } from "../../../generado/textos";
@@ -12,6 +14,7 @@ import type { Problema{{ pascal }} } from "../mensajes";
 type {{ pascal }} = Esquemas["Dto{{ pascal }}"];
 type Peticion{{ pascal }} = Esquemas["{% if defaulted %}PeticionActualizar{% else %}PeticionCrear{% endif %}{{ pascal }}"];
 
+{% if form_fields -%}
 /** Lo que guardan los inputs: el texto de cada input, `checked` en una casilla. */
 export interface ValoresFormulario{{ pascal }} {
 {%- for f in form_fields %}{% if f.is_composite %}{% for p in f.parts %}
@@ -20,15 +23,20 @@ export interface ValoresFormulario{{ pascal }} {
   {{ f.camel }}: {% if f.input == "checkbox" %}boolean{% elif f.input == "references" %}string[]{% else %}string{% endif %};
 {%- endif %}{% endfor %}
 }
+{%- else -%}
+/** Sin inputs: todos sus campos los pone el servidor. */
+export type ValoresFormulario{{ pascal }} = Record<string, never>;
+{%- endif %}
 
 /** Los inputs de `{{ ident }}`, vacíos cuando todavía no hay ninguno. */
 {% if to_form_inline -%}
-export function aFormulario{{ pascal }}({{ ident }}: {{ pascal }} | null): ValoresFormulario{{ pascal }} {
+export function aFormulario{{ pascal }}({{ unused }}{{ ident }}: {{ pascal }} | null): ValoresFormulario{{ pascal }} {
 {%- else -%}
 export function aFormulario{{ pascal }}(
-  {{ ident }}: {{ pascal }} | null,
+  {{ unused }}{{ ident }}: {{ pascal }} | null,
 ): ValoresFormulario{{ pascal }} {
 {%- endif %}
+{%- if form_fields %}
   if ({{ ident }} === null) {
     return {
 {%- for f in form_fields %}{% if f.is_composite %}{% for p in f.parts %}
@@ -45,6 +53,9 @@ export function aFormulario{{ pascal }}(
     {{ f.camel }}: {{ f.to_form }},
 {%- endif %}{% endfor %}
   };
+{%- else %}
+  return {};
+{%- endif %}
 }
 
 {% if targets -%}
@@ -58,21 +69,27 @@ export interface OpcionesFormulario{{ pascal }} {
 {% endif -%}
 /** Lo que mandan crear y actualizar: los mismos campos en los dos. */
 {% if to_request_inline -%}
-export function aPeticion{{ pascal }}(valores: ValoresFormulario{{ pascal }}): Peticion{{ pascal }} {
+export function aPeticion{{ pascal }}({{ unused }}valores: ValoresFormulario{{ pascal }}): Peticion{{ pascal }} {
 {%- else -%}
 export function aPeticion{{ pascal }}(
-  valores: ValoresFormulario{{ pascal }},
+  {{ unused }}valores: ValoresFormulario{{ pascal }},
 ): Peticion{{ pascal }} {
 {%- endif %}
+{%- if form_fields %}
   return {
 {%- for f in form_fields %}
     {{ f.camel }}: {{ f.from_form }},
 {%- endfor %}
   };
+{%- else %}
+  return {};
+{%- endif %}
 }
 
 export function VistaFormulario{{ pascal }}({
+{%- if form_fields %}
   valores,
+{%- endif %}
 {%- if targets %}
   opciones,
 {%- endif %}
@@ -80,8 +97,12 @@ export function VistaFormulario{{ pascal }}({
 {%- if defaulted %}
   creando,
 {%- endif %}
+{%- if reports %}
   problema,
+{%- endif %}
+{%- if form_fields %}
   alCambiar,
+{%- endif %}
   alEnviar,
 }: {
   valores: ValoresFormulario{{ pascal }};

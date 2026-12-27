@@ -30,7 +30,7 @@
     #[tokio::test]
     async fn deberia_{% if case == "otro" %}responder_prohibido_cuando_quien_llama_no_es_su_propietario{% else %}dejar_pasar_cuando_quien_llama_tiene_el_rol{% endif %}() {
         // Preparar: la fila es de otro
-{%- if update %}
+{%- if update and asked %}
         let props = Madre{{ pascal }}::new().construir_props();
 {%- endif %}
         let entidad = Madre{{ pascal }}::{{ start }};

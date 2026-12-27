@@ -51,8 +51,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_actualizar_{{ snake }}_cuando_los_parametros_son_validos() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let {% if required %}mut {% endif %}entidad = Madre{{ pascal }}::aleatorio();{% if required %}
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let {% if required %}mut {% endif %}entidad = Madre{{ pascal }}::aleatorio();{% if required %}
         // Lo que estaba guardado, distinto de lo que trae la actualización.
         entidad.{{ required.0.name }} = "original".to_string();{% endif %}
         let id_entidad = entidad.id;
@@ -78,8 +78,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_no_encontrado_cuando_{{ snake }}_no_existe() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble.expect_buscar_por_id().returning(|_| Ok(None));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 

@@ -33,7 +33,8 @@ mod tests {
 {% endif %}    use dominio_{{ snake }}::unit_of_work::dobles::{FallarEn, UnitOfWorkFactoryGrabadora};
     use puerto_nucleo::ErrorRepositorio;
     use puerto_nucleo::EventoDominio;
-    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+{% if asked %}    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+{% endif %}
 
 
     /// `Crear{{ pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
@@ -46,8 +47,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_registrar_el_evento_{{ snake }}_creado_cuando_{% if fields | length == 1 and required | length == 1 and fields.0.name == "nombre" %}el_nombre_es_valido{% else %}los_campos_son_validos{% endif %}() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let uow_factory = UnitOfWorkFactoryGrabadora::new();
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let uow_factory = UnitOfWorkFactoryGrabadora::new();
         let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
@@ -74,8 +75,8 @@ mod tests {
     #[tokio::test]
     async fn no_deberia_hacer_commit_cuando_el_almacen_rechaza_un_duplicado() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Guardar, ErrorRepositorio::Duplicado);
         let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar
@@ -122,8 +123,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_error_de_repositorio_cuando_falla_el_commit() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Commit, ErrorRepositorio::NoDisponible);
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let uow_factory = UnitOfWorkFactoryGrabadora::fallando_en(FallarEn::Commit, ErrorRepositorio::NoDisponible);
         let caso_de_uso = caso_de_uso(&uow_factory);
 
         // Actuar

@@ -15,10 +15,12 @@ import { coleccion{{ pascal }}, Madre{{ pascal }} } from "../../../pruebas/{{ ke
 import { renderizarPantalla } from "../../../pruebas/renderizar";
 import { aProblema } from "../mensajes";
 import { ContenedorFormulario{{ pascal }} } from "./formulario-{{ kebab }}";
+{%- if writes %}
 
 function escribir(etiqueta: string, valor: string) {
   fireEvent.change(screen.getByLabelText(etiqueta), { target: { value: valor } });
 }
+{%- endif %}
 {%- if selects %}
 
 /** Elige `id` en el select de una referencia, en cuanto se cargan sus objetivos. */
@@ -53,7 +55,7 @@ function referenciadosPor(dueno: Partial<Esquemas["Dto{{ pascal }}"]>) {
 {%- endif %}
 
 /** Rellena el formulario vacío con `peticion`, como lo haría quien lo usa. */
-async function rellenar(peticion: Esquemas["PeticionCrear{{ pascal }}"]) {
+async function rellenar({% if not fills %}_{% endif %}peticion: Esquemas["PeticionCrear{{ pascal }}"]) {
   await screen.findByText("Guardar");
 {%- for f in create_fields %}
 {%- if f.is_composite %}

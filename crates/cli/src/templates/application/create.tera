@@ -32,7 +32,8 @@ mod tests {
 {% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
 {% endif %}    use dominio_{{ snake }}::repositorio::dobles::MockRepositorio{{ pascal }};
     use puerto_nucleo::ErrorRepositorio;
-    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+{% if asked %}    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+{% endif %}
 
 
     /// `Crear{{ pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.
@@ -45,8 +46,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_crear_{{ snake }}_cuando_{% if fields | length == 1 and required | length == 1 and fields.0.name == "nombre" %}el_nombre_es_valido{% else %}los_campos_son_validos{% endif %}() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble.expect_guardar().returning(|_| Ok(()));
         let caso_de_uso = caso_de_uso(repositorio_doble);
 
@@ -65,8 +66,8 @@ mod tests {
     #[tokio::test]
     async fn deberia_devolver_duplicado_cuando_el_almacen_rechaza_un_duplicado() {
         // Preparar
-        let props = Madre{{ pascal }}::new().construir_props();
-        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
+{% if asked %}        let props = Madre{{ pascal }}::new().construir_props();
+{% endif %}        let mut repositorio_doble = MockRepositorio{{ pascal }}::new();
         repositorio_doble
             .expect_guardar()
             .returning(|_| Err(ErrorRepositorio::Duplicado));

@@ -5893,13 +5893,16 @@ Hecho: `puerto_toml::read` mira si están los dos `unit_of_work.rs` (dominio e i
 Que compila se comprobó sobre una copia de Radagast: su `mensaje::Dependencias` gana `uow_factory`,
 su `casos.rs` compila tal cual, y también usando el campo en lugar de construir la suya.
 
-### 43.3 — El test del formulario web de una entidad sin campos que se escriben
+### 43.3 — El formulario web de una entidad sin campos que se escriben ✅
 
 Con una entidad cuyos únicos campos son el propietario y referencias (`Favorito --propietario
 usuario_id -- usuario_id:Uuid puppit_id:ref:Puppit`), `formulario-<e>.test.tsx` declara
 `escribir` y no lo usa: `bun run typecheck` falla (TS6133) nada más hacer `scaffold`.
 
 - La plantilla escribe `escribir` solo si algún test lo usa.
+- Sin ningún campo que se escriba (`Marca`, solo el propietario), lo mismo en la vista del formulario
+  (`valores`, `alCambiar`), en la madre (`peticion()` devuelve `{}`) y en el cuerpo de crear (`{}`).
+  `ErrorCampo` y `problema`, solo si algún input los enseña: con solo casillas, tampoco.
 
 Escenarios: el compile matrix web con una entidad así pasa `typecheck`, `lint` y sus tests.
 
@@ -6003,14 +6006,16 @@ ese test ya se escriben sin web.
 Escenarios: el compile matrix sin web exporta `docs/api/openapi.json` con auth local, OIDC y sin auth;
 el test falla si la API cambia y no se exporta; la tarea lo actualiza.
 
-### 44.3 — El lint de una entidad que solo tiene propietario
+### 44.3 — El lint de una entidad que solo tiene propietario ✅
 
 `scaffold Marca --propietario propietario_id -- propietario_id:Uuid` no pasa `clippy -D warnings`:
 los tests de crear y actualizar declaran `props` y no lo usan (6 errores con eventos, 5 sin ellos). Es
 43.3 en Rust.
 
 - `create.tera`, `create_events.tera`, `update.tera`, `update_events.tera` y `owner_tests`
-  (`macros.tera`) escriben `props` solo si hay campos que se piden (`asked`).
+  (`macros.tera`) escriben `props` solo si hay campos que se piden (`asked`); los dos de crear, también
+  el import de la madre.
+- `routes_crud.tera`: el cuerpo de una petición sin campos es `_cuerpo` en crear y en actualizar.
 
 Escenarios: el compile matrix con una entidad así, con y sin eventos, pasa `clippy` y sus tests.
 

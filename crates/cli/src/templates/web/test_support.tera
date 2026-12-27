@@ -6,6 +6,7 @@ type Peticion{{ pascal }} = Esquemas["PeticionCrear{{ pascal }}"];
 
 /** Datos válidos de {{ words_plural }}; en `cambios`, los campos de los que trata el test. */
 export const Madre{{ pascal }} = {
+{%- if create_fields %}
   peticion(cambios: Partial<Peticion{{ pascal }}> = {}): Peticion{{ pascal }} {
     return {
 {%- for f in create_fields %}{% if f.mother %}
@@ -14,6 +15,11 @@ export const Madre{{ pascal }} = {
       ...cambios,
     };
   },
+{%- else %}
+  peticion(): Peticion{{ pascal }} {
+    return {};
+  },
+{%- endif %}
 
   aleatorio(cambios: Partial<{{ pascal }}> = {}): {{ pascal }} {
 {%- set server_set = fields | filter(attribute="defaulted", value=true) | concat(with=fields | filter(attribute="generated", value=true)) %}
