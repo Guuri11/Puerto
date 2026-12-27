@@ -1,3 +1,55 @@
+## [0.34.1] - 2026-12-27
+
+Lo que encontraron las dos primeras apps hechas con la 0.34 (PLAN Fases 43 y 44): una red social de
+prueba y Radagast, el primer proyecto de Puerto desplegado y en uso. Subir no pide ningún paso a mano:
+actualiza la CLI y sigue.
+
+### Added
+
+- **`docs/api/openapi.json`, también sin web**: todo proyecto lleva en `bootstrap.rs` el test que
+  exporta la especificación, y uno nuevo trae `task api:openapi` para regrabarla. Una app de móvil
+  genera de ahí su cliente. En un proyecto que ya existe, el test llega con el siguiente `generar`, y
+  cada comando que cambia la API dice cómo regrabarla (`UPDATE_OPENAPI=1 cargo test -p api openapi`).
+- **Quién pasa con `--rol` y propietario**: `scaffold` y `generar transicion` terminan con una línea
+  por caso de uso que alcanzan los dos, «actualizar_mensaje: su propietario o admin (solo admin:
+  --solo-rol actualizar_mensaje)».
+
+### Fixed
+
+Lo que se perdía sin avisar:
+
+- El `Cargo.toml` raíz conserva las dependencias como las escribiste (sus features, su versión) y tus
+  comentarios. Cada `generar` las reescribía con el texto de Puerto.
+- `presentacion/cableado/Cargo.toml` conserva los crates que necesita tu `casos.rs`. Casi todo
+  `generar` lo reescribía entero, y `cableado` dejaba de compilar.
+- `generar dominio Usuario` se rechaza en un proyecto con auth, como ya hacía `scaffold`: reescribía
+  sin preguntar el usuario de la auth.
+- Una entidad a la que le quitas crear, actualizar o borrar de `casos_de_uso` conserva `uow_factory`
+  y sus eventos.
+
+Lo que no compilaba o no pasaba su lint nada más generarlo:
+
+- Dos contextos con un caso de uso del mismo nombre (una entidad `Perfil` con auth local). Además,
+  `--usa` rechaza un nombre que declaran dos entidades, en vez de coger el de la primera.
+- Más de 16 API en un proyecto.
+- Una entidad sin campos que se escriben, solo con su propietario o con referencias (clippy y el
+  `typecheck` de la web).
+- El formulario web de una entidad cuyo plural pasa de 14 letras (`/ordenes_trabajo`).
+
+Y además:
+
+- `scaffold` y `generar dominio` rechazan, con `--db`, una entidad cuya tabla ya crea Puerto
+  (`Notificacion`, `Bandeja`… y, con auth local, `Sesion`): `sqlx migrate run` fallaba después. Si tu
+  proyecto ya tiene una, `puerto validar` solo avisa.
+- Con el 5173 ocupado, la web ya no recibe un 403 en cada `POST`: el proxy de desarrollo quita la
+  cabecera `Origin`. En un proyecto que ya existe, copia el bloque `proxy` de un
+  `web/vite.config.ts` nuevo.
+- El test de los avisos en vivo de la web no falla en una máquina cargada.
+
+### Release
+
+- Los crates del runtime no cambian; se publican a la versión de la CLI. Mismo orden que la 0.34.0.
+
 ## [0.34.0] - 2026-12-02
 
 Los ficheros (PLAN Fase 38, ADR-0034): una entidad con una foto, un PDF o unos anexos, inspirado en

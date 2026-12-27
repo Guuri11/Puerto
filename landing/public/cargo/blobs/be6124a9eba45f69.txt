@@ -1,0 +1,11 @@
+# Puerto añade aquí los crates de cada contexto. Lo que necesite un `casos.rs`, añádelo tú: se conserva.
+[package]
+name = "cableado"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aplicacion_producto = { workspace = true }
+dominio_producto = { workspace = true }
+infra_producto = { workspace = true }
+sqlx = { workspace = true }

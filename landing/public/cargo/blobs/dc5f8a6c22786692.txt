@@ -1,0 +1,8 @@
+# Puerto añade aquí los crates de cada contexto. Lo que necesite un `casos.rs`, añádelo tú: se conserva.
+[package]
+name = "cableado"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+

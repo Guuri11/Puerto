@@ -5820,7 +5820,8 @@ base de la 0.33 con la que fusionar: lo cambiado a mano se recupera del `git dif
 
 ## Fase 43 — Lo que encontró Puppiter (la 0.34)
 
-**Estado:** por hacer. Puppiter-puerto (`~/dev/puppiter-puerto`, 2026-12-03) es el clon de Twitter
+**Estado:** hecha el 2026-12-27, en la 0.34.1, menos 43.5 y lo que queda de 43.2 (las pantallas sin su
+caso de uso y `scaffold --sin`), que van en la 0.35. Puppiter-puerto (`~/dev/puppiter-puerto`, 2026-12-03) es el clon de Twitter
 de `~/dev/puppiter` (Laravel for Rust) rehecho con la `puerto 0.34.0` de crates.io: `puerto nuevo
 --db --eventos db --auth local --sin-demo --ruta-app /home`; Puppitero (el alias, `--propietario
 usuario_id`), Puppit (`texto:Texto:String`, ≤ 280), Seguimiento (`seguido_id:ref:Usuario`, nadie se
@@ -5948,7 +5949,7 @@ las lecturas que cruzan contextos, el esqueleto de un caso de uso de lectura (si
 
 ## Fase 44 — Lo que encontró Radagast (la 0.34)
 
-**Estado:** por hacer. Radagast (`~/dev/radagast`) es el primer proyecto de Puerto desplegado y en uso: solo
+**Estado:** hecha el 2026-12-27, en la 0.34.1. Radagast (`~/dev/radagast`) es el primer proyecto de Puerto desplegado y en uso: solo
 API (`--sin-web --db --eventos db --auth local`), con apps en Kotlin que generan su cliente de
 `docs/api/openapi.json`; siete entidades. Lo que falló está reproducido con la `puerto 0.34.0` de
 crates.io (2026-12-22), salvo 44.4, que es un aviso. El `uow_factory` que desaparece al quitar los
