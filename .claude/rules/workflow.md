@@ -41,7 +41,8 @@ Los tests de la CLI viven en `crates/cli/src/tests/`, un módulo por área (`sca
 `manifest_validation.rs`, `compile_matrix.rs`, …), como funciones `#[test]`.
 `crates/cli/src/tests.rs` declara los módulos y reimporta los helpers que comparten.
 
-Tests estructurales (existencia de ficheros, aserciones sobre su contenido):
+El texto generado, en un escenario del compile matrix y su snapshot (`testing.md` § Los tests de Puerto).
+Lo demás (qué ficheros se tocan, qué se rechaza, qué se conserva), en un test estructural:
 
 ```rust
 #[test]

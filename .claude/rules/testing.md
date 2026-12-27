@@ -162,6 +162,17 @@ los declara en `[dev-dependencies]` con `features = ["pruebas"]`.
 
 ---
 
+## Los tests de Puerto
+
+- **El texto generado lo vigila un snapshot** (`src/tests/snapshots/`), nunca un `contains`: una forma
+  nueva de lo generado se añade como campo o entidad a un escenario de `compile_matrix.rs`, que además
+  la compila. Un `contains` sobre lo generado solo vale para lo que ningún snapshot muestra: lo que un
+  comando conserva en un fichero que ya estaba, o un fichero que los escenarios no escriben
+- **Un test nuevo dice qué fallo concreto detecta**, en su nombre o en su comentario. Antes de darlo
+  por bueno, provoca ese fallo: si ya lo detecta otro test, sobra
+
+---
+
 ## Ejecutar los tests
 
 En Puerto, los `make test*` de AGENTS.md § Comandos de make. En un proyecto generado, por capa (un

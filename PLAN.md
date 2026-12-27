@@ -6186,3 +6186,16 @@ compilaban:
 El segundo destapó un fallo de Puerto: con un plural de 15 letras o más (`/ordenes_trabajo`), el enlace
 «Cancelar» del formulario pasaba de las 100 columnas y el proyecto no pasaba su `task web:lint`; lo mismo
 en el test del formulario de una autorreferencia. Los dos se parten como los demás (`fits`).
+
+### 45.6 — El texto generado, solo en los snapshots
+
+Unas 2.350 comprobaciones `contains` de `crates/cli/src/tests/` buscaban en lo generado un texto que ya está
+en un snapshot. Un cambio querido obligaba a corregirlas a mano y no detectaban nada más: de las 40 líneas
+borradas en 45.4, los demás tests vieron 8, y solo una que no vieran los snapshots.
+
+- Se quitan las que repiten un snapshot. Se quedan los tests de lógica (errores, `--forzar`, `generar
+  campo`, `deshacer`, lo que un comando conserva) y los que vigilan algo que ningún escenario genera.
+- Antes de quitar una, se rompe lo que vigilaba: cada trozo de plantilla del que salía su texto se borra,
+  uno a uno, y tiene que fallar un snapshot. Para lo que escribe Rust, los mutantes de su generador.
+- Con ellas se van las funciones de los generadores que solo usaban los tests.
+- La regla, en `.claude/rules/testing.md` § Los tests de Puerto.
