@@ -6032,7 +6032,7 @@ puede rechazarlo.
 
 Escenarios: la línea sale con `--rol` y propietario; no sale con `--solo-rol` ni sin propietario.
 
-### 44.5 — Una entidad cuya tabla ya es de Puerto
+### 44.5 — Una entidad cuya tabla ya es de Puerto ✅
 
 Visto al hacer 43.1: `scaffold Sesion` en un proyecto `--auth local` pasa `puerto validar`, y
 `sqlx migrate run` falla porque la tabla `sesiones` ya la crea la auth. Lo mismo con las demás tablas

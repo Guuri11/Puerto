@@ -556,6 +556,9 @@ pub fn run_scaffold_with_options(
     if config.project.has_auth() {
         crate::validation::validate_auth_entity_name(&pascal)?;
     }
+    if !config.entity.iter().any(|e| e.name == pascal) {
+        crate::validation::validate_entity_table(&pascal, &config.project)?;
+    }
     crate::validation::validate_unique_field_names(&fields)?;
     if db {
         for c in fields.iter().flat_map(crate::generators::types::columns) {

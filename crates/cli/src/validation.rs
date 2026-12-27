@@ -1200,6 +1200,51 @@ pub fn validate_auth_entity_name(pascal: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The tables of a project with local accounts, besides `usuarios` (44.5).
+const LOCAL_AUTH_TABLES: &[&str] = &["credenciales", "sesiones", "tokens"];
+
+/// The tables any `--db` project has or can get later with `generar`, and what each is for.
+const RUNTIME_TABLES: &[(&str, &str)] = &[
+    ("outbox", "los eventos"),
+    ("entregas_eventos", "los eventos"),
+    ("descartados", "los eventos"),
+    ("eventos_procesados", "los consumidores"),
+    ("ejecuciones_programadas", "las tareas programadas"),
+    ("correos_enviados", "los correos"),
+    ("notificaciones", "la bandeja"),
+    ("bandejas", "la bandeja"),
+];
+
+/// An entity whose table Puerto also creates (44.5): `sqlx migrate run` fails on the second
+/// `CREATE TABLE`. Refused for a new entity; one the project already has is only a warning.
+pub fn validate_entity_table(
+    pascal: &str,
+    project: &crate::puerto_toml::Project,
+) -> Result<(), String> {
+    use crate::generators::naming::{pascal_to_snake, pluralize};
+    if !project.db {
+        return Ok(());
+    }
+    let table = pluralize(&pascal_to_snake(pascal));
+    let owner = if project.auth.as_deref() == Some("local")
+        && LOCAL_AUTH_TABLES.contains(&table.as_str())
+    {
+        Some("la auth local")
+    } else {
+        RUNTIME_TABLES
+            .iter()
+            .find(|(name, _)| *name == table)
+            .map(|(_, owner)| *owner)
+    };
+    match owner {
+        None => Ok(()),
+        Some(owner) => Err(format!(
+            "la entidad '{pascal}' da la tabla '{table}', que también crea Puerto ({owner}): con \
+             las dos, `sqlx migrate run` falla. Elige otro nombre"
+        )),
+    }
+}
+
 /// `[a-z][a-z0-9_:-]*` — what `#[requiere_rol]` accepts (`admin`, `billing:read`, `team-lead`).
 pub fn validate_role_name(role: &str) -> Result<(), String> {
     let mut chars = role.chars();
@@ -1617,6 +1662,49 @@ mod tests {
         for mode in ["", "OIDC", "auth0", "keycloak"] {
             assert!(validate_auth_mode(mode).is_err(), "{mode}");
         }
+    }
+
+    #[test]
+    fn should_reserve_the_tables_puerto_creates_when_the_project_can_get_them() {
+        let project = |db: bool, auth: Option<&str>| crate::puerto_toml::Project {
+            db,
+            auth: auth.map(Into::into),
+            ..Default::default()
+        };
+        // The sessions are rows only with local accounts; the inbox can arrive later.
+        assert!(validate_entity_table("Sesion", &project(true, Some("local"))).is_err());
+        assert!(validate_entity_table("Sesion", &project(true, Some("oidc"))).is_ok());
+        assert!(validate_entity_table("Sesion", &project(true, None)).is_ok());
+        assert!(validate_entity_table("Notificacion", &project(true, None)).is_err());
+        assert!(validate_entity_table("Notificacion", &project(false, None)).is_ok());
+        assert!(validate_entity_table("EntregaEventos", &project(true, None)).is_err());
+        assert!(validate_entity_table("Entrega", &project(true, Some("local"))).is_ok());
+    }
+
+    /// A table the runtime gains and the lists lack: its entity would break `sqlx migrate run`.
+    #[test]
+    fn should_know_every_table_of_the_runtime_migrations() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../sqlx/migrations");
+        let mut created: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flat_map(|f| {
+                let sql = std::fs::read_to_string(f.unwrap().path()).unwrap();
+                sql.lines()
+                    .filter_map(|l| l.strip_prefix("CREATE TABLE "))
+                    .map(|l| l.split([' ', '(']).next().unwrap().to_string())
+                    .collect::<Vec<_>>()
+            })
+            // `Usuario` is refused by its context (`validate_auth_entity_name`).
+            .filter(|table| table != "usuarios")
+            .collect();
+        created.sort();
+        let mut known: Vec<&str> = LOCAL_AUTH_TABLES
+            .iter()
+            .copied()
+            .chain(RUNTIME_TABLES.iter().map(|(table, _)| *table))
+            .collect();
+        known.sort();
+        assert_eq!(created, known);
     }
 
     #[test]

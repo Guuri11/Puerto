@@ -185,6 +185,10 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
                 entity.name
             ));
         }
+        // Refused when it is scaffolded; a project that already has it may never use that piece.
+        if let Err(e) = crate::validation::validate_entity_table(&entity.name, &config.project) {
+            warnings.push(e);
+        }
         for e in crate::validation::validate_entity_access(entity) {
             errors.push(format!("entidad '{}': {e}", entity.name));
         }

@@ -163,3 +163,6 @@ Puerto rechaza un nombre cuando no compilaría o no migraría, en el comando que
   `String`, `Option`, `Uuid`…) o con un contexto que el proyecto ya tiene: `Correo`, el contexto de
   los correos, y en los proyectos con auth `Usuario`, `Me` y `Auth`. Los nombres de entidad van en
   PascalCase.
+- En los proyectos `--db`, las entidades cuya tabla ya crea Puerto: `Notificacion`, `Bandeja`,
+  `Descartado`… y, con `--auth local`, `Sesion` y `Credencial`. Si tu proyecto ya tenía una,
+  `puerto validar` solo avisa: funciona mientras no añadas la pieza que usa esa tabla.

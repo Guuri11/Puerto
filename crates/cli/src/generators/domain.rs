@@ -478,6 +478,8 @@ pub fn run_generate_domain_with(
         .into());
     }
 
+    crate::validation::validate_entity_table(&pascal, &config.project)?;
+
     let fields = shape.mark_private(&pascal, cli_fields.to_vec(), &[])?;
     if !config.project.has_auth() && fields.iter().any(|f| f.private) {
         return Err("--privado necesita un proyecto con auth (`puerto nuevo --auth oidc`)".into());

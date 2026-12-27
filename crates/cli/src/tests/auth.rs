@@ -471,3 +471,43 @@ fn bootstrap_wires_the_account_cycle_only_when_the_project_has_it() {
     assert!(bootstrap.contains("RegistrarUsuarioImpl"), "{bootstrap}");
     cleanup(&dir);
 }
+
+// ── Phase 44.5: an entity whose table is already Puerto's ──────────────────────
+
+#[test]
+fn an_entity_named_after_a_table_of_puerto_is_refused_before_writing() {
+    let (dir, output) = local_project("own_table_refused");
+    let before = crate::tree::snapshot(&output).unwrap();
+
+    let scaffolded = scaffold::run_scaffold("Sesion", &output, &[], OverwritePolicy::Force);
+    let domain = scaffold::run_generate_domain("Sesion", &output, &[]);
+
+    for result in [scaffolded, domain] {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("'sesiones'"), "{error}");
+        assert!(error.contains("la auth local"), "{error}");
+    }
+    assert!(crate::tree::snapshot(&output).unwrap() == before);
+    cleanup(&dir);
+}
+
+/// A project from before the rule that never uses the inbox works: upgrading must not break it.
+#[test]
+fn an_entity_already_named_after_a_table_of_puerto_is_only_warned_about() {
+    let (dir, output) = local_project("own_table_kept");
+    puerto_toml::add_entity(&output, "Notificacion", vec![], true, vec![]).unwrap();
+
+    scaffold::run_scaffold("Notificacion", &output, &[], OverwritePolicy::Force).unwrap();
+    let report = crate::commands::validate::report(&output).unwrap();
+
+    assert!(report.valid, "{:?}", report.errors);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("'notificaciones'")),
+        "{:?}",
+        report.warnings
+    );
+    cleanup(&dir);
+}

@@ -76,7 +76,8 @@ derivación de identificadores, en `.claude/rules/puerto-toml.md`.
   `creado_en`, `actualizado_en`, `borrado`, `borrado_en`), las palabras clave de Rust, las entidades
   que chocan con lo generado (`Error`, `String`, `Option`, `Uuid`…) o con un contexto (`Correo`;
   `Usuario`, `Me`, `Auth` con auth) y, con `--db`, las palabras reservadas de PostgreSQL como
-  nombre de campo (`desc`, `order`, `user`…). También los campos duplicados
+  nombre de campo (`desc`, `order`, `user`…) y las entidades cuya tabla crea Puerto (`Sesion`,
+  `Notificacion`…; si ya estaba, `validar` solo avisa). También los campos duplicados
 - `generar caso-de-uso` rechaza una acción que ya existe (las CRUD también), escribe un fichero en
   `aplicacion_<c>` con su `pub mod` y añade su campo a `Api<Entidad>` en `rutas.rs`
 - `puerto nuevo --nombre`: minúsculas, dígitos, `-` y `_`, y empieza por letra
