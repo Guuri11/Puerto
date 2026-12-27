@@ -14053,6 +14053,7 @@ edition = "2024"
 [dependencies]
 dominio_linea_pedido = { workspace = true }
 puerto-nucleo = { workspace = true }
+nucleo = { workspace = true }
 async-trait = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
@@ -14075,6 +14076,7 @@ use dominio_linea_pedido::errores::ErrorLineaPedido;
 use dominio_linea_pedido::modelo::{IdLineaPedido, LineaPedido, PropsLineaPedido};
 use dominio_linea_pedido::repositorio::RepositorioLineaPedido;
 use dominio_linea_pedido::valores::Sku;
+use nucleo::valores::Medidas;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -14087,6 +14089,8 @@ pub struct ParamsActualizarLineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: String,
+    pub size_ancho: i64,
+    pub size_alto: i64,
 }
 
 #[async_trait]
@@ -14130,6 +14134,11 @@ impl ActualizarLineaPedido for ActualizarLineaPedidoImpl {
             .await?
             .ok_or(ErrorLineaPedido::NoEncontrado)?;
         let sku = Sku::new(params.sku)?;
+        let size = Medidas::new(params.size_ancho, params.size_alto).map_err(
+            |nucleo::errores::ErrorMedidas::Vacio(campo)| {
+                ErrorLineaPedido::Validacion(format!("size_{campo}_vacio"))
+            },
+        )?;
         entidad.actualizar(PropsLineaPedido {
             title: params.title,
             quantity: params.quantity,
@@ -14137,6 +14146,7 @@ impl ActualizarLineaPedido for ActualizarLineaPedidoImpl {
             in_stock: params.in_stock,
             ref_id: params.ref_id,
             sku,
+            size,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -14183,6 +14193,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: props.sku.valor().to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14213,6 +14225,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: props.sku.valor().to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14246,6 +14260,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: props.sku.valor().to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14279,6 +14295,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: "".to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14404,6 +14422,7 @@ use dominio_linea_pedido::errores::ErrorLineaPedido;
 use dominio_linea_pedido::modelo::{LineaPedido, PropsLineaPedido};
 use dominio_linea_pedido::repositorio::RepositorioLineaPedido;
 use dominio_linea_pedido::valores::Sku;
+use nucleo::valores::Medidas;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -14415,6 +14434,8 @@ pub struct ParamsCrearLineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: String,
+    pub size_ancho: i64,
+    pub size_alto: i64,
 }
 
 #[async_trait]
@@ -14453,6 +14474,11 @@ impl CrearLineaPedido for CrearLineaPedidoImpl {
         params: ParamsCrearLineaPedido,
     ) -> Result<LineaPedido, ErrorLineaPedido> {
         let sku = Sku::new(params.sku)?;
+        let size = Medidas::new(params.size_ancho, params.size_alto).map_err(
+            |nucleo::errores::ErrorMedidas::Vacio(campo)| {
+                ErrorLineaPedido::Validacion(format!("size_{campo}_vacio"))
+            },
+        )?;
         let entidad = LineaPedido::new(PropsLineaPedido {
             title: params.title,
             quantity: params.quantity,
@@ -14460,6 +14486,7 @@ impl CrearLineaPedido for CrearLineaPedidoImpl {
             in_stock: params.in_stock,
             ref_id: params.ref_id,
             sku,
+            size,
         })?;
         self.repositorio.guardar(&entidad).await?;
         Ok(entidad)
@@ -14497,6 +14524,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: props.sku.valor().to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14527,6 +14556,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: props.sku.valor().to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14551,6 +14582,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: props.sku.valor().to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14578,6 +14611,8 @@ mod tests {
                 in_stock: props.in_stock,
                 ref_id: props.ref_id,
                 sku: "".to_string(),
+                size_ancho: props.size.ancho(),
+                size_alto: props.size.alto(),
             })
             .await;
 
@@ -14863,6 +14898,7 @@ edition = "2024"
 
 [dependencies]
 puerto-nucleo = { workspace = true }
+nucleo = { workspace = true }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
@@ -14948,6 +14984,7 @@ pub mod pruebas {
 === contextos/linea_pedido/dominio/src/modelo.rs ===
 use crate::valores::Sku;
 use chrono::{DateTime, Utc};
+use nucleo::valores::Medidas;
 use uuid::Uuid;
 
 use crate::errores::ErrorLineaPedido;
@@ -14988,6 +15025,7 @@ pub struct PropsLineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: Sku,
+    pub size: Medidas,
 }
 
 #[derive(Debug, Clone)]
@@ -15003,6 +15041,7 @@ pub struct LineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: Sku,
+    pub size: Medidas,
 }
 
 impl LineaPedido {
@@ -15021,6 +15060,7 @@ impl LineaPedido {
             in_stock: props.in_stock,
             ref_id: props.ref_id,
             sku: props.sku,
+            size: props.size,
         })
     }
 
@@ -15033,6 +15073,7 @@ impl LineaPedido {
         self.in_stock = props.in_stock;
         self.ref_id = props.ref_id;
         self.sku = props.sku;
+        self.size = props.size;
         self.actualizado_en = chrono::Utc::now();
         Ok(())
     }
@@ -15130,6 +15171,7 @@ mod tests {
 use crate::modelo::LineaPedido;
 use crate::modelo::PropsLineaPedido;
 use crate::valores::Sku;
+use nucleo::valores::Medidas;
 use uuid::Uuid;
 
 pub struct MadreLineaPedido {
@@ -15139,6 +15181,7 @@ pub struct MadreLineaPedido {
     in_stock: Option<bool>,
     ref_id: Option<Uuid>,
     sku: Option<Sku>,
+    size: Option<Medidas>,
 }
 
 impl MadreLineaPedido {
@@ -15150,6 +15193,7 @@ impl MadreLineaPedido {
             in_stock: None,
             ref_id: None,
             sku: None,
+            size: None,
         }
     }
 
@@ -15183,6 +15227,11 @@ impl MadreLineaPedido {
         self
     }
 
+    pub fn con_size(mut self, size: Medidas) -> Self {
+        self.size = Some(size);
+        self
+    }
+
     pub fn con_title_vacio(mut self) -> Self {
         self.title = Some(String::new());
         self
@@ -15198,6 +15247,9 @@ impl MadreLineaPedido {
             sku: self.sku.unwrap_or_else(|| {
                 Sku::new("example".to_string()).expect("Sku::new rechazó el valor de ejemplo")
             }),
+            size: self.size.unwrap_or_else(|| {
+                Medidas::new(42, 42).expect("Medidas::new rechazó el valor de ejemplo")
+            }),
         })
         .expect("MadreLineaPedido: LineaPedido::new rechazó los props")
     }
@@ -15211,6 +15263,9 @@ impl MadreLineaPedido {
             ref_id: self.ref_id.unwrap_or_else(Uuid::new_v4),
             sku: self.sku.unwrap_or_else(|| {
                 Sku::new("example".to_string()).expect("Sku::new rechazó el valor de ejemplo")
+            }),
+            size: self.size.unwrap_or_else(|| {
+                Medidas::new(42, 42).expect("Medidas::new rechazó el valor de ejemplo")
             }),
         }
     }
@@ -15298,6 +15353,7 @@ edition = "2024"
 [dependencies]
 dominio_linea_pedido = { workspace = true }
 puerto-nucleo = { workspace = true }
+nucleo = { workspace = true }
 async-trait = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
@@ -15516,6 +15572,7 @@ pub struct DtoLineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: String,
+    pub size: DtoMedidasLineaPedido,
 }
 
 impl DtoLineaPedido {
@@ -15528,8 +15585,20 @@ impl DtoLineaPedido {
             in_stock: entidad.in_stock,
             ref_id: entidad.ref_id,
             sku: entidad.sku.valor().to_string(),
+            size: DtoMedidasLineaPedido {
+                ancho: entidad.size.ancho(),
+                alto: entidad.size.alto(),
+            },
         }
     }
+}
+
+/// `size`, un objeto valor compuesto: en `DtoLineaPedido` y en las peticiones.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoMedidasLineaPedido {
+    pub ancho: i64,
+    pub alto: i64,
 }
 
 #[derive(Debug, Object)]
@@ -15541,6 +15610,7 @@ pub struct PeticionCrearLineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: String,
+    pub size: DtoMedidasLineaPedido,
 }
 
 /// Una página de LineasPedido: `total` es el recuento completo y `limite`, el que aplicó
@@ -15578,6 +15648,7 @@ pub struct PeticionActualizarLineaPedido {
     pub in_stock: bool,
     pub ref_id: Uuid,
     pub sku: String,
+    pub size: DtoMedidasLineaPedido,
 }
 
 === contextos/linea_pedido/rest/src/errores.rs ===
@@ -15873,6 +15944,8 @@ impl ApiLineaPedido {
                 in_stock: cuerpo.in_stock,
                 ref_id: cuerpo.ref_id,
                 sku: cuerpo.sku.clone(),
+                size_ancho: cuerpo.size.ancho,
+                size_alto: cuerpo.size.alto,
             })
             .await
         {
@@ -15955,6 +16028,8 @@ impl ApiLineaPedido {
                 in_stock: cuerpo.in_stock,
                 ref_id: cuerpo.ref_id,
                 sku: cuerpo.sku.clone(),
+                size_ancho: cuerpo.size.ancho,
+                size_alto: cuerpo.size.alto,
             })
             .await
         {
@@ -15993,6 +16068,7 @@ impl ApiLineaPedido {
 
 #[cfg(test)]
 mod tests {
+    use crate::dto::DtoMedidasLineaPedido;
     use aplicacion_linea_pedido::{
         actualizar_linea_pedido::dobles::MockActualizarLineaPedido,
         borrar_linea_pedido::dobles::MockBorrarLineaPedido,
@@ -16040,6 +16116,10 @@ mod tests {
             in_stock: true,
             ref_id: Uuid::new_v4(),
             sku: "example".to_string(),
+            size: DtoMedidasLineaPedido {
+                ancho: 42,
+                alto: 42,
+            },
         }
     }
 
@@ -16051,6 +16131,10 @@ mod tests {
             in_stock: true,
             ref_id: Uuid::new_v4(),
             sku: "example".to_string(),
+            size: DtoMedidasLineaPedido {
+                ancho: 42,
+                alto: 42,
+            },
         }
     }
 
@@ -23186,6 +23270,13 @@ pub enum ErrorDireccion {
     Vacio(&'static str),
 }
 
+#[derive(Debug, Error)]
+pub enum ErrorMedidas {
+    /// Un campo obligatorio vacío: su nombre.
+    #[error("nucleo.medidas.{0}_vacio")]
+    Vacio(&'static str),
+}
+
 === nucleo/src/lib.rs ===
 //! Lo que comparten todos los contextos: los objetos valor declarados con
 //! `puerto generar objeto-valor` (ADR-0023 de Puerto). Sin E/S y sin depender de ningún contexto.
@@ -23300,6 +23391,28 @@ impl Direccion {
     }
 }
 
+use crate::errores::ErrorMedidas;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Medidas {
+    ancho: i64,
+    alto: i64,
+}
+
+impl Medidas {
+    pub fn new(ancho: i64, alto: i64) -> Result<Self, ErrorMedidas> {
+        Ok(Self { ancho, alto })
+    }
+
+    pub fn ancho(&self) -> i64 {
+        self.ancho
+    }
+
+    pub fn alto(&self) -> i64 {
+        self.alto
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -23326,6 +23439,11 @@ mod tests {
         let resultado = Direccion::new("example".to_string(), "  ".to_string(), None, 42);
 
         assert!(matches!(resultado, Err(ErrorDireccion::Vacio("ciudad"))));
+    }
+
+    #[test]
+    fn deberia_crear_medidas_cuando_sus_campos_son_validos() {
+        assert!(Medidas::new(42, 42).is_ok());
     }
 
     #[test]
@@ -25154,6 +25272,11 @@ nombre = "sku"
 tipo = "String"
 objeto_valor = "Sku"
 
+[[entidad.campos]]
+nombre = "size"
+tipo = "Medidas"
+objeto_valor = "Medidas"
+
 [[entidad]]
 nombre = "Case"
 casos_de_uso = [
@@ -25256,6 +25379,17 @@ tipo = "Option<String>"
 
 [[objeto_valor.campos]]
 nombre = "numero"
+tipo = "i64"
+
+[[objeto_valor]]
+nombre = "Medidas"
+
+[[objeto_valor.campos]]
+nombre = "ancho"
+tipo = "i64"
+
+[[objeto_valor.campos]]
+nombre = "alto"
 tipo = "i64"
 
 === web/src/api/cliente.ts ===
@@ -29706,6 +29840,8 @@ async function rellenar(peticion: Esquemas["PeticionCrearLineaPedido"]) {
   if (peticion.inStock) fireEvent.click(screen.getByLabelText("In stock"));
   escribir("Ref id", peticion.refId);
   escribir("Sku", peticion.sku);
+  escribir("Ancho", String(peticion.size.ancho));
+  escribir("Alto", String(peticion.size.alto));
 }
 
 describe("ContenedorFormularioLineaPedido", () => {
@@ -30037,6 +30173,7 @@ export function aProblema(codigo: string): ProblemaLineaPedido {
 
 === web/src/contextos/linea-pedido/vistas/detalle-linea-pedido.tsx ===
 import type { Esquemas } from "../../../api/cliente";
+import { unirCampos } from "../../../compartido/formularios";
 
 type LineaPedido = Esquemas["DtoLineaPedido"];
 
@@ -30055,6 +30192,8 @@ export function VistaDetalleLineaPedido({ lineaPedido }: { lineaPedido: LineaPed
       <dd>{lineaPedido.refId}</dd>
       <dt className="font-semibold">Sku</dt>
       <dd>{lineaPedido.sku}</dd>
+      <dt className="font-semibold">Size</dt>
+      <dd>{unirCampos(lineaPedido.size)}</dd>
     </dl>
   );
 }
@@ -30075,6 +30214,8 @@ export interface ValoresFormularioLineaPedido {
   inStock: boolean;
   refId: string;
   sku: string;
+  sizeAncho: string;
+  sizeAlto: string;
 }
 
 /** Los inputs de `lineaPedido`, vacíos cuando todavía no hay ninguno. */
@@ -30089,6 +30230,8 @@ export function aFormularioLineaPedido(
       inStock: false,
       refId: "",
       sku: "",
+      sizeAncho: "",
+      sizeAlto: "",
     };
   }
   return {
@@ -30098,6 +30241,8 @@ export function aFormularioLineaPedido(
     inStock: lineaPedido.inStock,
     refId: lineaPedido.refId,
     sku: lineaPedido.sku,
+    sizeAncho: String(lineaPedido.size.ancho),
+    sizeAlto: String(lineaPedido.size.alto),
   };
 }
 
@@ -30110,6 +30255,10 @@ export function aPeticionLineaPedido(valores: ValoresFormularioLineaPedido): Pet
     inStock: valores.inStock,
     refId: valores.refId,
     sku: valores.sku,
+    size: {
+      ancho: Number(valores.sizeAncho),
+      alto: Number(valores.sizeAlto),
+    },
   };
 }
 
@@ -30205,6 +30354,33 @@ export function VistaFormularioLineaPedido({
         />
       </label>
       <ErrorCampo problema={problema} campo="sku" />
+      <fieldset className="fieldset">
+        <legend className="fieldset-legend">Size</legend>
+        <label className="fieldset">
+          <span className="fieldset-legend">Ancho</span>
+          <input
+            className="input w-full"
+            type="number"
+            aria-invalid={problema?.campo === "sizeAncho"}
+            required
+            value={valores.sizeAncho}
+            onChange={(event) => alCambiar({ ...valores, sizeAncho: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="sizeAncho" />
+        <label className="fieldset">
+          <span className="fieldset-legend">Alto</span>
+          <input
+            className="input w-full"
+            type="number"
+            aria-invalid={problema?.campo === "sizeAlto"}
+            required
+            value={valores.sizeAlto}
+            onChange={(event) => alCambiar({ ...valores, sizeAlto: event.target.value })}
+          />
+        </label>
+        <ErrorCampo problema={problema} campo="sizeAlto" />
+      </fieldset>
       <button type="submit" className="btn btn-primary" disabled={guardando}>
         Guardar
       </button>
@@ -30215,6 +30391,7 @@ export function VistaFormularioLineaPedido({
 === web/src/contextos/linea-pedido/vistas/lista-linea-pedido.tsx ===
 import { Link } from "wouter";
 import type { Esquemas } from "../../../api/cliente";
+import { unirCampos } from "../../../compartido/formularios";
 
 type LineaPedido = Esquemas["DtoLineaPedido"];
 
@@ -30230,6 +30407,7 @@ export function VistaListaLineaPedido({ lineasPedido }: { lineasPedido: LineaPed
             <th>In stock</th>
             <th>Ref id</th>
             <th>Sku</th>
+            <th>Size</th>
             <th />
           </tr>
         </thead>
@@ -30242,6 +30420,7 @@ export function VistaListaLineaPedido({ lineasPedido }: { lineasPedido: LineaPed
               <td>{lineaPedido.inStock ? "Sí" : "No"}</td>
               <td>{lineaPedido.refId}</td>
               <td>{lineaPedido.sku}</td>
+              <td>{unirCampos(lineaPedido.size)}</td>
               <td className="text-right">
                 <Link href={`/lineas_pedido/${lineaPedido.id}`} className="link">
                   Ver
@@ -33521,6 +33700,10 @@ export const MadreLineaPedido = {
       inStock: true,
       refId: crypto.randomUUID(),
       sku: "example",
+      size: {
+        ancho: 42,
+        alto: 42,
+      },
       ...cambios,
     };
   },

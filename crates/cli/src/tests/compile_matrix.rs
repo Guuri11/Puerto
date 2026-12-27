@@ -107,6 +107,8 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
             "calle:String ciudad:String cp:opt:String numero:i64",
             None,
         ),
+        // One with no required `String`: its test only checks it is created.
+        ("Medidas", "ancho:i64 alto:i64", None),
     ],
     mails: &[],
     use_cases: &[
@@ -188,6 +190,7 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
                 "in_stock:bool",
                 "ref_id:Uuid",
                 "sku:Sku:String",
+                "size:Medidas",
             ],
         ),
         // 9.3: every type an input holds, on an entity named after a TypeScript keyword.
