@@ -190,38 +190,6 @@ pub fn generate_value_objects(
     render("domain/value_objects.tera", &ctx)
 }
 
-#[cfg(test)]
-pub fn generate_create_use_case_trait(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-) -> Result<String, RenderError> {
-    generate_use_case_trait(
-        "domain/use_case_create.tera",
-        &[],
-        pascal,
-        snake,
-        fields,
-        false,
-    )
-}
-
-#[cfg(test)]
-pub fn generate_update_use_case_trait(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-) -> Result<String, RenderError> {
-    generate_use_case_trait(
-        "domain/use_case_update.tera",
-        &[],
-        pascal,
-        snake,
-        fields,
-        false,
-    )
-}
-
 /// A use case trait whose Params carry every field as its primitive type. `template_imports` are
 /// the imports the template writes itself. `actor`: a protected use case of an auth project — its
 /// Params also carry the caller.

@@ -168,30 +168,6 @@ fn build_routes_crud_ctx(
     ctx
 }
 
-#[cfg(test)]
-pub fn generate_crud_dto(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-) -> Result<String, crate::generators::render::RenderError> {
-    render(
-        "presentation/dto.tera",
-        &build_dto_ctx(pascal, snake, fields, true),
-    )
-}
-
-#[cfg(test)]
-pub fn generate_crud_routes(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-) -> Result<String, crate::generators::render::RenderError> {
-    render(
-        "presentation/routes_crud.tera",
-        &build_routes_crud_ctx(pascal, snake, fields, &Access::default()),
-    )
-}
-
 /// The context's REST crate: DTOs, responses, the error mapping and the routes with their tests,
 /// then its `Cargo.toml` and `lib.rs`.
 pub fn write_presentation_files(

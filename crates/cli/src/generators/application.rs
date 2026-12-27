@@ -135,46 +135,6 @@ pub fn generate_create_use_case_impl(
     render_use_case("create", pascal, snake, fields, shared_vos)
 }
 
-#[cfg(test)]
-pub fn generate_get_use_case_impl(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-) -> Result<String, RenderError> {
-    render_use_case("get", pascal, snake, fields, shared_vos)
-}
-
-#[cfg(test)]
-pub fn generate_list_use_case_impl(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-) -> Result<String, RenderError> {
-    render_use_case("list", pascal, snake, fields, shared_vos)
-}
-
-#[cfg(test)]
-pub fn generate_update_use_case_impl(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-) -> Result<String, RenderError> {
-    render_use_case("update", pascal, snake, fields, shared_vos)
-}
-
-#[cfg(test)]
-pub fn generate_delete_use_case_impl(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-) -> Result<String, RenderError> {
-    render_use_case("delete", pascal, snake, fields, shared_vos)
-}
-
 // ── File writers ──────────────────────────────────────────────────────────────
 
 /// The contract of a CRUD use case: params, trait and double. `actor`: a protected use case of an

@@ -152,34 +152,6 @@ pub fn generate_infra_entity(
     render("infrastructure/entity.tera", &ctx)
 }
 
-#[cfg(test)]
-pub fn generate_crud_infra_db_repository(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-    events: bool,
-) -> Result<String, RenderError> {
-    let mut ctx = pg_crud_ctx(pascal, snake, fields, shared_vos, &EntityShape::default());
-    ctx.insert("events", &events);
-    render("infrastructure/repository_pg_crud.tera", &ctx)
-}
-
-/// `pruebas/siembra.rs` of a Postgres infrastructure crate: `build` and `seed`, for its tests and
-/// for those of the contexts that reference it (ADR-0023 § 5).
-#[cfg(test)]
-pub fn generate_pg_seed(
-    pascal: &str,
-    snake: &str,
-    fields: &[Field],
-    shared_vos: &[ValueObjectDefinition],
-    events: bool,
-) -> Result<String, RenderError> {
-    let mut ctx = pg_crud_ctx(pascal, snake, fields, shared_vos, &EntityShape::default());
-    ctx.insert("events", &events);
-    render("infrastructure/siembra.tera", &ctx)
-}
-
 /// What the Pg repository and the Pg unit of work render from: the SQL of the entity's table,
 /// and the seed its integration tests build.
 fn pg_crud_ctx(
