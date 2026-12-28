@@ -19,7 +19,7 @@ const manifest = [
   {
     what: 'Entidades',
     command: 'puerto generar scaffold Producto -- nombre:String sku:String!',
-    gets: 'Un modelo con su propio tipo de id, cinco casos de uso, cinco rutas, el cableado y las pantallas. Cada pieza con sus tests.',
+    gets: 'Un modelo con su propio tipo de id, cinco casos de uso, cinco rutas, el cableado y las pantallas. Cada pieza con sus tests. Las que cambian juntas pueden compartir contexto.',
     href: '/docs/guides/entities/',
   },
   {
@@ -31,7 +31,7 @@ const manifest = [
   {
     what: 'Postgres',
     command: 'puerto nuevo --db',
-    gets: 'Consultas SQLx comprobadas al compilar, migraciones escritas por ti y únicos que respetan el borrado lógico.',
+    gets: 'Consultas SQLx comprobadas al compilar, migraciones escritas por ti, únicos que respetan el borrado lógico y un 409 cuando dos escriben a la vez.',
     href: '/docs/guides/database/',
   },
   {

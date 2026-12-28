@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-28
+
+Lo que se perdía o se pisaba sin avisar (PLAN Fase 50, ADR-0042), y varias entidades en un contexto (PLAN Fase 51,
+ADR-0043). Un proyecto de la 0.36 sigue compilando con los crates de la 0.37, salvo lo de `ErrorBorrar`; el bloqueo
+optimista le llega cuando lo pide, entidad a entidad.
+
 ### Added
 
 - **Dos escrituras a la vez ya no se pisan** (PLAN Fase 50.2, ADR-0042). Un caso de uso lee la entidad, la cambia y la
@@ -20,10 +26,12 @@
   la opción, nada cambia.
 - `puerto generar campo <Entidad>` acepta `--generado` y `--por-defecto`, sobre campos nuevos o de los que ya tiene.
 
-### Changed
+### Breaking
 
-- `leido_en` es un nombre de campo reservado.
 - `puerto-web`: `ErrorBorrar` es un tipo suyo, con el `409`; era otro nombre de `ErrorObtener`.
+- Un cuerpo JSON de más de 2 MiB se rechaza al subir los crates (`JSON_TAMANO_MAXIMO`).
+- `leido_en` es un nombre de campo reservado.
+- Una entidad nueva lleva `leido_en` y `Error<Entidad>::Conflicto`, y su código pide los crates 0.37.
 
 ### Fixed
 
@@ -54,7 +62,13 @@ Un proyecto de la 0.36:
 3. **Recomendado, los estados con transiciones.** Si una entidad tiene transiciones y su estado se puede cambiar editándola,
    `puerto generar campo <Entidad> --generado estado --por-defecto estado=<el primero>`. La petición de actualizar pierde
    ese campo: mira antes quién lo manda. No lleva migración.
-4. `task comprobar`.
+4. **Las instrucciones del agente.** De un proyecto nuevo generado al lado, `.claude/skills/generar-con-puerto/` y
+   `contextos/AGENTS.md`: cuentan los comandos y las opciones nuevas.
+5. `task comprobar`.
+
+### Release
+
+- Cambian `puerto-nucleo` y `puerto-web`. Mismo orden que la 0.36.0.
 
 ## [0.36.0] - 2026-12-28
 
