@@ -6555,3 +6555,128 @@ confunde, y `task lint` ya compila todo.
 Acortar `AGENTS.md` (Fase 49) y agrupar entidades en un contexto (Fase 50); los tests de propiedades (`proptest`), hasta
 que un objeto valor o una suma de una app real los pida; proteger la rama en GitHub y que un agente revise cada PR; un
 hook para el repositorio de Puerto; que `--simular` y `generar campo` no copien lo que ignora git.
+
+## Fase 49 — Las instrucciones del agente, cortas y donde hacen falta
+
+**Estado:** propuesta (2026-12-28). Iría en la 0.36, con la 48. Aprobado el nombre de la skill, `generar-con-puerto`.
+
+El `AGENTS.md` raíz de un proyecto se carga entero en cada sesión. Medido el 2026-12-28 con proyectos recién generados:
+
+| Proyecto | Líneas | Bytes |
+|---|---|---|
+| `--sin-db --sin-web` | 312 | 25 KB |
+| `--db --eventos kafka --auth oidc`, con web | 421 | 33 KB |
+| `--db --eventos db --auth local`, con web | 472 | 37 KB |
+
+Claude Code recomienda menos de 200 líneas, y sacar lo que es un procedimiento o solo vale para una parte del código. Aquí
+sobran dos cosas: el manual de los generadores (126 líneas) y las secciones que añaden auth, eventos y correo (131).
+
+**Y lo que está junto al código no llega.** Con un `CLAUDE.md` en la raíz, Claude Code no lee los `AGENTS.md` de los
+subdirectorios. Probado con la 2.1.337, leyendo `contextos/saludo/dominio/src/modelo.rs` en un proyecto generado:
+
+| | `AGENTS.md` raíz | `contextos/AGENTS.md` |
+|---|---|---|
+| Hoy: `CLAUDE.md` solo en la raíz | se carga | **no** |
+| Un `CLAUDE.md` también en `contextos/` | se carga | se carga |
+| Sin ningún `CLAUDE.md` | se carga | se carga |
+
+Así que `contextos/`, `presentacion/`, `presentacion/worker/` y `web/` tienen reglas que un agente solo ve si decide abrir
+el fichero. Va primero: sin esto, mover algo ahí es esconderlo.
+
+Cuatro piezas, un commit cada una, y la ADR-0041.
+
+### 49.1 — Un `CLAUDE.md` junto a cada `AGENTS.md`
+
+- Una línea, `@AGENTS.md`, en `contextos/`, `presentacion/`, `web/` (plantilla) y `presentacion/worker/` (la escribe el
+  generador del worker). Se carga al leer un fichero de ese directorio, no al empezar.
+- No se quita el de la raíz, que también lo arreglaría con un fichero menos: pide la 2.1.277, y un `CLAUDE.local.md` de
+  alguien (sus notas, sin commitear) volvería a apagarlos todos sin avisar.
+
+Escenarios: en cada variante de `flavours()`, todo directorio con `AGENTS.md` tiene un `CLAUDE.md` que es `@AGENTS.md`, y al
+revés; un worker que nace con `generar tarea-programada` en un proyecto sin eventos, también; `--sin-web` no deja ninguno
+en `web/`.
+
+### 49.2 — La skill `generar-con-puerto`: el manual, cuando se va a generar
+
+- `.claude/skills/generar-con-puerto/SKILL.md` (en la plantilla, `.liquid`): la tabla de comandos, las opciones de
+  `scaffold`, «Campos», «Ficheros» y «Cambiar los campos de una entidad», tal como están hoy en el `AGENTS.md` raíz, y
+  «Añadir una entidad» de `contextos/AGENTS.md`. Sus líneas de web van entre `<!-- web -->` (`WEB_BLOCK_FILES`).
+- Su `description` dice cuándo: antes de crear o cambiar una entidad, un campo, un caso de uso, una transición, un evento,
+  un correo, una tarea programada o una migración, y antes de escribir a mano algo de eso.
+- En el `AGENTS.md` raíz quedan dos frases: `puerto.toml` es la fuente de verdad, y antes de generar o cambiar una entidad se
+  lee esa skill, con su ruta. Así la encuentra también un agente que no conoce las skills de Claude Code.
+
+Escenarios: los tests que hoy vigilan el raíz (`root_agent_rules_name_every_generate_subcommand`,
+`…_document_the_field_syntax`, los comandos de `tests/update.rs`) pasan a vigilar la skill, sin perder ninguna aserción; la
+skill tiene menos de 200 líneas; sin web no nombra `web/` ni deja marcas; el raíz la nombra.
+
+### 49.3 — Ningún generador escribe en el `AGENTS.md` raíz
+
+Lo que explica una funcionalidad va junto a su código, y el raíz es el mismo en todos los proyectos, salvo sus líneas de
+web. Es lo que impide que vuelva a crecer.
+
+| Sección de hoy | Va a |
+|---|---|
+| Auth: lo que toca a cualquier contexto (`BearerAuth`, `#[requiere_rol]`, `actor: Principal`, `publicos` y `roles` a la vez que `rutas.rs`, una regla que depende de los datos va en el caso de uso) | `contextos/AGENTS.md`, la misma en `oidc` y `local` |
+| Auth: las cuentas (proveedor o sesiones, contraseñas, intentos, el ciclo de la cuenta, de dónde salen los roles, `/me`, `/usuarios`) | `contextos/usuario/AGENTS.md`, nuevo |
+| «Auth en `web/`» | `web/AGENTS.md` |
+| Eventos: la entidad los emite, la unidad de trabajo, el snapshot | `contextos/AGENTS.md`, junto con lo que ya dice de ellos |
+| Eventos: el worker y en vivo | `presentacion/worker/AGENTS.md`, lo que no esté ya |
+| Correo | `contextos/correo/AGENTS.md`, nuevo, con el primer correo |
+
+- Los dos nuevos, con su `CLAUDE.md`. Un fichero dentro de `contextos/<c>/` no molesta al glob `contextos/*/*` de Cargo ni a
+  `puerto validar` (comprobado).
+- Un proyecto de antes que ya tiene `## Correo` en el raíz se queda como está: su siguiente correo no escribe otro.
+- El raíz dice dónde está cada cosa en una lista corta: contextos, usuario (con auth), correo (con correos), presentación,
+  worker y web.
+
+Escenarios: el `AGENTS.md` raíz de cada variante con web es idéntico, y el de cada variante sin web también; `generar correo`
+y `generar notificaciones` no lo cambian; cada `AGENTS.md` y skill que nombra existe en la variante que lo tiene todo; con
+`--auth local`, `contextos/usuario/AGENTS.md` habla de sesiones y no del proveedor, y con `oidc` al revés; un proyecto con
+`## Correo` en el raíz no gana `contextos/correo/AGENTS.md`. Los snapshots enseñan el resto.
+
+### 49.4 — Lo que queda en la raíz, recortado
+
+En 150 líneas como mucho, por este orden:
+
+1. Qué es el proyecto, el árbol de crates, la regla de dependencias, el runtime en una frase por crate y `/api`. La tabla
+   «Contiene / Nunca» sobra: lo dice `contextos/AGENTS.md`, y Cargo lo impone.
+2. Dónde está cada cosa: los `AGENTS.md` y las tres skills.
+3. Lo generado y lo tuyo: las cuatro filas, sin la lista entera de ficheros de cada una. `puerto validar` ya dice cuál se
+   reescribe y dónde va el cambio (48.1).
+4. Trabajar con Puerto: los seis pasos, y que el cableado no se escribe a mano. Lo que deja `generar caso-de-uso` por
+   escribir pasa a la skill.
+5. Convenciones, entorno (`.env` no se lee), comprobar (`task comprobar`, `task web:sync` o `task api:openapi`,
+   `task sqlx:prepare`) y cómo se trabaja (un commit por pieza, los dos niveles de riesgo, las decisiones por escrito).
+   Cada regla conserva su porqué. Los bloques de `web-bloque` pasan a `web/AGENTS.md`, y los datos de ejemplo, a una línea.
+
+Escenarios: el raíz, 150 líneas como mucho, y cualquier otro `AGENTS.md`, 200, en todas las variantes (falla el test si una
+fase futura lo engorda); `generated_project_has_a_root_entry_point_for_agents` sigue pasando con lo que nombra.
+
+### Antes de darla por hecha
+
+- **Nada se pierde sin decidirlo.** Se compara el raíz de hoy con el conjunto nuevo, sección a sección, y se apunta aquí lo
+  que se quita y por qué.
+- **Un agente lo encuentra.** Con `claude -p` en un proyecto `--db --auth local` con web, antes y después: añadir un campo
+  enum a una entidad con código (usa la skill y `puerto generar campo`, no lo escribe a mano), añadir una regla de negocio
+  (sin tocar el cableado) y proteger una ruta con un rol (cambia `rutas.rs` y `puerto.toml`). El proyecto tiene que estar en
+  una carpeta en la que Claude Code confía: en una que no, no carga ninguna instrucción y la prueba no dice nada.
+
+### La guía de migración
+
+El `AGENTS.md` de un proyecto es suyo: Puerto no lo reescribe. La guía (CHANGELOG, `[Unreleased]`) va en dos partes, las dos
+opcionales: crear los `CLAUDE.md` de una línea, que es un minuto y sirve en cualquier versión; y traer de un proyecto hermano
+la skill y los `AGENTS.md`, y quitar del raíz las secciones que ya están en ellos, conservando lo que se haya escrito a mano.
+La Fase 48 pide copiar «Entorno» y «Comprueba antes de terminar» del raíz: se comprueba que esa línea sigue siendo cierta.
+
+### Docs
+
+ADR-0041 (por qué un `CLAUDE.md` en cada directorio y no quitar el de la raíz; por qué una skill y `AGENTS.md` anidados y no
+`.claude/rules/` con `paths:`, que solo lee Claude Code; por qué ningún generador toca el raíz) y una nota en la ADR-0010 que
+la señala. `contrato.md`, donde dice que auth, eventos y correo añaden su sección al raíz; `docs/glosario.md`, la skill;
+`landing/`, si su descripción del `AGENTS.md` deja de ser cierta.
+
+### Fuera de alcance (Fase 49)
+
+El `AGENTS.md` y las reglas de este repositorio (239 líneas y 118 KB de reglas); traducir las skills a otros agentes: el raíz
+da su ruta; que `puerto actualizar` cambie el `AGENTS.md` de un proyecto; agrupar entidades en un contexto (Fase 50).
