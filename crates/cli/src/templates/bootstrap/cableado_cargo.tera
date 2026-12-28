@@ -5,9 +5,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-{% for entity in entities %}aplicacion_{{ entity.snake }} = { workspace = true }
-dominio_{{ entity.snake }} = { workspace = true }
-infra_{{ entity.snake }} = { workspace = true }
+{% for c in contexts %}aplicacion_{{ c }} = { workspace = true }
+dominio_{{ c }} = { workspace = true }
+infra_{{ c }} = { workspace = true }
 {% endfor %}{% if any_files %}puerto-nucleo = { workspace = true }
 {% endif %}{% if any_db %}sqlx = { workspace = true }
 {% endif %}

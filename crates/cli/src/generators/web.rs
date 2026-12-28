@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::generators::auth::Access;
 use crate::generators::conflict::{OverwritePolicy, guard_files_overwrite};
 use crate::generators::effective_fields;
+use crate::generators::layout::Place;
 use crate::generators::naming::{
     CrudWrites, GeneratedFile, capitalize, crud_use_case, pascal_to_snake, pluralize,
     snake_to_camel, snake_to_kebab, snake_to_words, to_pascal_case, write_file, write_generated,
@@ -659,6 +660,7 @@ fn entity_template_ctx(
     config: Option<&PuertoConfig>,
 ) -> tera::Context {
     let entity = web_entity_ctx(pascal);
+    let place = config.map_or_else(|| Place::root(&entity.snake), |c| c.place(pascal));
     let eff = effective_fields(fields);
     let mut web_fields: Vec<WebFieldCtx> = eff
         .iter()
@@ -743,7 +745,7 @@ fn entity_template_ctx(
         &groups,
         &verbs,
         &files,
-        crate::generators::domain::has_optimistic_lock(base, &entity.snake),
+        crate::generators::domain::has_optimistic_lock(base, &place),
     );
     insert_files(&mut ctx, &entity, &files, access);
     // What the fake API's `PUT` keeps (27.17, 28.5): what the API sets, not the request — and the

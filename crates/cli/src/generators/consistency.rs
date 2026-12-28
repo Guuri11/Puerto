@@ -28,8 +28,8 @@ pub struct EntityDrift {
 }
 
 /// The files `bootstrap.rs` will import for this entity.
-pub fn bootstrap_required_files(entity: &Entity) -> Vec<PathBuf> {
-    let snake = pascal_to_snake(&entity.name);
+pub fn bootstrap_required_files(config: &PuertoConfig, entity: &Entity) -> Vec<PathBuf> {
+    let snake = config.place(&entity.name);
     let mut files = vec![
         PathBuf::from(layout::domain_file(&snake, "repositorio")),
         PathBuf::from(layout::infra_file(&snake, "repositorio")),
@@ -71,9 +71,9 @@ fn has_generated_tree(base: &Path) -> bool {
 
 /// The files the generated code imports for this entity: `bootstrap.rs`'s, plus — in a web
 /// project, for an entity with screens — those `web/src/generado/*` import.
-pub fn required_files(entity: &Entity, web: bool) -> Vec<PathBuf> {
-    let mut files = bootstrap_required_files(entity);
-    if web && crate::generators::web::has_web_slice(entity) {
+pub fn required_files(config: &PuertoConfig, entity: &Entity) -> Vec<PathBuf> {
+    let mut files = bootstrap_required_files(config, entity);
+    if config.project.web && crate::generators::web::has_web_slice(entity) {
         files.extend(crate::generators::web::web_required_files(entity));
     }
     files
@@ -100,12 +100,12 @@ fn is_routed(base: &Path, snake: &str) -> bool {
 /// was already wired stays, whatever it lacks: the compiler has to say so, instead of the API
 /// losing its routes in silence.
 pub fn wireable(base: &Path, config: &PuertoConfig) -> PuertoConfig {
-    let mut config = config.clone();
-    config.entity.retain(|e| {
-        !any_missing(base, &bootstrap_required_files(e))
+    let mut wired = config.clone();
+    wired.entity.retain(|e| {
+        !any_missing(base, &bootstrap_required_files(config, e))
             || is_wired(base, &pascal_to_snake(&e.name))
     });
-    config
+    wired
 }
 
 /// [`wireable`], for the screens `web/src/generado/*` imports.
@@ -187,18 +187,19 @@ pub fn unwired_entities(base: &Path, config: &PuertoConfig) -> Vec<String> {
     let mut lines = vec![];
     for entity in &config.entity {
         let snake = pascal_to_snake(&entity.name);
-        let what =
-            if !any_missing(base, &bootstrap_required_files(entity)) && !is_wired(base, &snake) {
-                "tiene todas sus capas, pero el cableado no la nombra: la API no sirve sus rutas"
-            } else if config.project.web
-                && crate::generators::web::has_web_slice(entity)
-                && !any_missing(base, &crate::generators::web::web_required_files(entity))
-                && !is_routed(base, &snake)
-            {
-                "tiene pantallas, pero la web no las monta"
-            } else {
-                continue;
-            };
+        let what = if !any_missing(base, &bootstrap_required_files(config, entity))
+            && !is_wired(base, &snake)
+        {
+            "tiene todas sus capas, pero el cableado no la nombra: la API no sirve sus rutas"
+        } else if config.project.web
+            && crate::generators::web::has_web_slice(entity)
+            && !any_missing(base, &crate::generators::web::web_required_files(entity))
+            && !is_routed(base, &snake)
+        {
+            "tiene pantallas, pero la web no las monta"
+        } else {
+            continue;
+        };
         lines.push(format!(
             "la entidad '{}' {what}. Ejecuta `puerto generar bootstrap`",
             entity.name
@@ -216,14 +217,14 @@ pub fn missing_entity_files(base: &Path, config: &PuertoConfig) -> Vec<EntityDri
         .entity
         .iter()
         .filter_map(|entity| {
-            let missing: Vec<PathBuf> = required_files(entity, config.project.web)
+            let missing: Vec<PathBuf> = required_files(config, entity)
                 .into_iter()
                 .filter(|f| !base.join(f).exists())
                 .collect();
             let deleted = missing
                 .iter()
                 .any(|f| base.join(f).parent().is_some_and(Path::is_dir));
-            let snake = pascal_to_snake(&entity.name);
+            let snake = config.place(&entity.name);
             let is_screen = |f: &PathBuf| f.starts_with(layout::WEB_DIR);
             let pending = !deleted
                 && base
@@ -317,7 +318,7 @@ pub fn orphan_entity_dirs(base: &Path, config: &PuertoConfig) -> Vec<String> {
     let declared: Vec<String> = config
         .entity
         .iter()
-        .map(|e| pascal_to_snake(&e.name))
+        .map(|e| config.place(&e.name).context().to_string())
         .collect();
 
     let Ok(entries) = std::fs::read_dir(base.join(layout::CONTEXTS_DIR)) else {
@@ -494,7 +495,7 @@ pub fn auth_drift(base: &Path, config: &PuertoConfig) -> Vec<String> {
     }
     let mut lines = vec![];
     for entity in &config.entity {
-        let snake = pascal_to_snake(&entity.name);
+        let snake = config.place(&entity.name);
         let transitions = entity.transition_use_cases();
         // An internal use case has no handler (27.13).
         for uc in entity
@@ -567,7 +568,7 @@ mod tests {
             fields: vec![],
             ..Default::default()
         };
-        let files = bootstrap_required_files(&entity);
+        let files = bootstrap_required_files(&PuertoConfig::default(), &entity);
 
         assert!(files.contains(&PathBuf::from(
             "contextos/order_item/aplicacion/src/crear_order_item.rs"
@@ -590,7 +591,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let files = bootstrap_required_files(&entity);
+        let files = bootstrap_required_files(&PuertoConfig::default(), &entity);
 
         for path in [
             "contextos/documento/rest/src/ficheros.rs",

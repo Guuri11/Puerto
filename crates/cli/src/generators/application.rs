@@ -1,11 +1,11 @@
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::path::Path;
 
 use crate::generators::crates::ContextDeps;
 use crate::generators::effective_fields;
 use crate::generators::merge::merge_use_case;
 use crate::generators::naming::{
-    CrudWrites, crud_use_case, entity_ctx, pascal_to_snake, to_pascal_case, write_file,
+    CrudWrites, crud_use_case, entity_ctx, to_pascal_case, write_file,
 };
 use crate::generators::render::{RenderError, render};
 use crate::generators::types::{FieldCtx, field_ctx, is_value_object, vo_import_path};
@@ -21,7 +21,7 @@ use crate::puerto_toml::{Field, ValueObjectDefinition};
 /// tests write no literal of their own: their values come from the mother (Phase 20.5).
 fn use_case_context(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
 ) -> tera::Context {
@@ -54,7 +54,13 @@ fn use_case_context(
     ctx.insert("update_vo_imports", &update_vo_imports);
     // Every reference's id: the list's filter test names the optional ones too.
     let mut reference_imports = vec![];
-    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff, None);
+    crate::generators::domain::push_reference_imports(
+        &mut reference_imports,
+        &eff,
+        None,
+        snake,
+        false,
+    );
     ctx.insert("reference_imports", &reference_imports);
     ctx
 }
@@ -63,7 +69,7 @@ fn use_case_context(
 fn render_use_case_as(
     action: &str,
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     actor: bool,
@@ -92,7 +98,7 @@ fn insert_owner(ctx: &mut tera::Context, owner: &Owner) {
 fn render_write_use_case_with_events(
     action: &str,
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     actor: bool,
@@ -111,7 +117,7 @@ fn render_write_use_case_with_events(
 fn render_contract(
     action: &str,
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     actor: bool,
@@ -133,7 +139,13 @@ fn render_contract(
         .map(|f| field_ctx(f, pascal, shared_vos))
         .collect();
     let mut reference_imports = vec![];
-    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff, None);
+    crate::generators::domain::push_reference_imports(
+        &mut reference_imports,
+        &eff,
+        None,
+        snake,
+        false,
+    );
     let mut ctx = entity_ctx(pascal, snake);
     crate::generators::types::insert_field_lists(&mut ctx, &field_ctxs);
     ctx.insert("reference_imports", &reference_imports);
@@ -145,7 +157,7 @@ fn render_contract(
 /// tests (ADR-0023 § 4) — then its `Cargo.toml` and `lib.rs`. A custom use case's file is kept.
 pub fn write_application_files(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     base: &Path,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
@@ -201,7 +213,7 @@ pub fn write_application_files(
         base,
         snake,
         Layer::Application,
-        &ContextDeps::read(base, fields),
+        &ContextDeps::read(base, snake, fields),
     )
 }
 
@@ -209,7 +221,7 @@ pub fn write_application_files(
 /// permissions of `actualizar_<entidad>`, downloading those of `obtener_<entidad>`.
 fn write_file_use_cases(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     base: &Path,
     fields: &[Field],
     access: &crate::generators::auth::Access,
@@ -268,7 +280,7 @@ pub fn run_generate_application(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
 
     if !config.entity.iter().any(|e| e.name == pascal) {
         return Err(format!(
@@ -295,7 +307,7 @@ pub fn run_generate_application(
 
     println!(
         "✓ {}/: casos de uso ({})",
-        layout::crate_dir(&snake, Layer::Application),
+        layout::source_dir(&snake, Layer::Application),
         crate::generators::scaffold::verbs(CrudWrites::of(base, &pascal))
     );
     crate::generators::bootstrap::finish_layer(base, &pascal, Some(Layer::Application))

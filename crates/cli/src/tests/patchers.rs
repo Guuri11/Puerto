@@ -16,7 +16,7 @@ fn routes_patch_appends_the_field_as_the_last_member_of_the_api_struct() {
     crate::patchers::routes_rs::patch_routes_use_cases(
         &dir,
         "Producto",
-        "producto",
+        &crate::generators::layout::Place::root("producto"),
         &["archive_producto".to_string()],
     )
     .unwrap();
@@ -49,7 +49,7 @@ fn routes_patch_gives_the_route_tests_api_literal_an_unexpecting_mock() {
         crate::patchers::routes_rs::patch_routes_use_cases(
             &dir,
             "Producto",
-            "producto",
+            &crate::generators::layout::Place::root("producto"),
             &["archive_producto".to_string()],
         )
         .unwrap();
@@ -83,7 +83,7 @@ fn routes_patch_gives_the_route_tests_mocks_a_field_for_the_custom_use_case() {
         crate::patchers::routes_rs::patch_routes_use_cases(
             &dir,
             "Producto",
-            "producto",
+            &crate::generators::layout::Place::root("producto"),
             &[
                 "obtener_producto".to_string(),
                 "archive_producto".to_string(),

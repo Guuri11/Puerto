@@ -80,7 +80,7 @@ de [el glosario](docs/glosario.md).
 mi-app/
 ├── nucleo/                 # Objetos valor compartidos, sin E/S
 ├── contextos/
-│   └── producto/           # Un contexto por entidad
+│   └── producto/           # Un contexto por entidad, o varias en uno con `--contexto`
 │       ├── dominio/        # dominio_producto: modelo, errores, puerto del repositorio, eventos
 │       ├── aplicacion/     # aplicacion_producto: un fichero por caso de uso, con sus tests
 │       ├── infraestructura/ # infra_producto: adaptadores en memoria o Postgres

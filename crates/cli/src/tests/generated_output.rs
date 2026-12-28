@@ -1,8 +1,8 @@
 use super::*;
 use compile_matrix::{
-    AUTH_DB, AUTH_LOCAL, AUTH_OIDC_EVENTS, EVENTS_ALL, EVENTS_DB, EVENTS_FRESH, EVERY_TYPE, FILES,
-    KAFKA_ALL, MAIL, POSTGRES_EVERY_TYPE, REFERENCES, REFERENCES_AUTH, Scenario, WEB_BLOCKS,
-    WEB_BLOCKS_LOCAL, apply_scenario,
+    AUTH_DB, AUTH_LOCAL, AUTH_OIDC_EVENTS, CONTEXTS_DB, EVENTS_ALL, EVENTS_DB, EVENTS_FRESH,
+    EVERY_TYPE, FILES, KAFKA_ALL, MAIL, POSTGRES_EVERY_TYPE, REFERENCES, REFERENCES_AUTH, Scenario,
+    WEB_BLOCKS, WEB_BLOCKS_LOCAL, apply_scenario,
 };
 use std::collections::BTreeMap;
 
@@ -109,6 +109,7 @@ snapshot_scenarios! {
     snapshot_auth_local => AUTH_LOCAL,
     snapshot_auth_oidc_events => AUTH_OIDC_EVENTS,
     snapshot_web_blocks_local => WEB_BLOCKS_LOCAL,
+    snapshot_contexts_db => CONTEXTS_DB,
 }
 
 /// ADR-0026: a use case logs through its `#[tracing::instrument]` span, never by hand.

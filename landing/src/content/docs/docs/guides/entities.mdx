@@ -202,6 +202,42 @@ un proyecto con auth (`responsable_id:ref:Usuario`) o a un conjunto de filas de 
 (`etiquetas:vec:ref:Etiqueta`, en una tabla intermedia). Mira
 [Referencias](/docs/reference/field-types/#referencias).
 
+## Varias entidades en un contexto
+
+Un pedido y sus líneas cambian juntos. Con cuatro crates cada uno, son ocho, y una frontera entre
+ellos que nadie ha pedido. `--contexto` pone la segunda en los crates de la primera:
+
+```bash
+puerto generar scaffold LineaPedido --contexto pedido -- pedido_id:ref:Pedido cantidad:i64
+```
+
+<FileTree>
+- contextos/pedido/
+  - dominio/src/
+    - modelo.rs Pedido, como antes
+    - …
+    - linea_pedido.rs sus `pub mod`
+    - linea_pedido/
+      - modelo.rs LineaPedido
+      - …
+  - aplicacion/src/linea_pedido/ …
+  - infraestructura/src/linea_pedido/ …
+  - rest/src/linea_pedido/ …
+</FileTree>
+
+En Rust es `dominio_pedido::linea_pedido::modelo::LineaPedido`, y desde el propio contexto,
+`crate::linea_pedido::…`: las dos se ven sin pasar por otro crate. El `Cargo.toml` y el `lib.rs` que ya
+había solo ganan líneas. Lo demás sigue yendo por entidad: sus rutas (`/api/lineas_pedido`), su tabla,
+sus eventos, sus pantallas y su `presentacion/cableado/src/linea_pedido/casos.rs`.
+
+Si ninguna entidad se llama como el contexto (`--contexto ventas`), cada una va en su módulo. Entre
+contextos distintos Cargo sigue sin admitir ciclos, y ahora un contexto tiene las referencias de todas
+sus entidades: Puerto rechaza la que cierre uno.
+
+Compartir contexto no es compartir transacción: guardar el pedido y sus líneas a la vez pide un caso de
+uso tuyo. Y se decide al crear la entidad: Puerto no mueve después código que has podido cambiar
+([ADR-0043](/docs/decisions/adr/0043-varias-entidades-en-un-contexto/)).
+
 ## Tras el scaffold, los ficheros son tuyos
 
 Todo salvo los ficheros regenerados se escribe una vez y desde entonces es tuyo. Cambia el

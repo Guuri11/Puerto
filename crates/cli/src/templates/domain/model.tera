@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;{% for import in imports %}
 use {{ import }};{% endfor %}
 
-use crate::errores::Error{{ pascal }};{% if events %}
-use crate::eventos::{{ "{" }}Evento{{ pascal }}, Snapshot{{ pascal }}};{% endif %}
+use {{ here }}::errores::Error{{ pascal }};{% if events %}
+use {{ here }}::eventos::{{ "{" }}Evento{{ pascal }}, Snapshot{{ pascal }}};{% endif %}
 
 /// El id de cada `{{ pascal }}`: un `Uuid` que no se puede pasar donde se espera el id de otra
 /// entidad.
@@ -150,7 +150,7 @@ impl {{ pascal }} {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pruebas::madres::Madre{{ pascal }};{% if events %}
+    use {{ here }}::pruebas::madres::Madre{{ pascal }};{% if events %}
     use puerto_nucleo::EventoDominio;{% endif %}
 
     #[test]

@@ -1,3 +1,4 @@
+use crate::generators::layout::{Layer, Place};
 use crate::puerto_toml::{Field, ValueObjectDefinition};
 
 #[derive(Debug)]
@@ -414,11 +415,17 @@ pub fn reference_id(field: &Field) -> Option<String> {
 }
 
 /// The path of a reference's id type, which lives in its owner's domain crate (ADR-0023 § 3):
-/// `dominio_customer::modelo::CustomerId`.
-pub fn reference_import(field: &Field) -> Option<String> {
+/// `dominio_customer::modelo::CustomerId` — `crate::…` from inside it (`in_domain`), when both
+/// entities are in one context.
+pub fn reference_import(field: &Field, place: &Place, in_domain: bool) -> Option<String> {
     let target = field.references.as_deref()?;
-    let snake = crate::generators::naming::pascal_to_snake(target);
-    Some(format!("dominio_{snake}::modelo::Id{target}"))
+    let other = place.of(&crate::generators::naming::pascal_to_snake(target));
+    let path = if in_domain {
+        place.path_to(&other, Layer::Domain)
+    } else {
+        other.path(Layer::Domain)
+    };
+    Some(format!("{path}::modelo::Id{target}"))
 }
 
 /// What naming the field's **domain** type needs from the registry: nothing for a reference,
@@ -461,7 +468,7 @@ pub fn literal_names_vo(field: &Field) -> bool {
 /// from inside it (`in_domain`).
 pub fn vo_import_path(
     field: &Field,
-    snake: &str,
+    snake: &Place,
     shared_vos: &[ValueObjectDefinition],
     in_domain: bool,
 ) -> String {
@@ -469,9 +476,9 @@ pub fn vo_import_path(
     if is_shared_vo(field, shared_vos) {
         format!("nucleo::valores::{vo}")
     } else if in_domain {
-        format!("crate::valores::{vo}")
+        format!("{}::valores::{vo}", snake.path_inside())
     } else {
-        format!("dominio_{snake}::valores::{vo}")
+        format!("{}::valores::{vo}", snake.path(Layer::Domain))
     }
 }
 
@@ -564,12 +571,13 @@ pub struct FieldCtx {
     pub params_type: String,
     /// The Params value built from a borrowed request body (`body.{name}`) in the routes.
     pub from_body: String,
-    /// A reference (ADR-0022): the target entity (`""` otherwise) and its snake_case form.
+    /// A reference (ADR-0022): the target entity (`""` otherwise).
     pub is_ref: bool,
     /// A `vec:ref` (Fase 32): a set of ids in a join table, not a column.
     pub is_vec_ref: bool,
     pub ref_target: String,
-    pub ref_target_snake: String,
+    /// The function that seeds its target in the Postgres tests, which `pg_crud_ctx` fills in.
+    pub ref_sembrar: String,
     /// An enum VO's first variant (`""` otherwise): the valid value tests pass for it.
     pub first_variant: String,
     /// Object Mother: what `{Entity}Mother` stores in its `Option<…>` slot, the parameter type of
@@ -708,7 +716,7 @@ pub fn field_ctx(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinitio
         },
         is_ref: is_reference(field),
         is_vec_ref: is_vec_reference(field),
-        ref_target_snake: crate::generators::naming::pascal_to_snake(&ref_target),
+        ref_sembrar: String::new(),
         ref_target,
         unique: field.unique,
         private: field.private,

@@ -1,5 +1,7 @@
 use std::{fs, path::Path};
 
+use crate::generators::layout::{Layer, Place};
+
 /// Normalize any casing to PascalCase: `order_item` → `OrderItem`, `product` → `Product`.
 pub fn to_pascal_case(s: &str) -> String {
     s.split(['_', '-'])
@@ -183,14 +185,38 @@ pub fn pluralize(snake: &str) -> String {
 
 /// The names every entity template starts from: `pascal` (`LineaPedido`), `snake` (`linea_pedido`),
 /// `plural` (`lineas_pedido` — tables and REST paths) and `plural_pascal` (`LineasPedido`).
-pub fn entity_ctx(pascal: &str, snake: &str) -> tera::Context {
+pub fn entity_ctx(pascal: &str, snake: &Place) -> tera::Context {
     let plural = pluralize(snake);
     let mut ctx = tera::Context::new();
     ctx.insert("pascal", pascal);
     ctx.insert("snake", snake);
     ctx.insert("plural_pascal", &to_pascal_case(&plural));
     ctx.insert("plural", &plural);
+    ctx.extend(tera::Context::from_serialize(Paths::of(snake)).unwrap_or_default());
     ctx
+}
+
+/// How the templates name an entity's code (ADR-0043): `{{ dominio }}::modelo` from another crate,
+/// `{{ here }}::modelo` from its own.
+#[derive(serde::Serialize)]
+pub struct Paths {
+    here: String,
+    dominio: String,
+    aplicacion: String,
+    infra: String,
+    rest: String,
+}
+
+impl Paths {
+    pub fn of(place: &Place) -> Self {
+        Self {
+            here: place.path_inside(),
+            dominio: place.path(Layer::Domain),
+            aplicacion: place.path(Layer::Application),
+            infra: place.path(Layer::Infrastructure),
+            rest: place.path(Layer::Rest),
+        }
+    }
 }
 
 /// The verb a CRUD action is named with in the generated code (docs/glosario.md).

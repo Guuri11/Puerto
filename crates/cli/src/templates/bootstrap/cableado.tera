@@ -7,11 +7,11 @@ pub mod {{ entity.snake }} {
 {%- if entity.use_cases %}
     use std::sync::Arc;
 
-{% for uc in entity.use_cases | concat(with=entity.files) %}    use aplicacion_{{ entity.snake }}::{{ uc.action }}::{{ uc.uc_pascal }};
-{% endfor %}{% if entity.needs_repository %}    use dominio_{{ entity.snake }}::repositorio::Repositorio{{ entity.pascal }};
-{% endif %}{% if entity.needs_uow %}    use dominio_{{ entity.snake }}::unit_of_work::UnitOfWorkFactory{{ entity.pascal }};
-{% endif %}{% if entity.needs_repository %}    use infra_{{ entity.snake }}::repositorio::Repositorio{{ entity.pascal }}{% if entity.db %}Postgres{% else %}EnMemoria{% endif %};
-{% endif %}{% if entity.needs_uow %}    use infra_{{ entity.snake }}::unit_of_work::UnitOfWorkFactory{{ entity.pascal }}Postgres;
+{% for uc in entity.use_cases | concat(with=entity.files) %}    use {{ entity.aplicacion }}::{{ uc.action }}::{{ uc.uc_pascal }};
+{% endfor %}{% if entity.needs_repository %}    use {{ entity.dominio }}::repositorio::Repositorio{{ entity.pascal }};
+{% endif %}{% if entity.needs_uow %}    use {{ entity.dominio }}::unit_of_work::UnitOfWorkFactory{{ entity.pascal }};
+{% endif %}{% if entity.needs_repository %}    use {{ entity.infra }}::repositorio::Repositorio{{ entity.pascal }}{% if entity.db %}Postgres{% else %}EnMemoria{% endif %};
+{% endif %}{% if entity.needs_uow %}    use {{ entity.infra }}::unit_of_work::UnitOfWorkFactory{{ entity.pascal }}Postgres;
 {% endif %}{% if entity.files %}    use puerto_nucleo::ficheros::AlmacenFicheros;
 {% endif %}
     /// Cómo se construye cada caso de uso de `{{ entity.snake }}`: tuyo, en `src/{{ entity.snake }}/casos.rs`.

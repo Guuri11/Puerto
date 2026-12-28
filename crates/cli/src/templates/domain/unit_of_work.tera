@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use puerto_nucleo::ErrorRepositorio;
 
-use crate::{eventos::Evento{{ pascal }}, modelo::{{ pascal }}};
+use {{ here }}::{eventos::Evento{{ pascal }}, modelo::{{ pascal }}};
 
 /// Una transacción de {{ snake }} (ADR-0018 § 2): lo que guarda y los eventos que registra se
 /// escriben juntos en el `commit`, o no se escriben. Soltarla sin `commit` la deshace, así que un

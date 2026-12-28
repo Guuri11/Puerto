@@ -2,7 +2,7 @@
 use super::forms::{self, Kind, Suggestions};
 use super::map::EdgeKind;
 use super::{App, Tab};
-use crate::generators::naming::pascal_to_snake;
+use crate::generators::layout;
 use crate::puerto_toml::{Entity, Field};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -217,9 +217,14 @@ fn field_type(entity: &Entity, field: &Field) -> Vec<Span<'static>> {
 }
 
 fn detail(app: &App, entity: &Entity) -> Vec<Line<'static>> {
-    let snake = pascal_to_snake(&entity.name);
+    let place = app.config.place(&entity.name);
+    // With others in its context (ADR-0043), its module of each crate.
+    let dir = match place.module() {
+        Some(module) => format!("{}/*/src/{module}/", layout::context_dir(&place)),
+        None => format!("{}/", layout::context_dir(&place)),
+    };
     let mut lines = vec![
-        Line::from(format!("contextos/{snake}/").dark_gray()),
+        Line::from(dir.dark_gray()),
         Line::default(),
         heading("Campos"),
     ];
@@ -300,9 +305,7 @@ fn relations(frame: &mut Frame, app: &App, area: Rect) {
     let cell = 100.0 / f64::from(canvas_area.width.saturating_sub(2).max(1));
     let selected = app.entity;
     let canvas = Canvas::default()
-        .block(
-            Block::bordered().title(" El mapa de contextos: cada uno, sobre los que referencia "),
-        )
+        .block(Block::bordered().title(" El mapa: cada entidad, sobre las que referencia "))
         .marker(Marker::Braille)
         .x_bounds([0.0, 100.0])
         .y_bounds([0.0, 100.0])

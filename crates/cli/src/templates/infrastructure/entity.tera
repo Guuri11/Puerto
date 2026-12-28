@@ -4,7 +4,7 @@ use sqlx::FromRow;
 use uuid::Uuid;{% for import in imports %}
 use {{ import }};{% endfor %}
 
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}},
 };

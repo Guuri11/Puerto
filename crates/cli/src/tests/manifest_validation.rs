@@ -546,7 +546,7 @@ fn model_does_not_reimport_chrono_or_uuid_for_field_types() {
 
     let model = crate::generators::domain::generate_model(
         "Producto",
-        "producto",
+        &crate::generators::layout::Place::root("producto"),
         &fields,
         &[],
         false,

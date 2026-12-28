@@ -21,7 +21,9 @@ llamada hexagonal o de puertos y adaptadores, pone la regla que lo mantiene limp
 
 <LayerStack />
 
-Cada entidad es un contexto con cuatro crates, y las dependencias solo apuntan hacia dentro:
+Cada entidad es un contexto con cuatro crates (o [comparte el de
+otra](/docs/guides/entities/#varias-entidades-en-un-contexto)), y las dependencias solo apuntan hacia
+dentro:
 
 ```txt
 rest_<c> → aplicacion_<c> → dominio_<c> → nucleo, puerto-nucleo

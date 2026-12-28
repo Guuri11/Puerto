@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::generators::bootstrap::{regenerate_bootstrap, uses_unit_of_work};
 use crate::generators::crates::add_lib_module;
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use crate::generators::naming::{
     capitalize, crud_use_case, entity_ctx, event_variant, is_crud_entity, pascal_to_snake,
     snake_to_words, to_pascal_case, transition_use_case, write_file,
@@ -27,7 +27,7 @@ pub fn run_generate_transition(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(entity);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
     let declared = config
         .entity
         .iter()
@@ -171,7 +171,7 @@ pub fn run_generate_transition(
     }
     for (layer, module, path, template) in &files {
         write_file(&base.join(path), &render(template, &ctx)?)?;
-        add_lib_module(base, &layout::crate_lib(&snake, *layer), module)?;
+        add_lib_module(base, &layout::modules_file(&snake, *layer), module)?;
     }
     regenerate_bootstrap(base)?;
 
@@ -259,7 +259,7 @@ pub(crate) fn state_the_put_changes(
 fn add_puede_to_dto(
     base: &Path,
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     verb: &str,
 ) -> Result<Option<String>, Box<dyn std::error::Error>> {
     let rel = layout::rest_file(snake, "dto");

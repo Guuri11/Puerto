@@ -102,6 +102,7 @@ mod canasta_gaps;
 mod cli_surface;
 mod compile_matrix;
 mod composite_value_objects;
+mod contexts;
 mod conventions;
 mod diagnostics;
 mod domain_events;

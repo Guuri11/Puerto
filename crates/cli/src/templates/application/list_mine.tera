@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use puerto_nucleo::auth::Principal;
 use puerto_nucleo::{Pagina, PeticionPagina};
 
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ pascal }},
     repositorio::{Filtro{{ pascal }}, Repositorio{{ pascal }}},
@@ -68,7 +68,7 @@ impl ListarMis{{ plural_pascal }} for ListarMis{{ plural_pascal }}Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_{{ snake }}::repositorio::dobles::MockRepositorio{{ pascal }};
+    use {{ dominio }}::repositorio::dobles::MockRepositorio{{ pascal }};
     use puerto_nucleo::auth::dobles::MadrePrincipal;
 
     /// `ListarMis{{ plural_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.

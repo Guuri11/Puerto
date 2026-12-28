@@ -3,7 +3,7 @@
 //! `generado/registro.rs` (always regenerated from puerto.toml, on the project's transport) and
 //! `puerto generar consumidor`.
 
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -47,7 +47,9 @@ pub(crate) const RESERVED_CONSUMER_TYPES: &[&str] = &[
 pub struct UsedUseCase {
     pub uc: String,
     pub uc_pascal: String,
-    pub entity_snake: String,
+    pub entity_snake: Place,
+    /// Its entity's application code (ADR-0043): `aplicacion_pedido::linea_pedido`.
+    pub aplicacion: String,
     /// `cableado::<entity>::construir` takes the pool: the entity is in Postgres.
     pub db: bool,
     /// Its params carry an `actor`: a protected use case of an auth project.
@@ -87,7 +89,7 @@ pub(crate) fn used_use_cases(
                 ));
             }
         };
-        let snake = pascal_to_snake(&entity.name);
+        let snake = config.place(&entity.name);
         if used.iter().any(|u: &UsedUseCase| &u.uc == name) {
             continue;
         }
@@ -109,6 +111,7 @@ pub(crate) fn used_use_cases(
             db: entity.db,
             actor: config.project.has_auth() && !entity.internal.contains(name),
             list,
+            aplicacion: snake.path(Layer::Application),
             entity_snake: snake,
         });
     }
@@ -126,7 +129,9 @@ pub struct DeclaredEvent {
     /// The `{Entity}Event` variant: `Created`.
     pub variant: String,
     pub entity_pascal: String,
-    pub entity_snake: String,
+    pub entity_snake: Place,
+    /// Its entity's domain code (ADR-0043): `dominio_pedido::linea_pedido`.
+    pub dominio: String,
 }
 
 /// Every event type the project's entities record: the CRUD ones of each entity that writes
@@ -137,7 +142,7 @@ pub fn declared_events(config: &PuertoConfig) -> Vec<DeclaredEvent> {
         .iter()
         .filter(|e| uses_unit_of_work(e, config.project.has_events()))
         .flat_map(|entity| {
-            let snake = pascal_to_snake(&entity.name);
+            let snake = config.place(&entity.name);
             crud_events(&snake)
                 .into_iter()
                 .chain(
@@ -153,6 +158,7 @@ pub fn declared_events(config: &PuertoConfig) -> Vec<DeclaredEvent> {
                     variant,
                     entity_pascal: entity.name.clone(),
                     entity_snake: snake.clone(),
+                    dominio: snake.path(Layer::Domain),
                 })
                 .collect::<Vec<_>>()
         })
@@ -261,12 +267,13 @@ pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::e
         let events = subscribed(consumer, &declared)
             .map_err(|e| format!("consumer '{}': {e}", consumer.name))?;
         for event in &events {
-            let names = constants.entry(event.entity_snake.clone()).or_default();
+            let names = constants.entry(event.dominio.clone()).or_default();
             if !names.contains(&event.constant) {
                 names.push(event.constant.clone());
             }
         }
-        let mut aggregates: Vec<String> = events.iter().map(|e| e.entity_snake.clone()).collect();
+        let mut aggregates: Vec<String> =
+            events.iter().map(|e| e.entity_snake.to_string()).collect();
         aggregates.sort();
         aggregates.dedup();
         let pascal = to_pascal_case(&consumer.name);
@@ -288,12 +295,13 @@ pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::e
         let events =
             subscribed(&consumer, &declared).map_err(|e| format!("mail '{}': {e}", mail.name))?;
         for event in &events {
-            let names = constants.entry(event.entity_snake.clone()).or_default();
+            let names = constants.entry(event.dominio.clone()).or_default();
             if !names.contains(&event.constant) {
                 names.push(event.constant.clone());
             }
         }
-        let mut aggregates: Vec<String> = events.iter().map(|e| e.entity_snake.clone()).collect();
+        let mut aggregates: Vec<String> =
+            events.iter().map(|e| e.entity_snake.to_string()).collect();
         aggregates.sort();
         aggregates.dedup();
         let mail_pascal = to_pascal_case(&mail.name);
@@ -317,9 +325,9 @@ pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::e
 
     let mut imports: Vec<String> = constants
         .into_iter()
-        .map(|(snake, mut names)| {
+        .map(|(dominio, mut names)| {
             names.sort();
-            format!("dominio_{snake}::eventos::{}", braced(&names))
+            format!("{dominio}::eventos::{}", braced(&names))
         })
         .collect();
     let kafka = on_kafka(config);
@@ -376,7 +384,10 @@ pub fn generate_registry(config: &PuertoConfig) -> Result<String, Box<dyn std::e
     }
     // Every aggregate that records events gets its topic at startup, subscribed to or not: the
     // relay publishes them all.
-    let mut aggregates: Vec<String> = declared.into_iter().map(|e| e.entity_snake).collect();
+    let mut aggregates: Vec<String> = declared
+        .into_iter()
+        .map(|e| e.entity_snake.to_string())
+        .collect();
     aggregates.sort();
     aggregates.dedup();
     ctx.insert("aggregates", &aggregates);
@@ -405,7 +416,7 @@ pub fn generate_consumer(
     let mut by_entity: BTreeMap<&str, (Vec<String>, &str)> = BTreeMap::new();
     for event in events {
         let (names, pascal) = by_entity
-            .entry(&event.entity_snake)
+            .entry(&event.dominio)
             .or_insert((vec![], &event.entity_pascal));
         names.push(event.constant.clone());
         if !names.contains(&format!("Snapshot{pascal}")) {
@@ -414,9 +425,9 @@ pub fn generate_consumer(
     }
     let imports: Vec<String> = by_entity
         .into_iter()
-        .map(|(snake, (mut names, _))| {
+        .map(|(dominio, (mut names, _))| {
             names.sort();
-            format!("dominio_{snake}::eventos::{}", braced(&names))
+            format!("{dominio}::eventos::{}", braced(&names))
         })
         .collect();
 
@@ -430,7 +441,7 @@ pub fn generate_consumer(
     // `cableado::<c>::construir` once per context, in the order the use cases name them.
     let mut contexts: Vec<(&str, bool)> = vec![];
     for u in uses {
-        if !contexts.iter().any(|(c, _)| *c == u.entity_snake) {
+        if !contexts.iter().any(|(c, _)| *c == &*u.entity_snake) {
             contexts.push((&u.entity_snake, u.db));
         }
     }
@@ -474,7 +485,7 @@ fn add_worker_dependencies(
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::generators::bootstrap::add_crate_dependency;
     let declared = declared_events(config);
-    let mut contexts: Vec<String> = vec![];
+    let mut crates: Vec<String> = vec![];
     let subscriptions =
         config
             .consumer
@@ -492,31 +503,31 @@ fn add_worker_dependencies(
             );
     for consumer in subscriptions {
         for event in subscribed(&consumer, &declared)? {
-            if !contexts.contains(&event.entity_snake) {
-                contexts.push(event.entity_snake);
+            let name = layout::crate_name(&event.entity_snake, Layer::Domain);
+            if !crates.contains(&name) {
+                crates.push(name);
             }
         }
     }
-    contexts.sort();
-    for c in &contexts {
-        let name = layout::crate_name(c, Layer::Domain);
+    crates.sort();
+    for name in &crates {
         add_crate_dependency(
             base,
             layout::WORKER_MANIFEST,
             "dependencies",
-            &name,
+            name,
             "{ workspace = true }",
         )?;
         add_crate_dependency(
             base,
             layout::WORKER_MANIFEST,
             "dev-dependencies",
-            &name,
+            name,
             "{ workspace = true, features = [\"pruebas\"] }",
         )?;
     }
     if config.mail.iter().any(|m| !m.on.is_empty()) {
-        let correo = layout::MAIL_CONTEXT;
+        let correo = &Place::root(layout::MAIL_CONTEXT);
         for layer in [Layer::Domain, Layer::Infrastructure] {
             add_crate_dependency(
                 base,

@@ -49,8 +49,8 @@ detalle todo lo que sigue.
 ## Opciones de `scaffold`
 
 Quedan en `puerto.toml` (salvo `--forzar`), y un `scaffold` posterior sin ellas conserva las que hay. Las que describen el
-modelo (`--unico`, `--orden`, `--por-defecto`, `--generado`, `--propietario`, `--privado`) valen
-también en `dominio`.
+modelo (`--unico`, `--orden`, `--por-defecto`, `--generado`, `--propietario`, `--privado`,
+`--contexto`) valen también en `dominio`.
 
 - `--unico jugador_id,partido_id` (se puede repetir): un único sobre varios campos (una línea por
   jugador y partido). Es un índice único parcial en Postgres, y el repositorio en memoria también lo
@@ -64,6 +64,10 @@ también en `dominio`.
   métodos de la entidad. Es lo que quiere un estado con transiciones: si no, el `PUT` lo cambia sin
   pasar por su regla ni emitir su evento.
 - `--sin actualizar,borrar`: los casos que la entidad no tendrá.
+- `--contexto pedido`: la entidad (`LineaPedido`) va en un módulo de los crates de `pedido`
+  (`contextos/pedido/dominio/src/linea_pedido/`), no en cuatro crates suyos. Para entidades que cambian
+  juntas: se ven con `crate::…`. Cada una conserva su repositorio, sus rutas y su tabla, y guardar las
+  dos en una transacción sigue siendo cosa tuya. Se elige al crearla: Puerto no la mueve después.
 - `--ejemplo campo=valor`: el valor válido que usan los tests de un campo con objeto valor propio.
   `--textos 'estado.AlaVenta=A la venta'`: lo que las pantallas leen de una variante de un enum.
 - `--forzar`: reescribe los ficheros de una entidad que ya tiene código (ver «Cambiar los campos de
@@ -279,7 +283,7 @@ Y los procedimientos, cuando los necesites:
 
 ```
 nucleo/                 objetos valor compartidos — sin E/S
-contextos/<c>/          un contexto por entidad de puerto.toml, cuatro crates cada uno:
+contextos/<c>/          un contexto por entidad de puerto.toml (o varias, `contexto`), cuatro crates cada uno:
   dominio/              → dominio_<c>      modelos, objetos valor, errores, puertos de repositorio
   aplicacion/           → aplicacion_<c>   un fichero por caso de uso: params, trait, impl, tests
   infraestructura/      → infra_<c>        adaptadores: repositorios en memoria o de Postgres
@@ -676,7 +680,9 @@ tasks:
 # Contextos — notas para agentes de IA
 
 Un directorio por contexto, cuatro crates cada uno (ADR-0023 de Puerto). Un contexto es una entidad
-de `puerto.toml`, con su nombre en snake case: `contextos/producto/`.
+de `puerto.toml`, con su nombre en snake case: `contextos/producto/`. Una entidad con `contexto =
+"pedido"` va en un módulo de los crates de ese contexto, con los mismos ficheros en las cuatro capas:
+`contextos/pedido/dominio/src/linea_pedido/modelo.rs`, `dominio_pedido::linea_pedido::modelo`.
 
 ## Estructura
 

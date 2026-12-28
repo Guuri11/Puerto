@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
-use aplicacion_{{ snake }}::{{ uc }}::{{ "{" }}{{ uc_pascal }}, Params{{ uc_pascal }}};
-use dominio_{{ snake }}::modelo::Id{{ pascal }};
+use {{ aplicacion }}::{{ uc }}::{{ "{" }}{{ uc_pascal }}, Params{{ uc_pascal }}};
+use {{ dominio }}::modelo::Id{{ pascal }};
 use poem_openapi::{OpenApi, Tags, param::Path, payload::Json};
 {% if protected %}use puerto_web::auth::BearerAuth;
 {% endif %}{% if roles %}use puerto_web::requiere_rol;
 {% endif %}use puerto_web::respuestas::ErrorActualizar;
 use uuid::Uuid;
 
-use crate::dto::Dto{{ pascal }};
-use crate::errores::a_respuesta_error;
+use {{ here }}::dto::Dto{{ pascal }};
+use {{ here }}::errores::a_respuesta_error;
 
 /// La misma etiqueta que `rutas.rs`: poem-openapi junta las dos por su nombre.
 #[derive(Tags)]
@@ -40,9 +40,9 @@ impl Api{{ uc_pascal }} {
 
 #[cfg(test)]
 mod tests {
-    use aplicacion_{{ snake }}::{{ uc }}::dobles::Mock{{ uc_pascal }};
-    use dominio_{{ snake }}::errores::Error{{ pascal }};
-    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+    use {{ aplicacion }}::{{ uc }}::dobles::Mock{{ uc_pascal }};
+    use {{ dominio }}::errores::Error{{ pascal }};
+    use {{ dominio }}::pruebas::madres::Madre{{ pascal }};
 {% if protected %}    use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
     use poem_openapi::OpenApiService;
     use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};

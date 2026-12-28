@@ -1,5 +1,5 @@
-use crate::modelo::{{ pascal }};
-use crate::modelo::Props{{ pascal }};{% for import in imports %}
+use {{ here }}::modelo::{{ pascal }};
+use {{ here }}::modelo::Props{{ pascal }};{% for import in imports %}
 use {{ import }};{% endfor %}
 
 pub struct Madre{{ pascal }} {

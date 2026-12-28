@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};
 
-use crate::modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}};
+use {{ here }}::modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}};
 {% for import in reference_imports %}use {{ import }};
 {% endfor %}{% set refs = fields | filter(attribute="filters", value=true) %}{% if refs %}
 /// A qué reduce `buscar_todos` la página: un id por referencia; `None` no filtra.

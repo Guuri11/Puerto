@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ pascal }},
     repositorio::Repositorio{{ pascal }},
@@ -30,7 +30,7 @@ impl Obtener{{ pascal }} for Obtener{{ pascal }}Impl {
 mod tests {
     use super::*;
 {% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
-{% endif %}    use dominio_{{ snake }}::{
+{% endif %}    use {{ dominio }}::{
         modelo::Id{{ pascal }},
         pruebas::madres::Madre{{ pascal }},
         repositorio::dobles::MockRepositorio{{ pascal }},

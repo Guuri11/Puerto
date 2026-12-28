@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 {% for import in vo_imports %}use {{ import }};
 {% endfor %}
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ "{" }}{{ pascal }}, Props{{ pascal }}},
     repositorio::Repositorio{{ pascal }},
@@ -30,9 +30,9 @@ impl Crear{{ pascal }} for Crear{{ pascal }}Impl {
 mod tests {
     use super::*;
 {% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
-{% endif %}    use dominio_{{ snake }}::repositorio::dobles::MockRepositorio{{ pascal }};
+{% endif %}    use {{ dominio }}::repositorio::dobles::MockRepositorio{{ pascal }};
     use puerto_nucleo::ErrorRepositorio;
-{% if asked %}    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+{% if asked %}    use {{ dominio }}::pruebas::madres::Madre{{ pascal }};
 {% endif %}
 
 

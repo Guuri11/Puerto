@@ -5,7 +5,7 @@ use async_trait::async_trait;
 {% endif %}use puerto_nucleo::ficheros::{AlmacenFicheros, ErrorFicheros, Fichero};
 {% if f.list %}use uuid::Uuid;
 {% endif %}
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::Id{{ pascal }},
     repositorio::Repositorio{{ pascal }},
@@ -81,7 +81,7 @@ mod tests {
     use super::*;
 {% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
 {% endif %}    use puerto_nucleo::ficheros::dobles::AlmacenFicherosEnMemoria;
-    use dominio_{{ snake }}::{
+    use {{ dominio }}::{
         modelo::{{ pascal }},
         pruebas::madres::Madre{{ pascal }},
         repositorio::dobles::MockRepositorio{{ pascal }},

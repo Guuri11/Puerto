@@ -1,6 +1,6 @@
-use crate::errores::Error{{ pascal }};
-{% if events %}use crate::eventos::{Evento{{ pascal }}, Snapshot{{ pascal }}};
-{% endif %}use crate::modelo::{{ pascal }};
+use {{ here }}::errores::Error{{ pascal }};
+{% if events %}use {{ here }}::eventos::{Evento{{ pascal }}, Snapshot{{ pascal }}};
+{% endif %}use {{ here }}::modelo::{{ pascal }};
 
 /// La transición `{{ verb }}` (`puerto generar transicion`): un `impl` aparte, así que `modelo.rs`
 /// no cambia. La regla y el cambio son tuyos.
@@ -24,7 +24,7 @@ impl {{ pascal }} {
 }
 
 #[cfg(any(test, feature = "pruebas"))]
-impl crate::pruebas::madres::Madre{{ pascal }} {
+impl {{ here }}::pruebas::madres::Madre{{ pascal }} {
     /// De dónde parten los tests que hacen `{{ verb }}`, aquí y en `{{ uc }}`.
     /// Si la regla rechaza lo de `aleatorio()`, cámbialo solo aquí:
     /// `Self::new().con_…(…).construir()`.
@@ -35,7 +35,7 @@ impl crate::pruebas::madres::Madre{{ pascal }} {
 
 #[cfg(test)]
 mod tests {
-    use crate::pruebas::madres::Madre{{ pascal }};
+    use {{ here }}::pruebas::madres::Madre{{ pascal }};
 {% if events %}    use puerto_nucleo::EventoDominio;
 {% endif %}
     #[test]

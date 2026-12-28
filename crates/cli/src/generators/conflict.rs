@@ -7,7 +7,7 @@
 //! Files Puerto declares auto-generated (`generado/bootstrap.rs`, `presentacion/cableado`) are deliberately
 //! **not** guarded: they are regenerated from puerto.toml by design and carry a header saying so.
 
-use crate::generators::layout;
+use crate::generators::layout::{self, Place};
 use std::path::{Path, PathBuf};
 
 use crate::generators::naming::crud_use_case;
@@ -27,7 +27,7 @@ pub enum OverwritePolicy {
 /// written: a half-overwritten project is worse than a refused command.
 ///
 /// `web`: the entity also gets a frontend slice (`web::web_entity_files`).
-pub fn entity_files(snake: &str, db: bool, web: bool) -> Vec<PathBuf> {
+pub fn entity_files(snake: &Place, db: bool, web: bool) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = vec![
         layout::domain_file(snake, "modelo"),
         layout::domain_file(snake, "errores"),
@@ -60,8 +60,8 @@ pub fn entity_files(snake: &str, db: bool, web: bool) -> Vec<PathBuf> {
 
 /// The files `generar aplicacion|repositorio|presentacion` writes: those of [`entity_files`] in
 /// that layer's crate.
-pub fn layer_files(snake: &str, layer: layout::Layer, db: bool) -> Vec<PathBuf> {
-    let dir = layout::crate_dir(snake, layer);
+pub fn layer_files(snake: &Place, layer: layout::Layer, db: bool) -> Vec<PathBuf> {
+    let dir = layout::source_dir(snake, layer);
     entity_files(snake, db, false)
         .into_iter()
         .filter(|f| f.starts_with(&dir))
@@ -82,7 +82,7 @@ pub fn existing(base: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 /// Returns `Ok(())` when generation may proceed.
 pub fn guard_entity_overwrite(
     base: &Path,
-    snake: &str,
+    snake: &Place,
     db: bool,
     web: bool,
     policy: OverwritePolicy,
@@ -142,12 +142,12 @@ mod tests {
     #[test]
     fn entity_files_includes_db_entity_only_with_db() {
         assert!(
-            !entity_files("product", false, false)
+            !entity_files(&Place::root("product"), false, false)
                 .iter()
                 .any(|f| f.ends_with("fila.rs"))
         );
         assert!(
-            entity_files("product", true, false)
+            entity_files(&Place::root("product"), true, false)
                 .iter()
                 .any(|f| f.ends_with("fila.rs"))
         );
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn entity_files_excludes_auto_generated_files() {
-        let files = entity_files("product", true, true);
+        let files = entity_files(&Place::root("product"), true, true);
         assert!(!files.iter().any(|f| f.ends_with("bootstrap.rs")));
         assert!(!files.iter().any(|f| f.ends_with("tags.rs")));
         assert!(
@@ -170,16 +170,27 @@ mod tests {
     fn force_policy_never_blocks() {
         let dir = std::env::temp_dir();
         assert!(
-            guard_entity_overwrite(&dir, "product", false, false, OverwritePolicy::Force).is_ok()
+            guard_entity_overwrite(
+                &dir,
+                &Place::root("product"),
+                false,
+                false,
+                OverwritePolicy::Force
+            )
+            .is_ok()
         );
     }
 
     #[test]
     fn entity_files_include_the_web_slice_only_in_a_web_project() {
         let has_web = |files: Vec<PathBuf>| files.iter().any(|f| f.starts_with("web"));
-        assert!(!has_web(entity_files("order_item", false, false)));
+        assert!(!has_web(entity_files(
+            &Place::root("order_item"),
+            false,
+            false
+        )));
         assert!(
-            entity_files("order_item", false, true)
+            entity_files(&Place::root("order_item"), false, true)
                 .contains(&PathBuf::from("web/src/pruebas/order-item.ts"))
         );
     }

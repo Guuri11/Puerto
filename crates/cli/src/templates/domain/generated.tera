@@ -3,7 +3,7 @@
 //! `puerto` lo escribe una vez. Si cambias la forma de uno, la regla de su objeto valor tiene que
 //! aceptarla.
 
-use crate::modelo::{{ pascal }};
+use {{ here }}::modelo::{{ pascal }};
 
 impl {{ pascal }} {
 {%- for f in generated %}

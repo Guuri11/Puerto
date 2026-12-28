@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::Diagnostic;
+use crate::generators::layout::Place;
+use crate::generators::naming::pascal_to_snake;
 use crate::validation::{is_pascal_case, pascal_help};
 
 // ── Config types ──────────────────────────────────────────────────────────────
@@ -150,6 +153,11 @@ pub struct Entity {
     /// PascalCase entity name, e.g. "Product"
     #[serde(rename = "nombre")]
     pub name: String,
+    /// The context whose crates hold it, in a module of its own (Fase 51, `--contexto`). `None`:
+    /// its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "contexto")]
+    pub context: Option<String>,
     /// snake_case use case action names, e.g. ["create_product"]
     #[serde(rename = "casos_de_uso")]
     pub use_cases: Vec<String>,
@@ -208,6 +216,18 @@ pub struct Entity {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "solo_rol")]
     pub role_only: Vec<String>,
+}
+
+impl PuertoConfig {
+    /// Where the code of the entity `pascal` is, declared or not (ADR-0043).
+    pub fn place(&self, pascal: &str) -> Place {
+        let contexts = self.entity.iter().map(|e| {
+            let snake = pascal_to_snake(&e.name);
+            let context = e.context.clone().unwrap_or_else(|| snake.clone());
+            (snake, context)
+        });
+        Place::among(&pascal_to_snake(pascal), Rc::new(contexts.collect()))
+    }
 }
 
 impl Entity {
@@ -663,14 +683,18 @@ pub fn read(base: &Path) -> Result<PuertoConfig, Box<dyn std::error::Error>> {
     let path = base.join("puerto.toml");
     let src = std::fs::read_to_string(&path)?;
     let mut config: PuertoConfig = toml::from_str(&src)?;
-    for entity in &mut config.entity {
-        let snake = crate::generators::naming::pascal_to_snake(&entity.name);
+    let places: Vec<_> = config
+        .entity
+        .iter()
+        .map(|e| config.place(&e.name))
+        .collect();
+    for (entity, place) in config.entity.iter_mut().zip(places) {
         entity.unit_of_work = [
             crate::generators::layout::domain_file,
             crate::generators::layout::infra_file,
         ]
         .iter()
-        .all(|file| base.join(file(&snake, "unit_of_work")).exists());
+        .all(|file| base.join(file(&place, "unit_of_work")).exists());
         give_examples(&mut entity.fields, &config.value_object);
         for field in &mut entity.fields {
             field.owner = entity.owner.as_deref() == Some(field.name.as_str());

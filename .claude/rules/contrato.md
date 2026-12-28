@@ -14,6 +14,9 @@ paths:
   SQL de toda la base de datos) y `migrador` (`MIGRADOR` + `build.rs` con `rerun-if-changed`).
   El `lib.rs` de cada crate es plano y sin `mod.rs`. Los crates internos van en
   `[workspace.dependencies]` y cada miembro los usa con `{ workspace = true }`
+- Varias entidades en un contexto (Fase 51, ADR-0043), con `--contexto`: cada una en un módulo de sus
+  crates. Lo demás sigue siendo por entidad: su cableado (`cableado::linea_pedido`, su `casos.rs`), sus
+  rutas, su tabla, sus eventos, su unidad de trabajo y sus pantallas
 - Crates del runtime en vez de copias (ADR-0017): `puerto-nucleo = "<minor de la cli>"` en el
   `[workspace.dependencies]` raíz; el dominio importa
   `puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina}`. Los `rest_*` y `api` dependen de

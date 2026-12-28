@@ -229,7 +229,11 @@ fn should_add_the_fields_and_keep_what_was_written_by_hand() {
             "nota:opt:String",
         ],
     );
-    for file in crate::generators::conflict::entity_files("producto", false, false) {
+    for file in crate::generators::conflict::entity_files(
+        &crate::generators::layout::Place::root("producto"),
+        false,
+        false,
+    ) {
         assert_eq!(
             output.join(&file).exists(),
             expected.join(&file).exists(),
@@ -413,7 +417,11 @@ const ERRORES: &str = "contextos/producto/dominio/src/errores.rs";
 
 /// Every file of the entity and what it holds, by its path.
 fn producto_files(output: &Path, db: bool) -> Vec<(String, Option<String>)> {
-    let mut files = crate::generators::conflict::entity_files("producto", db, false);
+    let mut files = crate::generators::conflict::entity_files(
+        &crate::generators::layout::Place::root("producto"),
+        db,
+        false,
+    );
     files.push("contextos/producto/infraestructura/src/pruebas/siembra.rs".into());
     files
         .iter()
@@ -546,7 +554,10 @@ fn bloqueo_optimista_names_the_responses_that_would_answer_a_conflict_with_a_500
     .unwrap();
 
     assert_eq!(
-        crate::generators::add_field::responses_without_conflict(&output, "producto"),
+        crate::generators::add_field::responses_without_conflict(
+            &output,
+            &crate::generators::layout::Place::root("producto")
+        ),
         ["RespuestaBorrarProducto (contextos/producto/rest/src/respuestas.rs)"]
     );
     cleanup(&dir);

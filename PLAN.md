@@ -6784,3 +6784,49 @@ que el límite de JSON pasa; un valor que no es un número no deja arrancar, com
 
 Enseñar `leido_en` en la API para que dos personas con el mismo formulario abierto no se pisen (`If-Match`); la entidad `Usuario`, que no
 es CRUD; los reintentos del worker, volver a encolar los `descartados` y el tamaño del pool, que se han leído pero no han fallado.
+
+---
+
+## Fase 51 — Varias entidades en un contexto
+
+**Estado:** ✅ hecha en `main` el 2026-12-28, sin publicar. La opción y la forma (`--contexto`, un módulo cada una) las eligió Sergio.
+Decisión: ADR-0043.
+
+Hasta ahora, una entidad es un contexto: `Pedido` y `LineaPedido` son ocho crates, y una línea no puede llamar al dominio de su
+pedido sin pasar por la API pública de otro crate.
+
+```bash
+puerto generar scaffold LineaPedido --contexto pedido -- pedido_id:ref:Pedido cantidad:i64
+puerto generar dominio  LineaPedido --contexto pedido -- …      # y después, capa a capa, como siempre
+```
+
+- `[[entidad]] contexto = "pedido"`. Sin él, la entidad es su propio contexto: nada cambia en un proyecto que ya existe, ni en lo que
+  se genera sin la opción. `--contexto` con el nombre de la propia entidad es lo mismo que no ponerlo.
+- Su código va en un módulo de los crates del contexto, igual en las cuatro capas:
+  `contextos/pedido/dominio/src/linea_pedido.rs` (sus `pub mod`) y `contextos/pedido/dominio/src/linea_pedido/modelo.rs`…; en Rust,
+  `dominio_pedido::linea_pedido::modelo`. La madre y la siembra, en su `pruebas`.
+- La entidad que se llama como el contexto se queda en la raíz de los crates (`dominio_pedido::modelo`). Si ninguna se llama así
+  (`--contexto ventas`), cada una va en su módulo.
+- Una referencia dentro del contexto es `crate::…`, sin dependencia de Cargo. Hacia otro contexto, como siempre.
+- Lo que se pide por entidad sigue igual: `presentacion/cableado/src/linea_pedido/casos.rs`, `cableado::linea_pedido`, las rutas, la
+  tabla, los eventos y la web.
+- **Los ficheros que comparten** no se reescriben al llegar otra entidad: el `Cargo.toml` y el `lib.rs` de cada crate ganan lo que les
+  falta y conservan lo demás, también lo escrito a mano.
+- Se rechaza, antes de escribir nada:
+  - un contexto que no es snake_case, una palabra clave de Rust, `correo`, o los de auth (`usuario`…) en un proyecto con auth;
+  - una entidad cuyo módulo choca con uno de la raíz: `modelo`, `errores`, `repositorio`, `rutas`…, o un fichero que ya está;
+  - `--contexto` sobre una entidad que ya está en otro: mover código escrito a mano no es cosa de un generador;
+  - una referencia que cierra un ciclo entre contextos, aunque entre entidades no lo haya (`Pedido → Cliente` y
+    `Direccion → Pedido`, con `Direccion` en `cliente`): serían crates en círculo. El ciclo entre entidades se sigue rechazando.
+- `puerto validar` comprueba lo mismo en `puerto.toml`; `puerto listar` dice el contexto de la entidad que no es el suyo.
+
+Escenarios: el fichero de cada capa cae en el módulo, y ninguno en `contextos/linea_pedido/`; el `Cargo.toml` y el `lib.rs` del
+contexto conservan lo escrito a mano; `scaffold --forzar`, `generar campo`, `caso-de-uso`, `transicion` y `bloqueo-optimista` de cada una
+de las dos no tocan a la otra; capa a capa da lo mismo que `scaffold`; los rechazos de arriba. Y en el compile matrix, en memoria y con
+`--db`, eventos y auth: un contexto con su entidad y dos más, otro sin la suya, referencias dentro y fuera, ficheros, un consumidor, un
+correo y una notificación.
+
+### Fuera de alcance (Fase 51)
+
+Mover una entidad de un contexto a otro; un agregado que se guarda entero (el pedido con sus líneas en una transacción), que es una
+decisión de dominio y no de carpetas; agrupar las rutas o las pantallas por contexto.

@@ -1,4 +1,4 @@
-use crate::generators::layout;
+use crate::generators::layout::{self, Layer};
 use std::path::Path;
 
 use crate::generators::conflict::{OverwritePolicy, guard_entity_overwrite};
@@ -11,7 +11,7 @@ use crate::generators::{
     presentation::write_presentation_files,
     web::write_web_files,
 };
-use crate::puerto_toml::{Field, ValueObjectDefinition};
+use crate::puerto_toml::{Field, PuertoConfig, ValueObjectDefinition};
 
 /// Low-level scaffold: the four crates of the entity's context (ADR-0023), its web slice, its
 /// `[[entidad]]` block and the regenerated wiring. The CRUD use cases its block says (46.2), the five
@@ -26,21 +26,33 @@ pub fn run(
     write_entity(name, base, db, fields, shared_vos)?;
 
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
-    let web = crate::puerto_toml::read(base).is_ok_and(|c| c.project.web);
+    let config = crate::puerto_toml::read(base)?;
+    let web = config.project.web;
+    let place = config.place(&pascal);
     let repo_name = if db {
         format!("Repositorio{pascal}Postgres")
     } else {
         format!("Repositorio{pascal}EnMemoria")
     };
-    let dir = layout::context_dir(&snake);
-    println!("✓ {dir}/dominio/         modelo, errores, puerto del repositorio, Madre{pascal}");
     let crud = CrudWrites::of(base, &pascal);
-    println!("✓ {dir}/aplicacion/      {}", verbs(crud));
-    println!("✓ {dir}/infraestructura/ {repo_name}");
-    println!("✓ {dir}/rest/            rutas, dto, errores");
+    let dir = |layer| match place.module() {
+        // Its files, in crates that are of more entities (ADR-0043).
+        Some(_) => format!("{}/", layout::source_dir(&place, layer)),
+        None => format!("{}/", layout::crate_dir(&place, layer)),
+    };
+    let width = dir(Layer::Infrastructure).len();
+    for (layer, wrote) in [
+        (
+            Layer::Domain,
+            format!("modelo, errores, puerto del repositorio, Madre{pascal}"),
+        ),
+        (Layer::Application, verbs(crud)),
+        (Layer::Infrastructure, repo_name),
+        (Layer::Rest, "rutas, dto, errores".to_string()),
+    ] {
+        println!("✓ {:<width$} {wrote}", dir(layer));
+    }
     if web {
-        let width = format!("{dir}/infraestructura/").len();
         let screens = if crud.create || crud.update {
             "lista, detalle y formulario"
         } else {
@@ -81,8 +93,9 @@ pub fn write_entity(
     shared_vos: &[ValueObjectDefinition],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
-    let web = crate::puerto_toml::read(base).is_ok_and(|c| c.project.web);
+    let config = crate::puerto_toml::read(base)?;
+    let web = config.project.web;
+    let snake = config.place(&pascal);
 
     write_domain_files(&pascal, &snake, base, fields, shared_vos)?;
     write_application_files(&pascal, &snake, base, fields, shared_vos)?;
@@ -166,6 +179,8 @@ pub struct EntityShape {
     pub texts: Vec<String>,
     /// `--sin actualizar,borrar` (46.2), as the CLI got it: the verb or the whole use case.
     pub left_out: Vec<String>,
+    /// `--contexto pedido` (Fase 51).
+    pub context: Option<String>,
 }
 
 impl EntityShape {
@@ -214,6 +229,48 @@ impl EntityShape {
     pub fn with_left_out(mut self, left_out: &[String]) -> Self {
         self.left_out = left_out.iter().map(|uc| uc.trim().to_string()).collect();
         self
+    }
+
+    /// `--contexto <context>` (Fase 51).
+    pub fn with_context(mut self, context: Option<String>) -> Self {
+        self.context = context.map(|c| c.trim().to_string());
+        self
+    }
+
+    /// `config` with the entity `pascal` in its block, new or not, in the context it asks for: what
+    /// its code and its references are checked against before anything is written.
+    pub(crate) fn planned(
+        &self,
+        pascal: &str,
+        config: &PuertoConfig,
+        base: &Path,
+    ) -> Result<PuertoConfig, String> {
+        let mut planned = config.clone();
+        if !planned.entity.iter().any(|e| e.name == pascal) {
+            planned.entity.push(crate::puerto_toml::Entity {
+                name: pascal.to_string(),
+                context: self.own_context(pascal),
+                ..Default::default()
+            });
+        }
+        if let Some(asked) = &self.context {
+            let is_new = !config.entity.iter().any(|e| e.name == pascal);
+            crate::validation::validate_context(pascal, asked, &config.project)?;
+            crate::validation::validate_context_on_disk(
+                &planned.place(pascal),
+                asked,
+                is_new,
+                base,
+            )?;
+        }
+        Ok(planned)
+    }
+
+    /// What the block says: nothing for the context named after the entity.
+    fn own_context(&self, pascal: &str) -> Option<String> {
+        self.context
+            .clone()
+            .filter(|context| *context != pascal_to_snake(pascal))
     }
 
     /// The CRUD use cases to scaffold: those `block` says, or the five, without `--sin`'s. One the
@@ -337,6 +394,7 @@ impl EntityShape {
             && self.order.is_empty()
             && self.owner.is_none()
             && self.left_out.is_empty()
+            && self.context.is_none()
     }
 
     /// `fields` with `--privado` applied: the named ones private. Without `--privado`, a field keeps
@@ -487,6 +545,9 @@ pub(crate) fn record_shape(
             if shape.owner.is_some() {
                 entity.owner = shape.owner.clone();
             }
+            if shape.context.is_some() {
+                entity.context = shape.own_context(pascal);
+            }
         }
         None => config.entity.push(crate::puerto_toml::Entity {
             name: pascal.to_string(),
@@ -496,6 +557,7 @@ pub(crate) fn record_shape(
             uniques: shape.uniques.clone(),
             order: shape.order.clone(),
             owner: shape.owner.clone(),
+            context: shape.own_context(pascal),
             ..Default::default()
         }),
     }
@@ -679,10 +741,11 @@ pub fn run_scaffold_with_options(
     if !vo_conflicts.is_empty() {
         return Err(vo_conflicts.join("\n  ").into());
     }
-    crate::validation::validate_references_before_writing(&pascal, &fields, &config, base)?;
+    let planned = shape.planned(&pascal, &config, base)?;
+    crate::validation::validate_references_before_writing(&pascal, &fields, &planned, base)?;
     guard_entity_overwrite(
         base,
-        &pascal_to_snake(&pascal),
+        &planned.place(&pascal),
         db,
         config.project.web,
         overwrite,

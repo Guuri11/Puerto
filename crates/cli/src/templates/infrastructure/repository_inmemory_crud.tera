@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 {% set refs = fields | filter(attribute="is_ref", value=true) %}{% set filters = fields | filter(attribute="filters", value=true) %}use async_trait::async_trait;
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}},
     repositorio::{% if filters %}{{ "{" }}Filtro{{ pascal }}, Repositorio{{ pascal }}}{% else %}Repositorio{{ pascal }}{% endif %},
 };
@@ -92,8 +92,8 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}EnMemoria {
 #[cfg(test)]
 mod tests {
     use super::*;
-{% if seeded %}    use dominio_{{ snake }}::modelo::Props{{ pascal }};
-{% endif %}{% if seeded | length < fields | length or seeds_from_mother %}    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};
+{% if seeded %}    use {{ dominio }}::modelo::Props{{ pascal }};
+{% endif %}{% if seeded | length < fields | length or seeds_from_mother %}    use {{ dominio }}::pruebas::madres::Madre{{ pascal }};
 {% endif %}{% for import in test_imports %}    use {{ import }};
 {% endfor %}
     /// Una entidad válida, con los valores de la madre{% if seeded %} salvo en los campos únicos (uno

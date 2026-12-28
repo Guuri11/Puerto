@@ -2,7 +2,7 @@ use async_trait::async_trait;
 {% if actor %}use puerto_nucleo::auth::Principal;
 {% endif %}use puerto_nucleo::{Pagina, PeticionPagina};
 
-use dominio_{{ snake }}::{errores::Error{{ pascal }}, modelo::{{ pascal }}};
+use {{ dominio }}::{errores::Error{{ pascal }}, modelo::{{ pascal }}};
 {% for import in reference_imports %}use {{ import }};
 {% endfor %}
 #[derive(Debug, Clone)]

@@ -1,13 +1,14 @@
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::{fs, path::Path};
 
 use serde::Serialize;
 
 use crate::generators::naming::{
-    GeneratedFile, crud_use_case, crud_use_cases, pascal_to_snake, to_pascal_case, write_file,
-    write_generated,
+    GeneratedFile, Paths, crud_use_case, crud_use_cases, pascal_to_snake, to_pascal_case,
+    write_file, write_generated,
 };
 use crate::generators::render::render;
+use crate::puerto_toml::PuertoConfig;
 
 #[derive(Serialize, Clone)]
 struct BootstrapUseCase {
@@ -23,7 +24,9 @@ struct BootstrapUseCase {
 #[derive(Serialize)]
 struct BootstrapEntity {
     pascal: String,
-    snake: String,
+    snake: Place,
+    #[serde(flatten)]
+    paths: Paths,
     db: bool,
     /// Its writes go through a `Pg{Entity}UnitOfWorkFactory` (ADR-0018 § 2).
     uow: bool,
@@ -49,15 +52,13 @@ pub fn uses_unit_of_work(entity: &crate::puerto_toml::Entity, events: bool) -> b
 }
 
 /// What the wiring templates know of each entity.
-fn bootstrap_entities(
-    entities: &[crate::puerto_toml::Entity],
-    project: &crate::puerto_toml::Project,
-) -> Vec<BootstrapEntity> {
-    let events = project.has_events();
-    entities
+fn bootstrap_entities(config: &PuertoConfig) -> Vec<BootstrapEntity> {
+    let events = config.project.has_events();
+    config
+        .entity
         .iter()
         .map(|entity| {
-            let snake = pascal_to_snake(&entity.name);
+            let snake = config.place(&entity.name);
             let uow = uses_unit_of_work(entity, events);
             // With a unit of work, `create` only writes; `get` and `list` only read; the rest
             // (update, delete and every custom use case) read, then write. Without one, every use
@@ -118,18 +119,26 @@ fn bootstrap_entities(
                 needs_repository: use_cases.iter().any(|uc| uc.repository),
                 needs_uow: use_cases.iter().any(|uc| uc.uow),
                 use_cases,
+                paths: Paths::of(&snake),
                 snake,
             }
         })
         .collect()
 }
 
-fn build_context(
-    entities: &[crate::puerto_toml::Entity],
-    project: &crate::puerto_toml::Project,
-) -> tera::Context {
+fn build_context(config: &PuertoConfig) -> tera::Context {
+    let (entities, project) = (&config.entity, &config.project);
     let mut ctx = tera::Context::new();
-    ctx.insert("entities", &bootstrap_entities(entities, project));
+    let wired = bootstrap_entities(config);
+    // Each context once: several entities may share its crates (ADR-0043).
+    let mut contexts: Vec<&str> = vec![];
+    for entity in &wired {
+        if !contexts.contains(&entity.snake.context()) {
+            contexts.push(entity.snake.context());
+        }
+    }
+    ctx.insert("contexts", &contexts);
+    ctx.insert("entities", &wired);
     let auth = project.has_auth();
     // An auth project's users live in Postgres whenever the project has a database.
     let user_db = auth && project.db;
@@ -246,8 +255,12 @@ pub fn generate_bootstrap_for(
     entities: &[crate::puerto_toml::Entity],
     project: &crate::puerto_toml::Project,
 ) -> Result<String, crate::generators::render::RenderError> {
-    let ctx = build_context(entities, project);
-    render("bootstrap/bootstrap.tera", &ctx)
+    let config = PuertoConfig {
+        entity: entities.to_vec(),
+        project: project.clone(),
+        ..Default::default()
+    };
+    render("bootstrap/bootstrap.tera", &build_context(&config))
 }
 
 /// `puerto generar bootstrap` — refuses when the manifest describes code that is not on disk.
@@ -388,7 +401,7 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         )?;
     }
     for entity in &wired.entity {
-        let snake = pascal_to_snake(&entity.name);
+        let snake = config.place(&entity.name);
         add_crate_dependency(
             base,
             layout::API_MANIFEST,
@@ -420,21 +433,18 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
 
 /// What `cableado/src/lib.rs` and `bootstrap.rs` are rendered with: `wired`, the entities with all
 /// their layers, and the pieces an older project may lack.
-fn wiring_context(base: &Path, wired: &crate::puerto_toml::PuertoConfig) -> tera::Context {
-    let mut ctx = build_context(&wired.entity, &wired.project);
+fn wiring_context(base: &Path, wired: &PuertoConfig) -> tera::Context {
+    let mut ctx = build_context(wired);
     // A local project from before Fase 39 has no account cycle (ADR-0035): wiring it would name use
     // cases it lacks. It is wired once `solicitar_restablecimiento` is there.
-    let cycle = layout::crate_file(
-        layout::USER_CONTEXT,
-        layout::Layer::Application,
-        "solicitar_restablecimiento",
-    );
+    let user = Place::root(layout::USER_CONTEXT);
+    let cycle = layout::use_case(&user, "solicitar_restablecimiento");
     ctx.insert(
         "cuenta",
         &(wired.project.auth.as_deref() == Some("local") && base.join(cycle).exists()),
     );
     // Likewise the login attempts (46.1): a `login.rs` from before them has no field to fill.
-    let login = base.join(layout::use_case(layout::USER_CONTEXT, "login"));
+    let login = base.join(layout::use_case(&user, "login"));
     ctx.insert(
         "intentos",
         &std::fs::read_to_string(login).is_ok_and(|src| src.contains("AlmacenIntentos")),
@@ -460,7 +470,7 @@ fn wiring_files(
 /// Every file `generar bootstrap` rewrites whole, as it would leave them but for `cargo fmt`.
 pub fn generated_files(
     base: &Path,
-    config: &crate::puerto_toml::PuertoConfig,
+    config: &PuertoConfig,
 ) -> Result<Vec<GeneratedFile>, Box<dyn std::error::Error>> {
     let wired = crate::generators::consistency::wireable(base, config);
     let mut files = wiring_files(&wiring_context(base, &wired))?.to_vec();
@@ -485,8 +495,12 @@ fn sync_cableado_manifest(base: &Path, generated: &str) -> Result<(), Box<dyn st
         };
         !generated.contains(line)
             && Layer::ALL.into_iter().any(|layer| {
-                name.strip_prefix(&layout::crate_name("", layer))
-                    .is_some_and(|c| !base.join(layout::crate_manifest(c, layer)).exists())
+                name.strip_prefix(&format!("{}_", layer.prefix()))
+                    .is_some_and(|c| {
+                        !base
+                            .join(layout::crate_manifest(&Place::root(c), layer))
+                            .exists()
+                    })
             })
     };
     let kept: String = src
@@ -508,9 +522,9 @@ fn sync_cableado_manifest(base: &Path, generated: &str) -> Result<(), Box<dyn st
 /// it lacks (no `fn <use case>(`) is appended. Never rewritten.
 fn write_use_case_builders(
     base: &Path,
-    config: &crate::puerto_toml::PuertoConfig,
+    config: &PuertoConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for entity in bootstrap_entities(&config.entity, &config.project) {
+    for entity in bootstrap_entities(config) {
         if entity.use_cases.is_empty() {
             continue;
         }

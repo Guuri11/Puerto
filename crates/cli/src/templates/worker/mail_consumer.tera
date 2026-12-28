@@ -55,8 +55,8 @@ impl ManejadorEvento for EnviarCorreo{{ pascal }} {
 mod tests {
     use super::*;
     use dominio_correo::{{ name }}::dobles::MockEnviadorCorreo{{ pascal }};
-    use dominio_{{ first.entity_snake }}::eventos::Evento{{ first.entity_pascal }};
-    use dominio_{{ first.entity_snake }}::pruebas::madres::Madre{{ first.entity_pascal }};
+    use {{ first.dominio }}::eventos::Evento{{ first.entity_pascal }};
+    use {{ first.dominio }}::pruebas::madres::Madre{{ first.entity_pascal }};
     use puerto_nucleo::eventos::MOTIVO_ERROR_PERMANENTE;
     use puerto_nucleo::correo::ErrorCorreo;
     use puerto_correo::pruebas::CorreosEnviadosEnMemoria;

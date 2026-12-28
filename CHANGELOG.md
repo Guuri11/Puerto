@@ -14,6 +14,10 @@
 - **Un límite para el cuerpo JSON** (PLAN Fase 50.4): la API leía entero lo que le mandaran, también en el login, que es
   público. Ahora más de 2 MiB es un `413` con `peticion.demasiado_grande`, sin leer el resto. `JSON_TAMANO_MAXIMO`, en
   bytes, lo cambia. Lo gana todo proyecto al subir los crates.
+- **Varias entidades en un contexto** (PLAN Fase 51, ADR-0043): `puerto generar scaffold LineaPedido --contexto pedido`, y
+  lo mismo en `generar dominio`. Su código va en un módulo de los crates de `pedido`, en vez de en cuatro crates suyos, y
+  las dos entidades se ven con `crate::…`. Las rutas, la tabla, los eventos y las pantallas siguen siendo de cada una. Sin
+  la opción, nada cambia.
 - `puerto generar campo <Entidad>` acepta `--generado` y `--por-defecto`, sobre campos nuevos o de los que ya tiene.
 
 ### Changed

@@ -1,4 +1,4 @@
-{% import "presentation/macros.tera" as macros %}use dominio_{{ snake }}::errores::Error{{ pascal }};
+{% import "presentation/macros.tera" as macros %}use {{ dominio }}::errores::Error{{ pascal }};
 use poem::http::StatusCode;
 use poem_openapi::payload::Json;
 use puerto_web::RespuestaError;

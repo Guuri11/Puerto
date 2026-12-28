@@ -606,3 +606,13 @@ Decidido el 2026-12-28 con Sergio.
 | errores | `ErrorRepositorio::Conflicto`, `Error<Entidad>::Conflicto` → `<entidad>.conflicto` (409); `peticion.demasiado_grande` (413) |
 | configuración | `JSON_TAMANO_MAXIMO` (bytes; 2 MiB) |
 | textos | «Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo» |
+
+## Fase 51 — varias entidades en un contexto
+
+Decidido el 2026-12-28 con Sergio.
+
+| Dónde | Nombre |
+|---|---|
+| la CLI | `scaffold` y `dominio --contexto <contexto>` |
+| `puerto.toml` | `contexto`, en `[[entidad]]` |
+| el código | un módulo con el nombre de la entidad, en los crates del contexto: `dominio_pedido::linea_pedido` |

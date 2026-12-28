@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::generators::domain::has_optimistic_lock;
 use crate::generators::infrastructure::{foreign_key_name, join_table_sql, sql_ddl_col};
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use crate::generators::naming::{is_crud_entity, pascal_to_snake, pluralize, to_pascal_case};
 use crate::generators::scaffold::EntityShape;
 use crate::generators::types::{
@@ -37,7 +37,7 @@ pub fn run_add_fields(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
     let entity = crud_entity_with_code(&config, base, &pascal, "generar campo")?;
     let marked = server_set.server_set_names();
     if new_fields.is_empty() && marked.is_empty() {
@@ -85,10 +85,7 @@ pub fn run_add_fields(
     if db
         && !names.is_empty()
         && base
-            .join(layout::crate_manifest(
-                &snake,
-                layout::Layer::Infrastructure,
-            ))
+            .join(layout::infra_file(&snake, "repositorio"))
             .exists()
     {
         // As `puerto.toml` reads them: a composite with its parts, a shared VO with its example.
@@ -129,7 +126,7 @@ pub fn run_add_fields(
 pub fn run_optimistic_lock(name: &str, base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
     let entity = crud_entity_with_code(&config, base, &pascal, "generar bloqueo-optimista")?;
     if has_optimistic_lock(base, &snake) {
         println!("{pascal} ya lo tiene: su modelo.rs lleva `leido_en`");
@@ -178,14 +175,14 @@ pub fn run_optimistic_lock(name: &str, base: &Path) -> Result<(), Box<dyn std::e
 
 /// The response enums of the entity's routes (one with a `from_status`, written by hand or by a
 /// Puerto before 0.35) that turn a `409` into a `500`. Not the ones that never save over a row.
-pub(crate) fn responses_without_conflict(base: &Path, snake: &str) -> Vec<String> {
+pub(crate) fn responses_without_conflict(base: &Path, snake: &Place) -> Vec<String> {
     const NEVER_CONFLICT: [&str; 4] = [
         "RespuestaCrear",
         "RespuestaObtener",
         "RespuestaListar",
         "RespuestaDescargar",
     ];
-    let dir = format!("{}/src", layout::crate_dir(snake, Layer::Rest));
+    let dir = layout::source_dir(snake, Layer::Rest);
     let mut files: Vec<_> = fs::read_dir(base.join(&dir))
         .into_iter()
         .flatten()
@@ -218,7 +215,7 @@ fn crud_entity_with_code<'a>(
     pascal: &str,
     command: &str,
 ) -> Result<&'a Entity, String> {
-    let snake = pascal_to_snake(pascal);
+    let snake = config.place(pascal);
     let Some(entity) = config.entity.iter().find(|e| e.name == pascal) else {
         return Err(format!(
             "{pascal} no está en puerto.toml; una entidad nueva se crea con `puerto generar \

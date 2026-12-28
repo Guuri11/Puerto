@@ -35,7 +35,8 @@ proyectos tuvieron que deshacer.
 Cada `[[entidad]]` de `puerto.toml` es un contexto con sus propios crates, y sus módulos van en la
 raíz de cada crate (`dominio_producto::modelo`). Agrupar varias entidades en un mismo contexto,
 como `cleaning` en `ant_backend` o `cartera` en `document-api`, queda para una fase posterior: hoy
-Puerto no lo necesita, y la forma de los submódulos se decide entonces.
+Puerto no lo necesita, y la forma de los submódulos se decide entonces. (Es la
+[ADR-0043](0043-varias-entidades-en-un-contexto.md): `--contexto`, y un módulo por entidad.)
 
 ### 2. La estructura
 

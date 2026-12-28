@@ -1,5 +1,5 @@
 use crate::generators::crates::ContextDeps;
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::{fs, path::Path};
 
 use serde_json::json;
@@ -24,7 +24,7 @@ const MODEL_TEMPLATE_IMPORTS: &[&str] = &["chrono::{DateTime, Utc}", "uuid::Uuid
 /// (ADR-0026).
 pub fn generate_model(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     events: bool,
@@ -44,17 +44,12 @@ pub fn generate_model(
         }
     }
     for f in eff.iter().filter(|f| is_value_object(f)) {
-        let vo = f.value_object.as_deref().unwrap_or_default();
-        let import = if is_shared_vo(f, shared_vos) {
-            format!("nucleo::valores::{vo}")
-        } else {
-            format!("crate::valores::{vo}")
-        };
+        let import = vo_import_path(f, snake, shared_vos, true);
         if !imports.contains(&import) {
             imports.push(import);
         }
     }
-    push_reference_imports(&mut imports, &eff, Some(pascal));
+    push_reference_imports(&mut imports, &eff, Some(pascal), snake, true);
 
     let field_ctxs: Vec<FieldCtx> = eff
         .iter()
@@ -77,22 +72,25 @@ pub fn generate_model(
 /// changed since is refused. Every new one does; one written before 0.37 is generated as it was
 /// until `puerto generar bloqueo-optimista`. The code says it: the use cases, the row and the
 /// repository of an entity go with its `modelo.rs`.
-pub(crate) fn has_optimistic_lock(base: &Path, snake: &str) -> bool {
+pub(crate) fn has_optimistic_lock(base: &Path, snake: &Place) -> bool {
     fs::read_to_string(base.join(layout::domain_file(snake, "modelo")))
         .map_or(true, |model| model.contains("pub leido_en: "))
 }
 
 /// Appends the id type of every reference among `fields`, once each. `own`: the entity of a file
 /// that already has its id (defines or imports it), where a self reference (Fase 29) adds nothing.
+/// `place`: whose file it is; `in_domain`: it goes in its domain crate.
 pub(crate) fn push_reference_imports(
     imports: &mut Vec<String>,
     fields: &[Field],
     own: Option<&str>,
+    place: &Place,
+    in_domain: bool,
 ) {
     let others = fields
         .iter()
         .filter(|f| own.is_none() || f.references.as_deref() != own);
-    for import in others.filter_map(reference_import) {
+    for import in others.filter_map(|f| reference_import(f, place, in_domain)) {
         if !imports.contains(&import) {
             imports.push(import);
         }
@@ -101,7 +99,7 @@ pub(crate) fn push_reference_imports(
 
 pub fn generate_mother(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
 ) -> Result<String, RenderError> {
@@ -127,9 +125,9 @@ pub fn generate_mother(
             imports.push(import);
         }
     }
-    push_reference_imports(&mut imports, &eff, Some(pascal));
+    push_reference_imports(&mut imports, &eff, Some(pascal), snake, true);
     if eff.iter().any(|f| f.references.as_deref() == Some(pascal)) {
-        imports.push(format!("crate::modelo::Id{pascal}"));
+        imports.push(format!("{}::modelo::Id{pascal}", snake.path_inside()));
     }
 
     let field_ctxs: Vec<FieldCtx> = eff
@@ -152,7 +150,7 @@ pub fn generate_mother(
 
 pub fn generate_value_objects(
     pascal: &str,
-    _snake: &str,
+    place: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
 ) -> Result<String, RenderError> {
@@ -166,7 +164,7 @@ pub fn generate_value_objects(
         return Ok(String::new());
     }
 
-    let mut imports = vec![format!("crate::errores::Error{pascal}")];
+    let mut imports = vec![format!("{}::errores::Error{pascal}", place.path_inside())];
     for f in vo_fields.iter().filter(|f| !is_enum_vo(f)) {
         let Some(import) = resolve_type(&vo_inner_type(f))
             .ok()
@@ -208,7 +206,7 @@ pub(crate) fn generate_use_case_trait(
     template: &str,
     template_imports: &[&str],
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     actor: bool,
 ) -> Result<String, RenderError> {
@@ -233,7 +231,7 @@ pub(crate) fn generate_use_case_trait(
             extra_imports.push(imp.to_string());
         }
     }
-    push_reference_imports(&mut extra_imports, &eff, None);
+    push_reference_imports(&mut extra_imports, &eff, None, snake, false);
     // Params hold primitives — but a reference's id type, like the entity's own id.
     // A composite value object (Fase 31), one primitive per column: `direccion_calle: String`.
     let params_fields: Vec<serde_json::Value> = eff
@@ -347,7 +345,7 @@ pub const NUCLEO_HEADER: &str = "//! Lo que comparten todos los contextos: los o
 /// work (`events` projects), the Object Mother, then its `Cargo.toml` and `lib.rs`.
 pub fn write_domain_files(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     base: &Path,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
@@ -383,7 +381,7 @@ pub fn write_domain_files(
         .map(|f| field_ctx(f, pascal, shared_vos))
         .collect();
     let mut reference_imports = vec![];
-    push_reference_imports(&mut reference_imports, &eff, Some(pascal));
+    push_reference_imports(&mut reference_imports, &eff, Some(pascal), snake, true);
     crate::generators::types::insert_field_lists(&mut ctx, &field_ctxs);
     ctx.insert("reference_imports", &reference_imports);
     let config = crate::puerto_toml::read(base).ok();
@@ -449,7 +447,12 @@ pub fn write_domain_files(
         write_file(&generados, &render("domain/generated.tera", &ctx)?)?;
     }
     write_shared_vo_files(base, shared_vos)?;
-    crate::generators::crates::finish(base, snake, Layer::Domain, &ContextDeps::read(base, fields))
+    crate::generators::crates::finish(
+        base,
+        snake,
+        Layer::Domain,
+        &ContextDeps::read(base, snake, fields),
+    )
 }
 
 /// `puerto generar dominio <Name> [-- fields]` — the first step of the domain-first workflow.
@@ -481,7 +484,6 @@ pub fn run_generate_domain_with(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
 
     crate::validation::validate_entity_name(&pascal)?;
     if config.project.has_auth() {
@@ -497,6 +499,8 @@ pub fn run_generate_domain_with(
     }
 
     crate::validation::validate_entity_table(&pascal, &config.project)?;
+    let planned = shape.planned(&pascal, &config, base)?;
+    let snake = planned.place(&pascal);
 
     // Refused above when its block exists: a new entity, with the five CRUD use cases.
     let crud = CrudWrites::among(&snake, &[]);
@@ -517,7 +521,7 @@ pub fn run_generate_domain_with(
     if !vo_conflicts.is_empty() {
         return Err(vo_conflicts.join("\n  ").into());
     }
-    crate::validation::validate_references_before_writing(&pascal, &fields, &config, base)?;
+    crate::validation::validate_references_before_writing(&pascal, &fields, &planned, base)?;
     crate::generators::scaffold::check_shape(&pascal, &fields, shape, crud)?;
 
     write_domain_files(&pascal, &snake, base, &fields, &shared_vos)?;
@@ -537,7 +541,7 @@ pub fn run_generate_domain_with(
         crud,
     )?;
 
-    let dir = layout::crate_dir(&snake, Layer::Domain);
+    let dir = layout::source_dir(&snake, Layer::Domain);
     if has_local_vo {
         println!("✓ {dir}/: modelo, errores, objetos valor, puerto del repositorio, Madre{pascal}");
     } else if has_vo {

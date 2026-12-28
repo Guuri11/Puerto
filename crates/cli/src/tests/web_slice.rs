@@ -152,7 +152,11 @@ fn rescaffold_without_force_refuses_when_only_web_files_exist() {
     let (dir, output) = web_project("web_rescaffold_guard");
     scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
     // Only the frontend slice is left: the guard must still see it.
-    for file in crate::generators::conflict::entity_files("producto", false, false) {
+    for file in crate::generators::conflict::entity_files(
+        &crate::generators::layout::Place::root("producto"),
+        false,
+        false,
+    ) {
         let _ = fs::remove_file(output.join(file));
     }
     let form = output.join("web/src/contextos/producto/vistas/formulario-producto.tsx");

@@ -251,6 +251,11 @@ enum GenerateAction {
         /// devuelve
         #[arg(value_name = "CASOS", long = "sin", value_delimiter = ',')]
         left_out: Vec<String>,
+        /// El contexto que comparte con otras entidades, en snake_case (p. ej. pedido, para
+        /// LineaPedido): su código va en un módulo de los crates de ese contexto. Sin él, la
+        /// entidad tiene los suyos. Un re-scaffold la deja donde está
+        #[arg(value_name = "CONTEXTO", long = "contexto")]
+        context: Option<String>,
         /// Los campos, tras -- (p. ej. -- titulo:String precio:i64! nota:opt:String). La sintaxis
         /// entera, al final de --help
         #[arg(value_name = "CAMPOS", raw = true)]
@@ -494,6 +499,11 @@ enum GenerateAction {
         /// rol de la ruta, y listar le da a cada uno sus filas (todas, a quien tiene su rol)
         #[arg(value_name = "CAMPO", long = "propietario")]
         owner: Option<String>,
+        /// El contexto que comparte con otras entidades, en snake_case (p. ej. pedido, para
+        /// LineaPedido): su código va en un módulo de los crates de ese contexto. Sin él, la
+        /// entidad tiene los suyos
+        #[arg(value_name = "CONTEXTO", long = "contexto")]
+        context: Option<String>,
         /// Los campos, tras --. La misma sintaxis que `generar scaffold`. Se escriben en
         /// puerto.toml, así que `generar aplicacion/repositorio/presentacion` los ven.
         #[arg(value_name = "CAMPOS", raw = true)]
@@ -923,6 +933,7 @@ fn run_generate(
             examples,
             texts,
             left_out,
+            context,
             fields,
         } => {
             let policy = if force {
@@ -940,7 +951,8 @@ fn run_generate(
                         .with_owner(owner)
                         .with_examples(&examples)
                         .with_texts(&texts)
-                        .with_left_out(&left_out);
+                        .with_left_out(&left_out)
+                        .with_context(context);
                     scaffold::run_scaffold_with_options(
                         &name, cwd, &parsed, policy, &access, &shape,
                     )
@@ -1034,13 +1046,15 @@ fn run_generate(
             defaults,
             generated,
             owner,
+            context,
             fields,
         } => commands::list::require_puerto_project(cwd)
             .and_then(|_| parse_cli_fields(cwd, &fields))
             .and_then(|parsed| {
                 let shape = scaffold::EntityShape::from_args(&unique, &order, &private)
                     .with_server_set(&defaults, &generated)
-                    .with_owner(owner);
+                    .with_owner(owner)
+                    .with_context(context);
                 scaffold::run_generate_domain_with(&name, cwd, &parsed, &shape)
             })
             .map(|()| format_after_generation(cwd)),

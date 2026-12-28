@@ -4,7 +4,7 @@ use sqlx::PgPool;
 {% endif %}{% if has_map %}use std::collections::HashMap;
 {% endif %}{% if files %}use puerto_nucleo::ficheros::Fichero;
 {% endif %}
-{% set refs = fields | filter(attribute="is_ref", value=true) %}{% set filters = fields | filter(attribute="filters", value=true) %}use dominio_{{ snake }}::{
+{% set refs = fields | filter(attribute="is_ref", value=true) %}{% set filters = fields | filter(attribute="filters", value=true) %}use {{ dominio }}::{
     modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}},
     repositorio::{% if filters %}{{ "{" }}Filtro{{ pascal }}, Repositorio{{ pascal }}}{% else %}Repositorio{{ pascal }}{% endif %},
 };
@@ -12,7 +12,7 @@ use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};
 {% if references and not events %}use puerto_sqlx::{ClaveForanea, mapear_error_sqlx, mapear_error_sqlx_con};
 {% else %}use puerto_sqlx::mapear_error_sqlx;
 {% endif %}
-use crate::fila::Fila{{ pascal }};
+use {{ here }}::fila::Fila{{ pascal }};
 
 pub struct Repositorio{{ pascal }}Postgres {
     pub pool: PgPool,
@@ -148,7 +148,7 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
 #[cfg(test)]
 mod pruebas_integracion {
     use super::*;
-{% set uniques = fields | filter(attribute="unique", value=true) %}    use crate::pruebas::siembra::{{ "{" }}{% if refs or ((uniques or unique_groups) and not events) %}construir, {% endif %}sembrar{% if events %}, guardar{% endif %}};
+{% set uniques = fields | filter(attribute="unique", value=true) %}    use {{ here }}::pruebas::siembra::{{ "{" }}{% if refs or ((uniques or unique_groups) and not events) %}construir, {% endif %}sembrar{% if events %}, guardar{% endif %}};
 {% if not events %}{% if update_vo_import %}    use {{ update_vo_import }};
 {% endif %}{% for import in reference_imports %}    use {{ import }};
 {% endfor %}{% endif %}
@@ -319,8 +319,8 @@ mod pruebas_integracion {
 {% if r.is_vec_ref %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_reemplazar_{{ r.name }}_cuando_se_vuelve_a_guardar(pool: PgPool) {
         // Preparar: dos filas a las que apuntar, y la entidad guardada con las dos.
-        let primero = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
-        let segundo = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
+        let primero = {{ r.ref_sembrar }}(&pool).await;
+        let segundo = {{ r.ref_sembrar }}(&pool).await;
         let mut entidad = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
         entidad.{{ r.name }} = vec![primero.id, segundo.id];
         {% if events %}guardar(&pool, &entidad).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&entidad).await.unwrap();{% endif %}
@@ -338,7 +338,7 @@ mod pruebas_integracion {
 {% endif %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_listar_solo_{{ plural }}_con_ese_valor_de_{{ r.name }}(pool: PgPool) {
         // Preparar: una entidad {{ snake }} con este valor de {{ r.name }} y otra sin él.
-        let destino = {% if r.ref_target_snake != snake %}infra_{{ r.ref_target_snake }}::pruebas::siembra::{% endif %}sembrar(&pool).await;
+        let destino = {{ r.ref_sembrar }}(&pool).await;
         let mut esperado = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
         esperado.{{ r.name }} = {% if r.is_vec_ref %}vec![destino.id]{% elif r.field_type is starting_with("Option<") %}Some(destino.id){% else %}destino.id{% endif %};
         {% if events %}guardar(&pool, &esperado).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&esperado).await.unwrap();{% endif %}

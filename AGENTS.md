@@ -89,8 +89,8 @@ derivación de identificadores, en `.claude/rules/puerto-toml.md`.
 
 ## Arquitectura del proyecto generado
 
-Cada proyecto generado es un workspace de Cargo con un crate por contexto y capa (ADR-0023); en la
-v1, cada entidad es un contexto. La regla de dependencias (solo hacia dentro) la impone Cargo:
+Cada proyecto generado es un workspace de Cargo con un crate por contexto y capa (ADR-0023); cada
+entidad es un contexto, salvo que comparta el de otra con `--contexto` (ADR-0043). La regla de dependencias (solo hacia dentro) la impone Cargo:
 
 ```
 rest_<c> → aplicacion_<c> → dominio_<c> → nucleo, puerto-nucleo
@@ -125,7 +125,8 @@ Cargo no admite ciclos, así que el mapa de contextos lo vigila el compilador.
 - **`members` va por glob** (`contextos/*/*`, `presentacion/*`): un glob que no casa con nada,
   Cargo lo lee como una ruta y no carga el workspace. Un proyecto `--sin-demo` no lista
   `contextos/*/*` hasta el primer contexto; `migrador` solo aparece en los proyectos `--db`.
-- **Toda ruta de un proyecto generado se pide a `generators/layout.rs`**, nunca se escribe literal.
+- **Toda ruta de un proyecto generado se pide a `generators/layout.rs`**, nunca se escribe literal; lo
+  de una entidad, con su `Place` (`config.place(&pascal)`), que sabe en qué contexto y módulo está.
 - **`cableado/` y `generado/bootstrap.rs` son generados** — nunca se editan a mano ni se commitean
   ediciones a mano en los proyectos generados, salvo `cableado/src/<c>/casos.rs` (ADR-0029).
 
@@ -177,7 +178,8 @@ puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia
   La tabla entera, en `.claude/rules/value_objects.md`
 - **Opciones de `scaffold`**: `--unico a,b`, `--orden=-puntos,nombre`, `--por-defecto campo=valor`,
   `--generado <campo>` (con `--por-defecto`, solo lo cambian los métodos), `--ejemplo campo=valor`, `--textos 'campo.Variante=texto'`,
-  `--sin crear,actualizar,borrar` (los que la entidad no tendrá); con auth,
+  `--sin crear,actualizar,borrar` (los que la entidad no tendrá), `--contexto <c>` (en un módulo de
+  los crates de otro contexto; también en `dominio`); con auth,
   `--publico <casos>`, `--rol caso=rol`, `--privado <campos>`, `--propietario <campo>`,
   `--solo-rol <casos>`. Un re-scaffold sin ellas conserva lo que dice el bloque
 

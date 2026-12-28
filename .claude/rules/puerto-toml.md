@@ -124,13 +124,17 @@ referencia = "Cliente"   # ADR-0022: otra entidad CRUD declarada, esta si es opc
                          # padre_id:ref:opt:Categoria) o, en proyectos con auth, Usuario (Fase 30:
                          # responsable_id:ref:Usuario; ni Me ni Auth), sin objeto_valor; en la CLI cliente_id:ref:Cliente,
                          # revisor_id:ref:opt:Cliente. scaffold la rechaza hasta que el objetivo tiene
-                         # código, y si cierra un ciclo entre contextos
+                         # código, y si cierra un ciclo entre contextos o
+                         # entre entidades de uno
 ```
 
 Los objetos valor (`objeto_valor`, `clase_objeto_valor`, `variantes`, `[[objeto_valor]]`), en
 `value_objects.md`.
 
-- Un bloque `[[entidad]]` por entidad DDD; en la v1, cada una es un contexto (`contextos/<snake>/`)
+- Un bloque `[[entidad]]` por entidad DDD; cada una es un contexto (`contextos/<snake>/`) salvo con
+  `contexto = "pedido"` (`scaffold`/`dominio --contexto pedido`, ADR-0043): va en un módulo de los crates
+  de ese contexto. Si es su propio nombre, no se escribe. No se mueve con un re-scaffold; `puerto
+  validar` lo comprueba (el nombre, los módulos que chocan, los ciclos entre contextos)
 - `nombre` es el PascalCase canónico — todos los demás identificadores salen de él
 - Las entradas de `casos_de_uso` son acciones en snake_case — coinciden con el nombre del fichero y
   del módulo

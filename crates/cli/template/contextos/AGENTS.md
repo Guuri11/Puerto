@@ -1,7 +1,9 @@
 # Contextos — notas para agentes de IA
 
 Un directorio por contexto, cuatro crates cada uno (ADR-0023 de Puerto). Un contexto es una entidad
-de `puerto.toml`, con su nombre en snake case: `contextos/producto/`.
+de `puerto.toml`, con su nombre en snake case: `contextos/producto/`. Una entidad con `contexto =
+"pedido"` va en un módulo de los crates de ese contexto, con los mismos ficheros en las cuatro capas:
+`contextos/pedido/dominio/src/linea_pedido/modelo.rs`, `dominio_pedido::linea_pedido::modelo`.
 
 ## Estructura
 

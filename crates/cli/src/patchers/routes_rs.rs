@@ -1,4 +1,4 @@
-use crate::generators::layout;
+use crate::generators::layout::{self, Layer, Place};
 use std::{fs, path::Path};
 
 use crate::generators::naming::to_pascal_case;
@@ -15,7 +15,7 @@ use crate::generators::naming::to_pascal_case;
 pub fn patch_routes_use_cases(
     base: &Path,
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     use_cases: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = base.join(layout::rest_file(snake, "rutas"));
@@ -37,7 +37,7 @@ pub fn patch_routes_use_cases(
     Ok(())
 }
 
-fn add_api_field(src: &mut String, pascal: &str, snake: &str, uc: &str, uc_pascal: &str) {
+fn add_api_field(src: &mut String, pascal: &str, snake: &Place, uc: &str, uc_pascal: &str) {
     let struct_open = format!("pub struct Api{pascal} {{\n");
     let Some(struct_start) = src.find(&struct_open) else {
         return;
@@ -56,7 +56,10 @@ fn add_api_field(src: &mut String, pascal: &str, snake: &str, uc: &str, uc_pasca
     // Appended as the last field, right before the struct's closing brace.
     src.insert_str(body_start + body_len + 1, &field);
 
-    let import = format!("use aplicacion_{snake}::{uc}::{uc_pascal};\n");
+    let import = format!(
+        "use {}::{uc}::{uc_pascal};\n",
+        snake.path(Layer::Application)
+    );
     if !src.contains(&import) {
         src.insert_str(0, &import);
     }
@@ -69,7 +72,13 @@ fn add_api_field(src: &mut String, pascal: &str, snake: &str, uc: &str, uc_pasca
 ///
 /// When the tests hold their doubles in `struct Dobles` (the CRUD template), the double becomes a
 /// field there too, so a test of the use case's endpoint can set `dobles.{uc}.expect_ejecutar()`.
-fn add_test_literal_field(src: &mut String, pascal: &str, snake: &str, uc: &str, uc_pascal: &str) {
+fn add_test_literal_field(
+    src: &mut String,
+    pascal: &str,
+    snake: &Place,
+    uc: &str,
+    uc_pascal: &str,
+) {
     let literal_open = format!("let api = Api{pascal} {{\n");
     let Some(open) = src.find(&literal_open) else {
         return;
@@ -86,7 +95,10 @@ fn add_test_literal_field(src: &mut String, pascal: &str, snake: &str, uc: &str,
         return;
     }
 
-    let mock = format!("aplicacion_{snake}::{uc}::dobles::Mock{uc_pascal}");
+    let mock = format!(
+        "{}::{uc}::dobles::Mock{uc_pascal}",
+        snake.path(Layer::Application)
+    );
     // Read before `struct Dobles` grows: it precedes the literal, so `close` would move.
     let in_mocks = src.contains(MOCKS_OPEN);
     let line_start = src[..close].rfind('\n').map_or(0, |i| i + 1);
@@ -123,7 +135,7 @@ fn add_mocks_field(src: &mut String, uc: &str, mock: &str) {
 pub fn patch_routes_from_manifest(
     base: &Path,
     pascal: &str,
-    snake: &str,
+    snake: &Place,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     if let Some(entity) = config.entity.iter().find(|e| e.name == pascal) {

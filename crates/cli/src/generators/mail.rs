@@ -2,7 +2,7 @@
 //! template implementation in infrastructure and its templates — written once, the user's from
 //! then on. The first mail of a project also brings `puerto-correo`, Mailpit and `SMTP_URL`.
 
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::fs;
 use std::path::Path;
 
@@ -179,7 +179,7 @@ fn render_files(
 /// `infra_correo` their template mailers on `puerto-correo`. Their `lib.rs` declares every mail on
 /// disk.
 fn write_mail_crates(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let c = layout::MAIL_CONTEXT;
+    let c = &Place::root(layout::MAIL_CONTEXT);
     for (layer, template) in [
         (Layer::Domain, "contexto/correo_dominio_cargo.tera"),
         (Layer::Infrastructure, "contexto/correo_infra_cargo.tera"),
@@ -294,7 +294,7 @@ fn set_up_mail(base: &Path, config: &PuertoConfig) -> Result<(), Box<dyn std::er
     add_mail_tasks(base)?;
     crate::generators::project::write_agents_md(
         base,
-        &layout::context_dir(layout::MAIL_CONTEXT),
+        &layout::context_dir(&Place::root(layout::MAIL_CONTEXT)),
         AGENTS_MAIL,
     )?;
     Ok(())
@@ -463,11 +463,11 @@ fn render_handler(
 ) -> Result<String, Box<dyn std::error::Error>> {
     let mut by_entity: Vec<(String, Vec<String>)> = vec![];
     for event in &trigger.events {
-        let names = match by_entity.iter_mut().find(|(e, _)| *e == event.entity_snake) {
+        let names = match by_entity.iter_mut().find(|(e, _)| *e == event.dominio) {
             Some((_, names)) => names,
             None => {
                 by_entity.push((
-                    event.entity_snake.clone(),
+                    event.dominio.clone(),
                     vec![format!("Snapshot{}", event.entity_pascal)],
                 ));
                 &mut by_entity.last_mut().ok_or("ninguna entidad")?.1
@@ -477,14 +477,14 @@ fn render_handler(
     }
     let imports: Vec<String> = by_entity
         .into_iter()
-        .map(|(snake, mut names)| {
+        .map(|(dominio, mut names)| {
             names.sort();
             let names = if names.len() == 1 {
                 names[0].clone()
             } else {
                 format!("{{{}}}", names.join(", "))
             };
-            format!("dominio_{snake}::eventos::{names}")
+            format!("{dominio}::eventos::{names}")
         })
         .collect();
     let mut ctx = tera::Context::new();

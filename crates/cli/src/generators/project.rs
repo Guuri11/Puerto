@@ -1,4 +1,4 @@
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::{fs, path::Path};
 
 use crate::generators::naming::write_file;
@@ -620,13 +620,15 @@ fn ignore_not_found(result: std::io::Result<()>) -> std::io::Result<()> {
 /// its context's four crates and their declarations, its entity in puerto.toml, and the wiring
 /// regenerated without it.
 pub fn apply_no_demo(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    ignore_not_found(fs::remove_dir_all(base.join(layout::context_dir("saludo"))))?;
+    ignore_not_found(fs::remove_dir_all(
+        base.join(layout::context_dir(&Place::root("saludo"))),
+    ))?;
     ignore_not_found(fs::remove_dir_all(
         base.join(layout::cableado_context_dir("saludo")),
     ))?;
     crate::generators::crates::remove_contexts_member(base)?;
     for layer in Layer::ALL {
-        let name = layout::crate_name("saludo", layer);
+        let name = layout::crate_name(&Place::root("saludo"), layer);
         crate::generators::crates::remove_internal_dependency(base, &name)?;
         crate::generators::crates::remove_dependency_line(base, layout::API_MANIFEST, &name)?;
     }

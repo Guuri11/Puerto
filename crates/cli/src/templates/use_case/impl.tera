@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ pascal }},
     repositorio::Repositorio{{ pascal }},
@@ -29,8 +29,8 @@ impl {{ uc_pascal }} for {{ uc_pascal }}Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_{{ snake }}::repositorio::dobles::MockRepositorio{{ pascal }};
-{% if uow %}    use dominio_{{ snake }}::unit_of_work::dobles::UnitOfWorkFactoryGrabadora;
+    use {{ dominio }}::repositorio::dobles::MockRepositorio{{ pascal }};
+{% if uow %}    use {{ dominio }}::unit_of_work::dobles::UnitOfWorkFactoryGrabadora;
 {% endif %}
 
     /// `{{ uc_pascal }}Impl` sobre sus dobles: una dependencia más se le da solo aquí.

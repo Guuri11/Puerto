@@ -335,7 +335,13 @@ fn finish_aparato(output: &Path, db: bool) {
         ..Default::default()
     };
     for layer in Layer::ALL {
-        crate::generators::crates::finish(output, "aparato", layer, &deps).unwrap();
+        crate::generators::crates::finish(
+            output,
+            &crate::generators::layout::Place::root("aparato"),
+            layer,
+            &deps,
+        )
+        .unwrap();
     }
     crate::generators::bootstrap::regenerate_bootstrap(output).unwrap();
 }

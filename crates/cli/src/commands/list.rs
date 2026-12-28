@@ -90,7 +90,11 @@ pub fn list_report(config: &crate::puerto_toml::PuertoConfig) -> String {
     }
     for entity in &config.entity {
         let repo_kind = if entity.db { "Postgres" } else { "en memoria" };
-        out.push_str(&format!("  {} [{repo_kind}]\n", entity.name));
+        let shared = match &entity.context {
+            Some(context) => format!(" (contexto {context})"),
+            None => String::new(),
+        };
+        out.push_str(&format!("  {} [{repo_kind}]{shared}\n", entity.name));
         for uc in &entity.use_cases {
             out.push_str(&format!("    · {uc}\n"));
         }

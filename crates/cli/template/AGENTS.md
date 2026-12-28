@@ -31,7 +31,7 @@ Y los procedimientos, cuando los necesites:
 
 ```
 nucleo/                 objetos valor compartidos — sin E/S
-contextos/<c>/          un contexto por entidad de puerto.toml, cuatro crates cada uno:
+contextos/<c>/          un contexto por entidad de puerto.toml (o varias, `contexto`), cuatro crates cada uno:
   dominio/              → dominio_<c>      modelos, objetos valor, errores, puertos de repositorio
   aplicacion/           → aplicacion_<c>   un fichero por caso de uso: params, trait, impl, tests
   infraestructura/      → infra_<c>        adaptadores: repositorios en memoria o de Postgres

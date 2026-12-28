@@ -1,7 +1,7 @@
 //! Domain events in generated projects (ADR-0018): `events.rs` (always regenerated from
 //! puerto.toml), the unit of work ports, and `puerto generar evento`.
 
-use crate::generators::layout;
+use crate::generators::layout::{self, Place};
 use std::path::Path;
 
 use serde::Serialize;
@@ -9,8 +9,8 @@ use serde::Serialize;
 use crate::generators::bootstrap::{regenerate_bootstrap, uses_unit_of_work};
 use crate::generators::effective_fields;
 use crate::generators::naming::{
-    GeneratedFile, crud_events, entity_ctx, event_variant, pascal_to_snake, snake_to_camel,
-    to_pascal_case, write_generated,
+    GeneratedFile, crud_events, entity_ctx, event_variant, snake_to_camel, to_pascal_case,
+    write_generated,
 };
 use crate::generators::render::{RenderError, render};
 use crate::generators::types::{FieldCtx, field_ctx, resolve_type};
@@ -30,7 +30,7 @@ struct EventCtx {
 /// `contextos/{snake}/dominio/src/eventos.rs`: the snapshot, the CRUD events plus `custom` ones.
 pub fn generate_events(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     custom: &[String],
@@ -82,7 +82,7 @@ pub fn generate_events(
 /// The ports a CRUD entity's writes go through, and their recording fake.
 pub fn generate_domain_unit_of_work(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     optimistic: bool,
 ) -> Result<String, RenderError> {
     let mut ctx = entity_ctx(pascal, snake);
@@ -107,7 +107,7 @@ pub fn events_files(base: &Path, config: &PuertoConfig) -> Result<Vec<GeneratedF
         .iter()
         .filter(|e| uses_unit_of_work(e, config.project.has_events()))
     {
-        let snake = pascal_to_snake(&entity.name);
+        let snake = config.place(&entity.name);
         // An entity declared but not scaffolded yet: its drift is reported by bootstrap.
         if !base.join(layout::domain_file(&snake, "modelo")).exists() {
             continue;
@@ -140,7 +140,7 @@ pub fn run_generate_event(
         );
     }
     let pascal = to_pascal_case(entity);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
     let declared = config
         .entity
         .iter()

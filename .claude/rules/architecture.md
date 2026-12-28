@@ -44,8 +44,14 @@ presentacion/{cableado,api,worker}/
 web/              solo presentación (ADR-0025)
 ```
 
-- En la v1 **una entidad es un contexto**: `LineaPedido` → `contextos/linea_pedido/`, crates
-  `dominio_linea_pedido`…; sus módulos van en la raíz de cada crate (`dominio_producto::modelo`).
+- **Una entidad es un contexto** salvo que se diga otra cosa: `Producto` → `contextos/producto/`, crates
+  `dominio_producto`…; sus módulos van en la raíz de cada crate (`dominio_producto::modelo`).
+  Con `contexto = "pedido"` (ADR-0043), `LineaPedido` va en un módulo de los crates de `pedido`, igual
+  en las cuatro capas: `src/linea_pedido.rs` (sus `pub mod`) y `src/linea_pedido/modelo.rs`
+  (`dominio_pedido::linea_pedido::modelo`). Dentro del contexto, las referencias son `crate::…`; su
+  `Cargo.toml` y su `lib.rs` solo ganan líneas. En los generadores, `layout::Place`; en las
+  plantillas, `{{ here }}` (desde su crate) y `{{ dominio }}`, `{{ aplicacion }}`, `{{ infra }}`,
+  `{{ rest }}` (desde otro).
   Los correos son el contexto `correo` (sin aplicación); el usuario de auth, `usuario`
 - `members` va por glob: un contexto nuevo no toca la lista. Los crates internos van en
   `[workspace.dependencies]` y cada `Cargo.toml` los usa con `{ workspace = true }`

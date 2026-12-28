@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;{% for import in imports %}
 use {{ import }};{% endfor %}
 
-use crate::modelo::{{ pascal }};
+use {{ here }}::modelo::{{ pascal }};
 {% for e in events %}
 pub const {{ e.constant }}: &str = "{{ e.event_type }}";{% endfor %}
 
@@ -81,7 +81,7 @@ impl EventoDominio for Evento{{ pascal }} {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pruebas::madres::Madre{{ pascal }};
+    use {{ here }}::pruebas::madres::Madre{{ pascal }};
 
     #[test]
     fn deberia_describir_cada_evento_cuando_se_registra() {

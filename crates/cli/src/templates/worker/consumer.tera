@@ -15,7 +15,7 @@
 
 {% endif %}use async_trait::async_trait;
 {% for u in uses -%}
-use aplicacion_{{ u.entity_snake }}::{{ u.uc }}::{{ u.uc_pascal }};
+use {{ u.aplicacion }}::{{ u.uc }}::{{ u.uc_pascal }};
 {% endfor -%}
 {% for import in imports -%}
 use {{ import }};
@@ -114,10 +114,10 @@ impl ManejadorEvento for {{ pascal }} {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dominio_{{ first.entity_snake }}::eventos::Evento{{ first.entity_pascal }};
-    use dominio_{{ first.entity_snake }}::pruebas::madres::Madre{{ first.entity_pascal }};
+    use {{ first.dominio }}::eventos::Evento{{ first.entity_pascal }};
+    use {{ first.dominio }}::pruebas::madres::Madre{{ first.entity_pascal }};
 {%- for u in uses %}
-    use aplicacion_{{ u.entity_snake }}::{{ u.uc }}::dobles::Mock{{ u.uc_pascal }};
+    use {{ u.aplicacion }}::{{ u.uc }}::dobles::Mock{{ u.uc_pascal }};
 {%- endfor %}
 {%- if uses %}
     use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;

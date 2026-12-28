@@ -1,8 +1,8 @@
 {% set refs = fields | filter(attribute="is_ref", value=true) %}use std::sync::Arc;
 
-use dominio_{{ snake }}::modelo::Id{{ pascal }};
+use {{ dominio }}::modelo::Id{{ pascal }};
 {% for import in reference_imports %}use {{ import }};
-{% endfor %}use aplicacion_{{ snake }}::{
+{% endfor %}use {{ aplicacion }}::{
 {% if crud.create %}    crear_{{ snake }}::{ParamsCrear{{ pascal }}, Crear{{ pascal }}},
 {% endif %}{% if crud.delete %}    borrar_{{ snake }}::{ParamsBorrar{{ pascal }}, Borrar{{ pascal }}},
 {% endif %}    obtener_{{ snake }}::{ParamsObtener{{ pascal }}, Obtener{{ pascal }}},
@@ -23,10 +23,10 @@ use puerto_web::respuestas::{ErrorListar, ErrorObtener{% if crud.create %}, Crea
 {% endif %}{% if any_role %}use puerto_web::requiere_rol;
 {% endif %}use uuid::Uuid;
 
-use crate::dto::{
+use {{ here }}::dto::{
     {% if crud.create %}PeticionCrear{{ pascal }}, {% endif %}{% if crud.update %}PeticionActualizar{{ pascal }}, {% endif %}Dto{{ pascal }}, DtoPagina{{ pascal }},
 };
-use crate::errores::a_respuesta_error;
+use {{ here }}::errores::a_respuesta_error;
 
 #[derive(Tags)]
 enum ApiTags {
@@ -140,7 +140,7 @@ impl Api{{ pascal }} {
 {% endif %}}
 
 {% if access.create.optional or access.get.optional or access.update.optional %}/// La entidad entera a quien tiene sesión; sin los campos privados a quien no la tiene.
-fn dto(auth: &BearerAuthOpcional, entidad: &dominio_{{ snake }}::modelo::{{ pascal }}) -> Dto{{ pascal }} {
+fn dto(auth: &BearerAuthOpcional, entidad: &{{ dominio }}::modelo::{{ pascal }}) -> Dto{{ pascal }} {
     if auth.0.is_some() {
         Dto{{ pascal }}::from_dominio(entidad)
     } else {
@@ -150,22 +150,22 @@ fn dto(auth: &BearerAuthOpcional, entidad: &dominio_{{ snake }}::modelo::{{ pasc
 
 {% endif %}#[cfg(test)]
 mod tests {
-    use dominio_{{ snake }}::errores::Error{{ pascal }};
-    use aplicacion_{{ snake }}::{
+    use {{ dominio }}::errores::Error{{ pascal }};
+    use {{ aplicacion }}::{
 {% if crud.create %}        crear_{{ snake }}::dobles::MockCrear{{ pascal }},
 {% endif %}{% if crud.delete %}        borrar_{{ snake }}::dobles::MockBorrar{{ pascal }},
 {% endif %}        obtener_{{ snake }}::dobles::MockObtener{{ pascal }}, listar_{{ plural }}::dobles::MockListar{{ plural_pascal }},
 {% if owner %}        listar_mis_{{ plural }}::dobles::MockListarMis{{ plural_pascal }},
 {% endif %}{% if crud.update %}        actualizar_{{ snake }}::dobles::MockActualizar{{ pascal }},
 {% endif %}    };
-    use dominio_{{ snake }}::pruebas::madres::Madre{{ pascal }};{% if auth %}
+    use {{ dominio }}::pruebas::madres::Madre{{ pascal }};{% if auth %}
     use puerto_nucleo::auth::dobles::MadrePrincipal;
     use poem::{EndpointExt, Route, http::StatusCode, test::TestClient};
     use puerto_nucleo::auth::dobles::MockAutenticador;
     use puerto_nucleo::auth::{ErrorAuth, Autenticador};{% else %}
     use poem::{Route, http::StatusCode, test::TestClient};{% endif %}{% if crud.create or crud.update %}
     use poem_openapi::{OpenApiService, types::ToJSON};{% for f in fields | filter(attribute="is_composite", value=true) %}
-    use crate::dto::{{ f.dto_type }};{% endfor %}{% else %}
+    use {{ here }}::dto::{{ f.dto_type }};{% endfor %}{% else %}
     use poem_openapi::OpenApiService;{% endif %}
     use puerto_nucleo::Pagina;{% if crud.create or crud.update %}{% for import in test_imports %}
     use {{ import }};{% endfor %}{% endif %}

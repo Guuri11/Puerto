@@ -2,7 +2,7 @@
 //! `Autenticador` in front of the provider, `GET /me`, and Keycloak for development. Every file
 //! here is written once — the project's from then on.
 
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -178,7 +178,7 @@ fn write_user_crate(
     db: bool,
     local: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let c = layout::USER_CONTEXT;
+    let c = &Place::root(layout::USER_CONTEXT);
     let dir = layout::crate_dir(c, layer);
     for (file, content) in files {
         write_file(&base.join(&dir).join("src").join(file), content)?;
@@ -381,7 +381,7 @@ fn add_dependencies(base: &Path, local: bool) -> Result<(), Box<dyn std::error::
         "puerto-nucleo",
         "{ workspace = true }",
     )?;
-    let c = layout::USER_CONTEXT;
+    let c = &Place::root(layout::USER_CONTEXT);
     for layer in [
         Layer::Domain,
         Layer::Infrastructure,
@@ -398,7 +398,8 @@ fn add_dependencies(base: &Path, local: bool) -> Result<(), Box<dyn std::error::
     }
     if local {
         // `bootstrap.rs` builds the account mails' SMTP sender and template mailers (ADR-0035).
-        let infra_correo = layout::crate_name(layout::MAIL_CONTEXT, Layer::Infrastructure);
+        let infra_correo =
+            layout::crate_name(&Place::root(layout::MAIL_CONTEXT), Layer::Infrastructure);
         for name in ["puerto-correo", infra_correo.as_str()] {
             add_crate_dependency(
                 base,
@@ -884,7 +885,11 @@ fn write_agents_rules(
         CONTEXT_TESTS_HEADING,
         AGENTS_AUTH_SECTION,
     )?;
-    write_agents_md(base, &layout::context_dir(layout::USER_CONTEXT), user)?;
+    write_agents_md(
+        base,
+        &layout::context_dir(&Place::root(layout::USER_CONTEXT)),
+        user,
+    )?;
     if web {
         add_agents_section(base, "web", "## Convenciones\n", web_section)?;
     }
@@ -939,7 +944,10 @@ pub fn apply_auth_to_new_project(
 
 /// Where a local project from before the account cycle (Fase 39) lacks it: this use case.
 fn account_cycle_marker() -> String {
-    layout::use_case(layout::USER_CONTEXT, "solicitar_restablecimiento")
+    layout::use_case(
+        &Place::root(layout::USER_CONTEXT),
+        "solicitar_restablecimiento",
+    )
 }
 
 /// What `puerto generar ciclo-cuenta` writes: the migrations that bring the tables of before up to

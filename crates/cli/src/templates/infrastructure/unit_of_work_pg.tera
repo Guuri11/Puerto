@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use sqlx::PgPool;
 
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     eventos::Evento{{ pascal }},
     modelo::{{ pascal }},
     unit_of_work::{{ "{" }}UnitOfWork{{ pascal }}, UnitOfWorkFactory{{ pascal }}},
@@ -11,7 +11,7 @@ use puerto_sqlx::uow::TransaccionPostgres;
 {% if references %}use puerto_sqlx::{ClaveForanea, mapear_error_sqlx_con};
 {% else %}use puerto_sqlx::mapear_error_sqlx;
 {% endif %}
-use crate::fila::Fila{{ pascal }};
+use {{ here }}::fila::Fila{{ pascal }};
 
 /// Abre una transacción de Postgres por escritura: la fila de {{ snake }} y su evento del outbox
 /// hacen commit juntos.
@@ -97,10 +97,10 @@ impl UnitOfWork{{ pascal }} for UnitOfWork{{ pascal }}Postgres {
 #[cfg(test)]
 mod pruebas_integracion {
     use super::*;
-    use dominio_{{ snake }}::{eventos::Snapshot{{ pascal }}, repositorio::Repositorio{{ pascal }}};
+    use {{ dominio }}::{eventos::Snapshot{{ pascal }}, repositorio::Repositorio{{ pascal }}};
 
-    use crate::pruebas::siembra::construir;
-    use crate::repositorio::Repositorio{{ pascal }}Postgres;
+    use {{ here }}::pruebas::siembra::construir;
+    use {{ here }}::repositorio::Repositorio{{ pascal }}Postgres;
 {% if update_vo_import %}    use {{ update_vo_import }};
 {% endif %}{% for import in reference_imports %}    use {{ import }};
 {% endfor %}

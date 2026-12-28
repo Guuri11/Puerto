@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 {% if actor %}use puerto_nucleo::auth::Principal;
 {% endif %}
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ "{" }}{{ pascal }}, Id{{ pascal }}},
     repositorio::Repositorio{{ pascal }},
@@ -19,7 +19,7 @@ pub struct Params{{ uc_pascal }} {
 }
 
 /// La transición `{{ verb }}` de {{ pascal }} (`puerto generar transicion`): la regla está en
-/// `dominio_{{ snake }}::{{ verb }}`.
+/// `{{ dominio }}::{{ verb }}`.
 #[async_trait]
 pub trait {{ uc_pascal }}: Send + Sync {
     async fn ejecutar(&self, params: Params{{ uc_pascal }}) -> Result<{{ pascal }}, Error{{ pascal }}>;
@@ -69,7 +69,7 @@ impl {{ uc_pascal }} for {{ uc_pascal }}Impl {
 mod tests {
     use super::*;
 {% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
-{% endif %}    use dominio_{{ snake }}::{
+{% endif %}    use {{ dominio }}::{
         pruebas::madres::Madre{{ pascal }},
         repositorio::dobles::MockRepositorio{{ pascal }},
 {% if uow %}        unit_of_work::dobles::UnitOfWorkFactoryGrabadora,

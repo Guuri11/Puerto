@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-{% for f in files %}use aplicacion_{{ snake }}::{{ f.descargar }}::{{ "{" }}{{ f.descargar_pascal }}, Params{{ f.descargar_pascal }}};
-use aplicacion_{{ snake }}::{{ f.quitar }}::{{ "{" }}{{ f.quitar_pascal }}, Params{{ f.quitar_pascal }}};
-use aplicacion_{{ snake }}::{{ f.subir }}::{{ "{" }}{{ f.subir_pascal }}, Params{{ f.subir_pascal }}};
-{% endfor %}use dominio_{{ snake }}::modelo::Id{{ pascal }};
+{% for f in files %}use {{ aplicacion }}::{{ f.descargar }}::{{ "{" }}{{ f.descargar_pascal }}, Params{{ f.descargar_pascal }}};
+use {{ aplicacion }}::{{ f.quitar }}::{{ "{" }}{{ f.quitar_pascal }}, Params{{ f.quitar_pascal }}};
+use {{ aplicacion }}::{{ f.subir }}::{{ "{" }}{{ f.subir_pascal }}, Params{{ f.subir_pascal }}};
+{% endfor %}use {{ dominio }}::modelo::Id{{ pascal }};
 use poem::http::StatusCode;
 use poem::{Body, Request};
 use poem_openapi::param::{Path, Query};
@@ -18,7 +18,7 @@ use poem_openapi::{ApiResponse, OpenApi, Tags};
 {% endif %}use puerto_web::RespuestaError;
 use uuid::Uuid;
 
-use crate::errores::a_respuesta_error;
+use {{ here }}::errores::a_respuesta_error;
 
 /// La misma etiqueta que `rutas.rs`: poem-openapi junta las dos por su nombre.
 #[derive(Tags)]
@@ -236,10 +236,10 @@ impl Respuesta{{ f.quitar_pascal }} {
 {% endfor %}
 #[cfg(test)]
 mod tests {
-{% for f in files %}    use aplicacion_{{ snake }}::{{ f.descargar }}::dobles::Mock{{ f.descargar_pascal }};
-    use aplicacion_{{ snake }}::{{ f.quitar }}::dobles::Mock{{ f.quitar_pascal }};
-    use aplicacion_{{ snake }}::{{ f.subir }}::dobles::Mock{{ f.subir_pascal }};
-{% endfor %}    use dominio_{{ snake }}::errores::Error{{ pascal }};
+{% for f in files %}    use {{ aplicacion }}::{{ f.descargar }}::dobles::Mock{{ f.descargar_pascal }};
+    use {{ aplicacion }}::{{ f.quitar }}::dobles::Mock{{ f.quitar_pascal }};
+    use {{ aplicacion }}::{{ f.subir }}::dobles::Mock{{ f.subir_pascal }};
+{% endfor %}    use {{ dominio }}::errores::Error{{ pascal }};
 {% if protected %}    use poem::{EndpointExt, Route, test::TestClient};
     use poem_openapi::OpenApiService;
     use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};

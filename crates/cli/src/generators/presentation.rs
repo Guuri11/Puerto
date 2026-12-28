@@ -1,4 +1,4 @@
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use serde_json::json;
 use std::path::Path;
 
@@ -15,7 +15,7 @@ use crate::puerto_toml::Field;
 
 pub(crate) fn build_dto_ctx(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     is_crud: bool,
 ) -> tera::Context {
@@ -60,7 +60,11 @@ pub(crate) fn routed_transitions(base: &Path, pascal: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub(crate) fn build_error_mapper_ctx(pascal: &str, snake: &str, fields: &[Field]) -> tera::Context {
+pub(crate) fn build_error_mapper_ctx(
+    pascal: &str,
+    snake: &Place,
+    fields: &[Field],
+) -> tera::Context {
     let eff = effective_fields(fields);
     let mut vos: Vec<serde_json::Value> = vec![];
     // A composite value object (Fase 31) is a `Validacion`: no variant of its own.
@@ -86,14 +90,14 @@ pub(crate) fn build_error_mapper_ctx(pascal: &str, snake: &str, fields: &[Field]
 }
 
 /// `pascal`, `snake` and one [`FieldCtx`] per field.
-fn simple_ctx(pascal: &str, snake: &str, eff: &[Field]) -> tera::Context {
+fn simple_ctx(pascal: &str, snake: &Place, eff: &[Field]) -> tera::Context {
     let fields: Vec<FieldCtx> = eff.iter().map(|f| field_ctx(f, pascal, &[])).collect();
     let mut ctx = build_simple_ctx(pascal, snake);
     crate::generators::types::insert_field_lists(&mut ctx, &fields);
     ctx
 }
 
-pub(crate) fn build_simple_ctx(pascal: &str, snake: &str) -> tera::Context {
+pub(crate) fn build_simple_ctx(pascal: &str, snake: &Place) -> tera::Context {
     entity_ctx(pascal, snake)
 }
 
@@ -104,7 +108,7 @@ pub(crate) fn build_simple_ctx(pascal: &str, snake: &str) -> tera::Context {
 /// requires a role, and `caller_roles` — every role, held by the route tests' caller.
 fn insert_access(
     ctx: &mut tera::Context,
-    snake: &str,
+    snake: &Place,
     access: &Access,
     private: bool,
     crud: CrudWrites,
@@ -140,7 +144,7 @@ fn insert_access(
 
 fn build_routes_crud_ctx(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     access: &Access,
     crud: CrudWrites,
@@ -155,7 +159,13 @@ fn build_routes_crud_ctx(
         }
     }
     let mut reference_imports = vec![];
-    crate::generators::domain::push_reference_imports(&mut reference_imports, &eff, Some(pascal));
+    crate::generators::domain::push_reference_imports(
+        &mut reference_imports,
+        &eff,
+        Some(pascal),
+        snake,
+        false,
+    );
     let mut ctx = simple_ctx(pascal, snake, &eff);
     // 27.18: an owned entity also lists its caller's rows, `GET /mis_<plural>`.
     let owner = eff
@@ -181,7 +191,7 @@ fn build_routes_crud_ctx(
 /// then its `Cargo.toml` and `lib.rs`.
 pub fn write_presentation_files(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     base: &Path,
     fields: &[Field],
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -210,7 +220,12 @@ pub fn write_presentation_files(
         &render("presentation/routes_crud.tera", &routes_ctx)?,
     )?;
     write_file_routes(pascal, snake, base, fields, &access)?;
-    crate::generators::crates::finish(base, snake, Layer::Rest, &ContextDeps::read(base, fields))
+    crate::generators::crates::finish(
+        base,
+        snake,
+        Layer::Rest,
+        &ContextDeps::read(base, snake, fields),
+    )
 }
 
 /// `rest/src/ficheros.rs` (Fase 38): the routes of the entity's `fichero` fields, in an `Api` of
@@ -218,7 +233,7 @@ pub fn write_presentation_files(
 /// `obtener_<entidad>`. Removed when the entity has none left (a forced re-scaffold).
 fn write_file_routes(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     base: &Path,
     fields: &[Field],
     access: &Access,
@@ -265,7 +280,7 @@ pub fn run_generate_presentation(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
 
     if !config.entity.iter().any(|e| e.name == pascal) {
         return Err(format!(
@@ -275,12 +290,13 @@ pub fn run_generate_presentation(
     }
 
     // The routes hold the use cases' traits, which live in the application crate (ADR-0023 § 4).
+    // Its own `obtener_`, not the crate: another entity of the context may have written that one.
     if !base
-        .join(layout::crate_manifest(&snake, Layer::Application))
+        .join(layout::use_case(&snake, &crud_use_case("get", &snake)))
         .exists()
     {
         return Err(format!(
-            "{pascal} aún no tiene crate de aplicación, y las rutas guardan sus casos de uso. \
+            "{pascal} aún no tiene aplicación, y las rutas guardan sus casos de uso. \
              Ejecuta antes `puerto generar aplicacion {pascal}`."
         )
         .into());
@@ -303,7 +319,7 @@ pub fn run_generate_presentation(
     crate::patchers::routes_rs::patch_routes_from_manifest(base, &pascal, &snake)?;
     println!(
         "✓ {}/: rutas, dto, errores",
-        layout::crate_dir(&snake, Layer::Rest)
+        layout::source_dir(&snake, Layer::Rest)
     );
 
     finish_layer(base, &pascal, Some(Layer::Rest))

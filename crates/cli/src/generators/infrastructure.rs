@@ -1,4 +1,4 @@
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use std::path::Path;
 
 use crate::generators::crates::ContextDeps;
@@ -120,7 +120,7 @@ fn sql_conflict_set(eff: &[Field]) -> String {
 
 pub fn generate_infra_entity(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     optimistic: bool,
@@ -144,7 +144,7 @@ pub fn generate_infra_entity(
             imports.push(import);
         }
     }
-    push_reference_imports(&mut imports, &eff, Some(pascal));
+    push_reference_imports(&mut imports, &eff, Some(pascal), snake, false);
 
     let mut ctx = entity_ctx(pascal, snake);
     ctx.insert("imports", &imports);
@@ -158,7 +158,7 @@ pub fn generate_infra_entity(
 /// and the seed its integration tests build.
 fn pg_crud_ctx(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     shape: &EntityShape,
@@ -176,15 +176,22 @@ fn pg_crud_ctx(
         .filter(|f| seeds_its_own_value(f, groups))
         .map(|f| f.name.clone())
         .collect();
+    for f in field_ctxs.iter_mut().filter(|f| f.is_ref) {
+        // A self reference's (Fase 29) is the file's own.
+        f.ref_sembrar = if f.ref_target == pascal {
+            "sembrar".to_string()
+        } else {
+            let target = snake.of(&pascal_to_snake(&f.ref_target));
+            let path = snake.path_to(&target, Layer::Infrastructure);
+            format!("{path}::pruebas::siembra::sembrar")
+        };
+    }
     // A `vec:ref` (Fase 32) is seeded empty: an empty set is valid.
     for f in field_ctxs
         .iter_mut()
         .filter(|f| f.is_ref && !f.is_vec_ref && !f.field_type.starts_with("Option<"))
     {
-        f.seed_literal = format!(
-            "infra_{}::pruebas::siembra::sembrar(pool).await.id",
-            f.ref_target_snake
-        );
+        f.seed_literal = format!("{}(pool).await.id", f.ref_sembrar);
         if !seeded.contains(&f.name) {
             seeded.push(f.name.clone());
         }
@@ -205,7 +212,7 @@ fn pg_crud_ctx(
                 },
                 "field": f.name,
                 "id": reference_id(f),
-                "import": crate::generators::types::reference_import(f),
+                "import": crate::generators::types::reference_import(f, snake, false),
                 "optional": f.field_type.starts_with("Option<"),
                 "set": is_vec_reference(f),
             })
@@ -213,7 +220,7 @@ fn pg_crud_ctx(
         .collect();
     ctx.insert("references", &references);
     let mut reference_imports = vec![];
-    push_reference_imports(&mut reference_imports, &eff, None);
+    push_reference_imports(&mut reference_imports, &eff, None, snake, false);
     ctx.insert("reference_imports", &reference_imports);
     ctx.insert(
         "seeds_references",
@@ -293,7 +300,7 @@ fn pg_crud_ctx(
 /// The entity's fields and what a repository test needs to build one from their seeds.
 fn seed_ctx(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     shape: &EntityShape,
@@ -304,7 +311,7 @@ fn seed_ctx(
 /// [`seed_ctx`] with more test imports.
 fn seed_ctx_with(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     more_test_imports: &[String],
@@ -616,7 +623,7 @@ pub(crate) fn join_table_sql(snake: &str, field: &Field) -> String {
 /// unit of work (`events` projects) and test seeds — then its `Cargo.toml` and `lib.rs`.
 pub fn write_repository_files(
     pascal: &str,
-    snake: &str,
+    snake: &Place,
     base: &Path,
     db: bool,
     fields: &[Field],
@@ -650,7 +657,7 @@ pub fn write_repository_files(
     } else {
         // A reference is seeded, and filtered by, `CustomerId::generate()`: nothing checks it.
         let mut imports = vec![];
-        push_reference_imports(&mut imports, &effective_fields(fields), None);
+        push_reference_imports(&mut imports, &effective_fields(fields), None, snake, false);
         let mut ctx = seed_ctx_with(pascal, snake, fields, shared_vos, &imports, &shape);
         ctx.insert("optimistic", &optimistic);
         write_file(
@@ -662,7 +669,7 @@ pub fn write_repository_files(
         base,
         snake,
         Layer::Infrastructure,
-        &ContextDeps::read(base, fields),
+        &ContextDeps::read(base, snake, fields),
     )
 }
 
@@ -675,7 +682,7 @@ pub fn run_generate_repository(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
-    let snake = pascal_to_snake(&pascal);
+    let snake = config.place(&pascal);
 
     if !config.entity.iter().any(|e| e.name == pascal) {
         return Err(format!(
@@ -716,7 +723,7 @@ pub fn run_generate_repository(
     };
     println!(
         "✓ {}/: {repo_label}",
-        layout::crate_dir(&snake, Layer::Infrastructure)
+        layout::source_dir(&snake, Layer::Infrastructure)
     );
     crate::generators::bootstrap::finish_layer(base, &pascal, Some(Layer::Infrastructure))
 }

@@ -32,6 +32,8 @@ pub(super) struct Scenario<'a> {
     pub(super) access: &'a [Access<'a>],
     /// Auth projects: `(PascalName, --solo-rol use cases)` of a scaffold (28.2).
     pub(super) role_only: &'a [(&'a str, &'a [&'a str])],
+    /// `(PascalName, --contexto)` of a scaffold (Fase 51).
+    pub(super) contexts: &'a [(&'a str, &'a str)],
     /// `(PascalName, --sin)` of a scaffold (46.2).
     pub(super) left_out: &'a [(&'a str, &'a [&'a str])],
     /// `(PascalName, --unico groups, --orden keys, --privado fields)` of a scaffold (Phase 20.7–20.9).
@@ -124,6 +126,7 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    contexts: &[],
     entities: &[
         (
             "Producto",
@@ -335,6 +338,7 @@ pub(super) const REFERENCES: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    contexts: &[],
     entities: REFERENCE_ENTITIES,
     shapes: &[],
     role_only: &[],
@@ -408,6 +412,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    contexts: &[],
     entities: &[
         (
             "Producto",
@@ -513,6 +518,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
         &["producto_creado", "producto_published"],
         &["obtener_producto", "listar_productos"],
     )],
+    contexts: &[],
     entities: &[EVENTS_PRODUCTO],
     shapes: &[],
     role_only: &[],
@@ -738,6 +744,7 @@ pub(super) const MAIL: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    contexts: &[],
     entities: &[],
     shapes: &[],
     role_only: &[],
@@ -775,6 +782,7 @@ pub(super) const FILES: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    contexts: &[],
     entities: &[DOCUMENTO],
     shapes: &[],
     role_only: &[],
@@ -826,6 +834,7 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     // 27.13: a use case only the backend calls — no caller, no field in ApiPedido.
     internal_use_cases: &[("Pedido", "close_pedido")],
     consumers: &[],
+    contexts: &[],
     entities: &[AUTH_PRODUCTO, AUTH_PEDIDO],
     // Producto: public reads, two roles on one route, a protected route with no role. Pedido: every
     // route protected, its list and its detail for `admin` only (27.8: the menu hides it, creating
@@ -889,6 +898,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
     internal_use_cases: &[],
     consumers: &[],
     // Fase 30: a team's manager is a user, a player's scout may be one.
+    contexts: &[],
     entities: &[
         (
             "Equipo",
@@ -1135,6 +1145,136 @@ pub(super) const AUTH_DB: Scenario = Scenario {
     ..AUTH_OIDC_DB
 };
 
+const ORDER_PEDIDO: (&str, &[&str]) = (
+    "Pedido",
+    &[
+        "cliente_id:ref:Cliente",
+        "estado:Estado:enum:Abierto/Cerrado",
+        "albaran:fichero",
+    ],
+);
+
+/// Two value objects named as Pedido's and its own reference: a module each keeps them apart.
+const ORDER_LINEA: (&str, &[&str]) = (
+    "LineaPedido",
+    &[
+        "pedido_id:ref:Pedido",
+        "cantidad:Cantidad:i64",
+        "estado:Estado:enum:Pendiente/Servida",
+        "origen_id:ref:opt:LineaPedido",
+        "foto:fichero",
+    ],
+);
+
+const ORDER_FACTURA: (&str, &[&str]) = (
+    "Factura",
+    &[
+        "pedido_id:ref:Pedido",
+        "numero:String!",
+        "lineas:vec:ref:LineaPedido",
+        "emitida_en:opt:DateTime",
+    ],
+);
+
+/// Fase 51: `pedido` with its entity and two more in a module each, and `ventas`, which has none of
+/// its name; references inside a context, across two, and to itself. In memory, with screens.
+pub(super) const CONTEXTS: Scenario = Scenario {
+    name: "contexts",
+    no_demo: true,
+    contexts: &[
+        ("LineaPedido", "pedido"),
+        ("NotaPedido", "pedido"),
+        ("Factura", "ventas"),
+        ("Recibo", "ventas"),
+    ],
+    entities: &[
+        ("Cliente", &["nombre:String"]),
+        ORDER_PEDIDO,
+        ORDER_LINEA,
+        (
+            "NotaPedido",
+            &["linea_pedido_id:ref:LineaPedido", "texto:String"],
+        ),
+        ORDER_FACTURA,
+        ("Recibo", &["factura_id:ref:Factura", "importe:i64"]),
+    ],
+    use_cases: &[
+        ("LineaPedido", "duplicar_linea_pedido"),
+        ("Factura", "enviar_factura"),
+    ],
+    transitions: &[
+        ("LineaPedido", "servir", None, &[], false, false),
+        ("Pedido", "cerrar", None, &[], false, false),
+    ],
+    ..FILES
+};
+
+/// [`CONTEXTS`] on Postgres with events and auth, and what the worker names of each: a consumer over
+/// two entities of a context and one of another, a mail, a notification and a scheduled task.
+pub(super) const CONTEXTS_DB: Scenario = Scenario {
+    name: "contexts_db",
+    db: true,
+    events: Some("db"),
+    auth: Some("oidc"),
+    no_web: true,
+    entities: &[
+        ("Cliente", &["nombre:String"]),
+        ORDER_PEDIDO,
+        ORDER_LINEA,
+        (
+            "NotaPedido",
+            &[
+                "linea_pedido_id:ref:LineaPedido",
+                "texto:String",
+                "autor_id:Uuid",
+            ],
+        ),
+        ORDER_FACTURA,
+        (
+            "Recibo",
+            &[
+                "factura_id:ref:Factura",
+                "importe:i64",
+                "pagador_id:ref:Usuario",
+            ],
+        ),
+    ],
+    access: &[("LineaPedido", &[], &["borrar_linea_pedido=admin"])],
+    shapes: &[("NotaPedido", &[], &[], &[], &[], &[], Some("autor_id"))],
+    transitions: &[
+        (
+            "LineaPedido",
+            "servir",
+            Some("linea_pedido_servida"),
+            &["admin"],
+            false,
+            false,
+        ),
+        ("Factura", "anular", None, &[], true, false),
+    ],
+    entity_events: &[("Factura", "factura_reclamada")],
+    internal_use_cases: &[("NotaPedido", "archivar_notas")],
+    consumers: &[(
+        "preparar_envio",
+        &["linea_pedido_servida", "pedido_creado", "factura_creado"],
+        &["obtener_linea_pedido", "listar_facturas"],
+    )],
+    mails: &[(
+        "factura_lista",
+        &[],
+        &["factura_creado", "factura_reclamada"],
+        Some("numero"),
+    )],
+    notifications: &[("recibo_nuevo", &["recibo_creado"], "pagador_id")],
+    scheduled: &[(
+        "reclamar_facturas",
+        "0 9 * * 1",
+        None,
+        &["listar_facturas", "listar_lineas_pedido"],
+    )],
+    ..CONTEXTS
+};
+
 /// `puerto nuevo --db --auth local` (Phase 16.6, 16.7): accounts and sessions in Postgres — the
 /// local use cases, `/auth/*`, `SesionesPostgres` as the authenticator, the users and auth migrations —
 /// the same access rules on two scaffolds as [`AUTH_OIDC`], and the frontend that signs in with a
@@ -1287,6 +1427,13 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
                 .with_owner(owner.map(str::to_string))
             })
             .unwrap_or_default()
+            .with_context(
+                scenario
+                    .contexts
+                    .iter()
+                    .find(|(name, _)| name == entity)
+                    .map(|(_, context)| context.to_string()),
+            )
             .with_left_out(
                 &scenario
                     .left_out
@@ -1371,6 +1518,18 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
 #[ignore = "slow: compiles and tests a generated project"]
 fn compiles_with_every_type_and_value_object() {
     assert_scenario_compiles(&EVERY_TYPE);
+}
+
+#[test]
+#[ignore = "slow: compiles and tests a generated project"]
+fn compiles_with_several_entities_in_a_context() {
+    assert_scenario_compiles(&CONTEXTS);
+}
+
+#[test]
+#[ignore = "slow: needs Postgres — run via `make test/db`"]
+fn postgres_several_entities_in_a_context_compile_lint_and_pass_integration_tests() {
+    assert_postgres_scenario_is_clean(&CONTEXTS_DB, "puerto_matrix_contexts");
 }
 
 #[test]
@@ -1658,6 +1817,7 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     entity_events: &[],
     internal_use_cases: &[],
     consumers: &[],
+    contexts: &[],
     entities: &[("Articulo", &["titulo:String", "precio:i64"])],
     shapes: &[],
     role_only: &[],

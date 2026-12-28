@@ -1,4 +1,4 @@
-use dominio_{{ snake }}::modelo::{{ pascal }};
+use {{ dominio }}::modelo::{{ pascal }};
 use poem_openapi::Object;
 {% if is_crud %}use puerto_nucleo::Pagina;
 {% endif %}{% if files %}use puerto_web::ficheros::DtoFichero;

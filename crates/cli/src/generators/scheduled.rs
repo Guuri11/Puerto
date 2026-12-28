@@ -39,7 +39,7 @@ pub fn generate_scheduled_task(
     // `cableado::<c>::construir` once per context, in the order the use cases name them.
     let mut contexts: Vec<(&str, bool)> = vec![];
     for u in uses {
-        if !contexts.iter().any(|(c, _)| *c == u.entity_snake) {
+        if !contexts.iter().any(|(c, _)| *c == &*u.entity_snake) {
             contexts.push((&u.entity_snake, u.db));
         }
     }

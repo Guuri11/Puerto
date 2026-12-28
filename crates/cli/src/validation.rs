@@ -8,8 +8,8 @@
 //!
 //! Everything here is a pure name predicate. Type-registry checks live in `generators::types`.
 
-use crate::generators::layout;
-use crate::puerto_toml::{Field, ValueObjectDefinition};
+use crate::generators::layout::{self, Layer, Place};
+use crate::puerto_toml::{Field, PuertoConfig, ValueObjectDefinition};
 
 /// Fields every generated entity already has. A `[[entidad.campos]]` entry with one of these names
 /// emits the struct field twice (E0124).
@@ -665,6 +665,90 @@ pub fn validate_entity_name(pascal: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The files at the root of a context's crates: a module of that name would be two (ADR-0043).
+const CONTEXT_MODULES: &[&str] = &[
+    "dto",
+    "errores",
+    "eventos",
+    "ficheros",
+    "fila",
+    "generados",
+    "modelo",
+    "pruebas",
+    "repositorio",
+    "rutas",
+    "unit_of_work",
+    "valores",
+];
+
+/// The `contexto` of an entity (Fase 51): a crate name, of none of the contexts Puerto writes, in
+/// which the entity's module fits.
+pub fn validate_context(
+    pascal: &str,
+    context: &str,
+    project: &crate::puerto_toml::Project,
+) -> Result<(), String> {
+    use crate::generators::naming::{pascal_to_snake, to_pascal_case};
+    if !is_valid_field_name(context) {
+        return Err(format!(
+            "contexto inválido '{context}'. Va en snake_case (minúsculas, dígitos y `_`), como \
+             `pedido` o `ventas`"
+        ));
+    }
+    if RUST_KEYWORDS.contains(&context) {
+        return Err(format!(
+            "el contexto '{context}' es una palabra clave de Rust. Elige otro nombre"
+        ));
+    }
+    let written_by_puerto = RESERVED_MODULE_NAMES.contains(&context)
+        || (project.has_auth() && validate_auth_entity_name(&to_pascal_case(context)).is_err());
+    if written_by_puerto {
+        return Err(format!(
+            "el contexto '{context}' es de Puerto: una entidad va en otro"
+        ));
+    }
+    let module = pascal_to_snake(pascal);
+    if module != context && CONTEXT_MODULES.contains(&module.as_str()) {
+        return Err(format!(
+            "la entidad '{pascal}' iría en el módulo '{module}', que los crates de un contexto ya \
+             usan. Elige otro nombre, o genérala sin --contexto"
+        ));
+    }
+    Ok(())
+}
+
+/// What `--contexto` cannot do with the code that is there: move the entity, or take the file of
+/// another one. `place`: where the entity is, or, `is_new`, where it is going.
+pub fn validate_context_on_disk(
+    place: &Place,
+    context: &str,
+    is_new: bool,
+    base: &std::path::Path,
+) -> Result<(), String> {
+    let pascal = crate::generators::naming::to_pascal_case(place);
+    if place.context() != context {
+        return Err(format!(
+            "{pascal} ya está en el contexto '{}', y Puerto no mueve código que has podido \
+             cambiar. Repítelo sin --contexto; para moverla, lleva sus ficheros a mano y cambia \
+             `contexto` en puerto.toml",
+            place.context()
+        ));
+    }
+    if !is_new || place.module().is_none() {
+        return Ok(());
+    }
+    for layer in Layer::ALL {
+        let file = layout::modules_file(place, layer);
+        if base.join(&file).exists() && !base.join(layout::source_dir(place, layer)).is_dir() {
+            return Err(format!(
+                "el módulo de {pascal} sería {file}, que ya es de otra entidad de '{context}'. \
+                 Elige otro nombre"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Full check for a value object name — local or shared.
 pub fn validate_vo_name(vo_name: &str) -> Result<(), String> {
     if vo_name.is_empty() {
@@ -970,15 +1054,27 @@ pub fn validate_references(
             Some(_) => {}
         }
     }
-    if errors.is_empty()
-        && let Some(cycle) = reference_cycle(pascal, fields, config)
-    {
-        errors.push(format!(
-            "{}: esta referencia cierra un ciclo. Cada contexto tiene sus propios crates, y Cargo \
-             no compila crates que dependen unos de otros en círculo (ADR-0023 § 3): quita una de \
-             las referencias",
-            cycle.join(" → ")
-        ));
+    if errors.is_empty() {
+        const CRATES: &str = "Cada contexto tiene sus propios crates, y Cargo no compila crates que \
+                              dependen unos de otros en círculo (ADR-0023 § 3)";
+        if let Some(cycle) = reference_cycle(pascal, fields, config) {
+            let context = |entity: &String| config.place(entity).context().to_string();
+            let why = if cycle.iter().all(|e| context(e) == context(&cycle[0])) {
+                "Ninguna de sus tablas podría crearse antes que las otras"
+            } else {
+                CRATES
+            };
+            errors.push(format!(
+                "{}: esta referencia cierra un ciclo. {why}: quita una de las referencias",
+                cycle.join(" → ")
+            ));
+        } else if let Some(cycle) = context_cycle(pascal, fields, config) {
+            errors.push(format!(
+                "{}: esta referencia cierra un ciclo entre contextos. {CRATES}: quita una de las \
+                 referencias, o pon {pascal} en otro contexto",
+                cycle.join(" → ")
+            ));
+        }
     }
     // Fase 32: a join table's names are Postgres identifiers, which it truncates past 63 bytes —
     // and a truncated constraint no longer matches its `ClaveForanea`.
@@ -1022,34 +1118,62 @@ pub fn validate_references(
 
 /// The references, followed from `pascal` (with `fields`, its fields to be) through the other
 /// entities' declared ones, back to `pascal`: `["Order", "Customer", "Order"]`, or none.
-fn reference_cycle(
-    pascal: &str,
-    fields: &[Field],
-    config: &crate::puerto_toml::PuertoConfig,
-) -> Option<Vec<String>> {
-    let targets = |entity: &str| -> Vec<String> {
-        let fields = if entity == pascal {
-            fields
-        } else {
-            match config.entity.iter().find(|e| e.name == entity) {
-                Some(e) => e.fields.as_slice(),
-                None => &[],
-            }
-        };
+fn reference_cycle(pascal: &str, fields: &[Field], config: &PuertoConfig) -> Option<Vec<String>> {
+    cycle_from(pascal, |entity| {
         // A self reference is no dependency between crates (Fase 29).
-        fields
-            .iter()
-            .filter_map(|f| f.references.clone())
-            .filter(|t| t != entity)
+        targets_of(entity, pascal, fields, config)
+            .filter(|target| target != entity)
+            .collect()
+    })
+}
+
+/// The same between contexts (ADR-0043), which hold several entities: `["pedido", "cliente",
+/// "pedido"]`, when it is a reference of `pascal` that takes its first step.
+fn context_cycle(pascal: &str, fields: &[Field], config: &PuertoConfig) -> Option<Vec<String>> {
+    let context_of = |entity: &str| config.place(entity).context().to_string();
+    let steps = |entity: &str| -> Vec<String> {
+        let own = context_of(entity);
+        targets_of(entity, pascal, fields, config)
+            .map(|target| context_of(&target))
+            .filter(|context| *context != own)
             .collect()
     };
-    // Depth first, one path at a time; `seen` stops at an entity already explored.
+    let cycle = cycle_from(&context_of(pascal), |context| {
+        let entities = config.entity.iter().map(|e| e.name.as_str());
+        entities
+            .filter(|entity| context_of(entity) == context)
+            .flat_map(steps)
+            .collect()
+    })?;
+    steps(pascal).contains(&cycle[1]).then_some(cycle)
+}
+
+/// The entities `entity` references; `pascal`'s, by its `fields` to be.
+fn targets_of(
+    entity: &str,
+    pascal: &str,
+    fields: &[Field],
+    config: &PuertoConfig,
+) -> impl Iterator<Item = String> {
+    let fields = if entity == pascal {
+        fields
+    } else {
+        let declared = config.entity.iter().find(|e| e.name == entity);
+        declared.map_or(&[][..], |e| e.fields.as_slice())
+    };
+    let targets: Vec<String> = fields.iter().filter_map(|f| f.references.clone()).collect();
+    targets.into_iter()
+}
+
+/// A way from `start` back to itself, following `targets`.
+fn cycle_from(start: &str, targets: impl Fn(&str) -> Vec<String>) -> Option<Vec<String>> {
+    // Depth first, one path at a time; `seen` stops at one already explored.
     let mut seen: Vec<String> = vec![];
-    let mut stack: Vec<Vec<String>> = vec![vec![pascal.to_string()]];
+    let mut stack: Vec<Vec<String>> = vec![vec![start.to_string()]];
     while let Some(path) = stack.pop() {
         let last = path.last().cloned().unwrap_or_default();
         for target in targets(&last) {
-            if target == pascal {
+            if target == start {
                 let mut cycle = path.clone();
                 cycle.push(target);
                 return Some(cycle);
@@ -1086,7 +1210,7 @@ pub fn validate_references_before_writing(
             .filter(|t| *t != pascal && Some(*t) != user)
         {
             let snake = pascal_to_snake(target);
-            let model = base.join(layout::domain_file(&snake, "modelo"));
+            let model = base.join(layout::domain_file(&config.place(target), "modelo"));
             let suffix = format!("_crear_tabla_{snake}.sql");
             let migrated = !config.project.db
                 || std::fs::read_dir(base.join(layout::MIGRATIONS_DIR))

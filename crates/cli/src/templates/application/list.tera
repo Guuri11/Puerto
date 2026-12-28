@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use puerto_nucleo::Pagina;
 
-use dominio_{{ snake }}::{
+use {{ dominio }}::{
     errores::Error{{ pascal }},
     modelo::{{ pascal }},
     repositorio::{% if filters %}{{ "{" }}Filtro{{ pascal }}, Repositorio{{ pascal }}}{% else %}Repositorio{{ pascal }}{% endif %},
@@ -41,7 +41,7 @@ mod tests {
     use super::*;
 {% if actor %}    use puerto_nucleo::auth::dobles::MadrePrincipal;
 {% endif %}    use puerto_nucleo::PeticionPagina;
-    use dominio_{{ snake }}::{
+    use {{ dominio }}::{
         pruebas::madres::Madre{{ pascal }},
         repositorio::dobles::MockRepositorio{{ pascal }},
     };

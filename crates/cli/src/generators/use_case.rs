@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::generators::bootstrap::regenerate_bootstrap;
 use crate::generators::naming::{
-    crud_use_cases, entity_ctx, is_crud_entity, pascal_to_snake, to_pascal_case, write_file,
+    crud_use_cases, entity_ctx, is_crud_entity, to_pascal_case, write_file,
 };
 use crate::generators::render::render;
 use crate::patchers::routes_rs::patch_routes_use_cases;
@@ -26,17 +26,16 @@ pub fn run_use_case_with(
     base: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pascal = to_pascal_case(entity);
-    let snake = pascal_to_snake(&pascal);
     let uc = action.to_string();
     let uc_pascal = to_pascal_case(&uc);
 
     crate::validation::validate_use_case_name(&uc)?;
 
-    let path = base.join(layout::use_case(&snake, &uc));
-
     // Checked before the first byte is written: re-running this command — or naming one of the
     // scaffolded CRUD use cases — used to replace a working implementation with a `todo!()` stub.
     let config = crate::puerto_toml::read(base)?;
+    let snake = config.place(&pascal);
+    let path = base.join(layout::use_case(&snake, &uc));
     let declared = config
         .entity
         .iter()
@@ -63,7 +62,7 @@ pub fn run_use_case_with(
         .into());
     }
 
-    let lib = layout::crate_lib(&snake, layout::Layer::Application);
+    let lib = layout::modules_file(&snake, layout::Layer::Application);
     if !base.join(&lib).exists() {
         return Err(format!(
             "{pascal} aún no tiene capa de aplicación: ejecuta antes `puerto generar aplicacion \

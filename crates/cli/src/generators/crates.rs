@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path};
 
-use crate::generators::layout::{self, Layer};
+use crate::generators::layout::{self, Layer, Place};
 use crate::generators::naming::{pascal_to_snake, write_file};
 use crate::generators::render::render;
 use crate::puerto_toml::{Field, ValueObjectDefinition};
@@ -11,7 +11,8 @@ use crate::puerto_toml::{Field, ValueObjectDefinition};
 /// What a context's crates depend on besides their own layers.
 #[derive(Debug, Default, Clone)]
 pub struct ContextDeps {
-    /// The contexts its fields reference (ADR-0022): `dominio_<r>`, and `infra_<r>` for the seeds.
+    /// The other contexts its fields reference (ADR-0022): `dominio_<r>`, and `infra_<r>` for the
+    /// seeds.
     pub refs: Vec<String>,
     /// It uses a shared value object: `nucleo`.
     pub shared: bool,
@@ -27,6 +28,7 @@ pub struct ContextDeps {
 
 impl ContextDeps {
     pub fn of(
+        place: &Place,
         fields: &[Field],
         shared_vos: &[ValueObjectDefinition],
         db: bool,
@@ -35,7 +37,9 @@ impl ContextDeps {
         let mut refs: Vec<String> = fields
             .iter()
             .filter_map(|f| f.references.as_deref())
-            .map(pascal_to_snake)
+            .map(|target| place.of(&pascal_to_snake(target)).context().to_string())
+            // Its own (a self reference, Fase 29, or another entity of the context) is this crate.
+            .filter(|context| context != place.context())
             .collect();
         refs.sort();
         refs.dedup();
@@ -52,7 +56,7 @@ impl ContextDeps {
     }
 
     /// The dependencies of a CRUD context with these `fields`, in the project of `base`.
-    pub fn read(base: &Path, fields: &[Field]) -> Self {
+    pub fn read(base: &Path, place: &Place, fields: &[Field]) -> Self {
         let config = crate::puerto_toml::read(base).ok();
         let project = config
             .as_ref()
@@ -61,21 +65,29 @@ impl ContextDeps {
         let shared_vos = config.map(|c| c.value_object).unwrap_or_default();
         Self {
             auth: project.has_auth(),
-            ..Self::of(fields, &shared_vos, project.db, project.has_events())
+            ..Self::of(place, fields, &shared_vos, project.db, project.has_events())
         }
     }
 }
 
-/// Writes the crate's `Cargo.toml` and `lib.rs` and declares it in the workspace: what a layer
-/// generator does once its files are on disk.
+/// Writes the crate's `Cargo.toml` and `lib.rs` (the entity's module, for one with a module) and
+/// declares it in the workspace: what a layer generator does once its files are on disk.
 pub fn finish(
     base: &Path,
-    c: &str,
+    c: &Place,
     layer: Layer,
     deps: &ContextDeps,
 ) -> Result<(), Box<dyn std::error::Error>> {
     write_manifest(base, c, layer, deps)?;
-    write_lib(base, &layout::crate_dir(c, layer), "")?;
+    let modules = layout::modules_file(c, layer);
+    write_modules(base, &layout::source_dir(c, layer), &modules, "")?;
+    if let Some(module) = c.module() {
+        let lib = layout::crate_lib(c, layer);
+        if !base.join(&lib).exists() {
+            write_file(&base.join(&lib), "")?;
+        }
+        add_lib_module(base, &lib, module)?;
+    }
     add_internal_dependency(
         base,
         &layout::crate_name(c, layer),
@@ -85,9 +97,11 @@ pub fn finish(
     Ok(())
 }
 
-pub fn write_manifest(
+/// The crate's `Cargo.toml`. In a context with more entities (ADR-0043), one that is there only
+/// gains what `deps` asks for: the rest is another entity's, or was written by hand.
+fn write_manifest(
     base: &Path,
-    c: &str,
+    c: &Place,
     layer: Layer,
     deps: &ContextDeps,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -98,27 +112,83 @@ pub fn write_manifest(
         Layer::Rest => "contexto/rest_cargo.tera",
     };
     let mut ctx = tera::Context::new();
-    ctx.insert("c", c);
-    // A self reference (Fase 29) is its own crate: no dependency on itself.
-    let refs: Vec<&String> = deps.refs.iter().filter(|r| *r != c).collect();
-    ctx.insert("refs", &refs);
+    ctx.insert("c", c.context());
+    ctx.insert("refs", &deps.refs);
     ctx.insert("shared", &deps.shared);
     ctx.insert("events", &deps.events);
     ctx.insert("db", &deps.db);
     ctx.insert("auth", &deps.auth);
     ctx.insert("files", &deps.files);
-    write_file(
-        &base.join(layout::crate_manifest(c, layer)),
-        &render(template, &ctx)?,
-    )?;
+    let manifest = layout::crate_manifest(c, layer);
+    let content = render(template, &ctx)?;
+    if c.is_shared() && base.join(&manifest).exists() {
+        return add_to_manifest(base, &manifest, &content);
+    }
+    write_file(&base.join(manifest), &content)?;
     Ok(())
 }
 
-/// The crate's `lib.rs`, written whole from what is on disk: one `pub mod` per file of `src/`,
-/// sorted, and the files of `src/pruebas/` behind the `pruebas` feature (ADR-0023 § 5).
-/// `header` goes first (a doc comment, or nothing).
+/// `manifest` with the dependencies and the features of `wanted` that it lacks.
+fn add_to_manifest(
+    base: &Path,
+    manifest: &str,
+    wanted: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(manifest);
+    let mut section = "";
+    for line in wanted.lines() {
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+        } else if let Some((name, value)) = line.split_once(" = ")
+            && section.ends_with("dependencies")
+        {
+            crate::generators::bootstrap::add_crate_dependency(
+                base, manifest, section, name, value,
+            )?;
+        }
+    }
+    let features = |src: &str| -> std::io::Result<Vec<String>> {
+        let table = parse_manifest(&path, src)?;
+        let list = table.get("features").and_then(|f| f.get("pruebas"));
+        let names = list.and_then(toml::Value::as_array).into_iter().flatten();
+        Ok(names
+            .filter_map(|f| f.as_str().map(str::to_string))
+            .collect())
+    };
+    let mut src = fs::read_to_string(&path)?;
+    let there = features(&src)?;
+    // Backwards, as each one goes first.
+    for feature in features(wanted)?
+        .iter()
+        .rev()
+        .filter(|f| !there.contains(f))
+    {
+        const OPEN: &str = "\npruebas = [";
+        let at = src.find(OPEN).map(|at| at + OPEN.len()).ok_or_else(|| {
+            format!("{manifest}: su feature `pruebas` no empieza por `pruebas = [`; añádele \"{feature}\"")
+        })?;
+        let comma = if src[at..].trim_start().starts_with(']') {
+            ""
+        } else {
+            ", "
+        };
+        src.insert_str(at, &format!("\"{feature}\"{comma}"));
+    }
+    fs::write(&path, src)?;
+    Ok(())
+}
+
+/// The crate's `lib.rs`: see [`write_modules`].
 pub fn write_lib(base: &Path, crate_dir: &str, header: &str) -> std::io::Result<()> {
-    let src = base.join(crate_dir).join("src");
+    let src = format!("{crate_dir}/src");
+    write_modules(base, &src, &format!("{src}/lib.rs"), header)
+}
+
+/// The file that declares the modules of `dir` (a crate's `lib.rs`, or an entity's module), written
+/// whole from what is on disk: one `pub mod` per file, sorted, and the files of `pruebas/` behind the
+/// `pruebas` feature (ADR-0023 § 5). `header` goes first (a doc comment, or nothing).
+fn write_modules(base: &Path, dir: &str, file: &str, header: &str) -> std::io::Result<()> {
+    let src = base.join(dir);
     let modules: Vec<String> = modules_in(&src)?
         .into_iter()
         .filter(|m| m != "lib" && m != "main")
@@ -141,7 +211,7 @@ pub fn write_lib(base: &Path, crate_dir: &str, header: &str) -> std::io::Result<
         }
         out.push_str("}\n");
     }
-    write_file(&src.join("lib.rs"), &out)
+    write_file(&base.join(file), &out)
 }
 
 /// The `.rs` files directly in `dir`, without extension and sorted; none when it does not exist.

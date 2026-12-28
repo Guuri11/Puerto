@@ -180,19 +180,19 @@ pub fn run_generate_notification(
             event_type: event.event_type.clone(),
             constant: event.constant.clone(),
             entity_pascal: event.entity_pascal.clone(),
-            entity_snake: event.entity_snake.clone(),
+            entity_snake: event.entity_snake.to_string(),
             plural: shows.then(|| pluralize(&event.entity_snake)),
         });
         let names = imports
-            .entry(event.entity_snake.clone())
+            .entry(event.dominio.clone())
             .or_insert_with(|| vec![format!("Snapshot{}", event.entity_pascal)]);
         names.push(event.constant.clone());
     }
     let imports: Vec<String> = imports
         .into_iter()
-        .map(|(snake, mut names)| {
+        .map(|(dominio, mut names)| {
             names.sort();
-            format!("dominio_{snake}::eventos::{{{}}}", names.join(", "))
+            format!("{dominio}::eventos::{{{}}}", names.join(", "))
         })
         .collect();
 

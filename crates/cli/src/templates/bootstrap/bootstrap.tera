@@ -46,12 +46,12 @@ use rest_usuario::rutas::ApiUsuario;
 {% endif -%}
 {% for entity in entities -%}
 {% for t in entity.transitions -%}
-use rest_{{ entity.snake }}::{{ t.action }}::Api{{ t.uc_pascal }};
+use {{ entity.rest }}::{{ t.action }}::Api{{ t.uc_pascal }};
 {% endfor -%}
 {% if entity.files -%}
-use rest_{{ entity.snake }}::ficheros::ApiFicheros{{ entity.pascal }};
+use {{ entity.rest }}::ficheros::ApiFicheros{{ entity.pascal }};
 {% endif -%}
-use rest_{{ entity.snake }}::rutas::Api{{ entity.pascal }};
+use {{ entity.rest }}::rutas::Api{{ entity.pascal }};
 {% endfor %}
 {% set oidc = auth and not local -%}
 /// Las rutas, cableadas. Un error es lo que paró el arranque: `main` lo muestra y sale con 1.
@@ -289,20 +289,20 @@ mod tests {
 {%- for entity in entities %}
         let api_{{ entity.snake }} = {% if entity.api_use_cases %}{
 {%- for uc in entity.api_use_cases %}
-            use aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
+            use {{ entity.aplicacion }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
 {%- endfor %}
             Api{{ entity.pascal }} { {% for uc in entity.api_use_cases %}{{ uc.action }}: Arc::new(Mock{{ uc.uc_pascal }}::new()){% if not loop.last %}, {% endif %}{% endfor %} }
         }{% else %}Api{{ entity.pascal }} {}{% endif %};
 {%- for t in entity.transitions %}
         let api_{{ t.action }} = {
-            use aplicacion_{{ entity.snake }}::{{ t.action }}::dobles::Mock{{ t.uc_pascal }};
+            use {{ entity.aplicacion }}::{{ t.action }}::dobles::Mock{{ t.uc_pascal }};
             Api{{ t.uc_pascal }} { {{ t.action }}: Arc::new(Mock{{ t.uc_pascal }}::new()) }
         };
 {%- endfor %}
 {%- if entity.files %}
         let api_ficheros_{{ entity.snake }} = {
 {%- for uc in entity.files %}
-            use aplicacion_{{ entity.snake }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
+            use {{ entity.aplicacion }}::{{ uc.action }}::dobles::Mock{{ uc.uc_pascal }};
 {%- endfor %}
             ApiFicheros{{ entity.pascal }} { {% for uc in entity.files %}{{ uc.action }}: Arc::new(Mock{{ uc.uc_pascal }}::new()), {% endfor %}tamano_maximo: 0 }
         };
