@@ -517,7 +517,8 @@ pub fn apply_events_to_new_project(
     }
 
     crate::generators::worker::apply_worker_to_new_project(base)?;
-    Ok(())
+    // The template's `bootstrap.rs` has no live stream, nor the pool it listens on.
+    crate::generators::bootstrap::regenerate_bootstrap(base)
 }
 
 /// The outbox migration of the `kafka` transport: Kafka holds the deliveries, so the `db`

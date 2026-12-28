@@ -392,3 +392,20 @@ fn only_db_and_kafka_are_transports() {
     assert!(validate_events_transport("nats").is_err());
     assert!(validate_events_transport("").is_err());
 }
+
+/// `puerto nuevo --db --eventos db`, demo and web kept: nothing after the events rewrote the
+/// template's `bootstrap.rs`, which serves no `/en-vivo` and opens no pool.
+#[test]
+fn a_new_events_project_is_wired_as_generar_bootstrap_leaves_it() {
+    let dir = temp_dir("events_new_wired");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = new_project_non_interactive(Some("my-app".into()), true, &dir).unwrap();
+    scaffold::apply_events_to_new_project(&output, "db").unwrap();
+    let created = wiring(&output);
+
+    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+
+    assert_eq!(created, wiring(&output));
+    cleanup(&dir);
+}
