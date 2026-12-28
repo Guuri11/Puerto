@@ -21,6 +21,7 @@ comportamiento.
 | Correo | cada plantilla se renderiza | nada |
 | Pantallas | lista, detalle, formulario, errores bajo los campos | `apiFalsa`, la API falsa en memoria |
 | Especificación | `docs/api/openapi.json` es igual a la especificación real | dobles de los casos de uso |
+| Recorridos | lo que hace una persona, de principio a fin | la API entera, sin dobles |
 
 ## Convenciones
 
@@ -67,6 +68,25 @@ let grabado = uow_factory.grabado();
 assert!(grabado.confirmado);
 assert_eq!(grabado.guardados.len(), 1);
 ```
+
+## Los recorridos
+
+`presentacion/api/tests/recorridos.rs` es tuyo. `puerto nuevo` lo escribe con lo que hace falta para
+levantar la API entera en un test (las rutas, la autenticación, los casos de uso y los repositorios de
+verdad, sobre una base de datos desechable) y un ejemplo:
+
+```rust
+#[sqlx::test(migrator = "migrador::MIGRADOR")]
+async fn deberia_ver_su_perfil_cuando_ha_iniciado_sesion(pool: sqlx::PgPool) {
+    let cliente = api(pool).await;
+    let token = sesion(&cliente, "ana@ejemplo.es").await;
+    // …
+}
+```
+
+Escribe uno, antes que el código, para cada historia que pasa por varios casos de uso o contextos.
+Una entidad recién generada no lo necesita: sus capas ya traen sus tests. Con `--auth oidc` no hace
+falta el proveedor en marcha: el token de un recorrido es el email de quien llama.
 
 ## Las madres
 

@@ -1,0 +1,94 @@
+//! Recorridos: lo que hace una persona, por la API entera. Las rutas, la autenticación, los casos
+//! de uso y los repositorios son los de `main`; {% if db %}la base de datos, una desechable por test{% else %}los datos, en memoria y de cada test{% endif %}.
+//! Lo escribe una vez `puerto nuevo`; es tuyo.
+//!
+//! Escribe uno, antes que el código, para lo que alguien hace pasando por varios casos de uso o
+//! contextos. Solo estos: `cargo nextest run -p api --test recorridos`{% if db %}, tras
+//! `task docker-compose:up`{% endif %}.
+{% if auth == "oidc" %}
+use std::sync::Arc;
+{% endif %}
+use api::generado::bootstrap::construir_app{% if db %}_con_pool{% elif auth == "oidc" %}_con_proveedor{% endif %};
+use poem::{Endpoint, {% if auth %}http::StatusCode, {% endif %}test::TestClient};
+{%- if auth == "oidc" %}
+use puerto_nucleo::auth::{Autenticador, Principal, dobles::MockAutenticador};
+use uuid::Uuid;
+{%- elif auth == "local" %}
+use serde_json::json;
+{%- endif %}
+
+/// La API entera; lo demás sale de `.env`, como en `main`.
+async fn api({% if db %}pool: sqlx::PgPool{% endif %}) -> TestClient<impl Endpoint> {
+    // Desde la raíz, como `task run`: las rutas de `.env` son relativas a ella.
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).expect("la raíz");
+    let config = puerto_web::Config::from_env().expect("la configuración de .env");
+    let app = construir_app{% if db %}_con_pool{% elif auth == "oidc" %}_con_proveedor{% endif %}(config{% if db %}, pool{% endif %}{% if auth == "oidc" %}, proveedor(){% endif %}).await;
+    TestClient::new(app.expect("la API arranca"))
+}
+{% if auth == "oidc" %}
+/// El proveedor de los recorridos, para no necesitar el de verdad: el token es el email de quien
+/// llama. Los roles, con `.con_roles([…])`.
+fn proveedor() -> Arc<dyn Autenticador> {
+    let mut proveedor = MockAutenticador::new();
+    proveedor
+        .expect_autenticar()
+        .returning(|token| Ok(Principal::new(Uuid::nil(), token).con_email(token)));
+    Arc::new(proveedor)
+}
+{% elif auth == "local" %}
+/// Crea la cuenta de `email` y entra: el token de su sesión.
+async fn sesion(cliente: &TestClient<impl Endpoint>, email: &str) -> String {
+    let cuenta = json!({ "email": email, "contrasena": "una-contrasena-larga" });
+    let registro = cliente.post("/api/auth/registro").body_json(&cuenta).send().await;
+    registro.assert_status(StatusCode::CREATED);
+    let login = cliente.post("/api/auth/login").body_json(&cuenta).send().await;
+    login.assert_status_is_ok();
+    login.json().await.value().object().get("token").string().to_string()
+}
+{% endif %}
+{% if db %}#[sqlx::test(migrator = "migrador::MIGRADOR")]{% else %}#[tokio::test]{% endif %}
+{%- if auth %}
+async fn deberia_ver_su_perfil_cuando_ha_iniciado_sesion({% if db %}pool: sqlx::PgPool{% endif %}) {
+    // Preparar
+    let cliente = api({% if db %}pool{% endif %}).await;
+    let sin_sesion = cliente.get("/api/me").send().await;
+    sin_sesion.assert_status(StatusCode::UNAUTHORIZED);
+
+    // Actuar
+    let token = {% if auth == "local" %}sesion(&cliente, "ana@ejemplo.es").await{% else %}"ana@ejemplo.es"{% endif %};
+    let perfil = cliente
+        .get("/api/me")
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await;
+
+    // Comprobar
+    perfil.assert_status_is_ok();
+    let perfil = perfil.json().await;
+    perfil.value().object().get("email").assert_string("ana@ejemplo.es");
+}
+{%- elif demo %}
+async fn deberia_saludar_por_su_nombre_cuando_alguien_lo_da({% if db %}pool: sqlx::PgPool{% endif %}) {
+    // Preparar
+    let cliente = api({% if db %}pool{% endif %}).await;
+
+    // Actuar
+    let saludo = cliente.get("/api/saludos/Ana").send().await;
+
+    // Comprobar
+    saludo.assert_status_is_ok();
+    let saludo = saludo.json().await;
+    saludo.value().object().get("nombre").assert_string("Ana");
+}
+{%- else %}
+async fn deberia_estar_disponible_cuando_arranca({% if db %}pool: sqlx::PgPool{% endif %}) {
+    // Preparar
+    let cliente = api({% if db %}pool{% endif %}).await;
+
+    // Actuar
+    let salud = cliente.get("/health/ready").send().await;
+
+    // Comprobar
+    salud.assert_status_is_ok();
+}
+{%- endif %}

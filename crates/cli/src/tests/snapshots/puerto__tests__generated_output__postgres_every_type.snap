@@ -237,7 +237,10 @@ la de `fn caso_de_uso`, que es el único sitio donde lo construyen). El crate qu
    `puerto generar transicion <Entidad> <verbo>`, que solo deja por escribir la regla. Cualquier
    otra operación sobre una entidad: `puerto generar caso-de-uso <Entidad> <accion>`.
 2. **Enumera los escenarios** antes del código: el camino feliz, la entrada vacía o inválida, los
-   límites, los cambios de estado y la regresión que pida un arreglo.
+   límites, los cambios de estado y la regresión que pida un arreglo. Si lo que pide la persona pasa
+   por varios casos de uso o contextos («una clienta pide y el almacén lo prepara»), cuéntalo antes
+   como un recorrido por la API entera en `presentacion/api/tests/recorridos.rs`: es el test que esa
+   persona lee. Uno por historia, no por entidad.
 3. **Rojo.** Una entidad generada con `scaffold` ya tiene tests de lo que generó; añade los tuyos al
    lado. `generar caso-de-uso` deja la impl en `todo!()`, unos `Params` de relleno y un test marcado
    `#[ignore = "escribe este test"]` en `contextos/<c>/aplicacion/src/<accion>.rs`: quita el
@@ -18224,6 +18227,7 @@ tokio = { workspace = true }
 rest_saludo = { workspace = true }
 migrador = { workspace = true }
 puerto-sqlx = { workspace = true }
+sqlx = { workspace = true }
 rest_producto = { workspace = true }
 rest_cliente = { workspace = true }
 rest_billete = { workspace = true }
@@ -18235,6 +18239,7 @@ rest_recordatorio = { workspace = true }
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
 aplicacion_saludo = { workspace = true, features = ["pruebas"] }
+poem = { workspace = true, features = ["test"] }
 aplicacion_producto = { workspace = true, features = ["pruebas"] }
 aplicacion_cliente = { workspace = true, features = ["pruebas"] }
 aplicacion_billete = { workspace = true, features = ["pruebas"] }
@@ -18267,7 +18272,15 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;
+    construir_app_con_pool(config, pool).await
+}
 
+/// Lo mismo sobre una base de datos ya abierta y migrada: así la usan los recorridos
+/// (`tests/recorridos.rs`).
+pub async fn construir_app_con_pool(
+    config: puerto_web::Config,
+    pool: sqlx::PgPool,
+) -> Result<impl Endpoint, String> {
     let casos_saludo = cableado::saludo::construir();
     let api_saludo = ApiSaludo {
         obtener_saludo: casos_saludo.obtener_saludo,
@@ -18513,6 +18526,41 @@ mod tests {
             "docs/api/openapi.json no es la API que sirve este código: ejecuta `task web:sync`"
         );
     }
+}
+
+=== presentacion/api/tests/recorridos.rs ===
+//! Recorridos: lo que hace una persona, por la API entera. Las rutas, la autenticación, los casos
+//! de uso y los repositorios son los de `main`; la base de datos, una desechable por test.
+//! Lo escribe una vez `puerto nuevo`; es tuyo.
+//!
+//! Escribe uno, antes que el código, para lo que alguien hace pasando por varios casos de uso o
+//! contextos. Solo estos: `cargo nextest run -p api --test recorridos`, tras
+//! `task docker-compose:up`.
+
+use api::generado::bootstrap::construir_app_con_pool;
+use poem::{Endpoint, test::TestClient};
+
+/// La API entera; lo demás sale de `.env`, como en `main`.
+async fn api(pool: sqlx::PgPool) -> TestClient<impl Endpoint> {
+    // Desde la raíz, como `task run`: las rutas de `.env` son relativas a ella.
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).expect("la raíz");
+    let config = puerto_web::Config::from_env().expect("la configuración de .env");
+    let app = construir_app_con_pool(config, pool).await;
+    TestClient::new(app.expect("la API arranca"))
+}
+
+#[sqlx::test(migrator = "migrador::MIGRADOR")]
+async fn deberia_saludar_por_su_nombre_cuando_alguien_lo_da(pool: sqlx::PgPool) {
+    // Preparar
+    let cliente = api(pool).await;
+
+    // Actuar
+    let saludo = cliente.get("/api/saludos/Ana").send().await;
+
+    // Comprobar
+    saludo.assert_status_is_ok();
+    let saludo = saludo.json().await;
+    saludo.value().object().get("nombre").assert_string("Ana");
 }
 
 === presentacion/cableado/Cargo.toml ===

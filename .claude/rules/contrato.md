@@ -62,6 +62,11 @@ paths:
   (`project::add_compose_dependency`). Los bloques solo de web van entre `# <!-- web -->`
 - `.github/workflows/comprobar.yml` (48.4, ADR-0040), del usuario y el mismo en todos: `task comprobar`
   dentro de `devenv shell`, con la CLI de la minor de `puerto-nucleo` en el `Cargo.toml` raíz
+- `presentacion/api/tests/recorridos.rs` (48.5), del usuario, escrito por `puerto nuevo`: `api(…)`, la API
+  entera sobre `construir_app_con_pool` y un `#[sqlx::test]` (o en memoria sin `--db`), y un ejemplo según
+  el auth. Con `local`, `sesion(&cliente, email)`; con `oidc`, un `MockAutenticador` en vez del
+  proveedor, que `bootstrap.rs` recibe como argumento (`construir_app_con_proveedor` sin `--db`): el
+  descubrimiento se queda en `construir_app`. `scaffold` no escribe ninguno
 - `web/` salvo con `--sin-web`: `[proyecto] web = true`, tareas `task web:*` (ADR-0013). Es
   solo presentación (ADR-0025) y va en castellano (Fase 22, `docs/glosario.md`): `scaffold` escribe
   las pantallas de una entidad CRUD en `web/src/contextos/<entidad>/` (contenedores que llaman al

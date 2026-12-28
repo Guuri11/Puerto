@@ -214,7 +214,10 @@ la de `fn caso_de_uso`, que es el único sitio donde lo construyen). El crate qu
    `puerto generar transicion <Entidad> <verbo>`, que solo deja por escribir la regla. Cualquier
    otra operación sobre una entidad: `puerto generar caso-de-uso <Entidad> <accion>`.
 2. **Enumera los escenarios** antes del código: el camino feliz, la entrada vacía o inválida, los
-   límites, los cambios de estado y la regresión que pida un arreglo.
+   límites, los cambios de estado y la regresión que pida un arreglo. Si lo que pide la persona pasa
+   por varios casos de uso o contextos («una clienta pide y el almacén lo prepara»), cuéntalo antes
+   como un recorrido por la API entera en `presentacion/api/tests/recorridos.rs`: es el test que esa
+   persona lee. Uno por historia, no por entidad.
 3. **Rojo.** Una entidad generada con `scaffold` ya tiene tests de lo que generó; añade los tuyos al
    lado. `generar caso-de-uso` deja la impl en `todo!()`, unos `Params` de relleno y un test marcado
    `#[ignore = "escribe este test"]` en `contextos/<c>/aplicacion/src/<accion>.rs`: quita el

@@ -367,6 +367,44 @@ pub(crate) fn insert_workspace_dependency(
     Ok(())
 }
 
+/// `presentacion/api/tests/recorridos.rs` (48.5): the whole API as someone uses it, with what the
+/// project's database and auth need to start it in a test, and one example. Written once; the
+/// user's from then on.
+pub fn write_journeys(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let config = crate::puerto_toml::read(base)?;
+    let auth = config.project.auth.as_deref().unwrap_or_default();
+    let demo = config.entity.iter().any(|e| e.name == "Saludo");
+    let mut ctx = tera::Context::new();
+    ctx.insert("db", &config.project.db);
+    ctx.insert("auth", auth);
+    ctx.insert("demo", &demo);
+    write_file(
+        &base.join(layout::JOURNEYS_RS),
+        &render("bootstrap/recorridos.tera", &ctx)?,
+    )?;
+
+    let pruebas = "{ workspace = true, features = [\"pruebas\"] }";
+    let mut dependencies = vec![("poem", "{ workspace = true, features = [\"test\"] }")];
+    match auth {
+        "local" => dependencies.push(("serde_json", "{ workspace = true }")),
+        "oidc" => {
+            dependencies.extend([("puerto-nucleo", pruebas), ("uuid", "{ workspace = true }")])
+        }
+        _ => {}
+    }
+    for (name, value) in dependencies {
+        crate::generators::bootstrap::add_crate_dependency(
+            base,
+            layout::API_MANIFEST,
+            "dev-dependencies",
+            name,
+            value,
+        )?;
+    }
+    crate::generators::crates::sync_workspace_dependencies(base)?;
+    Ok(())
+}
+
 /// Write the base `.env` and `.env.example` for every new project (db or not).
 /// `scripts/sembrar.sh` (27.21): the example data `task sembrar` sends to the running API, with the
 /// helpers of the project's auth. Written once, executable; the user's from then on.
@@ -457,7 +495,8 @@ pub fn apply_db_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Er
     config.project.db = true;
     crate::puerto_toml::write(base, &config)?;
 
-    Ok(())
+    // The template's `bootstrap.rs` opens no pool.
+    crate::generators::bootstrap::regenerate_bootstrap(base)
 }
 
 /// The root `AGENTS.md` section an `events` project gets (ADR-0010: what it names is tested).

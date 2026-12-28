@@ -1192,6 +1192,7 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
     if let Some(mode) = scenario.auth {
         crate::generators::auth::apply_auth_to_new_project(output, mode).unwrap();
     }
+    crate::generators::project::write_journeys(output).unwrap();
     // `puerto nuevo`, and every later command that writes Rust, ends with `cargo fmt`: the next
     // step's patchers read formatted code, as they do for a user.
     let format = || crate::generators::format::format_project(output).unwrap();

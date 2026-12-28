@@ -585,4 +585,4 @@ Decidido el 2026-12-28 con Sergio. **Recorrido** es un test que usa la API enter
 | Taskfile | `task comprobar`, `task comprobar:rapido` (y su marca, `.task/comprobado`); se quita `task check` |
 | CI | `.github/workflows/comprobar.yml` |
 | tests | `presentacion/api/tests/recorridos.rs` |
-| `bootstrap.rs` | `construir_app_con_pool(config, pool)` |
+| `bootstrap.rs` | `construir_app_con_pool(config, pool)`; con OIDC, `(config, pool, proveedor)` y, sin `--db`, `construir_app_con_proveedor(config, proveedor)` |

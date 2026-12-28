@@ -12,11 +12,12 @@ presentacion/
 │       ├── lib.rs            # GENERADO: por contexto, sus `Dependencias` (repositorio, unidad de trabajo, pool) y `construir`
 │       └── <contexto>/casos.rs   # Tuyo: una función por caso de uso que construye su `Impl` con las `Dependencias`
 ├── api/                      # el binario HTTP (con el nombre del proyecto)
-│   └── src/
-│       ├── main.rs           # `puerto_web::Config::from_env()` + `App::new(config).intentar_servir(…)` (no cambia)
-│       ├── lib.rs            # `mod app; pub mod generado { pub mod bootstrap; }`
-│       ├── app.rs            # Tuyo: `configurar(rutas)` — middleware y rutas extra
-│       └── generado/bootstrap.rs   # GENERADO: la `Api<Entidad>` de cada contexto sobre `cableado` — no lo edites a mano
+│   ├── src/
+│   │   ├── main.rs           # `puerto_web::Config::from_env()` + `App::new(config).intentar_servir(…)` (no cambia)
+│   │   ├── lib.rs            # `mod app; pub mod generado { pub mod bootstrap; }`
+│   │   ├── app.rs            # Tuyo: `configurar(rutas)` — middleware y rutas extra
+│   │   └── generado/bootstrap.rs   # GENERADO: la `Api<Entidad>` de cada contexto sobre `cableado` — no lo edites a mano
+│   └── tests/recorridos.rs   # Tuyo: lo que hace una persona, por la API entera
 └── worker/                   # proyectos con `eventos`: releva el outbox y ejecuta los consumidores (con su propio AGENTS.md)
 ```
 

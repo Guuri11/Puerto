@@ -53,6 +53,7 @@ use rest_{{ entity.snake }}::ficheros::ApiFicheros{{ entity.pascal }};
 {% endif -%}
 use rest_{{ entity.snake }}::rutas::Api{{ entity.pascal }};
 {% endfor %}
+{% set oidc = auth and not local -%}
 /// Las rutas, cableadas. Un error es lo que paró el arranque: `main` lo muestra y sale con 1.
 pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, String> {
 {%- if has_db %}
@@ -64,7 +65,43 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     puerto_sqlx::ejecutar_migraciones(&pool, &migrador::MIGRADOR)
         .await
         .map_err(|e| e.to_string())?;
-{% endif %}
+{%- endif %}
+{%- if oidc %}
+    let proveedor = puerto_auth::AutenticadorOidc::descubrir(
+        puerto_auth::ConfigOidc::from_env().map_err(|e| e.to_string())?,
+    )
+    .await
+    .map_err(|e| format!("{e} — ¿está arrancado el proveedor de auth? `task docker-compose:up`"))?;
+{%- endif %}
+{%- if has_db %}
+    construir_app_con_pool(config, pool{% if oidc %}, Arc::new(proveedor){% endif %}).await
+}
+
+{% if oidc -%}
+/// Lo mismo sobre una base de datos ya abierta y migrada, y con quien comprueba los tokens ya
+/// elegido: así la usan los recorridos (`tests/recorridos.rs`).
+{% else -%}
+/// Lo mismo sobre una base de datos ya abierta y migrada: así la usan los recorridos
+/// (`tests/recorridos.rs`).
+{% endif -%}
+pub async fn construir_app_con_pool(
+    config: puerto_web::Config,
+    pool: sqlx::PgPool,
+{%- if oidc %}
+    proveedor: Arc<dyn Autenticador>,
+{%- endif %}
+) -> Result<impl Endpoint, String> {
+{%- elif oidc %}
+    construir_app_con_proveedor(config, Arc::new(proveedor)).await
+}
+
+/// Lo mismo con quien comprueba los tokens ya elegido: así la usan los recorridos
+/// (`tests/recorridos.rs`).
+pub async fn construir_app_con_proveedor(
+    config: puerto_web::Config,
+    proveedor: Arc<dyn Autenticador>,
+) -> Result<impl Endpoint, String> {
+{%- endif %}
 {%- if local %}
     // Cuentas en esta base de datos (ADR-0021 § 2): sus sesiones son lo que consulta cada
     // `BearerAuth`.
@@ -160,14 +197,10 @@ pub async fn construir_app(config: puerto_web::Config) -> Result<impl Endpoint, 
     };
 {% elif auth %}
     // Los tokens del proveedor, y una fila `Usuario` para cada quien llama (ADR-0021 § 3).
-    let config_auth = puerto_auth::ConfigOidc::from_env().map_err(|e| e.to_string())?;
-    let emisor = config_auth.emisor.clone();
-    let proveedor = puerto_auth::AutenticadorOidc::descubrir(config_auth)
-        .await
-        .map_err(|e| format!("{e} — ¿está arrancado el proveedor de auth? `task docker-compose:up`"))?;
+    let emisor = puerto_auth::ConfigOidc::from_env().map_err(|e| e.to_string())?.emisor;
     let usuarios: Arc<dyn RepositorioUsuario> = Arc::new({% if user_db %}RepositorioUsuarioPostgres::new(pool.clone()){% else %}RepositorioUsuarioEnMemoria::new(){% endif %});
     let autenticador: Arc<dyn Autenticador> = Arc::new(AutenticadorAprovisionador::new(
-        Arc::new(proveedor),
+        proveedor,
         Arc::clone(&usuarios),
         emisor,
     ));

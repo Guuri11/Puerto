@@ -6498,7 +6498,7 @@ Escrita el 2026-12-28. Sergio la probará en Radagast en vez de en un repositori
 sus pasos ensayados en un clon de un proyecto `--db --auth local` con web, con las herramientas de devenv y sin las de la
 máquina (66 s, sin instalar devenv ni la CLI). No se ha visto en GitHub: la caché, el tiempo en frío y las acciones.
 
-### 48.5 — Un recorrido por la API de verdad
+### 48.5 — Un recorrido por la API de verdad ✅
 
 - `presentacion/api/tests/recorridos.rs`, tuyo: se escribe una vez. Trae cómo levantar la API entera (las rutas, la
   autenticación, los casos de uso y los repositorios de verdad) sobre una base de datos desechable (`#[sqlx::test]`), o
@@ -6508,11 +6508,17 @@ máquina (66 s, sin instalar devenv ni la CLI). No se ha visto en GitHub: la cac
 - `scaffold` no escribe un recorrido por entidad: el CRUD generado ya lo recorren los e2e de Puerto. `AGENTS.md` dice
   cuándo escribir uno: algo que hace una persona y pasa por varios casos de uso o contextos. Se escribe antes que el
   código, y es el test que lee la persona.
-- Con OIDC, el ejemplo solo comprueba que sin token responde 401: un token pide el Keycloak en marcha.
+- Con OIDC, el ejemplo también inicia sesión, sin Keycloak: la API pregunta al proveedor al arrancar, así que quien
+  comprueba los tokens entra como argumento (`construir_app_con_pool(config, pool, proveedor)`; sin `--db`,
+  `construir_app_con_proveedor(config, proveedor)`) y en los recorridos el token es el email.
 
 Escenarios: la matriz compila y pasa el ejemplo (memoria, `--db`, auth local, eventos); si `configurar` (`app.rs`) deja
 fuera las rutas, falla el recorrido y no los tests de ruta; dos recorridos a la vez no comparten filas; un proyecto de
 antes, tras `generar bootstrap`, compila igual.
+
+Hecho el 2026-12-28. Dos cambios que pidió: la escucha en vivo de `puerto-sqlx` suelta su conexión al cerrar el pool (si
+no, cada recorrido con eventos tardaba 10 s más y dejaba su base de datos sin borrar), y un proyecto `--db` abre el pool
+desde el principio, aunque aún no tenga ninguna entidad en Postgres. Un recorrido tarda medio segundo.
 
 ### 48.6 — Lo de Claude Code: la skill `verify` y el `.env`
 

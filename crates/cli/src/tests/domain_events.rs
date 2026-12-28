@@ -401,11 +401,16 @@ fn a_new_events_project_is_wired_as_generar_bootstrap_leaves_it() {
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
     let output = new_project_non_interactive(Some("my-app".into()), true, &dir).unwrap();
-    scaffold::apply_events_to_new_project(&output, "db").unwrap();
-    let created = wiring(&output);
+    // 48.5: with no events either, whose `recorridos.rs` calls `construir_app_con_pool`.
+    for events in [None, Some("db")] {
+        if let Some(transport) = events {
+            scaffold::apply_events_to_new_project(&output, transport).unwrap();
+        }
+        let created = wiring(&output);
 
-    crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
+        crate::generators::bootstrap::regenerate_bootstrap(&output).unwrap();
 
-    assert_eq!(created, wiring(&output));
+        assert_eq!(created, wiring(&output), "{events:?}");
+    }
     cleanup(&dir);
 }

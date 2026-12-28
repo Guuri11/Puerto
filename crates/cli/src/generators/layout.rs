@@ -157,6 +157,8 @@ pub fn cableado_use_cases(c: &str) -> String {
 
 pub const API_MANIFEST: &str = "presentacion/api/Cargo.toml";
 pub const BOOTSTRAP_RS: &str = "presentacion/api/src/generado/bootstrap.rs";
+/// The tests over the whole API (48.5): the user's, written once by `puerto nuevo`.
+pub const JOURNEYS_RS: &str = "presentacion/api/tests/recorridos.rs";
 
 // ── worker ────────────────────────────────────────────────────────────────────────────────────
 pub const WORKER_DIR: &str = "presentacion/worker";

@@ -308,8 +308,9 @@ entera de entidades:
    - proyectos con eventos → además, `UnitOfWorkFactoryProductoPostgres`
 3. `bootstrap.rs` importa `rest_<c>::rutas::Api<Entidad>` y monta cada una con
    `cableado::<c>::construir(…)`. `construir_app(config)` es siempre `async` y devuelve
-   `Result<impl Endpoint, String>`; con `--db` lee `DATABASE_URL`, crea el pool y ejecuta las
-   migraciones de `migrador::MIGRADOR`
+   `Result<impl Endpoint, String>`; con `--db` (también sin ninguna entidad en Postgres) lee
+   `DATABASE_URL`, crea el pool, ejecuta las migraciones de `migrador::MIGRADOR` y llama a
+   `construir_app_con_pool(config, pool)`, que es lo que usan los recorridos (48.5)
 4. El argumento de `servicio_openapi(...)` — el único sitio donde se llama a `OpenApiService::new`:
    - **Una entidad**: `saludo_api`
    - **Varias**: `(saludo_api, producto_api, ...)`

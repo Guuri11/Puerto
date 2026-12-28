@@ -133,12 +133,8 @@ fn build_context(
     let auth = project.has_auth();
     // An auth project's users live in Postgres whenever the project has a database.
     let user_db = auth && project.db;
-    // The live stream listens on the pool: an events project opens it before its first Postgres
-    // entity too.
-    ctx.insert(
-        "has_db",
-        &(entities.iter().any(|e| e.db) || user_db || project.has_events()),
-    );
+    // Before its first Postgres entity too: `recorridos.rs` calls `construir_app_con_pool` (48.5).
+    ctx.insert("has_db", &(project.db || entities.iter().any(|e| e.db)));
     ctx.insert("web", &project.web);
     ctx.insert("auth", &auth);
     ctx.insert("user_db", &user_db);
@@ -380,6 +376,16 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         .any(|e| !crate::generators::file_fields(&e.fields).is_empty())
     {
         add_files_to_project(base)?;
+    }
+    if config.project.db {
+        // `construir_app_con_pool` takes a `sqlx::PgPool`.
+        add_crate_dependency(
+            base,
+            layout::API_MANIFEST,
+            "dependencies",
+            "sqlx",
+            "{ workspace = true }",
+        )?;
     }
     for entity in &wired.entity {
         let snake = pascal_to_snake(&entity.name);

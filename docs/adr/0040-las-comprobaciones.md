@@ -33,6 +33,10 @@ al trabajo si falla.
    herramientas de cada uno ya están en su `devenv.nix` (ADR-0031), así que ningún generador tiene que tocarlo al añadir
    una base de datos o Kafka. Con una acción por herramienta arrancaría antes, y habría dos listas que mantener. La CLI
    `puerto` se instala en la minor de los crates `puerto-*`: no hay otra versión que subir.
+8. **Un recorrido por la API de verdad por historia, no por entidad.** El CRUD generado ya lo prueban los tests de cada
+   capa y los e2e de Puerto; lo que nadie prueba es lo que cruza varios contextos, y es lo que una persona puede leer
+   para saber si es lo que pidió. Con OIDC, quien comprueba los tokens entra como argumento, igual que el pool: la API
+   pregunta al proveedor al arrancar, y un test que necesita Keycloak en marcha no se ejecuta.
 
 ## Consecuencias
 
