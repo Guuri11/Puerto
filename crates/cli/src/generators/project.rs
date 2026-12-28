@@ -499,6 +499,10 @@ pub fn apply_db_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Er
     crate::generators::bootstrap::regenerate_bootstrap(base)
 }
 
+/// The file beside every `AGENTS.md`: once the root has a `CLAUDE.md`, Claude Code reads no
+/// `AGENTS.md` that a `CLAUDE.md` does not import (ADR-0041).
+pub const CLAUDE_MD: &str = include_str!("../../template/CLAUDE.md");
+
 /// The root `AGENTS.md` section an `events` project gets (ADR-0010: what it names is tested).
 const AGENTS_EVENTS_SECTION: &str = r#"## Eventos de dominio (`[proyecto] eventos`)
 

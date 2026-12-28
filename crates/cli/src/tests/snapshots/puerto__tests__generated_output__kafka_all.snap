@@ -5540,6 +5540,9 @@ creciente de arriba), además de `DATABASE_URL`. Un valor presente pero inválid
 en el arranque.
 Kafka: `KAFKA_BROKERS` (`localhost:9092`) y `KAFKA_TOPIC_PREFIX` (el nombre del proyecto).
 
+=== presentacion/worker/CLAUDE.md ===
+@AGENTS.md
+
 === presentacion/worker/Cargo.toml ===
 [package]
 name = "worker"

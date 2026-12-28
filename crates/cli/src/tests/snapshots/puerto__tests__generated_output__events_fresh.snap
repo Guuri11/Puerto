@@ -1278,6 +1278,9 @@ Lo sirve el runtime de Puerto, `puerto-eventos`, en `WORKER_PORT` (8081).
 creciente de arriba), además de `DATABASE_URL`. Un valor presente pero inválido detiene el worker
 en el arranque.
 
+=== presentacion/worker/CLAUDE.md ===
+@AGENTS.md
+
 === presentacion/worker/Cargo.toml ===
 [package]
 name = "worker"
@@ -1481,6 +1484,9 @@ cron = "0 3 * * *"
 (borrado)
 
 === web/AGENTS.md ===
+(borrado)
+
+=== web/CLAUDE.md ===
 (borrado)
 
 === web/biome.json ===

@@ -714,6 +714,10 @@ pub(crate) fn write_worker(base: &Path) -> Result<(), Box<dyn std::error::Error>
     for (path, template) in files {
         write_file(&base.join(path), &render(template, &ctx)?)?;
     }
+    write_file(
+        &base.join(layout::WORKER_DIR).join("CLAUDE.md"),
+        crate::generators::project::CLAUDE_MD,
+    )?;
     if events {
         write_shared_module(base)?;
     }

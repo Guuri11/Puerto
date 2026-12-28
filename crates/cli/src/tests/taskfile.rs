@@ -3,7 +3,7 @@
 use super::*;
 use crate::commands::new::{NewOptions, new_project};
 
-fn project(name: &str, options: NewOptions) -> (PathBuf, PathBuf) {
+pub(super) fn project(name: &str, options: NewOptions) -> (PathBuf, PathBuf) {
     let dir = temp_dir(name);
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -11,7 +11,7 @@ fn project(name: &str, options: NewOptions) -> (PathBuf, PathBuf) {
     (dir, output)
 }
 
-fn read(base: &Path, path: &str) -> String {
+pub(super) fn read(base: &Path, path: &str) -> String {
     fs::read_to_string(base.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
@@ -57,7 +57,7 @@ fn base(options: NewOptions) -> NewOptions {
 }
 
 /// Every combination whose generators add tasks.
-fn flavours() -> Vec<(&'static str, NewOptions)> {
+pub(super) fn flavours() -> Vec<(&'static str, NewOptions)> {
     vec![
         (
             "tf_web",

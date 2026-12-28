@@ -94,6 +94,7 @@ fn wiring(base: &Path) -> String {
 
 mod account_cycle;
 mod aforo_gaps;
+mod agent_rules;
 mod auth;
 mod auth_e2e;
 mod bootstrap_gen;
