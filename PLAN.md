@@ -6539,9 +6539,9 @@ que esconder.
 
 ### Radagast y la guía de migración
 
-Primero en una copia (`~/dev/puerto-qa/radagast-copia.sh`). La guía da las tareas y los ficheros de 48.2 a 48.6 para
-copiarlos; `.claude/settings.json` lo pone la persona si el agente no puede cambiarlo. Antes de cerrar la fase se apunta
-lo que tarda un push en Radagast, en frío y tras tocar un dominio.
+La guía (CHANGELOG, `[Unreleased]`) dice cómo traer de un proyecto hermano las tareas y los ficheros de 48.2 a 48.6;
+`.claude/settings.json` lo pone la persona si el agente no puede cambiarlo. Radagast lo sube Sergio (2026-12-28), y con él
+se ve la CI en GitHub y lo que tarda un push en un proyecto grande.
 
 ### Nombres aprobados (ADR-0024)
 

@@ -1,3 +1,65 @@
+## [Unreleased]
+
+Las comprobaciones las pasa una herramienta, no una instrucción (PLAN Fase 48, ADR-0040): un comando, un hook al
+subir y una CI. Un proyecto de la 0.35 sigue compilando con los crates de la 0.36 sin tocar nada.
+
+### Added
+
+- **`task comprobar`**: `puerto validar`, formato, lint y tests, con los contenedores y las migraciones que haga falta.
+  Falla en el primer paso que no pasa, y dice cuál. `task comprobar:rapido` es lo que no necesita contenedores, y no
+  hace nada si nada cambió desde que pasó.
+- **`.githooks/pre-push`**: `git push` ejecuta antes `task comprobar:rapido`. Lo activa `devenv shell`, si el repositorio
+  no tenía ya sus hooks; `--no-verify` lo salta.
+- **`.github/workflows/comprobar.yml`**: `task comprobar` dentro de `devenv shell`, en cada push a `main` y en cada PR.
+- **`presentacion/api/tests/recorridos.rs`**: tests por la API entera, con su base de datos desechable y su sesión, y un
+  ejemplo. Con `--auth oidc` no piden el proveedor en marcha.
+- La skill `verify` para Claude Code (arrancar el proyecto y usar lo que cambió), y `.claude/settings.json`, que le impide
+  leer el `.env` de la raíz.
+
+### Changed
+
+- `puerto validar` falla si un fichero que Puerto reescribe entero (`bootstrap.rs`, el `lib.rs` de `cableado`,
+  `eventos.rs`, `registro.rs`, `web/src/generado/`) no dice lo que escribiría, y dice dónde va ese cambio. Con el runtime
+  del proyecto en otra minor es un aviso.
+- `bootstrap.rs`: `construir_app` abre el pool y llama a `construir_app_con_pool(config, pool)`. Con OIDC, quien comprueba
+  los tokens es otro argumento.
+- Un proyecto `--db` abre el pool desde el principio, también sin ninguna entidad en Postgres: `task run` necesita la base
+  de datos, y `/health/ready` la sondea.
+- Un proyecto nuevo no tiene `task check` (`cargo check`): `task lint` ya compila todo.
+
+### Fixed
+
+- `puerto nuevo --eventos` dejaba el proyecto sin la conexión en vivo hasta el primer `puerto generar`.
+- `puerto-sqlx`: la escucha en vivo suelta su conexión cuando se cierra el pool. Antes, un `#[sqlx::test]` sobre la API
+  entera tardaba 10 s más y dejaba su base de datos sin borrar.
+
+### Migration Guide
+
+Un proyecto de la 0.35:
+
+1. Sube los crates del runtime a la 0.36 en el `[workspace.dependencies]` del `Cargo.toml` raíz y ejecuta `puerto generar
+   bootstrap`: parte `construir_app` en dos y, con `--db`, añade `sqlx` al `Cargo.toml` de `api`. Mira su `git diff`: si
+   quita algo más, alguien lo había escrito a mano. Va en `presentacion/api/src/app.rs` (middleware, rutas) o en
+   `presentacion/cableado/src/<contexto>/casos.rs`; a partir de ahora `puerto validar` lo diría.
+2. **Opcional, las comprobaciones.** Crea al lado un proyecto con tus mismas opciones (`puerto nuevo --nombre <el tuyo>
+   --db --auth local … --destino <otro directorio>`) y trae de él:
+   - De `Taskfile.yml`, las tareas `comprobar` y `comprobar:rapido`. Si tienes código fuera de los directorios de sus
+     `sources`, añádelos. `check` sobra.
+   - `.githooks/pre-push`, con `cp -p` (tiene que seguir siendo ejecutable), y la orden `git config` del `enterShell` de
+     `devenv.nix`. Si ya tienes un `enterShell`, añádela al tuyo.
+   - `.github/workflows/comprobar.yml`, si el repositorio está en GitHub. Si tus tests piden una clave que no está en
+     `.env.example`, dásela en `env:`.
+   - `presentacion/api/tests/recorridos.rs`, y del `Cargo.toml` de `api` las líneas de `[dev-dependencies]` que te falten
+     (`poem`, y `serde_json` o `uuid` según el auth). Si `serde_json` o `uuid` no están en el `Cargo.toml` raíz, también.
+   - `.claude/skills/verify/SKILL.md` y `.claude/settings.json`. Este último lo pone una persona si el agente no puede
+     cambiar sus propios permisos.
+   - De `AGENTS.md`, las secciones «Entorno» y «Comprueba antes de terminar».
+3. `task comprobar`.
+
+### Release
+
+- Cambia `puerto-sqlx`. Mismo orden que la 0.35.1.
+
 ## [0.35.1] - 2026-12-27
 
 Generar una entidad capa a capa, en cualquier orden y con otros comandos en medio, ya no rompe el proyecto
