@@ -1,0 +1,12 @@
+#!/bin/sh
+# Antes de cada `git push`, `task comprobar:rapido`: si falla, no se sube nada. Es tuyo.
+# `git push --no-verify` lo salta. Lo activa devenv.nix (`core.hooksPath`).
+#
+# Mira los ficheros de tu carpeta, no los commits que subes: lo que tengas a medias cuenta.
+
+# En Arch y Fedora, Task se llama `go-task`.
+task=$(command -v go-task || command -v task) || {
+  echo "pre-push: no está \`task\` (lo da \`devenv shell\`): se sube sin comprobar." >&2
+  exit 0
+}
+exec "$task" comprobar:rapido

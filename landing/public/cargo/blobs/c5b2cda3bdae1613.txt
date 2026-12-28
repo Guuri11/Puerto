@@ -1,0 +1,24 @@
+# Usuario — notas para agentes de IA
+
+El contexto de quien llama a la API: el `Usuario`, sus cuentas y sus roles. Se escribe una vez, y sus
+cuatro crates son tuyos. Cómo se protege una ruta de cualquier contexto, en `contextos/AGENTS.md`.
+
+La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
+petición protegida contra el proveedor de `AUTH_ISSUER`: Keycloak en desarrollo
+(`task docker-compose:up`, `task auth:ui`), Auth0 o cualquier proveedor OpenID Connect en
+producción.
+
+- **Los roles salen solo del token** (`AUTH_ROLES_CLAIM`); la columna `usuarios.roles` no se lee.
+- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(task auth:token)" …`;
+  `admin@…` tiene `admin`, y `task auth:token -- user@…` ningún rol. Lo pide al cliente
+  `dev-cli` del realm de desarrollo (password grant): no crees nunca un cliente así en un proveedor
+  real.
+- Cada quien llama es un `Usuario` (`contextos/usuario/dominio/`), que crea en su primera petición
+  `contextos/usuario/infraestructura/src/aprovisionamiento.rs`. Señala a una persona con un
+  `IdUsuario`, nunca con el sujeto del proveedor. Estos ficheros son tuyos.
+- `GET /me` responde quién llama, tal como lo resolvió la API. El frontend lo lee a él, nunca el
+  token.
+- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
+  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
+  (`responsable_id:ref:Usuario`). Con OIDC, un usuario solo existe tras su primer login. Para
+  cerrarla, un `#[requiere_rol(…)]` encima de `listar`.

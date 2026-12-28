@@ -1,0 +1,57 @@
+//! Recorridos: lo que hace una persona, por la API entera. Las rutas, la autenticación, los casos
+//! de uso y los repositorios son los de `main`; los datos, en memoria y de cada test.
+//! Lo escribe una vez `puerto nuevo`; es tuyo.
+//!
+//! Escribe uno, antes que el código, para lo que alguien hace pasando por varios casos de uso o
+//! contextos. Solo estos: `cargo nextest run -p api --test recorridos`.
+
+use std::sync::Arc;
+
+use api::generado::bootstrap::construir_app_con_proveedor;
+use poem::{Endpoint, http::StatusCode, test::TestClient};
+use puerto_nucleo::auth::{Autenticador, Principal, dobles::MockAutenticador};
+use uuid::Uuid;
+
+/// La API entera; lo demás sale de `.env`, como en `main`.
+async fn api() -> TestClient<impl Endpoint> {
+    // Desde la raíz, como `task run`: las rutas de `.env` son relativas a ella.
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).expect("la raíz");
+    let config = puerto_web::Config::from_env().expect("la configuración de .env");
+    let app = construir_app_con_proveedor(config, proveedor()).await;
+    TestClient::new(app.expect("la API arranca"))
+}
+
+/// El proveedor de los recorridos, para no necesitar el de verdad: el token es el email de quien
+/// llama. Los roles, con `.con_roles([…])`.
+fn proveedor() -> Arc<dyn Autenticador> {
+    let mut proveedor = MockAutenticador::new();
+    proveedor
+        .expect_autenticar()
+        .returning(|token| Ok(Principal::new(Uuid::nil(), token).con_email(token)));
+    Arc::new(proveedor)
+}
+
+#[tokio::test]
+async fn deberia_ver_su_perfil_cuando_ha_iniciado_sesion() {
+    // Preparar
+    let cliente = api().await;
+    let sin_sesion = cliente.get("/api/me").send().await;
+    sin_sesion.assert_status(StatusCode::UNAUTHORIZED);
+
+    // Actuar
+    let token = "ana@ejemplo.es";
+    let perfil = cliente
+        .get("/api/me")
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await;
+
+    // Comprobar
+    perfil.assert_status_is_ok();
+    let perfil = perfil.json().await;
+    perfil
+        .value()
+        .object()
+        .get("email")
+        .assert_string("ana@ejemplo.es");
+}

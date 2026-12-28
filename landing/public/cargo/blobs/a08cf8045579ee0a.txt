@@ -1,0 +1,30 @@
+//! Recorridos: lo que hace una persona, por la API entera. Las rutas, la autenticación, los casos
+//! de uso y los repositorios son los de `main`; los datos, en memoria y de cada test.
+//! Lo escribe una vez `puerto nuevo`; es tuyo.
+//!
+//! Escribe uno, antes que el código, para lo que alguien hace pasando por varios casos de uso o
+//! contextos. Solo estos: `cargo nextest run -p api --test recorridos`.
+
+use api::generado::bootstrap::construir_app;
+use poem::{Endpoint, test::TestClient};
+
+/// La API entera; lo demás sale de `.env`, como en `main`.
+async fn api() -> TestClient<impl Endpoint> {
+    // Desde la raíz, como `task run`: las rutas de `.env` son relativas a ella.
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).expect("la raíz");
+    let config = puerto_web::Config::from_env().expect("la configuración de .env");
+    let app = construir_app(config).await;
+    TestClient::new(app.expect("la API arranca"))
+}
+
+#[tokio::test]
+async fn deberia_estar_disponible_cuando_arranca() {
+    // Preparar
+    let cliente = api().await;
+
+    // Actuar
+    let salud = cliente.get("/health/ready").send().await;
+
+    // Comprobar
+    salud.assert_status_is_ok();
+}

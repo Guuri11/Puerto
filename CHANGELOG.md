@@ -1,7 +1,10 @@
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-28
+
 Las comprobaciones las pasa una herramienta, no una instrucción (PLAN Fase 48, ADR-0040): un comando, un hook al
-subir y una CI. Y las instrucciones del agente son más cortas y le llegan (PLAN Fase 49, ADR-0041). Un proyecto de la 0.35 sigue compilando con los crates de la 0.36 sin tocar nada.
+subir y una CI. Y las instrucciones del agente son más cortas y le llegan (PLAN Fase 49, ADR-0041). Un proyecto de la
+0.35 sigue compilando con los crates de la 0.36 sin tocar nada.
 
 ### Added
 
@@ -15,7 +18,6 @@ subir y una CI. Y las instrucciones del agente son más cortas y le llegan (PLAN
   ejemplo. Con `--auth oidc` no piden el proveedor en marcha.
 - La skill `verify` para Claude Code (arrancar el proyecto y usar lo que cambió), y `.claude/settings.json`, que le impide
   leer el `.env` de la raíz.
-
 - **La skill `generar-con-puerto`**: los comandos, sus opciones y la sintaxis de los campos, que antes se cargaban en cada
   sesión con el `AGENTS.md` raíz. Dice además lo que faltaba: `scaffold --ejemplo` y `--textos`.
 - `contextos/usuario/AGENTS.md` (con auth) y `contextos/correo/AGENTS.md` (con el primer correo).
@@ -65,10 +67,11 @@ Un proyecto de la 0.35:
    opcional.
    - Un `CLAUDE.md` junto a cada `AGENTS.md`, para que Claude Code los cargue. En la raíz del proyecto:
      `for d in contextos presentacion presentacion/worker web; do [ -f $d/AGENTS.md ] && echo '@AGENTS.md' > $d/CLAUDE.md; done`
-   - Del mismo proyecto de al lado, `.claude/skills/generar-con-puerto/` y todos los `AGENTS.md` con su `CLAUDE.md`,
-     también el raíz (el de `contextos/correo/` lo escribe el primer `puerto generar correo`). Cópialos encima de los
-     tuyos y mira el `git diff`: lo que escribiste tú sale como borrado; devuélvelo al fichero del directorio del que
-     habla. Si prefieres dejar tu raíz como está, trae al menos sus secciones «Entorno» y «Comprueba antes de terminar».
+   - Del mismo proyecto de al lado, `.claude/skills/` (`generar-con-puerto` es nueva, y `actualizar-puerto` termina ahora
+     con `task comprobar`) y todos los `AGENTS.md` con su `CLAUDE.md`, también el raíz (el de `contextos/correo/` lo
+     escribe el primer `puerto generar correo`). Cópialos encima de los tuyos y mira el `git diff`: lo que escribiste tú
+     sale como borrado; devuélvelo al fichero del directorio del que habla. Si prefieres dejar tu raíz como está, trae al
+     menos sus secciones «Entorno» y «Comprueba antes de terminar».
 4. `task comprobar`.
 
 ### Release

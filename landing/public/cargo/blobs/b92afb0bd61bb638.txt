@@ -1,0 +1,39 @@
+# Usuario — notas para agentes de IA
+
+El contexto de quien llama a la API: el `Usuario`, sus cuentas y sus roles. Se escribe una vez, y sus
+cuatro crates son tuyos. Cómo se protege una ruta de cualquier contexto, en `contextos/AGENTS.md`.
+
+La API guarda sus propias cuentas (ADR-0021 de Puerto): `POST /auth/registro` crea una,
+`POST /auth/login` responde un token de sesión opaco y `POST /auth/logout` lo revoca. Un cliente
+envía el token como `Authorization: Bearer <token>`; la base de datos solo guarda su SHA-256.
+
+- **Los roles son la columna `usuarios.roles`**: `task auth:conceder EMAIL=… ROL=…`. Se aplican
+  desde la petición siguiente.
+- Las contraseñas son hashes argon2id en `credenciales`; `Usuario` no lleva ningún secreto. Un login
+  con un email desconocido y otro con una contraseña equivocada reciben el mismo
+  `401 auth.credenciales_invalidas`, en el mismo tiempo. Las sesiones duran `AUTH_SESSION_TTL`
+  (`.env`); una caducada se rechaza. Las borra `limpiar_registros`, la tarea nocturna del worker, y
+  los tokens caducados también. Sin worker, `puerto generar tarea-programada` lo escribe.
+- Un email admite 10 intentos de login cada 15 minutos, tenga cuenta o no; después, `429
+  auth.demasiados_intentos` hasta que pase la ventana, también con la contraseña buena. Los dos
+  números, en `contextos/usuario/aplicacion/src/login.rs`; los intentos, en `intentos_login`.
+- `registrar_usuario`, `login`, `logout` (`contextos/usuario/aplicacion/`) y
+  `contextos/usuario/rest/src/auth/` son tuyos. El registro está abierto: ciérralo, o añade reglas,
+  ahí.
+- El ciclo de la cuenta (ADR-0035 de Puerto), también tuyo: `POST /auth/restablecimiento` envía el
+  enlace para elegir una contraseña nueva (responde 204 haya cuenta o no) y
+  `/auth/restablecimiento/confirmar` la guarda; `PUT /auth/contrasena` la cambia sabiendo la actual
+  y responde una sesión nueva; `POST /auth/verificacion` reenvía el enlace para verificar el email
+  (el registro ya lo envía) y `/auth/verificacion/confirmar` lo marca; `PUT /auth/perfil` cambia el
+  nombre. Cambiar o restablecer la contraseña cierra todas las sesiones de la cuenta.
+- Los enlaces son tokens de un solo uso (`tokens`, solo su SHA-256) que apuntan a `APP_URL`
+  (`.env`). Sus correos son dos `[[correo]]` normales, `restablecer_contrasena` y
+  `verificar_email`: su texto, en `contextos/correo/infraestructura/plantillas/`. Salen del caso de
+  uso, en la misma petición.
+- **Verificar el email no se exige en ningún sitio**: `actor.email_verificado` (y `GET /me`,
+  `emailVerificado`) lo dice. Para exigirlo en un caso de uso, compara con `Some(true)`.
+- `GET /me` responde quién llama, tal como lo resolvió la API.
+- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
+  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
+  (`responsable_id:ref:Usuario`). Con el registro abierto eso es cualquiera: ciérrala con un
+  `#[requiere_rol(…)]` encima de `listar`.
