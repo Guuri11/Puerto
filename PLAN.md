@@ -6406,7 +6406,8 @@ medias, que no compila hasta que se cablea.
 
 ## Fase 48 — Las comprobaciones las pasa una herramienta, no una instrucción
 
-**Estado:** en curso; Sergio aprobó los nombres nuevos (al final) el 2026-12-28. Sale de comparar Puerto con lo que se
+**Estado:** hecha en `main` el 2026-12-28, sin publicar (irá en la 0.36); falta ver la CI en GitHub, que Sergio probará
+con Radagast. Aprobó los nombres nuevos (al final) ese día. Sale de comparar Puerto con lo que se
 recomienda a finales de 2026 para programar con agentes: lo que no puede fallar no se pide en un Markdown, lo
 comprueba una herramienta. Hoy un proyecto generado lo pide:
 
