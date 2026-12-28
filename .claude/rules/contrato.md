@@ -40,11 +40,17 @@ paths:
   (ADR-0007, ADR-0023 § 8). Los handlers responden `Result<…, Error…>` con los tipos de
   `puerto_web::respuestas` (ADR-0039): una entidad no escribe sus enums de respuesta
 - `/health`, `/health/ready`, apagado ordenado con SIGTERM (ADR-0008)
-- Toolchain fijada + edition 2024 (ADR-0009); `AGENTS.md` + `CLAUDE.md` en la raíz, y
-  `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010); la skill
-  `.claude/skills/actualizar-puerto/SKILL.md` (ADR-0033: la subida la hace el agente, con
-  `puerto actualizar`) y la skill `verify` (48.6: arrancar el proyecto y usar lo que cambió; el
-  nombre lo reconoce Claude Code, que la recuerda antes de un commit), que el `AGENTS.md` raíz nombra;
+- Toolchain fijada + edition 2024 (ADR-0009)
+- Las instrucciones del agente (ADR-0010, ADR-0041, `tests/agent_rules.rs`): el `AGENTS.md` raíz, de 150
+  líneas como mucho, que ningún generador toca y es igual en todos los proyectos salvo sus líneas de web; y
+  un `AGENTS.md` (200 líneas) en `contextos/`, `contextos/usuario/` (auth), `contextos/correo/` (el primer
+  correo), `presentacion/`, `presentacion/worker/` y `web/`, cada uno con un `CLAUDE.md` (`@AGENTS.md`) al
+  lado: sin él, Claude Code no lo carga. Lo que explica una funcionalidad va en el de su directorio
+  (`project::add_agents_section`, `write_agents_md`). Tres skills que el raíz nombra con su ruta:
+  `generar-con-puerto` (49.2: el manual de los generadores; un subcomando o una opción de `scaffold` nuevos
+  se añaden ahí, hay test), `actualizar-puerto` (ADR-0033: la subida la hace el agente, con
+  `puerto actualizar`) y `verify` (48.6: arrancar el proyecto y usar lo que cambió; el
+  nombre lo reconoce Claude Code, que la recuerda antes de un commit).
   `.claude/settings.json` deniega `Read(./.env)`
 - `.puerto/` (ADR-0032): cada `puerto generar …` que cambia algo deja ahí su ficha (`historial/<nnnn>/`
   con `operacion.toml`, `antes/` y `despues/`) para `puerto deshacer`; local, con su propio
@@ -120,7 +126,7 @@ paths:
   (el `templates/infrastructure/outbox.sql` de la CLI), por cada entidad CRUD `eventos.rs`
   (GENERADO) y `unit_of_work.rs` en `dominio_<c>`, un puerto de repositorio de solo lectura,
   escrituras por `UnitOfWorkFactory<Entidad>Postgres` (`infra_<c>/src/unit_of_work.rs`), y una
-  sección del `AGENTS.md` raíz que dice que `eventos.rs` nunca se edita a mano. Una entidad a la que
+  sección de `contextos/AGENTS.md` que dice que `eventos.rs` nunca se edita a mano. Una entidad a la que
   se le quitan casos CRUD conserva `uow_factory` y sus eventos mientras tenga los dos
   `unit_of_work.rs` en disco (43.2)
 - `--eventos` también escribe `presentacion/worker` (ADR-0018 § 5): `main.rs` es
@@ -205,7 +211,8 @@ paths:
   `keycloak/realm.json` (cliente `web`, mapper de audiencia `api`, usuario
   `admin@<proyecto>.localhost`; un cliente solo de desarrollo `dev-cli` con password grant y un
   usuario `user@<proyecto>.localhost` sin roles), `AUTH_*` en `.env`, `task auth:ui`,
-  `task auth:token [-- <email>]` (un access token de `dev-cli`), una sección del `AGENTS.md` raíz.
+  `task auth:token [-- <email>]` (un access token de `dev-cli`), su sección en `contextos/AGENTS.md` y
+  `web/AGENTS.md`, y `contextos/usuario/AGENTS.md`.
   El demo Saludo es público. `scaffold` en un proyecto con auth: cada handler CRUD recibe
   `auth: BearerAuth` salvo los `--publico`, `--rol` añade `#[requiere_rol]` (los dos quedan en
   `[[entidad]] publicos` / `roles`); los params protegidos llevan `actor: Principal` y sus
@@ -222,7 +229,7 @@ paths:
   ADR-0038), contados en `intentos_login` por `AlmacenIntentos`; `bootstrap.rs` los cablea si
   `login.rs` lo usa. `bootstrap.rs` construye `HasherArgon2`, `CredencialesPostgres` y `SesionesPostgres` —
   el autenticador. Las migraciones de `usuarios` y de `auth`, `AUTH_SESSION_TTL=30d` en `.env`,
-  `task auth:conceder EMAIL= ROL=`, su propia sección Auth en el `AGENTS.md` raíz
+  `task auth:conceder EMAIL= ROL=`, su propio `contextos/usuario/AGENTS.md`
 - El ciclo de la cuenta local (Fase 39, ADR-0035), escrito una vez: `solicitar_restablecimiento`,
   `restablecer_contrasena`, `cambiar_contrasena`, `enviar_verificacion` (también tras
   `registrar_usuario`, que no falla si el correo no sale), `verificar_email` y `actualizar_perfil`
@@ -372,7 +379,7 @@ paths:
   renderizado) y `contextos/correo/infraestructura/plantillas/<nombre>/{asunto.txt,cuerpo.html,
   cuerpo.txt}` — escritos una vez, del usuario. El primer correo añade `puerto-correo`, Mailpit a
   `docker-compose.yml` (que se crea si no hay `--db`; sus puertos, `SMTP_HOST_PORT` / `MAILPIT_UI_PORT`), `SMTP_URL` / `MAIL_FROM`, `task correo:ui` y
-  una sección del `AGENTS.md` raíz. Una entidad no puede llamarse `Correo`. Con
+  `contextos/correo/AGENTS.md`. Una entidad no puede llamarse `Correo`. Con
   `--tras <tipo_evento> --para <campo>` (proyectos con eventos), también
   `presentacion/worker/src/consumidores/correo_<nombre>.rs` (`EnviarCorreo<Nombre>`: snapshot →
   correo → `puerto_correo::enviar_una_vez`), `[[correo]] tras`, el consumidor `correo_<nombre>` en

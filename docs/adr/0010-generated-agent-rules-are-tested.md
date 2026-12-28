@@ -34,3 +34,8 @@ these lines sit between `<!-- web -->` and `<!-- /web -->` on their own lines in
 row cannot be wrapped that way — a comment line breaks the table — so web-only facts go in a
 paragraph after the table, not in a row. A `--no-web` project's `AGENTS.md` names no `web/`
 (tested).
+
+## Addendum (2026-12-28, Phase 49)
+
+[ADR-0041](0041-las-instrucciones-del-agente.md) keeps the root short: the commands moved to a skill, what auth, events
+and mail explain moved next to their code, and every `AGENTS.md` has a `CLAUDE.md` beside it. All of it is still tested.

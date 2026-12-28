@@ -6558,7 +6558,8 @@ hook para el repositorio de Puerto; que `--simular` y `generar campo` no copien 
 
 ## Fase 49 — Las instrucciones del agente, cortas y donde hacen falta
 
-**Estado:** propuesta (2026-12-28). Iría en la 0.36, con la 48. Aprobado el nombre de la skill, `generar-con-puerto`.
+**Estado:** hecha en `main` el 2026-12-28, sin publicar (irá en la 0.36, con la 48). Aprobado el nombre de la skill,
+`generar-con-puerto`.
 
 El `AGENTS.md` raíz de un proyecto se carga entero en cada sesión. Medido el 2026-12-28 con proyectos recién generados:
 
@@ -6585,7 +6586,7 @@ el fichero. Va primero: sin esto, mover algo ahí es esconderlo.
 
 Cuatro piezas, un commit cada una, y la ADR-0041.
 
-### 49.1 — Un `CLAUDE.md` junto a cada `AGENTS.md`
+### 49.1 — Un `CLAUDE.md` junto a cada `AGENTS.md` ✅
 
 - Una línea, `@AGENTS.md`, en `contextos/`, `presentacion/`, `web/` (plantilla) y `presentacion/worker/` (la escribe el
   generador del worker). Se carga al leer un fichero de ese directorio, no al empezar.
@@ -6596,7 +6597,7 @@ Escenarios: en cada variante de `flavours()`, todo directorio con `AGENTS.md` ti
 revés; un worker que nace con `generar tarea-programada` en un proyecto sin eventos, también; `--sin-web` no deja ninguno
 en `web/`.
 
-### 49.2 — La skill `generar-con-puerto`: el manual, cuando se va a generar
+### 49.2 — La skill `generar-con-puerto`: el manual, cuando se va a generar ✅
 
 - `.claude/skills/generar-con-puerto/SKILL.md` (en la plantilla, `.liquid`): la tabla de comandos, las opciones de
   `scaffold`, «Campos», «Ficheros» y «Cambiar los campos de una entidad», tal como están hoy en el `AGENTS.md` raíz, y
@@ -6610,7 +6611,7 @@ Escenarios: los tests que hoy vigilan el raíz (`root_agent_rules_name_every_gen
 `…_document_the_field_syntax`, los comandos de `tests/update.rs`) pasan a vigilar la skill, sin perder ninguna aserción; la
 skill tiene menos de 200 líneas; sin web no nombra `web/` ni deja marcas; el raíz la nombra.
 
-### 49.3 — Ningún generador escribe en el `AGENTS.md` raíz
+### 49.3 — Ningún generador escribe en el `AGENTS.md` raíz ✅
 
 Lo que explica una funcionalidad va junto a su código, y el raíz es el mismo en todos los proyectos, salvo sus líneas de
 web. Es lo que impide que vuelva a crecer.
@@ -6635,7 +6636,7 @@ y `generar notificaciones` no lo cambian; cada `AGENTS.md` y skill que nombra ex
 `--auth local`, `contextos/usuario/AGENTS.md` habla de sesiones y no del proveedor, y con `oidc` al revés; un proyecto con
 `## Correo` en el raíz no gana `contextos/correo/AGENTS.md`. Los snapshots enseñan el resto.
 
-### 49.4 — Lo que queda en la raíz, recortado
+### 49.4 — Lo que queda en la raíz, recortado ✅
 
 En 150 líneas como mucho, por este orden:
 
@@ -6662,6 +6663,19 @@ fase futura lo engorda); `generated_project_has_a_root_entry_point_for_agents` s
   (sin tocar el cableado) y proteger una ruta con un rol (cambia `rutas.rs` y `puerto.toml`). El proyecto tiene que estar en
   una carpeta en la que Claude Code confía: en una que no, no carga ninguna instrucción y la prueba no dice nada.
 
+Hecho el 2026-12-28. **El tamaño:** el raíz, 145 líneas y 9 KB (144 sin web); el mayor de los demás, `web/`, 167; la skill, 168.
+
+**Lo que se quitó**, porque ya lo dice otro sitio: la tabla «Contiene / Nunca» y quién importa cada crate del runtime
+(`contextos/AGENTS.md`, y Cargo lo impone); la lista de ficheros de cada fila de «Lo generado y lo tuyo» (el aviso al
+principio de cada fichero generado, y `puerto validar`); por qué se fija la toolchain (`rust-toolchain.toml`); los helpers
+de `sembrar.sh` (el propio fichero); «Actualizar Puerto» (su skill). Se corrigió una frase falsa desde la Fase 40: las
+sesiones y los tokens caducados los borra `limpiar_registros`.
+
+**Con agentes** (`claude -p`, Opus 5.6, una vez cada encargo, en un proyecto de la 0.35.1 y en uno nuevo): los seis
+llegaron al mismo cambio, sin tocar el cableado. En el nuevo, el campo enum lo hizo con la skill, que abrió sin que se le
+dijera, y `puerto generar campo`. No sale más barato en un encargo corto (de 0,62 a 0,91 $, de 0,74 a 0,93 y de 0,91 a
+1,04): abre más ficheros antes de empezar. Con una sola vez no se puede decir más.
+
 ### La guía de migración
 
 El `AGENTS.md` de un proyecto es suyo: Puerto no lo reescribe. La guía (CHANGELOG, `[Unreleased]`) va en dos partes, las dos
@@ -6675,6 +6689,20 @@ ADR-0041 (por qué un `CLAUDE.md` en cada directorio y no quitar el de la raíz;
 `.claude/rules/` con `paths:`, que solo lee Claude Code; por qué ningún generador toca el raíz) y una nota en la ADR-0010 que
 la señala. `contrato.md`, donde dice que auth, eventos y correo añaden su sección al raíz; `docs/glosario.md`, la skill;
 `landing/`, si su descripción del `AGENTS.md` deja de ser cierta.
+
+### 49.5 — Las migraciones, en la web
+
+Pedido por Sergio el 2026-12-28: una sección de la web que diga a un proyecto que ya existe qué pasos seguir para estar a la
+última.
+
+- Un grupo «Migraciones» en la barra lateral de las docs: «Actualizar un proyecto» (la guía que hay, en
+  `/docs/guides/upgrading/`) y una página por versión con cambios que hacer, de la más nueva a la más antigua.
+- Las páginas de cada versión salen del «Breaking» y la «Migration Guide» del `CHANGELOG.md`, con `sync-repo-docs.mjs`: nada
+  se escribe dos veces (`landing/CLAUDE.md`).
+- La guía dice qué versiones cruza cada proyecto y enlaza sus páginas: una tabla que sale también del changelog.
+
+Escenarios: cada versión del changelog con guía tiene su página y sale en la tabla y en la barra; una sin guía, no; los
+tests de la web (`pnpm test:e2e`) pasan.
 
 ### Fuera de alcance (Fase 49)
 

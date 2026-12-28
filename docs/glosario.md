@@ -586,3 +586,11 @@ Decidido el 2026-12-28 con Sergio. **Recorrido** es un test que usa la API enter
 | CI | `.github/workflows/comprobar.yml` |
 | tests | `presentacion/api/tests/recorridos.rs` |
 | `bootstrap.rs` | `construir_app_con_pool(config, pool)`; con OIDC, `(config, pool, proveedor)` y, sin `--db`, `construir_app_con_proveedor(config, proveedor)` |
+
+## Fase 49 — las instrucciones del agente
+
+Decidido el 2026-12-28 con Sergio.
+
+| Dónde | Nombre |
+|---|---|
+| el manual de los generadores, para el agente | la skill `.claude/skills/generar-con-puerto/SKILL.md` |

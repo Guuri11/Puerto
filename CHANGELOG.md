@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 Las comprobaciones las pasa una herramienta, no una instrucción (PLAN Fase 48, ADR-0040): un comando, un hook al
-subir y una CI. Un proyecto de la 0.35 sigue compilando con los crates de la 0.36 sin tocar nada.
+subir y una CI. Y las instrucciones del agente son más cortas y le llegan (PLAN Fase 49, ADR-0041). Un proyecto de la 0.35 sigue compilando con los crates de la 0.36 sin tocar nada.
 
 ### Added
 
@@ -16,8 +16,14 @@ subir y una CI. Un proyecto de la 0.35 sigue compilando con los crates de la 0.3
 - La skill `verify` para Claude Code (arrancar el proyecto y usar lo que cambió), y `.claude/settings.json`, que le impide
   leer el `.env` de la raíz.
 
+- **La skill `generar-con-puerto`**: los comandos, sus opciones y la sintaxis de los campos, que antes se cargaban en cada
+  sesión con el `AGENTS.md` raíz. Dice además lo que faltaba: `scaffold --ejemplo` y `--textos`.
+- `contextos/usuario/AGENTS.md` (con auth) y `contextos/correo/AGENTS.md` (con el primer correo).
+
 ### Changed
 
+- El `AGENTS.md` raíz pasa de 472 líneas a 145 en un proyecto con todo, y ningún generador escribe ya en él: lo de auth,
+  eventos y correo está junto a su código.
 - `puerto validar` falla si un fichero que Puerto reescribe entero (`bootstrap.rs`, el `lib.rs` de `cableado`,
   `eventos.rs`, `registro.rs`, `web/src/generado/`) no dice lo que escribiría, y dice dónde va ese cambio. Con el runtime
   del proyecto en otra minor es un aviso.
@@ -29,6 +35,8 @@ subir y una CI. Un proyecto de la 0.35 sigue compilando con los crates de la 0.3
 
 ### Fixed
 
+- Claude Code no cargaba los `AGENTS.md` de `contextos/`, `presentacion/`, `presentacion/worker/` y `web/`: con un
+  `CLAUDE.md` en la raíz, se salta los que no tienen uno al lado. Ahora lo tienen.
 - `puerto nuevo --eventos` dejaba el proyecto sin la conexión en vivo hasta el primer `puerto generar`.
 - `puerto-sqlx`: la escucha en vivo suelta su conexión cuando se cierra el pool. Antes, un `#[sqlx::test]` sobre la API
   entera tardaba 10 s más y dejaba su base de datos sin borrar.
@@ -53,8 +61,15 @@ Un proyecto de la 0.35:
      (`poem`, y `serde_json` o `uuid` según el auth). Si `serde_json` o `uuid` no están en el `Cargo.toml` raíz, también.
    - `.claude/skills/verify/SKILL.md` y `.claude/settings.json`. Este último lo pone una persona si el agente no puede
      cambiar sus propios permisos.
-   - De `AGENTS.md`, las secciones «Entorno» y «Comprueba antes de terminar».
-3. `task comprobar`.
+3. **Las instrucciones del agente.** Lo primero vale para cualquier versión de Puerto y es un minuto; lo segundo es
+   opcional.
+   - Un `CLAUDE.md` junto a cada `AGENTS.md`, para que Claude Code los cargue. En la raíz del proyecto:
+     `for d in contextos presentacion presentacion/worker web; do [ -f $d/AGENTS.md ] && echo '@AGENTS.md' > $d/CLAUDE.md; done`
+   - Del mismo proyecto de al lado, `.claude/skills/generar-con-puerto/` y todos los `AGENTS.md` con su `CLAUDE.md`,
+     también el raíz (el de `contextos/correo/` lo escribe el primer `puerto generar correo`). Cópialos encima de los
+     tuyos y mira el `git diff`: lo que escribiste tú sale como borrado; devuélvelo al fichero del directorio del que
+     habla. Si prefieres dejar tu raíz como está, trae al menos sus secciones «Entorno» y «Comprueba antes de terminar».
+4. `task comprobar`.
 
 ### Release
 
