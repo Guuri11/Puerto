@@ -121,13 +121,6 @@ fn a_new_project_carries_the_skill_that_updates_it_and_its_agents_md_names_it() 
         assert!(skill.contains(step), "{step}\n{skill}");
     }
     let agents = fs::read_to_string(output.join("AGENTS.md")).unwrap();
-    for command in [
-        ".claude/skills/actualizar-puerto/SKILL.md",
-        "puerto deshacer",
-        "puerto generar --simular",
-        "puerto validar --json",
-    ] {
-        assert!(agents.contains(command), "{command}");
-    }
+    assert!(agents.contains(".claude/skills/actualizar-puerto/SKILL.md"));
     cleanup(&dir);
 }

@@ -129,15 +129,3 @@ también la siembra de los repositorios. **Si una regla nueva rechaza un valor p
 madre, cámbialo en la madre**, no en cada test. Un campo único guarda en cada fila un valor nuevo,
 que da `Madre<Entidad>::<campo>_unico()` (12 hexadecimales por defecto): si una regla de su objeto
 valor (una longitud, un formato) lo rechaza, fallan los tests del repositorio; cámbialo ahí.
-
-## Añadir una entidad
-
-`puerto generar scaffold <Nombre> [-- campos…]` escribe los cuatro crates a la vez. Una capa cada
-vez:
-
-```bash
-puerto generar dominio <Nombre>        # dominio_<c> + la madre    → siguiente: aplicacion
-puerto generar aplicacion <Nombre>     # aplicacion_<c>            → siguiente: repositorio
-puerto generar repositorio <Nombre>    # infra_<c>                 → siguiente: presentacion
-puerto generar presentacion <Nombre>   # rest_<c> + el cableado
-```

@@ -398,9 +398,6 @@ fn root_agent_rules_say_how_to_work_with_puerto() {
         "Se reescriben en cada ejecución",
         "Se escriben una vez",
         "presentacion/api/src/app.rs",
-        // changing an entity's fields
-        "### Cambiar los campos de una entidad",
-        "puerto generar migracion",
         // the checklist, per project kind
         "puerto validar",
         "task docker-compose:up",
@@ -411,11 +408,14 @@ fn root_agent_rules_say_how_to_work_with_puerto() {
     }
 }
 
+/// 49.2: the manual of the generators, which an agent opens when it is about to generate.
+const GENERATORS_SKILL: &str =
+    include_str!("../../template/.claude/skills/generar-con-puerto/SKILL.md.liquid");
+
 #[test]
-fn root_agent_rules_document_the_field_syntax() {
+fn the_generators_skill_documents_the_field_syntax() {
     // 17.3: the syntax lived only in `--help`, so an agent wrote plain Strings where a value
     // object or an enum was one argument away.
-    let agents = include_str!("../../template/AGENTS.md");
     for form in [
         "titulo:String",
         "precio:i64!",
@@ -432,29 +432,47 @@ fn root_agent_rules_document_the_field_syntax() {
         "revisor_id:ref:opt:Cliente",
     ] {
         assert!(
-            agents.contains(form),
-            "root AGENTS.md misses the form '{form}'"
+            GENERATORS_SKILL.contains(form),
+            "the skill misses the form '{form}'"
         );
     }
 }
 
 #[test]
-fn root_agent_rules_name_every_generate_subcommand() {
+fn the_generators_skill_names_every_generate_subcommand() {
     // 17.4: `generate mail` was named only after the first mail, `generate web` and the layered
     // generators only in other files — a command an agent is not told about is code it writes by
-    // hand. A new subcommand fails here until the root AGENTS.md names it.
+    // hand. A new subcommand fails here until the skill names it.
     use clap::CommandFactory;
-    let agents = include_str!("../../template/AGENTS.md");
     let cli = crate::Cli::command();
     let generate = cli.find_subcommand("generar").unwrap();
     for sub in generate.get_subcommands().map(|c| c.get_name()) {
         let named = format!("puerto generar {sub}");
         assert!(
-            agents.contains(&named),
-            "root AGENTS.md never names `{named}`"
+            GENERATORS_SKILL.contains(&named),
+            "the skill never names `{named}`"
         );
     }
-    for top in ["puerto validar", "puerto listar"] {
-        assert!(agents.contains(top), "root AGENTS.md never names `{top}`");
+    let scaffold = generate.find_subcommand("scaffold").unwrap();
+    for option in scaffold.get_arguments().filter_map(|a| a.get_long()) {
+        let named = format!("--{option}");
+        assert!(
+            GENERATORS_SKILL.contains(&named),
+            "the skill never names scaffold's `{named}`"
+        );
+    }
+    for top in [
+        "puerto validar",
+        "puerto validar --json",
+        "puerto listar",
+        "puerto deshacer",
+        "puerto generar --simular",
+        // changing an entity's fields once its table exists
+        "## Cambiar los campos de una entidad",
+    ] {
+        assert!(
+            GENERATORS_SKILL.contains(top),
+            "the skill never names `{top}`"
+        );
     }
 }

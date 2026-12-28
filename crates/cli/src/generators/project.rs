@@ -656,10 +656,11 @@ const NO_WEB_BLOCK_START: &str = "<!-- sin-web -->";
 const NO_WEB_BLOCK_END: &str = "<!-- /sin-web -->";
 
 /// The project files with those blocks.
-const WEB_BLOCK_FILES: [&str; 4] = [
+const WEB_BLOCK_FILES: [&str; 5] = [
     "AGENTS.md",
     "Taskfile.yml",
     "devenv.nix",
+    ".claude/skills/generar-con-puerto/SKILL.md",
     ".claude/skills/verify/SKILL.md",
 ];
 

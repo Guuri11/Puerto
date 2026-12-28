@@ -745,7 +745,6 @@ fn web_only_agent_rules_stay_in_a_web_project_without_their_markers() {
 
     let agents = fs::read_to_string(output.join("AGENTS.md")).unwrap();
     assert!(!agents.contains("<!--"), "{agents}");
-    assert!(agents.contains("puerto generar web <Nombre>"), "{agents}");
     assert!(agents.contains("task web:sync"), "{agents}");
     cleanup(&dir);
 }
