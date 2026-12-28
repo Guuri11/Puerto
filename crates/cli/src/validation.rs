@@ -718,11 +718,10 @@ pub fn validate_context(
 }
 
 /// What `--contexto` cannot do with the code that is there: move the entity, or take the file of
-/// another one. `place`: where the entity is, or, `is_new`, where it is going.
+/// another one. `place`: where the entity is or, a new one, where it is going.
 pub fn validate_context_on_disk(
     place: &Place,
     context: &str,
-    is_new: bool,
     base: &std::path::Path,
 ) -> Result<(), String> {
     let pascal = crate::generators::naming::to_pascal_case(place);
@@ -733,9 +732,6 @@ pub fn validate_context_on_disk(
              `contexto` en puerto.toml",
             place.context()
         ));
-    }
-    if !is_new || place.module().is_none() {
-        return Ok(());
     }
     for layer in Layer::ALL {
         let file = layout::modules_file(place, layer);

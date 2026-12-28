@@ -254,14 +254,8 @@ impl EntityShape {
             });
         }
         if let Some(asked) = &self.context {
-            let is_new = !config.entity.iter().any(|e| e.name == pascal);
             crate::validation::validate_context(pascal, asked, &config.project)?;
-            crate::validation::validate_context_on_disk(
-                &planned.place(pascal),
-                asked,
-                is_new,
-                base,
-            )?;
+            crate::validation::validate_context_on_disk(&planned.place(pascal), asked, base)?;
         }
         Ok(planned)
     }

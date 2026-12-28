@@ -372,13 +372,14 @@ mod tests {
 
     #[tokio::test]
     async fn should_hand_over_whole_a_body_that_fits_or_is_not_json() {
-        for (content_type, body) in [
-            ("application/json", "1234567890"),
+        for (content_type, length, body) in [
+            ("application/json", None, "1234567890"),
+            ("application/json", Some(10), "1234567890"),
             // An upload has a maximum of its own (`FICHEROS_TAMANO_MAXIMO`).
-            ("image/png", "12345678901"),
+            ("image/png", Some(11), "12345678901"),
         ] {
             // Act
-            let response = post(content_type, None, Body::from(body)).await;
+            let response = post(content_type, length, Body::from(body)).await;
 
             // Assert
             response.assert_status_is_ok();
