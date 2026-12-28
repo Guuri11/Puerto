@@ -206,8 +206,23 @@ MAIL_FROM=no-reply@snapshot.localhost
 
 Un backend en Rust generado por [Puerto](https://github.com/Guuri11/Puerto): DDD + hexagonal
 (puertos y adaptadores), un crate por contexto y capa, API REST con poem-openapi. Este fichero es
-la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa). El detalle está junto
-al código: `contextos/AGENTS.md`, `presentacion/AGENTS.md`.
+la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa).
+
+## Dónde está el detalle
+
+Junto al código. Lee el que toque antes de cambiar algo en su directorio:
+
+- `contextos/AGENTS.md`: los cuatro crates de un contexto, sus reglas y sus tests.
+- `contextos/usuario/AGENTS.md` (con auth): las cuentas, los roles y quién llama.
+- `contextos/correo/AGENTS.md` (con correos): los correos y sus plantillas.
+- `presentacion/AGENTS.md`: el cableado, los binarios, el contrato de errores y la configuración.
+- `presentacion/worker/AGENTS.md` (con eventos o tareas programadas): los consumidores y las tareas.
+
+Y los procedimientos, cuando los necesites:
+
+- `.claude/skills/generar-con-puerto/SKILL.md`: antes de generar o cambiar una entidad.
+- `.claude/skills/verify/SKILL.md`: usar un cambio antes de darlo por terminado.
+- `.claude/skills/actualizar-puerto/SKILL.md`: subir el proyecto de versión.
 
 ## Arquitectura
 
@@ -400,34 +415,6 @@ Un cambio que toca los dos niveles es de Nivel 1.
 está en el código, regístralo (una ADR en `docs/adr/` o un cambio en estos ficheros) para que la
 siguiente sesión herede el motivo en vez de volver a deducirlo o de deshacerlo.
 
-## Correo
-
-Un correo son tres piezas, que escribe una vez `puerto generar correo <nombre> [-- campo:Tipo …]`
-y que desde entonces son tuyas (ADR-0020 de Puerto):
-
-- `contextos/correo/dominio/src/<nombre>.rs`: `Correo<Nombre>` (el destinatario y los valores que
-  muestra su texto) y el puerto `EnviadorCorreo<Nombre>`. El código que lo envía depende del
-  puerto; los tests usan `dobles::MockEnviadorCorreo<Nombre>`.
-- `contextos/correo/infraestructura/src/<nombre>.rs`: `EnviadorCorreo<Nombre>Plantilla`, que
-  renderiza las plantillas y entrega el mensaje al `EnviadorCorreo` (SMTP). Sus tests renderizan
-  todas las plantillas, así que una errata en una hace fallar `task test`.
-- `contextos/correo/infraestructura/plantillas/<nombre>/`: `asunto.txt`, `cuerpo.html`,
-  `cuerpo.txt`; minijinja, estricto (una variable desconocida es un error). Envuelve un campo
-  opcional en `{% if x is not none %}`.
-
-`SMTP_URL` y `MAIL_FROM` están en `.env`. En desarrollo Mailpit (`task docker-compose:up`) recoge
-todos los correos (`task correo:ui`), y ninguno llega a un buzón real hasta que `SMTP_URL` apunta a
-un proveedor.
-
-**Quién lo envía.** En un proyecto con eventos de dominio, `puerto generar correo <nombre> --tras
-<tipo_evento> --para <campo>` también escribe
-`presentacion/worker/src/consumidores/correo_<nombre>.rs` (tuyo) y lo cablea en el registro del
-worker: el worker construye el correo a partir del snapshot del evento y lo envía una vez por
-evento (`puerto_correo::enviar_una_vez` guarda una fila en `correos_enviados`; una caída entre el
-envío y esa fila lo envía dos veces, nunca ninguna). Fuera de los dos correos de la cuenta de un
-proyecto `--auth local`, que salen de sus casos de uso (ADR-0035), Puerto aún no cablea el envío
-desde un caso de uso.
-
 === Cargo.toml ===
 [workspace]
 # Un crate por contexto y capa (ADR-0023 de Puerto): `contextos/*/*` incluye cada uno nuevo.
@@ -593,6 +580,38 @@ tasks:
     dotenv: [".env"]
     silent: true
     cmd: 'echo "Mailpit: http://localhost:${MAILPIT_UI_PORT:-8025}"'
+
+=== contextos/correo/AGENTS.md ===
+# Correo — notas para agentes de IA
+
+Un correo son tres piezas, que escribe una vez `puerto generar correo <nombre> [-- campo:Tipo …]`
+y que desde entonces son tuyas (ADR-0020 de Puerto):
+
+- `contextos/correo/dominio/src/<nombre>.rs`: `Correo<Nombre>` (el destinatario y los valores que
+  muestra su texto) y el puerto `EnviadorCorreo<Nombre>`. El código que lo envía depende del
+  puerto; los tests usan `dobles::MockEnviadorCorreo<Nombre>`.
+- `contextos/correo/infraestructura/src/<nombre>.rs`: `EnviadorCorreo<Nombre>Plantilla`, que
+  renderiza las plantillas y entrega el mensaje al `EnviadorCorreo` (SMTP). Sus tests renderizan
+  todas las plantillas, así que una errata en una hace fallar `task test`.
+- `contextos/correo/infraestructura/plantillas/<nombre>/`: `asunto.txt`, `cuerpo.html`,
+  `cuerpo.txt`; minijinja, estricto (una variable desconocida es un error). Envuelve un campo
+  opcional en `{% if x is not none %}`.
+
+`SMTP_URL` y `MAIL_FROM` están en `.env`. En desarrollo Mailpit (`task docker-compose:up`) recoge
+todos los correos (`task correo:ui`), y ninguno llega a un buzón real hasta que `SMTP_URL` apunta a
+un proveedor.
+
+**Quién lo envía.** En un proyecto con eventos de dominio, `puerto generar correo <nombre> --tras
+<tipo_evento> --para <campo>` también escribe
+`presentacion/worker/src/consumidores/correo_<nombre>.rs` (tuyo) y lo cablea en el registro del
+worker: el worker construye el correo a partir del snapshot del evento y lo envía una vez por
+evento (`puerto_correo::enviar_una_vez` guarda una fila en `correos_enviados`; una caída entre el
+envío y esa fila lo envía dos veces, nunca ninguna). Fuera de los dos correos de la cuenta de un
+proyecto `--auth local`, que salen de sus casos de uso (ADR-0035), Puerto aún no cablea el envío
+desde un caso de uso.
+
+=== contextos/correo/CLAUDE.md ===
+@AGENTS.md
 
 === contextos/correo/dominio/Cargo.toml ===
 [package]

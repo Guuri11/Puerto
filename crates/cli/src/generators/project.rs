@@ -503,8 +503,36 @@ pub fn apply_db_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Er
 /// `AGENTS.md` that a `CLAUDE.md` does not import (ADR-0041).
 pub const CLAUDE_MD: &str = include_str!("../../template/CLAUDE.md");
 
-/// The root `AGENTS.md` section an `events` project gets (ADR-0010: what it names is tested).
-const AGENTS_EVENTS_SECTION: &str = r#"## Eventos de dominio (`[proyecto] eventos`)
+/// The heading of `contextos/AGENTS.md` that the rules of auth and of events go before.
+pub const CONTEXT_TESTS_HEADING: &str = "## Tests\n";
+
+/// Puts a feature's `section` in the `AGENTS.md` of `dir`, before its heading `before`. Never in the
+/// root's, which is loaded in every session (ADR-0041).
+pub fn add_agents_section(
+    base: &Path,
+    dir: &str,
+    before: &str,
+    section: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = base.join(dir).join("AGENTS.md");
+    let agents = fs::read_to_string(&path)?;
+    let at = agents.find(before).unwrap_or(agents.len());
+    fs::write(
+        &path,
+        format!("{}{section}{}", &agents[..at], &agents[at..]),
+    )?;
+    Ok(())
+}
+
+/// The `AGENTS.md` of a directory a feature creates, and the `CLAUDE.md` that loads it.
+pub fn write_agents_md(base: &Path, dir: &str, agents: &str) -> Result<(), std::io::Error> {
+    let dir = base.join(dir);
+    crate::generators::naming::write_file(&dir.join("AGENTS.md"), agents)?;
+    crate::generators::naming::write_file(&dir.join("CLAUDE.md"), CLAUDE_MD)
+}
+
+/// What `contextos/AGENTS.md` says in an `events` project (ADR-0010: what it names is tested).
+const AGENTS_EVENTS_SECTION: &str = r#"## Eventos de dominio
 
 Toda escritura de una entidad CRUD pasa por su unidad de trabajo, que guarda la entidad y registra
 un evento en la tabla `outbox` en una sola transacción (ADR-0018 de Puerto). El repositorio solo
@@ -521,24 +549,15 @@ lee.
 - Un caso de uso de escritura guarda la entidad y su evento con `uow_factory.guardar(&entidad,
   evento)`: los dos en una transacción, o ninguno. Para escribir más de una vez, la unidad de
   trabajo a mano: `begin()` → `guardar` → `registrar` → `commit`; salir antes con `?`, sin llegar
-  al `commit`, deshace todo.
+  al `commit`, deshace todo. Sus tests usan `unit_of_work::dobles::UnitOfWorkFactoryGrabadora`.
 - El snapshot es un contrato público: los consumidores lo decodifican. Renombrar un campo lo cambia.
-- `presentacion/worker/` es el segundo proceso: hace de relay del outbox y ejecuta los consumidores
-  (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
-  Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
-  debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
-- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
-  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
-  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
-  transacción del outbox, y cada réplica de la API lo escucha. Un consumidor puede avisar a una
-  persona (`AvisosEnVivoPostgres`) o dejarle una notificación en su bandeja (`puerto generar
-  notificaciones`): ver `presentacion/worker/AGENTS.md`.
+- Quién recibe los eventos: `presentacion/worker/AGENTS.md`.
 
 "#;
 
 /// Turns a fresh `--db` project into an `events` one (`puerto nuevo --db --eventos <transport>`):
-/// `[proyecto] eventos`, the outbox migration, serde for the event snapshots and the `AGENTS.md`
-/// section that says how writes work.
+/// `[proyecto] eventos`, the outbox migration, serde for the event snapshots and the section of
+/// `contextos/AGENTS.md` that says how writes work.
 pub fn apply_events_to_new_project(
     base: &Path,
     transport: &str,
@@ -559,16 +578,12 @@ pub fn apply_events_to_new_project(
     };
     crate::generators::migration::run_migration("outbox", base, Some(&outbox))?;
 
-    let agents_path = base.join("AGENTS.md");
-    let agents = fs::read_to_string(&agents_path)?;
-    if !agents.contains(AGENTS_EVENTS_SECTION) {
-        // Before the conventions: next to the rules about generated files.
-        let out = match agents.find("## Convenciones") {
-            Some(at) => format!("{}{AGENTS_EVENTS_SECTION}{}", &agents[..at], &agents[at..]),
-            None => format!("{agents}\n{AGENTS_EVENTS_SECTION}"),
-        };
-        fs::write(&agents_path, out)?;
-    }
+    add_agents_section(
+        base,
+        layout::CONTEXTS_DIR,
+        CONTEXT_TESTS_HEADING,
+        AGENTS_EVENTS_SECTION,
+    )?;
 
     crate::generators::worker::apply_worker_to_new_project(base)?;
     // The template's `bootstrap.rs` has no live stream, nor the pool it listens on.

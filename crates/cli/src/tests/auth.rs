@@ -98,7 +98,6 @@ fn new_without_auth_writes_none_of_it() {
 
     assert!(!output.join("contextos/usuario").exists());
     assert!(!output.join("contextos/usuario/rest").exists());
-    assert!(!read(&output, "AGENTS.md").contains("## Auth"));
     assert!(!read(&output, "Cargo.toml").contains("puerto-auth"));
     cleanup(&dir);
 }
@@ -266,7 +265,6 @@ fn new_with_auth_and_no_web_writes_nothing_for_the_frontend() {
     let (dir, output) = auth_project("auth_no_web");
 
     assert!(!output.join("web").exists());
-    assert!(!read(&output, "AGENTS.md").contains(crate::generators::auth::AGENTS_AUTH_WEB_SECTION));
     cleanup(&dir);
 }
 

@@ -33,7 +33,7 @@ contextos/<c>/
 ```
 
 `contextos/correo/` guarda los correos (`puerto generar correo`); en un proyecto con auth,
-`contextos/usuario/` guarda a quien llama como un `Usuario`.
+`contextos/usuario/` guarda a quien llama como un `Usuario`. Cada uno tiene su `AGENTS.md`.
 
 ## Dependencias
 
@@ -71,10 +71,6 @@ Postgres) están tras la feature `pruebas` de cada crate, que los demás crates 
   `puerto_nucleo::Pagina<T>`.
 - **Un caso de uso es un fichero** del crate de aplicación: sus `Params`, su trait, el doble del
   trait y la `Impl` con sus tests. Las rutas guardan un `Arc<dyn …>` del trait.
-- **Proyectos con eventos**: un puerto de repositorio solo lee. Una escritura pasa por la unidad de
-  trabajo de la entidad: `uow_factory.guardar(&entidad, evento)` guarda la entidad y su evento en
-  una transacción (para escribir más de una vez, `begin()` → `guardar` → `registrar` → `commit`), y
-  sus tests usan `unit_of_work::dobles::UnitOfWorkFactoryGrabadora`.
 - **Dependencias inyectadas como `Arc<dyn Trait>`**, nunca tipos concretos.
 - **Nada de `unwrap()`/`expect()`** fuera de los tests (los módulos `pruebas` son código de test).
 - **Logs con `tracing` directamente**, sin puerto de logger. El `ejecutar` de un caso de uso lleva

@@ -18,7 +18,7 @@ presentacion/
 │   │   ├── app.rs            # Tuyo: `configurar(rutas)` — middleware y rutas extra
 │   │   └── generado/bootstrap.rs   # GENERADO: la `Api<Entidad>` de cada contexto sobre `cableado` — no lo edites a mano
 │   └── tests/recorridos.rs   # Tuyo: lo que hace una persona, por la API entera
-└── worker/                   # proyectos con `eventos`: releva el outbox y ejecuta los consumidores (con su propio AGENTS.md)
+└── worker/                   # con `eventos` o tareas programadas: el segundo proceso (con su propio AGENTS.md)
 ```
 
 ## Reglas críticas

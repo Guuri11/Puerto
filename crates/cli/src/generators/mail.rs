@@ -255,9 +255,8 @@ fn add_mail_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     crate::generators::project::add_tasks(base, "correo:ui", MAIL_TASKS)
 }
 
-/// The root `AGENTS.md` section a project gets with its first mail (ADR-0010: tested).
-const AGENTS_MAIL_SECTION: &str = r#"
-## Correo
+/// `contextos/correo/AGENTS.md`, written with the first mail (ADR-0010: tested).
+const AGENTS_MAIL: &str = r#"# Correo — notas para agentes de IA
 
 Un correo son tres piezas, que escribe una vez `puerto generar correo <nombre> [-- campo:Tipo …]`
 y que desde entonces son tuyas (ADR-0020 de Puerto):
@@ -286,22 +285,6 @@ proyecto `--auth local`, que salen de sus casos de uso (ADR-0035), Puerto aún n
 desde un caso de uso.
 "#;
 
-fn add_agents_section(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let path = base.join("AGENTS.md");
-    let Ok(mut src) = fs::read_to_string(&path) else {
-        return Ok(());
-    };
-    if src.contains("\n## Correo\n") {
-        return Ok(());
-    }
-    if !src.ends_with('\n') {
-        src.push('\n');
-    }
-    src.push_str(AGENTS_MAIL_SECTION);
-    fs::write(&path, src)?;
-    Ok(())
-}
-
 /// Everything the first mail of a project needs beyond its own files.
 fn set_up_mail(base: &Path, config: &PuertoConfig) -> Result<(), Box<dyn std::error::Error>> {
     let project = &config.project.name;
@@ -309,7 +292,11 @@ fn set_up_mail(base: &Path, config: &PuertoConfig) -> Result<(), Box<dyn std::er
     add_mailpit_to_compose(base, project)?;
     add_mail_env(base, project)?;
     add_mail_tasks(base)?;
-    add_agents_section(base)?;
+    crate::generators::project::write_agents_md(
+        base,
+        &layout::context_dir(layout::MAIL_CONTEXT),
+        AGENTS_MAIL,
+    )?;
     Ok(())
 }
 

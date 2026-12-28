@@ -732,25 +732,35 @@ fn write_web(base: &Path, project: &str, local: bool) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-/// The root `AGENTS.md` section an auth project gets (ADR-0010: what it names is tested).
-pub const AGENTS_AUTH_SECTION: &str = r#"## Auth (`[proyecto] auth`)
+/// What `contextos/AGENTS.md` says in a project with auth, in both modes (ADR-0010: what it names
+/// is tested).
+const AGENTS_AUTH_SECTION: &str = r#"## Auth
+
+- Un handler que recibe `auth: BearerAuth` está protegido: sin token, o con uno que no vale, se
+  responde `401 auth.no_autenticado` antes de ejecutarlo. Un `#[requiere_rol("admin")]` encima
+  añade la comprobación `403 auth.prohibido`. Las dos cosas vienen de `puerto_web`.
+- Qué rutas son públicas y qué rol piden está también en `puerto.toml` (`publicos` / `roles` de la
+  entidad), y `puerto validar` comprueba que `rutas.rs` dice lo mismo: cambia los dos a la vez.
+- Los params de un caso de uso protegido llevan `actor: Principal` (el handler pasa `auth.0`); los
+  tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
+  también lo añade.
+- Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
+  atributo.
+- De dónde salen los roles, las cuentas y `GET /me`: `contextos/usuario/AGENTS.md`.
+
+"#;
+
+/// `contextos/usuario/AGENTS.md` with `--auth oidc`.
+const AGENTS_USER_OIDC: &str = r#"# Usuario — notas para agentes de IA
+
+El contexto de quien llama a la API: el `Usuario`, sus cuentas y sus roles. Se escribe una vez, y sus
+cuatro crates son tuyos. Cómo se protege una ruta de cualquier contexto, en `contextos/AGENTS.md`.
 
 La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
 petición protegida contra el proveedor de `AUTH_ISSUER`: Keycloak en desarrollo
 (`task docker-compose:up`, `task auth:ui`), Auth0 o cualquier proveedor OpenID Connect en
 producción.
 
-- Un handler que recibe `auth: BearerAuth` está protegido: sin token o con uno malo se responde
-  `401 auth.no_autenticado` antes de ejecutarlo. Un `#[requiere_rol("admin")]` encima añade la
-  comprobación `403 auth.prohibido`. Las dos cosas vienen de `puerto_web`.
-- `puerto generar scaffold <Nombre>` protege todas las rutas CRUD. `--publico
-  listar_productos,obtener_producto` deja rutas abiertas; `--rol borrar_producto=admin` añade
-  `#[requiere_rol]` (dos roles en una ruta: quien llama necesita los dos). Las dos opciones quedan
-  en `publicos` / `roles` de la entidad en `puerto.toml`, y `puerto validar` comprueba que
-  `rutas.rs` sigue diciendo lo mismo: cambia los dos a la vez.
-- Los params de un caso de uso protegido llevan `actor: Principal` (el handler pasa `auth.0`); los
-  tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
-  también lo añade.
 - **Los roles salen solo del token** (`AUTH_ROLES_CLAIM`); la columna `usuarios.roles` no se lee.
 - Para llamar a la API a mano: `curl -H "Authorization: Bearer $(task auth:token)" …`;
   `admin@…` tiene `admin`, y `task auth:token -- user@…` ningún rol. Lo pide al cliente
@@ -765,35 +775,25 @@ producción.
   cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
   (`responsable_id:ref:Usuario`). Con OIDC, un usuario solo existe tras su primer login. Para
   cerrarla, un `#[requiere_rol(…)]` encima de `listar`.
-- Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
-  atributo.
-
 "#;
 
-/// The root `AGENTS.md` section of a project that keeps its own accounts (`--auth local`).
-pub const AGENTS_AUTH_LOCAL_SECTION: &str = r#"## Auth (`[proyecto] auth`)
+/// `contextos/usuario/AGENTS.md` in a project that keeps its own accounts (`--auth local`).
+const AGENTS_USER_LOCAL: &str = r#"# Usuario — notas para agentes de IA
+
+El contexto de quien llama a la API: el `Usuario`, sus cuentas y sus roles. Se escribe una vez, y sus
+cuatro crates son tuyos. Cómo se protege una ruta de cualquier contexto, en `contextos/AGENTS.md`.
 
 La API guarda sus propias cuentas (ADR-0021 de Puerto): `POST /auth/registro` crea una,
 `POST /auth/login` responde un token de sesión opaco y `POST /auth/logout` lo revoca. Un cliente
 envía el token como `Authorization: Bearer <token>`; la base de datos solo guarda su SHA-256.
 
-- Un handler que recibe `auth: BearerAuth` está protegido: sin sesión, o con una desconocida o
-  caducada, se responde `401 auth.no_autenticado` antes de ejecutarlo. Un `#[requiere_rol("admin")]`
-  encima añade la comprobación `403 auth.prohibido`. Las dos cosas vienen de `puerto_web`.
-- `puerto generar scaffold <Nombre>` protege todas las rutas CRUD. `--publico
-  listar_productos,obtener_producto` deja rutas abiertas; `--rol borrar_producto=admin` añade
-  `#[requiere_rol]` (dos roles en una ruta: quien llama necesita los dos). Las dos opciones quedan
-  en `publicos` / `roles` de la entidad en `puerto.toml`, y `puerto validar` comprueba que
-  `rutas.rs` sigue diciendo lo mismo: cambia los dos a la vez.
-- Los params de un caso de uso protegido llevan `actor: Principal` (el handler pasa `auth.0`); los
-  tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
-  también lo añade.
 - **Los roles son la columna `usuarios.roles`**: `task auth:conceder EMAIL=… ROL=…`. Se aplican
   desde la petición siguiente.
 - Las contraseñas son hashes argon2id en `credenciales`; `Usuario` no lleva ningún secreto. Un login
   con un email desconocido y otro con una contraseña equivocada reciben el mismo
   `401 auth.credenciales_invalidas`, en el mismo tiempo. Las sesiones duran `AUTH_SESSION_TTL`
-  (`.env`); las filas caducadas se rechazan, y podarlas te toca a ti.
+  (`.env`); una caducada se rechaza. Las borra `limpiar_registros`, la tarea nocturna del worker, y
+  los tokens caducados también. Sin worker, `puerto generar tarea-programada` lo escribe.
 - Un email admite 10 intentos de login cada 15 minutos, tenga cuenta o no; después, `429
   auth.demasiados_intentos` hasta que pase la ventana, también con la contraseña buena. Los dos
   números, en `contextos/usuario/aplicacion/src/login.rs`; los intentos, en `intentos_login`.
@@ -809,7 +809,7 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
 - Los enlaces son tokens de un solo uso (`tokens`, solo su SHA-256) que apuntan a `APP_URL`
   (`.env`). Sus correos son dos `[[correo]]` normales, `restablecer_contrasena` y
   `verificar_email`: su texto, en `contextos/correo/infraestructura/plantillas/`. Salen del caso de
-  uso, en la misma petición. Los tokens caducados, como las sesiones, se podan a mano.
+  uso, en la misma petición.
 - **Verificar el email no se exige en ningún sitio**: `actor.email_verificado` (y `GET /me`,
   `emailVerificado`) lo dice. Para exigirlo en un caso de uso, compara con `Some(true)`.
 - `GET /me` responde quién llama, tal como lo resolvió la API.
@@ -817,13 +817,10 @@ envía el token como `Authorization: Bearer <token>`; la base de datos solo guar
   cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
   (`responsable_id:ref:Usuario`). Con el registro abierto eso es cualquiera: ciérrala con un
   `#[requiere_rol(…)]` encima de `listar`.
-- Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
-  atributo.
-
 "#;
 
-/// What follows [`AGENTS_AUTH_SECTION`] in a project with `web/`.
-pub const AGENTS_AUTH_WEB_SECTION: &str = r#"### Auth en `web/`
+/// What `web/AGENTS.md` says with `--auth oidc`.
+const AGENTS_WEB_OIDC: &str = r#"## Auth
 
 - `useAuth()` (`auth/auth.tsx`) da `{ usuario, puede(rol), login, logout }`; `usuario` es
   `GET /me`, nunca el token. Las pantallas generadas esconden lo que `puede` niega, pero decide la
@@ -841,8 +838,8 @@ pub const AGENTS_AUTH_WEB_SECTION: &str = r#"### Auth en `web/`
 
 "#;
 
-/// What follows [`AGENTS_AUTH_LOCAL_SECTION`] in a project with `web/`.
-pub const AGENTS_AUTH_LOCAL_WEB_SECTION: &str = r#"### Auth en `web/`
+/// What `web/AGENTS.md` says with `--auth local`.
+const AGENTS_WEB_LOCAL: &str = r#"## Auth
 
 - `useAuth()` (`auth/auth.tsx`) da `{ usuario, puede(rol), login, logout }`; `usuario` es
   `GET /me`. Las pantallas generadas esconden lo que `puede` niega, pero decide la API: su `403`
@@ -869,33 +866,28 @@ pub const AGENTS_AUTH_LOCAL_WEB_SECTION: &str = r#"### Auth en `web/`
 
 "#;
 
-fn add_agents_section(
+/// The agent rules of auth, each next to its code.
+fn write_agents_rules(
     base: &Path,
     web: bool,
     local: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let path = base.join("AGENTS.md");
-    let Ok(agents) = fs::read_to_string(&path) else {
-        return Ok(());
-    };
-    if agents.contains("## Auth (`[proyecto] auth`)") {
-        return Ok(());
-    }
-    let section = if local && web {
-        format!("{AGENTS_AUTH_LOCAL_SECTION}{AGENTS_AUTH_LOCAL_WEB_SECTION}")
-    } else if local {
-        AGENTS_AUTH_LOCAL_SECTION.to_string()
-    } else if web {
-        format!("{AGENTS_AUTH_SECTION}{AGENTS_AUTH_WEB_SECTION}")
+    use crate::generators::project::{CONTEXT_TESTS_HEADING, add_agents_section, write_agents_md};
+    let (user, web_section) = if local {
+        (AGENTS_USER_LOCAL, AGENTS_WEB_LOCAL)
     } else {
-        AGENTS_AUTH_SECTION.to_string()
+        (AGENTS_USER_OIDC, AGENTS_WEB_OIDC)
     };
-    // Before the conventions: next to the rules about what is generated.
-    let out = match agents.find("## Convenciones") {
-        Some(at) => format!("{}{section}{}", &agents[..at], &agents[at..]),
-        None => format!("{agents}\n{section}"),
-    };
-    fs::write(&path, out)?;
+    add_agents_section(
+        base,
+        layout::CONTEXTS_DIR,
+        CONTEXT_TESTS_HEADING,
+        AGENTS_AUTH_SECTION,
+    )?;
+    write_agents_md(base, &layout::context_dir(layout::USER_CONTEXT), user)?;
+    if web {
+        add_agents_section(base, "web", "## Convenciones\n", web_section)?;
+    }
     Ok(())
 }
 
@@ -939,7 +931,7 @@ pub fn apply_auth_to_new_project(
         write_web(base, &project, local)?;
         crate::generators::project::write_main(base)?;
     }
-    add_agents_section(base, config.project.web, local)?;
+    write_agents_rules(base, config.project.web, local)?;
 
     crate::generators::bootstrap::regenerate_bootstrap(base)?;
     Ok(())

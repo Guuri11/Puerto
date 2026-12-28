@@ -205,8 +205,24 @@ Si el recorrido pasa por varios casos de uso o contextos, merece quedarse como t
 
 Un backend en Rust generado por [Puerto](https://github.com/Guuri11/Puerto): DDD + hexagonal
 (puertos y adaptadores), un crate por contexto y capa, API REST con poem-openapi. Este fichero es
-la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa). El detalle está junto
-al código: `contextos/AGENTS.md`, `presentacion/AGENTS.md`.
+la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa).
+
+## Dónde está el detalle
+
+Junto al código. Lee el que toque antes de cambiar algo en su directorio:
+
+- `contextos/AGENTS.md`: los cuatro crates de un contexto, sus reglas y sus tests.
+- `contextos/usuario/AGENTS.md` (con auth): las cuentas, los roles y quién llama.
+- `contextos/correo/AGENTS.md` (con correos): los correos y sus plantillas.
+- `presentacion/AGENTS.md`: el cableado, los binarios, el contrato de errores y la configuración.
+- `presentacion/worker/AGENTS.md` (con eventos o tareas programadas): los consumidores y las tareas.
+- `web/AGENTS.md`: el frontend.
+
+Y los procedimientos, cuando los necesites:
+
+- `.claude/skills/generar-con-puerto/SKILL.md`: antes de generar o cambiar una entidad.
+- `.claude/skills/verify/SKILL.md`: usar un cambio antes de darlo por terminado.
+- `.claude/skills/actualizar-puerto/SKILL.md`: subir el proyecto de versión.
 
 ## Arquitectura
 

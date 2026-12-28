@@ -365,12 +365,7 @@ fn context_agent_rules_describe_what_a_use_case_file_holds() {
     // events project writes through a unit of work the tree did not show.
     let agents = include_str!("../../template/contextos/AGENTS.md");
     assert!(!agents.contains("exactly `Params struct` + `Trait`"));
-    for must in [
-        "dobles::Mock<Accion>",
-        "unit_of_work.rs",
-        "eventos.rs",
-        "UnitOfWorkFactoryGrabadora",
-    ] {
+    for must in ["dobles::Mock<Accion>", "unit_of_work.rs", "eventos.rs"] {
         assert!(agents.contains(must), "contextos/AGENTS.md misses '{must}'");
     }
 }

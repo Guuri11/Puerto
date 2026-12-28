@@ -53,7 +53,7 @@ fn second_mail_does_not_repeat_the_setup() {
         ".env",
         ".env.example",
         "Taskfile.yml",
-        "AGENTS.md",
+        "contextos/correo/AGENTS.md",
     ];
     let before: Vec<String> = files.iter().map(|f| read(&output, f)).collect();
 

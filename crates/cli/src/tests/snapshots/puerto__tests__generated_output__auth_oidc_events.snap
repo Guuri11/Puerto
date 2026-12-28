@@ -243,8 +243,24 @@ AUTH_ROLES_CLAIM=realm_access.roles
 
 Un backend en Rust generado por [Puerto](https://github.com/Guuri11/Puerto): DDD + hexagonal
 (puertos y adaptadores), un crate por contexto y capa, API REST con poem-openapi. Este fichero es
-la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa). El detalle está junto
-al código: `contextos/AGENTS.md`, `presentacion/AGENTS.md`.
+la puerta de entrada de cualquier agente de código (`CLAUDE.md` lo importa).
+
+## Dónde está el detalle
+
+Junto al código. Lee el que toque antes de cambiar algo en su directorio:
+
+- `contextos/AGENTS.md`: los cuatro crates de un contexto, sus reglas y sus tests.
+- `contextos/usuario/AGENTS.md` (con auth): las cuentas, los roles y quién llama.
+- `contextos/correo/AGENTS.md` (con correos): los correos y sus plantillas.
+- `presentacion/AGENTS.md`: el cableado, los binarios, el contrato de errores y la configuración.
+- `presentacion/worker/AGENTS.md` (con eventos o tareas programadas): los consumidores y las tareas.
+- `web/AGENTS.md`: el frontend.
+
+Y los procedimientos, cuando los necesites:
+
+- `.claude/skills/generar-con-puerto/SKILL.md`: antes de generar o cambiar una entidad.
+- `.claude/skills/verify/SKILL.md`: usar un cambio antes de darlo por terminado.
+- `.claude/skills/actualizar-puerto/SKILL.md`: subir el proyecto de versión.
 
 ## Arquitectura
 
@@ -363,87 +379,6 @@ de `generado/bootstrap.rs`. **Después de un scaffold y después de tocar una ru
 `task web:sync`** (vuelve a exportar la spec, regenera los tipos de red del frontend y formatea
 `web/`) y haz commit de las dos cosas. Hasta entonces `task test` falla: ese fallo es la
 comprobación de desfase.
-
-## Eventos de dominio (`[proyecto] eventos`)
-
-Toda escritura de una entidad CRUD pasa por su unidad de trabajo, que guarda la entidad y registra
-un evento en la tabla `outbox` en una sola transacción (ADR-0018 de Puerto). El repositorio solo
-lee.
-
-- **No edites nunca a mano `contextos/<c>/dominio/src/eventos.rs`**: se reescribe a partir de
-  `puerto.toml` (el snapshot sigue los campos de la entidad). Añade un evento con
-  `puerto generar evento <Entidad> <nombre>`.
-- **La entidad emite sus eventos** (ADR-0026 de Puerto): `Producto::crear(props)` devuelve la
-  entidad y su `Creado`; `actualizar` y `borrar`, su evento. Un evento propio lo emite un método
-  tuyo de la entidad: `pub fn publicar(&mut self) -> EventoProducto { …;
-  EventoProducto::Publicado(SnapshotProducto::from_entidad(self)) }`. Un evento que nadie guarda
-  es un aviso (`#[must_use]`), y `task lint` lo rechaza.
-- Un caso de uso de escritura guarda la entidad y su evento con `uow_factory.guardar(&entidad,
-  evento)`: los dos en una transacción, o ninguno. Para escribir más de una vez, la unidad de
-  trabajo a mano: `begin()` → `guardar` → `registrar` → `commit`; salir antes con `?`, sin llegar
-  al `commit`, deshace todo.
-- El snapshot es un contrato público: los consumidores lo decodifican. Renombrar un campo lo cambia.
-- `presentacion/worker/` es el segundo proceso: hace de relay del outbox y ejecuta los consumidores
-  (`task worker`). **No edites nunca a mano `presentacion/worker/src/generado/registro.rs`.**
-  Añade un consumidor con `puerto generar consumidor <nombre> --tras <tipo_evento>`; su handler
-  debe ser idempotente: la entrega es al menos una vez. Ver `presentacion/worker/AGENTS.md`.
-- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
-  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
-  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
-  transacción del outbox, y cada réplica de la API lo escucha. Un consumidor puede avisar a una
-  persona (`AvisosEnVivoPostgres`) o dejarle una notificación en su bandeja (`puerto generar
-  notificaciones`): ver `presentacion/worker/AGENTS.md`.
-
-## Auth (`[proyecto] auth`)
-
-La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
-petición protegida contra el proveedor de `AUTH_ISSUER`: Keycloak en desarrollo
-(`task docker-compose:up`, `task auth:ui`), Auth0 o cualquier proveedor OpenID Connect en
-producción.
-
-- Un handler que recibe `auth: BearerAuth` está protegido: sin token o con uno malo se responde
-  `401 auth.no_autenticado` antes de ejecutarlo. Un `#[requiere_rol("admin")]` encima añade la
-  comprobación `403 auth.prohibido`. Las dos cosas vienen de `puerto_web`.
-- `puerto generar scaffold <Nombre>` protege todas las rutas CRUD. `--publico
-  listar_productos,obtener_producto` deja rutas abiertas; `--rol borrar_producto=admin` añade
-  `#[requiere_rol]` (dos roles en una ruta: quien llama necesita los dos). Las dos opciones quedan
-  en `publicos` / `roles` de la entidad en `puerto.toml`, y `puerto validar` comprueba que
-  `rutas.rs` sigue diciendo lo mismo: cambia los dos a la vez.
-- Los params de un caso de uso protegido llevan `actor: Principal` (el handler pasa `auth.0`); los
-  tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
-  también lo añade.
-- **Los roles salen solo del token** (`AUTH_ROLES_CLAIM`); la columna `usuarios.roles` no se lee.
-- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(task auth:token)" …`;
-  `admin@…` tiene `admin`, y `task auth:token -- user@…` ningún rol. Lo pide al cliente
-  `dev-cli` del realm de desarrollo (password grant): no crees nunca un cliente así en un proveedor
-  real.
-- Cada quien llama es un `Usuario` (`contextos/usuario/dominio/`), que crea en su primera petición
-  `contextos/usuario/infraestructura/src/aprovisionamiento.rs`. Señala a una persona con un
-  `IdUsuario`, nunca con el sujeto del proveedor. Estos ficheros son tuyos.
-- `GET /me` responde quién llama, tal como lo resolvió la API. El frontend lo lee a él, nunca el
-  token.
-- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
-  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
-  (`responsable_id:ref:Usuario`). Con OIDC, un usuario solo existe tras su primer login. Para
-  cerrarla, un `#[requiere_rol(…)]` encima de `listar`.
-- Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
-  atributo.
-
-### Auth en `web/`
-
-- `useAuth()` (`auth/auth.tsx`) da `{ usuario, puede(rol), login, logout }`; `usuario` es
-  `GET /me`, nunca el token. Las pantallas generadas esconden lo que `puede` niega, pero decide la
-  API: su `403` llega a la alerta como `auth.prohibido`.
-- `generado/rutas.tsx` envuelve cada pantalla no pública en `<RequiereAuth>`, que inicia sesión y
-  vuelve. Envuelve igual tus propias rutas en `rutas.tsx`.
-- `/auth/callback` va en `main.tsx`, dentro de `MarcoAcceso` (sin el menú de la app); `/perfil`
-  (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de usuario.
-- El token se queda en memoria y `oidc-client-ts` se queda en `auth/pasarela-oidc.ts`
-  (`task web:lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
-  proveedor. `web/.env` guarda `VITE_AUTH_*`.
-- Los tests de pantalla inician sesión con alguien que tiene todos los roles
-  (`renderizarPantalla`); pasa `{ usuario }` para otro (`MadreUsuarioActual`), o
-  `{ auth: pasarelaAuthFalsa(…) }` para ver los inicios de sesión que lanza.
 
 ## Convenciones
 
@@ -837,6 +772,170 @@ tasks:
       --data-urlencode "username={{.CUENTA}}" --data-urlencode "password=admin-dev-only"
       | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' | grep .
       || { echo "sin token para {{.CUENTA}} de $AUTH_ISSUER: ¿está arrancado Keycloak? task docker-compose:up" >&2; exit 1; }
+
+=== contextos/AGENTS.md ===
+# Contextos — notas para agentes de IA
+
+Un directorio por contexto, cuatro crates cada uno (ADR-0023 de Puerto). Un contexto es una entidad
+de `puerto.toml`, con su nombre en snake case: `contextos/producto/`.
+
+## Estructura
+
+```
+contextos/<c>/
+├── dominio/          → dominio_<c>       Rust puro: ni framework web, ni driver de base de datos, ni cliente HTTP
+│   └── src/
+│       ├── lib.rs                # un `pub mod` por fichero, escrito entero, sin `mod.rs`
+│       ├── modelo.rs             # la entidad + sus Props + su tipo de id + los constructores
+│       ├── valores.rs            # los objetos valor de esta entidad, si los tiene
+│       ├── errores.rs            # el enum Error<Entidad> (thiserror, códigos legibles por máquina)
+│       ├── repositorio.rs        # el trait Repositorio<Entidad> (puerto) + `dobles::MockRepositorio<Entidad>`
+│       ├── eventos.rs            # GENERADO: snapshot + eventos (proyectos con `eventos`), no lo edites a mano
+│       ├── unit_of_work.rs       # el puerto de escritura: guardar(&entidad, evento), o begin → … → commit (proyectos con `eventos`)
+│       └── pruebas/madres.rs     # la madre (Object Mother), tras la feature `pruebas`
+├── aplicacion/       → aplicacion_<c>    un fichero por caso de uso
+│   └── src/<accion>.rs           # Params<Accion> + el trait <Accion> + `dobles::Mock<Accion>` + <Accion>Impl + tests
+├── infraestructura/  → infra_<c>         los adaptadores de los puertos del dominio
+│   └── src/
+│       ├── repositorio.rs        # Repositorio<Entidad>EnMemoria, o Repositorio<Entidad>Postgres (--db)
+│       ├── fila.rs               # la fila `Fila<Entidad>` + sus conversiones (--db)
+│       ├── unit_of_work.rs       # UnitOfWorkFactory<Entidad>Postgres (proyectos con `eventos`)
+│       └── pruebas/siembra.rs    # `construir` / `sembrar`: las filas que necesitan los tests de Postgres (--db)
+└── rest/             → rest_<c>          HTTP: poem-openapi
+    └── src/
+        ├── rutas.rs              # Api<Entidad>: impl #[OpenApi] con los endpoints + los tests de ruta
+        ├── dto.rs                # structs de petición y respuesta (#[derive(Object)], JSON en camelCase)
+        └── errores.rs            # `a_respuesta_error(err)`: estado + cuerpo (+ un test por brazo)
+```
+
+`contextos/correo/` guarda los correos (`puerto generar correo`); en un proyecto con auth,
+`contextos/usuario/` guarda a quien llama como un `Usuario`. Cada uno tiene su `AGENTS.md`.
+
+## Dependencias
+
+```
+rest_<c> → aplicacion_<c> → dominio_<c> → nucleo, puerto-nucleo
+infra_<c> → dominio_<c>
+```
+
+Cargo lo hace cumplir: un crate solo ve lo que nombra su `Cargo.toml`. Ningún crate de dominio
+depende de uno de aplicación; solo `presentacion/cableado` y los binarios dependen de `infra_*`.
+Una referencia (`cliente_id:ref:Cliente`) hace que `dominio_pedido` dependa de `dominio_cliente`,
+dueño de `IdCliente`: las referencias no pueden formar un ciclo, y `puerto validar` lo nombra si lo
+forman.
+
+Todos los crates del proyecto se declaran en el `Cargo.toml` raíz (`[workspace.dependencies]`) y se
+nombran con `{ workspace = true }`. Las ayudas de test (los dobles, las madres, la siembra de
+Postgres) están tras la feature `pruebas` de cada crate, que los demás crates activan en sus
+`[dev-dependencies]`: `dominio_producto = { workspace = true, features = ["pruebas"] }`.
+
+## Reglas críticas
+
+- **Dos constructores**: `new(props)` valida y devuelve `Result<Self, Error…>`.
+  `from_repositorio(datos)` se salta la validación; solo lo llama la infraestructura.
+- **Las reglas de los campos viven en `validar(props)`**, en `modelo.rs`: la llaman `new` y
+  `actualizar(props)`, así que una regla nueva se escribe una sola vez y vale al crear y al
+  actualizar. `actualizar_<entidad>` no comprueba nada por su cuenta: llama a `entidad.actualizar`.
+- **Ids tipados**: el id de una entidad es su propio tipo, `IdProducto` (`modelo.rs`):
+  `IdProducto::generar()` para uno nuevo, `from_uuid` / `.valor()` solo en los bordes (rutas, DTO,
+  filas).
+- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`,
+  `DatosInvalidos`, `NoDisponible`, `ReferenciaInexistente`. Cada error de entidad tiene
+  `From<ErrorRepositorio>`, así que un caso de uso usa `?`. Es `#[non_exhaustive]`: el `From`
+  conserva un brazo `_`.
+- **Las listas paginadas** reciben un `puerto_nucleo::PeticionPagina` y responden un
+  `puerto_nucleo::Pagina<T>`.
+- **Un caso de uso es un fichero** del crate de aplicación: sus `Params`, su trait, el doble del
+  trait y la `Impl` con sus tests. Las rutas guardan un `Arc<dyn …>` del trait.
+- **Dependencias inyectadas como `Arc<dyn Trait>`**, nunca tipos concretos.
+- **Nada de `unwrap()`/`expect()`** fuera de los tests (los módulos `pruebas` son código de test).
+- **Logs con `tracing` directamente**, sin puerto de logger. El `ejecutar` de un caso de uso lleva
+  `#[tracing::instrument(name = "<caso_de_uso>", skip_all, err(level = "warn"))]`, sin líneas de
+  inicio ni de fin; `skip_all`: nunca el contenido.
+- **Objetos valor**: valor interno privado, `new()` que devuelve `Result`; los objetos valor enum
+  implementan `std::str::FromStr` (`"Activo".parse::<Estado>()`) y `as_str()`.
+- **Los códigos de error son legibles por máquina**: `"producto.no_encontrado"`,
+  `"producto.validacion.nombre_vacio"`, nunca frases.
+- **La infraestructura no tiene lógica de negocio**: `from_repositorio()` es la única puerta del
+  almacenamiento al dominio. Registra el error del driver con su contexto y conviértelo después con
+  `puerto_sqlx::mapear_error_sqlx` (`23505` → `Duplicado`); una fila que el dominio rechaza es
+  `DatosInvalidos`. Una entidad con referencias escribe a través de `mapear_error_sqlx_con`, con sus
+  `ClaveForanea`.
+- **REST**: los DTO nunca exponen modelos de dominio (`Dto<Entidad>::from_dominio(&entidad)`); los
+  mapeos de errores son exhaustivos y cada brazo tiene un test. Un handler responde
+  `Result<éxito, error>` con los tipos de `puerto_web::respuestas` (`Json`, `Creado`,
+  `SinContenido`; `ErrorCrear`, `ErrorObtener`, `ErrorListar`, `ErrorActualizar`, `ErrorBorrar`). Solo
+  una ruta con otros estados declara su propio enum `ApiResponse`, con `from_status`, en
+  `respuestas.rs`, como el demo `saludo`.
+
+## Eventos de dominio
+
+Toda escritura de una entidad CRUD pasa por su unidad de trabajo, que guarda la entidad y registra
+un evento en la tabla `outbox` en una sola transacción (ADR-0018 de Puerto). El repositorio solo
+lee.
+
+- **No edites nunca a mano `contextos/<c>/dominio/src/eventos.rs`**: se reescribe a partir de
+  `puerto.toml` (el snapshot sigue los campos de la entidad). Añade un evento con
+  `puerto generar evento <Entidad> <nombre>`.
+- **La entidad emite sus eventos** (ADR-0026 de Puerto): `Producto::crear(props)` devuelve la
+  entidad y su `Creado`; `actualizar` y `borrar`, su evento. Un evento propio lo emite un método
+  tuyo de la entidad: `pub fn publicar(&mut self) -> EventoProducto { …;
+  EventoProducto::Publicado(SnapshotProducto::from_entidad(self)) }`. Un evento que nadie guarda
+  es un aviso (`#[must_use]`), y `task lint` lo rechaza.
+- Un caso de uso de escritura guarda la entidad y su evento con `uow_factory.guardar(&entidad,
+  evento)`: los dos en una transacción, o ninguno. Para escribir más de una vez, la unidad de
+  trabajo a mano: `begin()` → `guardar` → `registrar` → `commit`; salir antes con `?`, sin llegar
+  al `commit`, deshace todo. Sus tests usan `unit_of_work::dobles::UnitOfWorkFactoryGrabadora`.
+- El snapshot es un contrato público: los consumidores lo decodifican. Renombrar un campo lo cambia.
+- Quién recibe los eventos: `presentacion/worker/AGENTS.md`.
+
+## Auth
+
+- Un handler que recibe `auth: BearerAuth` está protegido: sin token, o con uno que no vale, se
+  responde `401 auth.no_autenticado` antes de ejecutarlo. Un `#[requiere_rol("admin")]` encima
+  añade la comprobación `403 auth.prohibido`. Las dos cosas vienen de `puerto_web`.
+- Qué rutas son públicas y qué rol piden está también en `puerto.toml` (`publicos` / `roles` de la
+  entidad), y `puerto validar` comprueba que `rutas.rs` dice lo mismo: cambia los dos a la vez.
+- Los params de un caso de uso protegido llevan `actor: Principal` (el handler pasa `auth.0`); los
+  tests construyen uno con `puerto_nucleo::auth::dobles::MadrePrincipal`. `generar caso-de-uso`
+  también lo añade.
+- Una regla que depende de los datos («solo edita el propietario») va en el caso de uso, no en un
+  atributo.
+- De dónde salen los roles, las cuentas y `GET /me`: `contextos/usuario/AGENTS.md`.
+
+## Tests
+
+- Los tests viven **dentro del fichero que prueban**, en `#[cfg(test)] mod tests { ... }`, y se
+  escriben antes que la implementación. Nombres: `deberia_<resultado>_cuando_<escenario>`, con
+  `// Preparar`, `// Actuar`, `// Comprobar`.
+- El test de un caso de uso usa un doble del repositorio:
+  `dominio_<c>::repositorio::dobles::MockRepositorio<Entidad>`.
+- Los tests de ruta conducen el `OpenApiService` real con `poem::test::TestClient`, con todos los
+  casos de uso sustituidos por dobles (`aplicacion_<c>::<accion>::dobles::Mock<Accion>`). Un test
+  por cada código de estado.
+- Los tests de Postgres son `#[sqlx::test(migrator = "migrador::MIGRADOR")]`: una base de datos
+  desechable por test, migrada por el único migrador del proyecto. Siembran filas con
+  `pruebas::siembra::sembrar`, y las filas a las que se refiere una entidad con la del destino
+  (`infra_cliente::pruebas::siembra::sembrar`).
+- `cargo test -p dominio_producto`, o todos los dominios a la vez: `task test:dominio`.
+
+## Madres (Object Mother)
+
+`dominio_<c>::pruebas::madres::Madre<Entidad>`:
+
+```rust
+let producto = MadreProducto::aleatorio();
+let invalidas = MadreProducto::new().con_nombre_vacio().construir_props();
+let lote = MadreProducto::aleatorios(5);
+```
+
+Cada campo tiene `.con_<campo>(valor)`; los campos `String`, también `.con_<campo>_vacio()`.
+
+Los tests generados sacan sus valores válidos de la madre (`construir_props()`, `aleatorio()`),
+también la siembra de los repositorios. **Si una regla nueva rechaza un valor por defecto de la
+madre, cámbialo en la madre**, no en cada test. Un campo único guarda en cada fila un valor nuevo,
+que da `Madre<Entidad>::<campo>_unico()` (12 hexadecimales por defecto): si una regla de su objeto
+valor (una longitud, un formato) lo rechaza, fallan los tests del repositorio; cámbialo ahí.
 
 === contextos/encargo/aplicacion/Cargo.toml ===
 [package]
@@ -10988,6 +11087,35 @@ mod tests {
     }
 }
 
+=== contextos/usuario/AGENTS.md ===
+# Usuario — notas para agentes de IA
+
+El contexto de quien llama a la API: el `Usuario`, sus cuentas y sus roles. Se escribe una vez, y sus
+cuatro crates son tuyos. Cómo se protege una ruta de cualquier contexto, en `contextos/AGENTS.md`.
+
+La API es un servidor de recursos OAuth2 (ADR-0021 de Puerto): verifica el token bearer de cada
+petición protegida contra el proveedor de `AUTH_ISSUER`: Keycloak en desarrollo
+(`task docker-compose:up`, `task auth:ui`), Auth0 o cualquier proveedor OpenID Connect en
+producción.
+
+- **Los roles salen solo del token** (`AUTH_ROLES_CLAIM`); la columna `usuarios.roles` no se lee.
+- Para llamar a la API a mano: `curl -H "Authorization: Bearer $(task auth:token)" …`;
+  `admin@…` tiene `admin`, y `task auth:token -- user@…` ningún rol. Lo pide al cliente
+  `dev-cli` del realm de desarrollo (password grant): no crees nunca un cliente así en un proveedor
+  real.
+- Cada quien llama es un `Usuario` (`contextos/usuario/dominio/`), que crea en su primera petición
+  `contextos/usuario/infraestructura/src/aprovisionamiento.rs`. Señala a una persona con un
+  `IdUsuario`, nunca con el sujeto del proveedor. Estos ficheros son tuyos.
+- `GET /me` responde quién llama, tal como lo resolvió la API. El frontend lo lee a él, nunca el
+  token.
+- `GET /usuarios` (`contextos/usuario/rest/src/rutas.rs`) lista los usuarios, **con su email**, a
+  cualquiera con sesión: es lo que ofrece el `<select>` de una referencia a un usuario
+  (`responsable_id:ref:Usuario`). Con OIDC, un usuario solo existe tras su primer login. Para
+  cerrarla, un `#[requiere_rol(…)]` encima de `listar`.
+
+=== contextos/usuario/CLAUDE.md ===
+@AGENTS.md
+
 === contextos/usuario/aplicacion/Cargo.toml ===
 [package]
 name = "aplicacion_usuario"
@@ -13642,6 +13770,10 @@ presentacion/worker/src/
   Un caso de uso que solo llama el worker es `--interno`: sin ruta ni `actor`.
 - **Lo que comparten varios consumidores va en `consumidores/comun.rs`** (`use super::comun::…`),
   no dentro de uno de ellos.
+- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
+  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
+  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
+  transacción del outbox, y cada réplica de la API lo escucha: no hace falta un consumidor.
 - **Para decirle algo a alguien mientras usa la app** («Tu exportación está lista»; ADR-0037 de
   Puerto): un campo `avisos: Arc<dyn AvisosEnVivo>` (`puerto_nucleo::en_vivo`) que `construir`
   llena con `Arc::new(puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool.clone()))`, y
@@ -14692,6 +14824,166 @@ VITE_AUTH_AUDIENCE=
 VITE_AUTH_ISSUER=http://localhost:8180/realms/snapshot
 VITE_AUTH_CLIENT_ID=web
 VITE_AUTH_AUDIENCE=
+
+=== web/AGENTS.md ===
+# Frontend (`web/`) — instrucciones para agentes
+
+React 19 + daisyUI 5 (Tailwind v4) sobre Bun. Enrutado con wouter, estado del servidor con
+`useCarga`, `<form>` y `<dialog>` nativos. La spec OpenAPI del backend es el contrato entre las dos
+mitades: las pantallas usan sus tipos y su cliente, sin modelo propio. Todo va en castellano, como
+el backend; los textos de la interfaz no llevan artículos que dependan del género de una entidad
+(«Crear producto», «¿Borrar producto?»).
+
+## Qué hay en `src/`
+
+El frontend es la capa de presentación: los contenedores llaman a la API y las vistas pintan lo que
+reciben. No hay dominio, casos de uso ni adaptadores propios; las reglas viven en el backend.
+
+| Directorio | Contiene |
+|---|---|
+| `api/` | `cliente.ts` (`crearClienteApi`, `ClienteApi`, `Esquemas`: los DTO por nombre), `http.ts` (`desenvolver`, `ErrorApi`, `TAMANO_PAGINA`) y `esquema.d.ts` (generado) |
+| `contextos/<entidad>/` | `contenedores/` (estado y llamadas a la API, con sus tests), `vistas/` (solo props) y `mensajes.ts` |
+| `marca/` | `marca.ts` (nombre, eslogan, logo) y `tema.css` (los colores de la marca sobre los temas claro y oscuro de daisyUI): tuyos, Puerto no los vuelve a escribir. El logo es `public/logo.svg` |
+| `paginas/` | las páginas que no son de una entidad (el panel, página no encontrada, la portada) |
+| `portada/` | con `portada/producto`: las secciones de la portada, una por fichero |
+| `compartido/` | `formularios.ts` (texto del formulario ↔ valores de la API), `use-carga.ts` y `ui/` (componentes compartidos) |
+| `generado/` | la raíz de composición y la tabla de rutas: **las reescribe Puerto** |
+| `pruebas/` | `renderizarPantalla`, la API falsa y una madre por entidad: solo para los tests |
+
+Un contenedor recibe el cliente con `useDependencias()` y lo desenvuelve con `desenvolver`, que
+rechaza con un `ErrorApi` cuyo `codigo` es el `RespuestaError.codigo` de la API:
+
+```tsx
+const { api } = useDependencias();
+const producto = useCarga(
+  () => desenvolver(api.GET("/productos/{id}", { params: { path: { id } } })),
+  [api, id],
+);
+```
+
+Una vista recibe los DTO como props (`Esquemas["DtoProducto"]`) y nunca llama a la API.
+`bun run lint:arch` (dependency-cruiser) falla si una vista importa el cliente, `useDependencias`
+o `useCarga`, si algo fuera de `generado/dependencias.ts` y `pruebas/` construye el cliente, o si
+el código de la app importa `pruebas/`.
+
+## Las pantallas de una entidad
+
+`puerto generar scaffold <Nombre>` escribe, junto a las capas de Rust, las pantallas de una entidad
+CRUD (`puerto generar web <Nombre>` las escribe solas, para una entidad que ya está en
+`puerto.toml`):
+
+```
+src/contextos/<entidad>/
+  mensajes.ts                       código de la API → texto + campo del formulario
+  contenedores/                     lista · detalle · formulario (crear + editar): estado y llamadas (+ tests)
+    lista-<entidad>.tsx             ContenedorLista<Entidad>
+    <verbo>-<entidad>.tsx           Boton<Verbo><Entidad>: una transición (`puerto generar transicion`), en el detalle
+                                    (con `--propietario`, `ContenedorLista<Entidad> propias` es «Mis …», en
+                                    `/mis_<plural>`, y Editar/Borrar se ven para el propietario o con el rol)
+  vistas/                           lista · detalle · formulario: solo props
+    lista-<entidad>.tsx             VistaLista<Entidad>
+src/pruebas/<entidad>.ts            Madre<Entidad> (peticion / aleatorio) + coleccion<Entidad> para la API falsa
+```
+
+Los campos del formulario guardan texto; `src/compartido/formularios.ts` lo convierte a lo que
+manda la API y de vuelta: un campo opcional vacío no se manda (`textoOpcional`…), y uno ausente
+llega como `null` (`textoDe`, `?? "—"`); listas separadas por comas, líneas `clave=valor`,
+`datetime-local` en hora local. Un objeto valor enum es el `string` de la API: el `<select>` ofrece
+sus variantes.
+
+Las listas van paginadas: el contenedor pide `{ limite: TAMANO_PAGINA, desplazamiento }`, guarda la
+página en la URL (`?pagina=2`) y pinta `compartido/ui/paginacion.tsx` con lo que respondió la API
+(`elementos`, `total`, `limite`, `desplazamiento`). La API limita el tamaño de página a 100, pida lo
+que pida la pantalla.
+
+Rutas: `/<plural>`, `/<plural>/nuevo`, `/<plural>/:id`, `/<plural>/:id/editar`.
+
+El marco (`compartido/ui/marco.tsx`) pone la marca y el menú en un lateral; cada entidad es una
+entrada de `entradasMenu` y una tarjeta del panel (`paginas/panel.tsx`, en `/`), que muestra el
+`total` de su lista (`contarTotal(api.GET("/<plural>", PAGINA_DE_UNO))`, generado en
+`generado/rutas.tsx`).
+
+Con portada (`[proyecto] portada`), `main.tsx` monta `paginas/portada.tsx` en `/` y la app debajo de
+`rutaApp` (`generado/rutas.tsx`, de `[proyecto] ruta_app`); dentro de la app las rutas son
+relativas, así que ninguna pantalla nombra `rutaApp`. Las pantallas base, la portada y el tema
+tienen otras variantes: `puerto generar web-bloque` las lista, y cada una cumple el contrato de su
+hueco (el mismo export, las mismas props, los textos que buscan sus tests).
+
+## Ficheros generados
+
+- **Los mensajes de error** viven en `src/contextos/<entidad>/mensajes.ts`, generado a partir de la
+  lista de errores del backend: `aProblema(codigo)` responde el texto y el campo del formulario al
+  que se refiere. El formulario lo muestra bajo ese campo (`ErrorCampo`, `aria-invalid`), y
+  cualquier otro en la alerta; un código desconocido se muestra tal cual. Un re-scaffold forzado lo
+  reescribe.
+- **Referencias** (`cliente_id:ref:Cliente`): el campo del formulario es un `<select>` con los 100
+  primeros elementos del destino (`LIMITE_PAGINA_MAXIMO`), que carga el contenedor del formulario y
+  que se etiquetan con su primer campo de texto obligatorio; el detalle enlaza con la página del
+  destino (`compartido/ui/enlace-referencia.tsx`), con la etiqueta que carga su contenedor. Un
+  destino que no existe responde `pedido.validacion.cliente_id_no_encontrado`, que se muestra bajo
+  el select.
+- **No edites nunca a mano `src/generado/`**: `dependencias.ts` (la raíz de composición),
+  `rutas.tsx` (la tabla de rutas) y `textos.ts` (lo que se lee de cada variante de los enums: se
+  cambia en `textos` del campo, en `puerto.toml`) se reescriben a partir de `puerto.toml` con
+  `puerto generar scaffold`, `puerto generar web` y `puerto generar bootstrap`. Una pantalla propia
+  lleva su ruta en **`src/rutas.tsx`** (`rutasPropias`, cada `<Route>` con su `key`): es tuyo, se
+  comprueba antes que las rutas generadas y nunca se reescribe.
+- **No edites nunca a mano `src/api/esquema.d.ts`**: son los tipos de red, generados por
+  `openapi-typescript` a partir de `../docs/api/openapi.json`. **`task web:sync`** (en la raíz del
+  proyecto) vuelve a exportar la spec desde el código Rust, los regenera y formatea `web/` con
+  Biome; ejecútalo tras un scaffold y tras cualquier cambio de DTO o de ruta. Hasta entonces
+  `bun run typecheck` falla en la pantalla que ya no coincide con la API.
+- Todo lo demás es tuyo una vez escrito, incluidos `src/api/cliente.ts` y `src/pruebas/api-falsa.ts`,
+  que se escriben con la primera entidad.
+- **En vivo** (proyectos con eventos, ADR-0037 de Puerto): con la primera entidad se escriben
+  `src/api/en-vivo.ts` (`fuenteEnVivo`: una sola conexión a `GET /api/en-vivo` para toda la app,
+  por el cliente tipado, que vuelve a conectar sola), `src/compartido/en-vivo.ts` y
+  `src/compartido/ui/avisos.tsx`. Una pantalla que enseña algo que puede cambiar otro lo recarga
+  con `useEnVivo("producto", producto.refrescar, id)`: la lista y el detalle generados ya lo hacen.
+  `refrescar` (de `useCarga`) vuelve a pedir sin pasar por «cargando», así que la pantalla no
+  parpadea. `Avisos` enseña unos segundos los avisos con mensaje que manda el worker. Los tests de
+  pantallas no dan `enVivo`, y sin él `useEnVivo` no hace nada.
+- **La bandeja** (`puerto generar notificaciones`): `src/notificaciones/` (la campana de la cabecera,
+  que el marco recibe en `acciones`, y la página `/notificaciones`) y `src/pruebas/api-notificaciones.ts`,
+  tuyos una vez escritos.
+
+## Auth
+
+- `useAuth()` (`auth/auth.tsx`) da `{ usuario, puede(rol), login, logout }`; `usuario` es
+  `GET /me`, nunca el token. Las pantallas generadas esconden lo que `puede` niega, pero decide la
+  API: su `403` llega a la alerta como `auth.prohibido`.
+- `generado/rutas.tsx` envuelve cada pantalla no pública en `<RequiereAuth>`, que inicia sesión y
+  vuelve. Envuelve igual tus propias rutas en `rutas.tsx`.
+- `/auth/callback` va en `main.tsx`, dentro de `MarcoAcceso` (sin el menú de la app); `/perfil`
+  (`paginas/perfil.tsx`) muestra lo que responde `GET /me` y se abre desde el menú de usuario.
+- El token se queda en memoria y `oidc-client-ts` se queda en `auth/pasarela-oidc.ts`
+  (`task web:lint` lo comprueba): al recargar se vuelve a iniciar sesión con la sesión del
+  proveedor. `web/.env` guarda `VITE_AUTH_*`.
+- Los tests de pantalla inician sesión con alguien que tiene todos los roles
+  (`renderizarPantalla`); pasa `{ usuario }` para otro (`MadreUsuarioActual`), o
+  `{ auth: pasarelaAuthFalsa(…) }` para ver los inicios de sesión que lanza.
+
+## Convenciones
+
+- **Nada de copiar en el cliente la validación del dominio.** La autoridad es el servidor: muestra
+  el código de error que responde (`producto.validacion.nombre_vacio`) con `AlertaError`. En HTML,
+  solo `required` / `type`.
+- **TDD con `bun test`** (happy-dom + Testing Library). Un test de pantalla la pinta con
+  `renderizarPantalla(pantalla, { api: apiFalsa([coleccionProducto([...])]) })`: la API falsa
+  responde como la generada (páginas, `404` con `<entidad>.no_encontrado`, `201`/`200`/`204`), y su
+  segundo argumento (`{ "POST /productos": "producto.duplicado" }`) responde ese código. Los nombres
+  de test dicen lo que ve el usuario (`debería mostrar el código del error cuando…`), con
+  `// Preparar` / `// Actuar` / `// Comprobar`.
+- Los estilos son clases de daisyUI (`btn`, `card`, `alert`, `modal`); sin librería de componentes.
+
+## Comprueba antes de terminar
+
+```bash
+task web:test   # bun test
+task web:lint   # tsc + Biome + dependency-cruiser
+```
+
+`task test` y `task lint` en la raíz del proyecto también los ejecutan.
 
 === web/package.json ===
 {

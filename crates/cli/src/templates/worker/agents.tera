@@ -71,6 +71,10 @@ presentacion/worker/src/
   Un caso de uso que solo llama el worker es `--interno`: sin ruta ni `actor`.
 - **Lo que comparten varios consumidores va en `consumidores/comun.rs`** (`use super::comun::…`),
   no dentro de uno de ellos.
+- **En vivo** (ADR-0037 de Puerto): cada evento llega también a quien tiene la app abierta, por
+  `GET /api/en-vivo` (Server-Sent Events), como un aviso `{ tipo, agregado, id }` sin datos: la
+  pantalla vuelve a pedirlo, y la API sigue aplicando sus permisos. Viaja con `pg_notify`, en la
+  transacción del outbox, y cada réplica de la API lo escucha: no hace falta un consumidor.
 - **Para decirle algo a alguien mientras usa la app** («Tu exportación está lista»; ADR-0037 de
   Puerto): un campo `avisos: Arc<dyn AvisosEnVivo>` (`puerto_nucleo::en_vivo`) que `construir`
   llena con `Arc::new(puerto_sqlx::en_vivo::AvisosEnVivoPostgres::new(pool.clone()))`, y
