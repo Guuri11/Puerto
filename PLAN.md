@@ -6406,7 +6406,7 @@ medias, que no compila hasta que se cablea.
 
 ## Fase 48 — Las comprobaciones las pasa una herramienta, no una instrucción
 
-**Estado:** hecha en `main` el 2026-12-28, sin publicar (irá en la 0.36); falta ver la CI en GitHub, que Sergio probará
+**Estado:** hecha y publicada en la 0.36.0 el 2026-12-28; falta ver la CI en GitHub, que Sergio probará
 con Radagast. Aprobó los nombres nuevos (al final) ese día. Sale de comparar Puerto con lo que se
 recomienda a finales de 2026 para programar con agentes: lo que no puede fallar no se pide en un Markdown, lo
 comprueba una herramienta. Hoy un proyecto generado lo pide:
@@ -6558,7 +6558,7 @@ hook para el repositorio de Puerto; que `--simular` y `generar campo` no copien 
 
 ## Fase 49 — Las instrucciones del agente, cortas y donde hacen falta
 
-**Estado:** hecha en `main` el 2026-12-28, sin publicar (irá en la 0.36, con la 48). Aprobado el nombre de la skill,
+**Estado:** hecha y publicada en la 0.36.0 el 2026-12-28, con la 48. Aprobado el nombre de la skill,
 `generar-con-puerto`.
 
 El `AGENTS.md` raíz de un proyecto se carga entero en cada sesión. Medido el 2026-12-28 con proyectos recién generados:
