@@ -6421,7 +6421,7 @@ Seis piezas, un commit cada una, y una ADR con lo que el código no explica (por
 terminar cada turno, por qué lo generado no lleva una regla de permisos, por qué la CI usa devenv). Va en una minor:
 `validar` rechaza algo que antes aceptaba.
 
-### 48.1 — `puerto validar` ve un fichero generado cambiado a mano
+### 48.1 — `puerto validar` ve un fichero generado cambiado a mano ✅
 
 - Compara con lo que escribiría el generador, ya formateado: `cableado/src/lib.rs`, `api/src/generado/bootstrap.rs`,
   `worker/src/generado/registro.rs`, cada `dominio/src/eventos.rs` y, con web, `web/src/generado/*`.
@@ -6434,6 +6434,12 @@ terminar cada turno, por qué lo generado no lleva una regla de permisos, por qu
 Escenarios: una línea cambiada en cada uno de los cinco es un error que lo nombra; un proyecto recién generado de cada
 escenario de la matriz valida sin errores ni avisos nuevos, también tras `task web:sync`; con el runtime de otra minor,
 aviso y sale con 0; una entidad a medias (Fase 47) sigue siendo solo su aviso; `--json` lo lleva en `errores`.
+
+Hecho el 2026-12-28. Radagast valida en 0,12 s y no tiene ningún fichero generado cambiado. Solo se compara con el
+manifiesto sin errores: los generadores lo dan por bueno. Encontró un fallo: `puerto nuevo --db --eventos db`, con web y
+demo, dejaba el `bootstrap.rs` de la plantilla, sin `/en-vivo` ni pool, hasta el primer `generar`. Como un `validar` en
+rojo tras subir un patch de la CLI pararía la CI de cada proyecto, un cambio en esos ficheros va en una minor (skill
+`release`).
 
 ### 48.2 — `task comprobar`, un solo comando
 

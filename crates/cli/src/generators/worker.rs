@@ -12,7 +12,8 @@ use serde::Serialize;
 
 use crate::generators::bootstrap::uses_unit_of_work;
 use crate::generators::naming::{
-    crud_events, event_variant, pascal_to_snake, to_pascal_case, write_file,
+    GeneratedFile, crud_events, event_variant, pascal_to_snake, to_pascal_case, write_file,
+    write_generated,
 };
 use crate::generators::render::render;
 use crate::puerto_toml::{Consumer, PuertoConfig};
@@ -445,12 +446,23 @@ pub fn regenerate_registry(
     base: &Path,
     config: &PuertoConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let dir = base.join(layout::WORKER_GENERATED_DIR);
-    if !has_worker(config) || !dir.is_dir() {
+    let Some(registry) = registry_file(base, config)? else {
         return Ok(());
-    }
-    write_file(&base.join(layout::REGISTRY_RS), &generate_registry(config)?)?;
+    };
+    write_generated(base, &[registry])?;
     add_worker_dependencies(base, config)
+}
+
+/// `registro.rs`, in a project that has a worker.
+pub fn registry_file(
+    base: &Path,
+    config: &PuertoConfig,
+) -> Result<Option<GeneratedFile>, Box<dyn std::error::Error>> {
+    if !has_worker(config) || !base.join(layout::WORKER_GENERATED_DIR).is_dir() {
+        return Ok(None);
+    }
+    let content = generate_registry(config)?;
+    Ok(Some((layout::REGISTRY_RS.into(), Some(content))))
 }
 
 /// The project crates the worker's code names: the domain of every context whose events a

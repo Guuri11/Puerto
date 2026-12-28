@@ -9,8 +9,8 @@ use serde::Serialize;
 use crate::generators::bootstrap::{regenerate_bootstrap, uses_unit_of_work};
 use crate::generators::effective_fields;
 use crate::generators::naming::{
-    crud_events, entity_ctx, event_variant, pascal_to_snake, snake_to_camel, to_pascal_case,
-    write_file,
+    GeneratedFile, crud_events, entity_ctx, event_variant, pascal_to_snake, snake_to_camel,
+    to_pascal_case, write_generated,
 };
 use crate::generators::render::{RenderError, render};
 use crate::generators::types::{FieldCtx, field_ctx, resolve_type};
@@ -90,29 +90,32 @@ pub fn regenerate_events(
     base: &Path,
     config: &PuertoConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(write_generated(base, &events_files(base, config)?)?)
+}
+
+/// The `eventos.rs` of every entity with one.
+pub fn events_files(base: &Path, config: &PuertoConfig) -> Result<Vec<GeneratedFile>, RenderError> {
+    let mut files = vec![];
     for entity in config
         .entity
         .iter()
         .filter(|e| uses_unit_of_work(e, config.project.has_events()))
     {
         let snake = pascal_to_snake(&entity.name);
-        let path = base.join(layout::domain_file(&snake, "eventos"));
         // An entity declared but not scaffolded yet: its drift is reported by bootstrap.
         if !base.join(layout::domain_file(&snake, "modelo")).exists() {
             continue;
         }
-        write_file(
-            &path,
-            &generate_events(
-                &entity.name,
-                &snake,
-                &entity.fields,
-                &config.value_object,
-                &entity.events,
-            )?,
+        let content = generate_events(
+            &entity.name,
+            &snake,
+            &entity.fields,
+            &config.value_object,
+            &entity.events,
         )?;
+        files.push((layout::domain_file(&snake, "eventos"), Some(content)));
     }
-    Ok(())
+    Ok(files)
 }
 
 /// `puerto generar evento <Entity> <name>`: declares a custom event and regenerates `events.rs`.

@@ -109,6 +109,7 @@ mod extension;
 mod field_args;
 mod files;
 mod generated_output;
+mod hand_edits;
 mod history;
 mod ide_snippets;
 mod layered_generators;

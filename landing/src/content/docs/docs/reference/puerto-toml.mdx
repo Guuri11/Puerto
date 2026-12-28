@@ -205,4 +205,8 @@ bootstrap`. Cada worker nace con `limpiar_registros`. Mira
   de un proyecto con auth; `por_defecto` es una variante o un valor de su tipo, y `generado` va en
   un `String` único; `propietario` es un campo `Uuid` de un proyecto con auth; cada `ejemplo` se
   lee como su tipo; `textos` solo nombra variantes del enum.
+- Lo generado: los ficheros que Puerto reescribe enteros (`cableado/src/lib.rs`, `bootstrap.rs`,
+  `registro.rs`, cada `eventos.rs` y `web/src/generado/`) dicen lo que sale de `puerto.toml`. Si
+  alguien cambió uno a mano, es un error que dice dónde va ese cambio; si cambiaste `puerto.toml`,
+  falta `puerto generar bootstrap`. Con el runtime en otra minor que la CLI es solo un aviso.
 - El runtime: un aviso por cada crate `puerto-*` que esté en otra minor que la CLI.

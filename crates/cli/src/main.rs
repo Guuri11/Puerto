@@ -153,7 +153,8 @@ La sintaxis de los campos: puerto generar scaffold --help"
         #[arg(long = "forzar")]
         force: bool,
     },
-    /// Valida puerto.toml (tipos de los campos, nombres, coherencia con el código)
+    /// Valida puerto.toml (tipos de los campos, nombres, coherencia con el código) y que nadie
+    /// cambió a mano un fichero generado
     #[command(name = "validar")]
     Validate {
         /// El informe en JSON en stdout ({"valido", "entidades", "errores", "avisos"}), para un

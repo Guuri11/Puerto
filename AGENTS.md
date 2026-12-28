@@ -84,7 +84,8 @@ derivación de identificadores, en `.claude/rules/puerto-toml.md`.
 - `puerto validar` comprueba además los tipos (el registro de tipos), que cada `[[entidad]]` tiene
   código en disco y está cableada, y que ninguna referencia cierra un ciclo entre contextos. Una
   entidad a medias (con dominio y sin alguna capa) solo es un aviso: el cableado no la nombra hasta
-  que tiene todas (Fase 47)
+  que tiene todas (Fase 47). Un fichero que Puerto reescribe entero y no dice lo que escribiría es un
+  error, o un aviso si el runtime del proyecto es de otra minor (48.1, `bootstrap::generated_files`)
 
 ## Arquitectura del proyecto generado
 

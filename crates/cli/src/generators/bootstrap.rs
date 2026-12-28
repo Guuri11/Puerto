@@ -4,7 +4,8 @@ use std::{fs, path::Path};
 use serde::Serialize;
 
 use crate::generators::naming::{
-    crud_use_case, crud_use_cases, pascal_to_snake, to_pascal_case, write_file,
+    GeneratedFile, crud_use_case, crud_use_cases, pascal_to_snake, to_pascal_case, write_file,
+    write_generated,
 };
 use crate::generators::render::render;
 
@@ -370,33 +371,9 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
     }
 
     let wired = crate::generators::consistency::wireable(base, &config);
-    let mut ctx = build_context(&wired.entity, &config.project);
-    // A local project from before Fase 39 has no account cycle (ADR-0035): wiring it would name use
-    // cases it lacks. It is wired once `solicitar_restablecimiento` is there.
-    let cycle = layout::crate_file(
-        layout::USER_CONTEXT,
-        layout::Layer::Application,
-        "solicitar_restablecimiento",
-    );
-    ctx.insert(
-        "cuenta",
-        &(config.project.auth.as_deref() == Some("local") && base.join(cycle).exists()),
-    );
-    // Likewise the login attempts (46.1): a `login.rs` from before them has no field to fill.
-    let login = base.join(layout::use_case(layout::USER_CONTEXT, "login"));
-    ctx.insert(
-        "intentos",
-        &std::fs::read_to_string(login).is_ok_and(|src| src.contains("AlmacenIntentos")),
-    );
+    let ctx = wiring_context(base, &wired);
     sync_cableado_manifest(base, &render("bootstrap/cableado_cargo.tera", &ctx)?)?;
-    write_file(
-        &base.join(layout::CABLEADO_LIB),
-        &render("bootstrap/cableado.tera", &ctx)?,
-    )?;
-    write_file(
-        &base.join(layout::BOOTSTRAP_RS),
-        &render("bootstrap/bootstrap.tera", &ctx)?,
-    )?;
+    write_generated(base, &wiring_files(&ctx)?)?;
     if wired
         .entity
         .iter()
@@ -433,6 +410,58 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
     crate::generators::web::regenerate_web(base, &config)?;
 
     Ok(())
+}
+
+/// What `cableado/src/lib.rs` and `bootstrap.rs` are rendered with: `wired`, the entities with all
+/// their layers, and the pieces an older project may lack.
+fn wiring_context(base: &Path, wired: &crate::puerto_toml::PuertoConfig) -> tera::Context {
+    let mut ctx = build_context(&wired.entity, &wired.project);
+    // A local project from before Fase 39 has no account cycle (ADR-0035): wiring it would name use
+    // cases it lacks. It is wired once `solicitar_restablecimiento` is there.
+    let cycle = layout::crate_file(
+        layout::USER_CONTEXT,
+        layout::Layer::Application,
+        "solicitar_restablecimiento",
+    );
+    ctx.insert(
+        "cuenta",
+        &(wired.project.auth.as_deref() == Some("local") && base.join(cycle).exists()),
+    );
+    // Likewise the login attempts (46.1): a `login.rs` from before them has no field to fill.
+    let login = base.join(layout::use_case(layout::USER_CONTEXT, "login"));
+    ctx.insert(
+        "intentos",
+        &std::fs::read_to_string(login).is_ok_and(|src| src.contains("AlmacenIntentos")),
+    );
+    ctx
+}
+
+fn wiring_files(
+    ctx: &tera::Context,
+) -> Result<[GeneratedFile; 2], crate::generators::render::RenderError> {
+    Ok([
+        (
+            layout::CABLEADO_LIB.into(),
+            Some(render("bootstrap/cableado.tera", ctx)?),
+        ),
+        (
+            layout::BOOTSTRAP_RS.into(),
+            Some(render("bootstrap/bootstrap.tera", ctx)?),
+        ),
+    ])
+}
+
+/// Every file `generar bootstrap` rewrites whole, as it would leave them but for `cargo fmt`.
+pub fn generated_files(
+    base: &Path,
+    config: &crate::puerto_toml::PuertoConfig,
+) -> Result<Vec<GeneratedFile>, Box<dyn std::error::Error>> {
+    let wired = crate::generators::consistency::wireable(base, config);
+    let mut files = wiring_files(&wiring_context(base, &wired))?.to_vec();
+    files.extend(crate::generators::events::events_files(base, config)?);
+    files.extend(crate::generators::worker::registry_file(base, config)?);
+    files.extend(crate::generators::web::web_generated_files(base, config)?);
+    Ok(files)
 }
 
 /// `presentacion/cableado/Cargo.toml` gains the crates of `generated` it lacks and keeps the rest:

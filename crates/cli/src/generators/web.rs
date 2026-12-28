@@ -13,8 +13,8 @@ use crate::generators::auth::Access;
 use crate::generators::conflict::{OverwritePolicy, guard_files_overwrite};
 use crate::generators::effective_fields;
 use crate::generators::naming::{
-    CrudWrites, capitalize, crud_use_case, pascal_to_snake, pluralize, snake_to_camel,
-    snake_to_kebab, snake_to_words, to_pascal_case, write_file,
+    CrudWrites, GeneratedFile, capitalize, crud_use_case, pascal_to_snake, pluralize,
+    snake_to_camel, snake_to_kebab, snake_to_words, to_pascal_case, write_file, write_generated,
 };
 use crate::generators::render::{RenderError, render};
 use crate::generators::types::{WebFieldCtx, web_field_ctx};
@@ -2363,15 +2363,10 @@ pub fn regenerate_web(
     if !config.project.web {
         return Ok(());
     }
-    let config = &crate::generators::consistency::routable(base, config);
-    let generated = base.join("web/src/generado");
-    write_file(
-        &generated.join("dependencias.ts"),
-        &generate_web_dependencies(config)?,
-    )?;
     // Fase 41: what `dependencias.ts` and `rutas.tsx` import with events — missing in a project
     // from before, whose entities were written without them.
-    if config.project.has_events() && config.entity.iter().any(has_web_slice) {
+    let routable = crate::generators::consistency::routable(base, config);
+    if config.project.has_events() && routable.entity.iter().any(has_web_slice) {
         for (path, template) in EN_VIVO_ONCE_FILES {
             let path = base.join(path);
             if !path.exists() {
@@ -2379,29 +2374,41 @@ pub fn regenerate_web(
             }
         }
     }
-    write_file(&generated.join("rutas.tsx"), &generate_web_routes(config)?)?;
-    if config.project.has_auth() {
-        write_file(&generated.join("roles.ts"), &generate_web_roles(config)?)?;
+    Ok(write_generated(base, &web_generated_files(base, config)?)?)
+}
+
+/// The `web/src/generado/*` files. None in a project without `web`.
+pub fn web_generated_files(
+    base: &Path,
+    config: &PuertoConfig,
+) -> Result<Vec<GeneratedFile>, RenderError> {
+    if !config.project.web {
+        return Ok(vec![]);
     }
-    let texts_path = generated.join("textos.ts");
-    match generate_web_texts(config)? {
-        Some(texts) => write_file(&texts_path, &texts)?,
-        None if texts_path.exists() => std::fs::remove_file(texts_path)?,
-        None => {}
+    let config = &crate::generators::consistency::routable(base, config);
+    let generated = |file: &str| format!("{}/{file}", crate::generators::layout::WEB_GENERATED_DIR);
+    let mut files = vec![
+        (
+            generated("dependencias.ts"),
+            Some(generate_web_dependencies(config)?),
+        ),
+        (generated("rutas.tsx"), Some(generate_web_routes(config)?)),
+        (generated("textos.ts"), generate_web_texts(config)?),
+    ];
+    if config.project.has_auth() {
+        files.push((generated("roles.ts"), Some(generate_web_roles(config)?)));
     }
     // The menu's tests, while a list asks for a role (27.8): without one there is nothing to hide.
-    let routes_test = generated.join("rutas.test.tsx");
     let ctx = generated_ctx(config);
-    if ctx
+    let hides = ctx
         .get("menu_roles")
         .and_then(|v| v.as_array())
-        .is_some_and(|roles| !roles.is_empty())
-    {
-        write_file(&routes_test, &render_ts("web/routes_test.tera", &ctx)?)?;
-    } else if routes_test.exists() {
-        std::fs::remove_file(routes_test)?;
-    }
-    Ok(())
+        .is_some_and(|roles| !roles.is_empty());
+    let routes_test = hides
+        .then(|| render_ts("web/routes_test.tera", &ctx))
+        .transpose()?;
+    files.push((generated("rutas.test.tsx"), routes_test));
+    Ok(files)
 }
 
 /// Why `entity` gets no frontend slice in a web project, or `None` when it gets one.

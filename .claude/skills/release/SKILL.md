@@ -48,7 +48,7 @@ Puerto sigue **SemVer**. La API pública no son solo los flags de la CLI — inc
 
 | Subida            | Cuándo                                                                                              |
 | ----------------- | --------------------------------------------------------------------------------------------------- |
-| `patch` 0.1.**x** | Arreglo en la generación, errata en una plantilla, arreglo del bootstrap. Sin cambiar la forma de lo generado. |
+| `patch` 0.1.**x** | Arreglo en la generación, errata en una plantilla, arreglo del bootstrap. Sin cambiar la forma de lo generado, ni lo que dice un fichero que Puerto reescribe entero (`bootstrap::generated_files`): `puerto validar` fallaría en cada proyecto hasta `puerto generar bootstrap`. |
 | `minor` 0.**x**.0 | Comando nuevo, flag nuevo, ficheros generados nuevos, campo nuevo y aditivo en puerto.toml. Compatible. |
 | `major` **x**.0.0 | Cambio de estructura de lo generado, renombrado de módulos, cambio incompatible del esquema de puerto.toml, comando eliminado. |
 

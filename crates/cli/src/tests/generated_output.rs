@@ -63,9 +63,10 @@ fn generated_output(scenario: &Scenario) -> String {
     let before = project_tree(&output);
     apply_scenario(scenario, &output);
     let after = project_tree(&output);
-    // What Puerto writes is what `puerto validar` accepts.
-    let valid = validate::run_validate(&output);
-    assert!(valid.is_ok(), "{}: {:?}", scenario.name, valid.err());
+    // What Puerto writes is what `puerto validar` accepts, its generated files too (48.1).
+    let report = validate::report(&output).unwrap();
+    assert!(report.valid, "{}: {:?}", scenario.name, report.errors);
+    assert_eq!(report.warnings, [""; 0], "{}", scenario.name);
     cleanup(&dir);
 
     let mut sections = BTreeMap::new();

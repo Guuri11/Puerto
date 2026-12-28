@@ -346,6 +346,22 @@ pub fn write_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
     fs::write(path, content).map_err(with_path)
 }
 
+/// A file rewritten whole from puerto.toml, by its path in the project: what it says, or `None` if
+/// the project must not have it. `puerto validar` compares them with the disk (48.1).
+pub type GeneratedFile = (String, Option<String>);
+
+pub fn write_generated(base: &Path, files: &[GeneratedFile]) -> Result<(), std::io::Error> {
+    for (path, content) in files {
+        let path = base.join(path);
+        match content {
+            Some(content) => write_file(&path, content)?,
+            None if path.exists() => fs::remove_file(path)?,
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -118,6 +118,66 @@ pub fn routable(base: &Path, config: &PuertoConfig) -> PuertoConfig {
     config
 }
 
+/// What [`changed_generated_files`] found.
+#[derive(Default)]
+pub struct ChangedFiles {
+    /// Paths in the project.
+    pub files: Vec<String>,
+    /// Why the Rust ones could not be compared.
+    pub not_compared: Option<String>,
+}
+
+/// The files rewritten whole from puerto.toml that are not what Puerto writes (48.1): changed by
+/// hand, or puerto.toml was. A missing one is for the compiler to say.
+pub fn changed_generated_files(
+    base: &Path,
+    config: &PuertoConfig,
+) -> Result<ChangedFiles, Box<dyn std::error::Error>> {
+    let mut changed = ChangedFiles::default();
+    let mut rust = vec![];
+    for (path, expected) in crate::generators::bootstrap::generated_files(base, config)? {
+        let Ok(on_disk) = std::fs::read_to_string(base.join(&path)) else {
+            continue;
+        };
+        if expected.as_ref() == Some(&on_disk) {
+            continue;
+        }
+        match expected {
+            Some(expected) if path.ends_with(".rs") => rust.push((path, expected, on_disk)),
+            _ => changed.files.push(path),
+        }
+    }
+    let sources: Vec<(&str, &str)> = rust
+        .iter()
+        .map(|(path, expected, _)| (path.as_str(), expected.as_str()))
+        .collect();
+    match crate::generators::format::format_sources(base, &sources) {
+        Ok(formatted) => {
+            for ((path, _, on_disk), expected) in rust.iter().zip(formatted) {
+                if *on_disk != expected {
+                    changed.files.push(path.clone());
+                }
+            }
+        }
+        Err(e) => changed.not_compared = Some(e),
+    }
+    changed.files.sort();
+    Ok(changed)
+}
+
+/// Where a change to the generated file `path` goes instead.
+pub fn where_the_change_goes(path: &str) -> &'static str {
+    match path {
+        layout::CABLEADO_LIB => "presentacion/cableado/src/<contexto>/casos.rs",
+        layout::BOOTSTRAP_RS => "presentacion/api/src/app.rs",
+        layout::REGISTRY_RS => {
+            "presentacion/worker/src/consumidores/ o presentacion/worker/src/tareas_programadas/"
+        }
+        layout::WEB_ROUTES => "web/src/rutas.tsx",
+        _ => "puerto.toml",
+    }
+}
+
 /// One line per entity that is all there and that the generated code does not name: it compiles,
 /// and the API or the web serve nothing of it.
 pub fn unwired_entities(base: &Path, config: &PuertoConfig) -> Vec<String> {

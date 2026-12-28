@@ -600,12 +600,35 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
 
     // Generated code expects the runtime of the CLI that generates it; another minor may not have
     // what it imports. A warning: the project still builds against the runtime it pins.
-    if let Ok(manifest) = std::fs::read_to_string(cwd.join("Cargo.toml")) {
-        warnings.extend(crate::runtime::version_warnings(
-            &manifest,
-            env!("CARGO_PKG_VERSION"),
-        ));
+    let other_minor = std::fs::read_to_string(cwd.join("Cargo.toml"))
+        .map(|manifest| crate::runtime::version_warnings(&manifest, env!("CARGO_PKG_VERSION")))
+        .unwrap_or_default();
+
+    // 48.1. Only for a manifest that is right: the generators take it for granted.
+    if errors.is_empty() {
+        use crate::generators::consistency::{changed_generated_files, where_the_change_goes};
+        let changed = changed_generated_files(cwd, &config)?;
+        if other_minor.is_empty() {
+            errors.extend(changed.files.iter().map(|file| {
+                format!(
+                    "{file} no es lo que Puerto escribe desde puerto.toml. `puerto generar \
+                     bootstrap` lo reescribe; si lo cambiaste a mano, pierdes el cambio: va en {}",
+                    where_the_change_goes(file)
+                )
+            }));
+        } else if !changed.files.is_empty() {
+            warnings.push(format!(
+                "ficheros generados que no son los que escribe puerto {}, por la versión o porque \
+                 alguien los cambió a mano: {}",
+                crate::runtime::requirement(env!("CARGO_PKG_VERSION")),
+                changed.files.join(", ")
+            ));
+        }
+        warnings.extend(changed.not_compared.map(|e| {
+            format!("no se ha comprobado si alguien cambió a mano el Rust generado: {e}")
+        }));
     }
+    warnings.extend(other_minor);
 
     Ok(Report {
         valid: errors.is_empty(),
