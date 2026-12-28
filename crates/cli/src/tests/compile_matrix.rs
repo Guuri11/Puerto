@@ -1761,6 +1761,10 @@ fn postgres_generar_campo_project_compiles_lints_and_passes_integration_tests() 
                     "anexos:vec:fichero",
                 ],
             );
+            // 50.1: one more, on an entity that has files by now.
+            let revisado = puerto_toml::parse_field_arg("revisado:bool").unwrap();
+            crate::generators::add_field::run_add_fields("Lote", output, &[revisado]).unwrap();
+            crate::generators::format::format_project(output).unwrap();
         },
     );
 }

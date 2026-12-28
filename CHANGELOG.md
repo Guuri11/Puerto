@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Fixed
+
+- **`puerto generar campo` quitaba los ficheros de la entidad.** Desde la 0.34, añadir un campo a una entidad con un
+  `foto:fichero` o un `anexos:vec:fichero` los borraba de `puerto.toml`, del dominio, del repositorio y de la API, sin
+  decirlo, y `puerto validar` lo daba por bueno. Si te ha pasado, `puerto deshacer` lo revierte, o míralo en `git diff`.
+- El detalle de una entidad en la TUI no enseñaba sus ficheros.
+
 ## [0.36.0] - 2026-12-28
 
 Las comprobaciones las pasa una herramienta, no una instrucción (PLAN Fase 48, ADR-0040): un comando, un hook al

@@ -246,6 +246,15 @@ use crate::commands::new::{NewOptions, new_project};
 /// A project (`options`) with `Documento` scaffolded: `titulo`, `portada:fichero`,
 /// `anexos:vec:fichero`.
 fn documento_with_files(name: &str, options: NewOptions) -> (PathBuf, PathBuf) {
+    documento_project(
+        name,
+        &["titulo:String", "portada:fichero", "anexos:vec:fichero"],
+        options,
+    )
+}
+
+/// A project (`options`) with `Documento` scaffolded with `fields`.
+fn documento_project(name: &str, fields: &[&str], options: NewOptions) -> (PathBuf, PathBuf) {
     let dir = temp_dir(name);
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -258,11 +267,10 @@ fn documento_with_files(name: &str, options: NewOptions) -> (PathBuf, PathBuf) {
         Some(dir.clone()),
     )
     .unwrap();
-    let fields: Vec<puerto_toml::Field> =
-        ["titulo:String", "portada:fichero", "anexos:vec:fichero"]
-            .iter()
-            .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
-            .collect();
+    let fields: Vec<puerto_toml::Field> = fields
+        .iter()
+        .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
+        .collect();
     scaffold::run_scaffold("Documento", &output, &fields, OverwritePolicy::Force).unwrap();
     (dir, output)
 }
@@ -324,4 +332,58 @@ fn should_refuse_a_use_case_or_a_transition_named_like_a_file_use_case() {
     cleanup(&dir);
     assert!(use_case.unwrap_err().to_string().contains("ya existe"));
     assert!(transition.unwrap_err().to_string().contains("ya existe"));
+}
+
+// ── 50.1: a field more on an entity that has files ──────────────────────────
+
+/// Since 0.34, `generar campo` rewrote the entity from its props alone: the file fields left
+/// `puerto.toml`, the model and the repository, and nothing said so.
+#[test]
+fn generar_campo_keeps_the_files_the_entity_already_had() {
+    for (name, fields, expected) in [
+        (
+            "files_keep",
+            &["portada:fichero", "titulo:String", "anexos:vec:fichero"][..],
+            &["portada", "titulo", "anexos", "paginas"][..],
+        ),
+        // Only files: the default `nombre` is a field too.
+        (
+            "files_keep_default",
+            &["portada:fichero"][..],
+            &["nombre", "portada", "paginas"][..],
+        ),
+    ] {
+        // Arrange
+        let (dir, output) = documento_project(
+            name,
+            fields,
+            NewOptions {
+                no_db: true,
+                no_web: true,
+                ..Default::default()
+            },
+        );
+        crate::generators::format::format_project(&output).unwrap();
+
+        // Act
+        let paginas = puerto_toml::parse_field_arg("paginas:i64").unwrap();
+        crate::generators::add_field::run_add_fields("Documento", &output, &[paginas]).unwrap();
+
+        // Assert
+        let config = puerto_toml::read(&output).unwrap();
+        let documento = config.entity.iter().find(|e| e.name == "Documento");
+        let names: Vec<&str> = documento
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        assert_eq!(names, expected);
+        let modelo =
+            fs::read_to_string(output.join("contextos/documento/dominio/src/modelo.rs")).unwrap();
+        assert!(modelo.contains("portada"), "{modelo}");
+        assert!(validate::run_validate(&output).is_ok());
+
+        cleanup(&dir);
+    }
 }

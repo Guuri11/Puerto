@@ -6552,7 +6552,7 @@ confunde, y `task lint` ya compila todo.
 
 ### Fuera de alcance (Fase 48)
 
-Acortar `AGENTS.md` (Fase 49) y agrupar entidades en un contexto (Fase 50); los tests de propiedades (`proptest`), hasta
+Acortar `AGENTS.md` (Fase 49) y agrupar entidades en un contexto (Fase 51); los tests de propiedades (`proptest`), hasta
 que un objeto valor o una suma de una app real los pida; proteger la rama en GitHub y que un agente revise cada PR; un
 hook para el repositorio de Puerto; que `--simular` y `generar campo` no copien lo que ignora git.
 
@@ -6707,4 +6707,22 @@ tests de la web (`pnpm test:e2e`) pasan.
 ### Fuera de alcance (Fase 49)
 
 El `AGENTS.md` y las reglas de este repositorio (239 líneas y 118 KB de reglas); traducir las skills a otros agentes: el raíz
-da su ruta; que `puerto actualizar` cambie el `AGENTS.md` de un proyecto; agrupar entidades en un contexto (Fase 50).
+da su ruta; que `puerto actualizar` cambie el `AGENTS.md` de un proyecto; agrupar entidades en un contexto (Fase 51).
+
+## Fase 50 — Puerto estable: lo que se pierde o se pisa sin avisar
+
+**Estado:** aprobada por Sergio el 2026-12-28 («dejemos puerto estable»). Sale de repasar los patrones de un proyecto
+generado con la 0.36.0 contra un Postgres de verdad. Va antes que agrupar entidades en un contexto (Fase 51): son errores en
+proyectos en uso.
+
+### 50.1 — `generar campo` conserva los ficheros de la entidad ✅
+
+Desde la 0.34, `puerto generar campo` sobre una entidad con un `foto:fichero` lo quitaba de `puerto.toml`, del dominio, del
+repositorio y de sus rutas, sin decir nada; `puerto validar` lo daba por bueno. Partía de los campos que van en un
+formulario, y un fichero no va en ninguno.
+
+- La lista de la que parte es la de `puerto.toml`, en su orden. Una entidad que solo tiene ficheros gana antes su `nombre`.
+- El detalle de una entidad en la TUI enseña también sus ficheros: usaba la misma lista.
+
+Escenarios: un campo más en una entidad con `fichero` y `vec:fichero` los conserva, en su sitio; lo mismo si solo tiene
+ficheros; con `--db`, el proyecto compila y pasa sus tests contra Postgres (en el compile matrix).

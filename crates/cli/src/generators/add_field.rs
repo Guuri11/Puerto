@@ -55,7 +55,7 @@ pub fn run_add_fields(
     check_new_fields(new_fields, db)?;
 
     // An entity without fields has the default `nombre`: it stays.
-    let mut fields = crate::generators::effective_fields(&entity.fields);
+    let mut fields = crate::generators::all_fields(&entity.fields);
     fields.extend(new_fields.iter().cloned());
     // What `scaffold` checks, on the whole list: a new field that repeats one, a reserved word…
     crate::validation::validate_unique_field_names(&fields)?;

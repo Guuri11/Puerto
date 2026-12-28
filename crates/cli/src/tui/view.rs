@@ -223,7 +223,7 @@ fn detail(app: &App, entity: &Entity) -> Vec<Line<'static>> {
         Line::default(),
         heading("Campos"),
     ];
-    for field in crate::generators::effective_fields(&entity.fields) {
+    for field in crate::generators::all_fields(&entity.fields) {
         lines.push(row(&field.name, field_type(entity, &field)));
     }
     lines.push(Line::default());

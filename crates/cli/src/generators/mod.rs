@@ -62,6 +62,15 @@ pub fn effective_fields(fields: &[Field]) -> Vec<Field> {
     }
 }
 
+/// Every field the entity has, its files too, in the order of `puerto.toml`: the default `nombre`
+/// first when it has no props of its own.
+pub fn all_fields(fields: &[Field]) -> Vec<Field> {
+    if fields.iter().any(|f| !types::is_file(f)) {
+        return fields.to_vec();
+    }
+    [effective_fields(&[]), fields.to_vec()].concat()
+}
+
 /// The entity's `fichero` fields (Fase 38), in their order.
 pub fn file_fields(fields: &[Field]) -> Vec<Field> {
     fields
