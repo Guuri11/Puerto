@@ -6406,9 +6406,9 @@ medias, que no compila hasta que se cablea.
 
 ## Fase 48 — Las comprobaciones las pasa una herramienta, no una instrucción
 
-**Estado:** propuesta el 2026-12-28; falta que Sergio apruebe los nombres nuevos (al final). Sale de comparar Puerto con
-lo que se recomienda a finales de 2026 para programar con agentes: lo que no puede fallar no se pide en un Markdown, lo
-comprueba una herramienta, y el agente recibe el fallo sin que nadie se lo cuente. Hoy un proyecto generado lo pide:
+**Estado:** en curso; Sergio aprobó los nombres nuevos (al final) el 2026-12-28. Sale de comparar Puerto con lo que se
+recomienda a finales de 2026 para programar con agentes: lo que no puede fallar no se pide en un Markdown, lo
+comprueba una herramienta. Hoy un proyecto generado lo pide:
 
 - «Comprueba antes de terminar» son cuatro comandos en `AGENTS.md`. No hay CI ni hooks, y Radagast (247 commits en diez
   días) tampoco los tiene.
@@ -6417,9 +6417,9 @@ comprueba una herramienta, y el agente recibe el fallo sin que nadie se lo cuent
 - Los tests de ruta cambian todos los casos de uso por dobles y los de los casos de uso, el repositorio: ninguno recorre
   la API de verdad. Si el código y su test entienden mal lo mismo, pasan los dos.
 
-Seis piezas, un commit cada una, y una ADR con lo que el código no explica (por qué el hook devuelve una sola vez, por
-qué lo generado no lleva una regla de permisos, por qué la CI usa devenv). Va en una minor: `validar` rechaza algo que
-antes aceptaba.
+Seis piezas, un commit cada una, y una ADR con lo que el código no explica (por qué se comprueba al hacer push y no al
+terminar cada turno, por qué lo generado no lleva una regla de permisos, por qué la CI usa devenv). Va en una minor:
+`validar` rechaza algo que antes aceptaba.
 
 ### 48.1 — `puerto validar` ve un fichero generado cambiado a mano
 
@@ -6442,6 +6442,7 @@ aviso y sale con 0; una entidad a medias (Fase 47) sigue siendo solo su aviso; `
 - `task comprobar:rapido`: `puerto validar`, `format`, clippy y los tests de dominio y aplicación, sin contenedores ni
   web. Con `sources`: si nada ha cambiado desde la última vez que pasó, no hace nada. En Radagast son 3 s de clippy y
   13 s de tests tras tocar un dominio; en frío, 43 s solo clippy.
+- `task check` desaparece de la plantilla y de la página de tareas de la web.
 - En `AGENTS.md`, «Comprueba antes de terminar» pasa a ser `task comprobar`, más `web:sync` / `api:openapi` y
   `sqlx:prepare`, que escriben ficheros y siguen siendo del agente.
 
@@ -6449,24 +6450,22 @@ Escenarios: `comprobar` falla si falla cualquiera de sus pasos, y dice cuál; `c
 segunda vez, sí tras cambiar un `.rs`, un `Cargo.toml` o `puerto.toml`, y también si la vez anterior falló; no necesita
 Docker en un proyecto `--db`; con `--sin-web` no nombra la web.
 
-### 48.3 — El hook: el agente no termina con las comprobaciones en rojo
+### 48.3 — El hook de git: no se sube nada en rojo
 
-- `.claude/settings.json` con un hook `Stop` que ejecuta `.claude/hooks/al-terminar.sh`, y este, `task comprobar:rapido`.
-  Si falla, sale con 2 y el final de la salida por stderr: el agente lo lee y sigue.
-- Devuelve al agente una sola vez por turno (`stop_hook_active`, por confirmar en la documentación al hacerlo). Si a la
-  segunda sigue en rojo, termina y lo avisa a la persona: un test en rojo a propósito, el primer paso del TDD, no puede
-  dejar al agente dando vueltas. Quien no deja pasar nada es la CI.
-- Una pregunta no espera a nada: sin cambios, `comprobar:rapido` no hace nada.
-- Sin `task` en el PATH (fuera de `devenv shell`), avisa a la persona y deja terminar.
-- El mismo fichero prohíbe leer `.env` (`Read(.env)`): una clave que llega a la conversación ya no se recupera. Lo que
-  hace falta saber está en `.env.example`. Con el sandbox de Claude Code activado la regla alcanza también a los
-  procesos, y la API no podría leerlo: se dice en `AGENTS.md`.
-- Los ficheros generados no llevan regla: los cubre 48.1, que vale para cualquier agente y para una persona.
-- Es de Claude Code. Otros agentes tienen `task comprobar` en `AGENTS.md` y la CI.
+- `.githooks/pre-push`, tuyo, ejecuta `task comprobar:rapido`. Si falla, git no sube nada y la salida dice por qué, a la
+  persona o al agente, el que haya hecho el push. `git push --no-verify` lo salta.
+- Descartado (Sergio, 2026-12-28): un hook `Stop` de Claude Code que lo ejecute al terminar cada turno. Pararía al agente
+  cada poco y lanzaría clippy y tests a la vez que otros procesos de la máquina. Un push es cuando toca, y vale para
+  cualquier agente y para una persona.
+- Un clon no trae los hooks activados: `devenv.nix` pone `core.hooksPath = .githooks` al entrar (`enterShell`), solo si
+  el repositorio no tiene ya uno suyo. Sin crates ni paquetes nuevos.
+- Sin `task` en el PATH (fuera de `devenv shell`), avisa y deja subir: lo ve la CI.
+- Mira la copia de trabajo y no los commits que se suben: con cambios a medias puede fallar por ellos, o pasar gracias a
+  ellos. Se dice en el fichero; la CI comprueba lo subido.
 
-Escenarios: el script, con su JSON de entrada y un `task` de mentira en el PATH: verde, sale con 0; rojo, 2 y el fallo en
-stderr; rojo con `stop_hook_active`, 0 y el aviso; sin `task`, no bloquea. El JSON es válido. A mano, una vez: Claude Code
-en un proyecto con un error de clippy vuelve al trabajo solo.
+Escenarios: en un repositorio de verdad con un remoto local y un `task` de mentira en el PATH: verde, sube; rojo, no sube
+y sale el fallo; `--no-verify`, sube; sin `task`, avisa y sube. El fichero llega ejecutable a un proyecto de `puerto
+nuevo`. `enterShell` no pisa un `core.hooksPath` que ya estaba.
 
 ### 48.4 — La CI
 
@@ -6497,26 +6496,31 @@ Escenarios: la matriz compila y pasa el ejemplo (memoria, `--db`, auth local, ev
 fuera las rutas, falla el recorrido y no los tests de ruta; dos recorridos a la vez no comparten filas; un proyecto de
 antes, tras `generar bootstrap`, compila igual.
 
-### 48.6 — La skill `verify`
+### 48.6 — Lo de Claude Code: la skill `verify` y el `.env`
 
 - `.claude/skills/verify/SKILL.md` (en la plantilla, `.liquid`): cómo arrancar este proyecto (contenedores, API, web,
   `task sembrar`), recorrer lo que cambió como quien lo usa, probar algo que debe fallar y enseñar la salida o una
   captura. El nombre lo impone Claude Code, que la reconoce y la recuerda antes de un commit.
 - Menos de 40 líneas, sin repetir lo que ya dice `task --list`.
+- `.claude/settings.json` prohíbe leer `.env` (`Read(.env)`): una clave que llega a la conversación ya no se recupera. Lo
+  que hace falta saber está en `.env.example`. Con el sandbox de Claude Code activado la regla alcanza también a los
+  procesos, y la API no podría leerlo: se dice en `AGENTS.md`. Sin hooks, y sin regla para los ficheros generados: los
+  cubre 48.1.
 
-Escenario: las tareas que nombra existen en el `Taskfile.yml` de cada variante (`flavours()`, en `tests/taskfile.rs`).
+Escenarios: las tareas que nombra la skill existen en el `Taskfile.yml` de cada variante (`flavours()`, en
+`tests/taskfile.rs`); el JSON es válido.
 
 ### Radagast y la guía de migración
 
 Primero en una copia (`~/dev/puerto-qa/radagast-copia.sh`). La guía da las tareas y los ficheros de 48.2 a 48.6 para
-copiarlos; `.claude/settings.json` lo pone la persona si el agente no puede cambiarlo. Antes de cerrar la fase, con el
-hook puesto en Radagast: cuántas veces devuelve al agente en una semana y por qué. Si nunca salta, o si salta sin motivo,
-se quita.
+copiarlos; `.claude/settings.json` lo pone la persona si el agente no puede cambiarlo. Antes de cerrar la fase se apunta
+lo que tarda un push en Radagast, en frío y tras tocar un dominio.
 
-### Nombres por aprobar (ADR-0024)
+### Nombres aprobados (ADR-0024)
 
-`task comprobar`, `task comprobar:rapido`, `al-terminar.sh`, `comprobar.yml`, «recorrido» (`recorridos.rs`) y
-`construir_app_con_pool`. `verify` se queda en inglés.
+`task comprobar`, `task comprobar:rapido`, `comprobar.yml`, «recorrido» (`recorridos.rs`) y `construir_app_con_pool`.
+`verify` y `pre-push` los imponen Claude Code y git. `task check` (`cargo check`) se quita: al lado de `task comprobar`
+confunde, y `task lint` ya compila todo.
 
 ### Fuera de alcance (Fase 48)
 
