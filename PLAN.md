@@ -6461,7 +6461,7 @@ datos nace vacía. Task da por hecha una ejecución que mató un `SIGKILL` (oomd
 al terminar. Probado de verdad en un proyecto `--db --auth local` con web: recién creado, 29 s; tras un scaffold, en rojo
 hasta `sqlx:prepare`; en rojo también si falta una consulta en `.sqlx/`.
 
-### 48.3 — El hook de git: no se sube nada en rojo
+### 48.3 — El hook de git: no se sube nada en rojo ✅
 
 - `.githooks/pre-push`, tuyo, ejecuta `task comprobar:rapido`. Si falla, git no sube nada y la salida dice por qué, a la
   persona o al agente, el que haya hecho el push. `git push --no-verify` lo salta.
@@ -6477,6 +6477,9 @@ hasta `sqlx:prepare`; en rojo también si falta una consulta en `.sqlx/`.
 Escenarios: en un repositorio de verdad con un remoto local y un `task` de mentira en el PATH: verde, sube; rojo, no sube
 y sale el fallo; `--no-verify`, sube; sin `task`, avisa y sube. El fichero llega ejecutable a un proyecto de `puerto
 nuevo`. `enterShell` no pisa un `core.hooksPath` que ya estaba.
+
+Hecho el 2026-12-28 (ADR-0040). `enterShell` respeta también el `core.hooksPath` global de la persona. Probado con devenv
+y con direnv: en un proyecto recién creado, el primer push tarda 21 s; uno sin cambios, menos de 1 s.
 
 ### 48.4 — La CI
 

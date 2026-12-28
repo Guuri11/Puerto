@@ -13,6 +13,13 @@ pub fn extract_template() -> Result<tempfile::TempDir, Box<dyn std::error::Error
             env!("CARGO_PKG_VERSION"),
         ),
     )?;
+    // An embedded file has no mode, and git skips a hook that is not executable.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = tmp.path().join(".githooks/pre-push");
+        std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755))?;
+    }
     Ok(tmp)
 }
 

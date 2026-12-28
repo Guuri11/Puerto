@@ -291,8 +291,11 @@ task comprobar          # todo: puerto validar, formato, lint y tests
 task comprobar:rapido   # lo que no necesita contenedores ni más que unos segundos, mientras trabajas
 ```
 
-Falla en el primer paso que no pasa, y dice cuál. No arregla nada ni escribe lo que se genera: eso es
-tuyo, antes:
+`git push` ejecuta antes `task comprobar:rapido` (`.githooks/pre-push`, que activa `devenv shell`): si
+falla, no sube nada. Arréglalo; `--no-verify` es decisión de una persona.
+
+`task comprobar` falla en el primer paso que no pasa, y dice cuál. No arregla nada ni escribe lo que
+se genera: eso es tuyo, antes:
 
 - `task format:fix`, si falla el formato.
 <!-- web -->

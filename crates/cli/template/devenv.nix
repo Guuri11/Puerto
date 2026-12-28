@@ -20,4 +20,9 @@
   ] ++ lib.optionals stdenv.isDarwin [
     libiconv # el enlazado de Rust en macOS
   ];
+
+  # Los hooks de git del proyecto (.githooks/), si no tienes ya los tuyos: un clon no los trae puestos.
+  enterShell = ''
+    git config core.hooksPath >/dev/null 2>&1 || git config core.hooksPath .githooks 2>/dev/null || true
+  '';
 }

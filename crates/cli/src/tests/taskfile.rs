@@ -620,6 +620,119 @@ fn comprobar_rapido_works_in_the_smallest_project() {
     cleanup(&checked.dir);
 }
 
+// ── 48.3: the pre-push hook ──────────────────────────────────────────────────
+
+fn git(repo: &Path, path: &str, args: &[&str]) -> (bool, String) {
+    let mut command = std::process::Command::new("git");
+    command
+        .current_dir(repo)
+        .args(["-c", "user.name=Ana", "-c", "user.email=ana@ejemplo.es"])
+        .args(args)
+        .env("PATH", path)
+        .env("NO_COLOR", "1");
+    output_of(command)
+}
+
+/// What entering the devenv shell runs.
+fn enter_shell(output: &Path) -> bool {
+    let devenv = read(output, "devenv.nix");
+    let (_, script) = devenv
+        .split_once("enterShell = ''\n")
+        .expect("no enterShell");
+    let (script, _) = script.split_once("'';").expect("enterShell does not end");
+    let mut command = std::process::Command::new("bash");
+    command.current_dir(output).args(["-euc", script]);
+    // Whoever runs the tests may have hooks of their own.
+    command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    output_of(command).0
+}
+
+#[test]
+fn a_push_checks_first_and_nothing_goes_up_while_it_fails() {
+    let checked = Checked::new(
+        "tf_pre_push",
+        base(NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        }),
+    );
+    let (output, path) = (&checked.output, checked.path.as_str());
+    let remote = checked.dir.join("remoto.git");
+    let remote = remote.to_str().unwrap();
+    assert!(enter_shell(output));
+    assert!(git(output, path, &["init", "--bare", "-q", remote]).0);
+    assert!(git(output, path, &["remote", "add", "origin", remote]).0);
+    let commit = |file: &str| {
+        fs::write(output.join("nucleo/src").join(file), "").unwrap();
+        assert!(git(output, path, &["add", "-A"]).0);
+        let (ok, text) = git(output, path, &["commit", "-qm", file]);
+        assert!(ok, "{text}");
+    };
+    let push = |path: &str, more: &[&str]| {
+        let args = [&["push", "-q", "origin", "HEAD:main"], more].concat();
+        git(output, path, &args)
+    };
+    let pushed = || {
+        let head = git(output, path, &["rev-parse", "HEAD"]).1;
+        head == git(output, path, &["--git-dir", remote, "rev-parse", "main"]).1
+    };
+
+    commit("uno.rs");
+    let (ok, text) = push(path, &[]);
+    assert!(ok && pushed(), "{text}");
+    assert!(text.contains("puerto validar"), "the hook ran: {text}");
+
+    commit("dos.rs");
+    checked.fail(CLIPPY);
+    let (ok, text) = push(path, &[]);
+    assert!(!ok && !pushed(), "{text}");
+    assert!(text.contains("cargo clippy"), "{text}");
+    let (ok, text) = push(path, &["--no-verify"]);
+    assert!(ok && pushed(), "{text}");
+
+    // Outside `devenv shell`: no `task`. It says so and lets it go.
+    commit("tres.rs");
+    let bare = checked.dir.join("sin-task");
+    fs::create_dir_all(&bare).unwrap();
+    for tool in ["git", "sh"] {
+        let found = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|dir| dir.join(tool))
+            .find(|path| path.exists());
+        std::os::unix::fs::symlink(found.unwrap(), bare.join(tool)).unwrap();
+    }
+    let (ok, text) = push(bare.to_str().unwrap(), &[]);
+    assert!(ok && pushed(), "{text}");
+    assert!(text.contains("devenv shell"), "{text}");
+    cleanup(&checked.dir);
+}
+
+#[test]
+fn devenv_turns_the_hooks_on_unless_the_repository_has_its_own() {
+    let (dir, output) = project(
+        "tf_hooks",
+        base(NewOptions {
+            no_db: true,
+            no_web: true,
+            ..Default::default()
+        }),
+    );
+    let path = std::env::var("PATH").unwrap();
+    let hooks = || git(&output, &path, &["config", "--local", "core.hooksPath"]).1;
+
+    assert!(enter_shell(&output));
+    assert_eq!(hooks().trim(), ".githooks");
+
+    assert!(git(&output, &path, &["config", "core.hooksPath", "mios"]).0);
+    assert!(enter_shell(&output));
+    assert_eq!(hooks().trim(), "mios");
+
+    // Not a repository: a downloaded copy still opens its shell.
+    fs::remove_dir_all(output.join(".git")).unwrap();
+    assert!(enter_shell(&output));
+    cleanup(&dir);
+}
+
 // ── 34.2: devenv ─────────────────────────────────────────────────────────────
 
 /// The `packages` of a `devenv.nix`, one per line, comments and markers left out.

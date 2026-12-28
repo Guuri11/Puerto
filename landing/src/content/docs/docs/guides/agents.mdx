@@ -31,7 +31,9 @@ El fichero raíz cubre:
 - las secciones de lo que el proyecto tiene activado: el frontend, los eventos de dominio, la
   auth, el correo;
 - las convenciones: TDD, nombres de tests, códigos de error, logs, ningún `unwrap()`;
-- las comprobaciones antes de decir «hecho»: `task comprobar`, que las pasa todas;
+- las comprobaciones antes de decir «hecho»: `task comprobar`, que las pasa todas. Lo rápido
+  (`task comprobar:rapido`) lo ejecuta además un hook de git antes de cada push, así que nada sube
+  en rojo aunque nadie se acuerde ([ADR-0040](/docs/decisions/adr/0040-las-comprobaciones/));
 - cómo trabajar: un commit por pieza, y qué cambios tiene que leer una persona.
 
 `contextos/AGENTS.md` recorre un contexto fichero a fichero, con las reglas que un agente tiene

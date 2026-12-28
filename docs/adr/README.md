@@ -48,3 +48,4 @@ ADR; supersede it with a new one and link both ways.
 | [0037](0037-en-vivo.md) | En vivo: un aviso por SSE, repartido con `pg_notify` | Aceptada |
 | [0038](0038-los-intentos-del-login.md) | Los intentos del login: por email, en Postgres y con la regla en el proyecto | Aceptada |
 | [0039](0039-las-respuestas-de-la-api-compartidas.md) | Las respuestas de la API, compartidas en `puerto-web` | Aceptada |
+| [0040](0040-las-comprobaciones.md) | Las comprobaciones: un comando, un hook al subir y ninguno mientras se trabaja | Aceptada |

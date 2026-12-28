@@ -52,7 +52,8 @@ paths:
 - Tareas en `Taskfile.yml` (Fase 34, ADR-0031; sin `Makefile`; `task` las lista): `comprobar`
   (48.2: `puerto validar`, `format`, `lint`, `test`; con `--db`, `sqlx:migrate` y `sqlx:check` antes de
   los tests) y `comprobar:rapido` (sin contenedores ni web; con `sources` y la marca
-  `.task/comprobado`, no hace nada si nada cambió desde que pasó), `test:dominio`,
+  `.task/comprobado`, no hace nada si nada cambió desde que pasó; es lo que ejecuta `.githooks/pre-push`, del usuario, que
+  activa el `enterShell` de `devenv.nix`: ADR-0040), `test:dominio`,
   `test:aplicacion`, `test:infraestructura` (un glob de paquetes cada una), `generar:entidad`,
   `generar:caso-de-uso`, `generar:bootstrap`, `clean:incremental`; con `--db`, `db:arrancar`,
   `db:parar`, `db:reiniciar` (`prompt:`; `task --yes db:reiniciar` no pregunta), `sqlx:*`,

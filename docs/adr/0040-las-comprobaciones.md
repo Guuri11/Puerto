@@ -1,0 +1,39 @@
+# 0040 — Las comprobaciones: un comando, un hook al subir y ninguno mientras se trabaja
+
+**Estado:** Aceptada (2026-12-28). Especificación: `PLAN.md` § Fase 48.
+
+## Contexto
+
+Un proyecto generado pedía en `AGENTS.md` cuatro comandos antes de terminar y que nadie editara los ficheros
+generados. Nada lo comprobaba: `puerto validar` daba por bueno un `bootstrap.rs` editado, y el cambio se perdía en el
+siguiente `generar`. Con agentes escribiendo la mayor parte del código, lo que no puede fallar lo tiene que decir una
+herramienta, a quien sea que esté trabajando.
+
+La pregunta es cuándo. Claude Code puede ejecutar un comando al terminar cada turno (el hook `Stop`) y devolver al agente
+al trabajo si falla.
+
+## Decisión
+
+1. **Todo en `task comprobar`.** Un comando es lo mismo para una persona, para cualquier agente y para la CI; una lista
+   de cuatro se cumple a medias.
+2. **El hook, al hacer push y no al terminar cada turno.** El de cada turno pararía al agente cada poco y lanzaría
+   clippy y tests a la vez que otros procesos de la máquina. Un push es el momento en el que lo a medias deja de valer,
+   lo hace también una persona, y git está en todos los proyectos. Por lo mismo, ningún hook tras cada edición.
+3. **El hook pasa `comprobar:rapido`**, sin contenedores ni web: un push que arranca Docker se acaba saltando con
+   `--no-verify`. Si nada cambió desde el último verde, no ejecuta nada.
+4. **Sin `task` en el PATH, avisa y deja subir.** Quien sube desde un editor gráfico está fuera de `devenv shell`, y no
+   poder subir por eso enseña a saltarse el hook.
+5. **Lo activa `devenv.nix`** con `core.hooksPath`: git no deja que un clon traiga hooks puestos, y entrar en el
+   entorno ya es el primer paso de cualquiera. Si el repositorio, o la persona, ya tiene los suyos, no los toca. devenv
+   tiene su propio módulo de hooks (`git-hooks`), que trae otro input y pre-commit para lanzar un comando.
+6. **Los ficheros generados los vigila `puerto validar`, no una regla de permisos** de Claude Code: vale para cualquier
+   agente y para una persona, y deja que Puerto los reescriba.
+
+## Consecuencias
+
+- El hook mira la carpeta y no los commits que se suben: con cambios a medias puede fallar por ellos, o pasar gracias a
+  ellos.
+- Lo que el hook no mira (Postgres, la web) puede llegar en rojo al repositorio.
+- `puerto validar` compara con lo que escribe la CLI instalada. Con el runtime en otra minor es un aviso; en la misma,
+  un patch de Puerto que cambiara esos ficheros pondría en rojo cada proyecto, así que ese cambio va en una minor
+  (skill `release`).
