@@ -123,7 +123,8 @@ Un campo puede guardar un fichero: una foto, un PDF, unos anexos
   `/documentos/{id}/anexos/{idFichero}`). Subir y quitar piden los permisos de actualizar; descargar,
   los de obtener.
 - Más de `FICHEROS_TAMANO_MAXIMO` (10 MiB por defecto) es un `413`, sin leer el resto. Un fichero
-  vacío es un `422`.
+  vacío es un `422`. Un fichero que es JSON (`application/json`) tiene además el límite de cualquier
+  cuerpo JSON, `JSON_TAMANO_MAXIMO` (2 MiB).
 - Solo las imágenes (PNG, JPEG, GIF, WebP) y los PDF se sirven para verse en el navegador; lo demás
   se descarga, con `X-Content-Type-Options: nosniff`, para que un HTML o un SVG subidos no se
   ejecuten en la app.

@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | `SERVICE_PORT` | `8080` | the port the server listens on |
 //! | `CORS_ALLOWED_ORIGINS` | none: any origin | comma-separated origins a browser may call from |
+//! | `JSON_TAMANO_MAXIMO` | `2097152` (2 MiB) | the largest JSON body, in bytes: over it, a `413` |
 //! | `PUERTO_BANNER` | `true` | `false` hides the startup banner |
 //!
 //! A value that is set but invalid is an error at startup, never a silent default: a typo in
@@ -13,6 +14,9 @@ use poem::middleware::Cors;
 
 /// The port the server listens on when `SERVICE_PORT` is unset.
 pub const PUERTO_POR_DEFECTO: u16 = 8080;
+
+/// The largest JSON body when `JSON_TAMANO_MAXIMO` is unset: 2 MiB.
+pub const JSON_TAMANO_MAXIMO_POR_DEFECTO: usize = 2 * 1024 * 1024;
 
 /// A configuration variable that is set to a value the application cannot use.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -37,6 +41,7 @@ pub fn cargar_dotenv() {
 pub struct Config {
     puerto: u16,
     origenes_cors_permitidos: Vec<String>,
+    json_tamano_maximo: usize,
     banner: bool,
 }
 
@@ -45,6 +50,7 @@ impl Default for Config {
         Self {
             puerto: PUERTO_POR_DEFECTO,
             origenes_cors_permitidos: vec![],
+            json_tamano_maximo: JSON_TAMANO_MAXIMO_POR_DEFECTO,
             banner: true,
         }
     }
@@ -76,6 +82,16 @@ impl Config {
                 .map(String::from)
                 .collect();
         }
+        if let Some(valor) = var("JSON_TAMANO_MAXIMO") {
+            config.json_tamano_maximo =
+                valor.trim().parse().ok().filter(|bytes| *bytes > 0).ok_or(
+                    ErrorConfig::Invalido {
+                        clave: "JSON_TAMANO_MAXIMO",
+                        valor,
+                        esperado: "un número de bytes mayor que 0, como 2097152",
+                    },
+                )?;
+        }
         if let Some(valor) = var("PUERTO_BANNER") {
             config.banner = match valor.trim() {
                 "true" | "1" => true,
@@ -102,6 +118,11 @@ impl Config {
         self
     }
 
+    pub fn con_json_tamano_maximo(mut self, bytes: usize) -> Self {
+        self.json_tamano_maximo = bytes;
+        self
+    }
+
     pub fn con_banner(mut self, banner: bool) -> Self {
         self.banner = banner;
         self
@@ -113,6 +134,10 @@ impl Config {
 
     pub fn origenes_cors_permitidos(&self) -> &[String] {
         &self.origenes_cors_permitidos
+    }
+
+    pub fn json_tamano_maximo(&self) -> usize {
+        self.json_tamano_maximo
     }
 
     pub fn banner(&self) -> bool {
@@ -155,6 +180,7 @@ mod tests {
         assert_eq!(config.puerto(), 8080);
         assert!(config.origenes_cors_permitidos().is_empty());
         assert!(config.banner());
+        assert_eq!(config.json_tamano_maximo(), 2 * 1024 * 1024);
     }
 
     #[test]
@@ -167,6 +193,7 @@ mod tests {
                 "http://localhost:5173, https://app.example.com,",
             ),
             ("PUERTO_BANNER", "false"),
+            ("JSON_TAMANO_MAXIMO", "1024"),
         ]))
         .unwrap();
 
@@ -177,6 +204,24 @@ mod tests {
             ["http://localhost:5173", "https://app.example.com"]
         );
         assert!(!config.banner());
+        assert_eq!(config.json_tamano_maximo(), 1024);
+    }
+
+    #[test]
+    fn should_reject_the_json_maximum_when_it_is_not_a_positive_number() {
+        for valor in ["dos", "-1", "0"] {
+            // Act
+            let result = Config::from_variables(vars(&[("JSON_TAMANO_MAXIMO", valor)]));
+
+            // Assert
+            assert!(matches!(
+                result,
+                Err(ErrorConfig::Invalido {
+                    clave: "JSON_TAMANO_MAXIMO",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]

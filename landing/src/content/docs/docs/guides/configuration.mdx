@@ -16,6 +16,7 @@ envía tráfico.
 |---|---|---|
 | `SERVICE_PORT` | `8080` | el puerto en el que escucha la API |
 | `CORS_ALLOWED_ORIGINS` | cualquier origen | separados por comas; `.env` lista los servidores de desarrollo |
+| `JSON_TAMANO_MAXIMO` | `2097152` (2 MiB) | en bytes: un cuerpo JSON mayor es un `413` con `peticion.demasiado_grande` |
 | `RUST_LOG` | `info` | el filtro de `tracing` |
 | `PUERTO_BANNER` | `true` | `false` oculta el banner de arranque |
 | `DATABASE_URL` | — | proyectos `--db` |

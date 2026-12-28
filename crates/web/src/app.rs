@@ -4,12 +4,16 @@ use std::convert::Infallible;
 use std::fmt::Display;
 use std::time::Duration;
 
+use poem::error::ReadBodyError;
+use poem::http::{StatusCode, header};
 use poem::{
-    Endpoint, EndpointExt, IntoEndpoint, Route, Server, listener::TcpListener, middleware::Tracing,
+    Endpoint, EndpointExt, IntoEndpoint, IntoResponse, Request, Route, Server,
+    listener::TcpListener, middleware::Tracing,
 };
+use poem_openapi::payload::{Json, Payload};
 use poem_openapi::{OpenApi, OpenApiService};
 
-use crate::{Config, Error, health, health::SondaDisponibilidad};
+use crate::{Config, Error, RespuestaError, health, health::SondaDisponibilidad};
 
 /// How long in-flight requests get to finish once a shutdown signal arrives. Keep it below the
 /// orchestrator's kill timeout (`docker stop` waits 10s by default) so requests drain instead of
@@ -111,12 +115,48 @@ pub fn iniciar_tracing() {
         .try_init();
 }
 
-/// What every request goes through, outermost last: request tracing, then CORS.
+/// What every request goes through, outermost last: the JSON maximum, request tracing, then CORS.
 fn wrap<E: IntoEndpoint>(config: &Config, endpoint: E) -> impl Endpoint + use<E>
 where
     E::Endpoint: 'static,
 {
-    endpoint.into_endpoint().with(Tracing).with(config.cors())
+    let maximo = config.json_tamano_maximo();
+    endpoint
+        .into_endpoint()
+        .before(move |request| limitar_json(request, maximo))
+        .with(Tracing)
+        .with(config.cors())
+}
+
+/// A JSON body over `maximo` bytes is a `413`, without waiting for the rest of it; poem reads any
+/// body whole. Only JSON: an upload counts its own (`leer_subida`).
+async fn limitar_json(mut request: Request, maximo: usize) -> poem::Result<Request> {
+    let is_json = request
+        .content_type()
+        .is_some_and(Json::<RespuestaError>::check_content_type);
+    if !is_json {
+        return Ok(request);
+    }
+    let too_large = || {
+        let error = RespuestaError::from_codigo("peticion.demasiado_grande");
+        poem::Error::from_response(
+            Json(error)
+                .with_status(StatusCode::PAYLOAD_TOO_LARGE)
+                .into_response(),
+        )
+    };
+    let declared: Option<usize> = request
+        .header(header::CONTENT_LENGTH)
+        .and_then(|length| length.parse().ok());
+    if declared.is_some_and(|length| length > maximo) {
+        return Err(too_large());
+    }
+    let body = request.take_body().into_bytes_limit(maximo).await;
+    request.set_body(body.map_err(|error| match error {
+        ReadBodyError::PayloadTooLarge => too_large(),
+        error => error.into(),
+    })?);
+    Ok(request)
 }
 
 /// The routes every project serves: its API under `/api`, the Swagger UI at `/`, and the health
@@ -163,13 +203,13 @@ pub async fn senal_apagado() {
 
 #[cfg(test)]
 mod tests {
-    use poem::{handler, http::StatusCode, test::TestClient};
+    use futures_util::StreamExt;
+    use poem::test::{TestClient, TestResponse};
+    use poem::{Body, handler};
 
     use super::*;
-    use crate::RespuestaError;
     use crate::health::{siempre_disponible, sondear};
     use crate::respuestas::ErrorObtener;
-    use poem_openapi::payload::Json;
 
     #[handler]
     fn hello() -> &'static str {
@@ -266,6 +306,84 @@ mod tests {
         let body = response.json().await;
         let code = body.value().object().get("codigo").string().to_string();
         assert_eq!(code, "producto.no_encontrado");
+    }
+
+    /// Posts `body` to a route that answers how many bytes it got, under a JSON maximum of 10. A
+    /// body that is waited for in vain fails the test instead of hanging it.
+    async fn post(content_type: &str, length: Option<usize>, body: Body) -> TestResponse {
+        #[handler]
+        async fn size(body: Body) -> poem::Result<String> {
+            Ok(body.into_bytes().await?.len().to_string())
+        }
+        let client = TestClient::new(wrap(
+            &allowing("http://localhost:5173").con_json_tamano_maximo(10),
+            Route::new().at("/api/x", poem::post(size)),
+        ));
+        let mut request = client
+            .post("/api/x")
+            .header("Origin", "http://localhost:5173")
+            .content_type(content_type)
+            .body(body);
+        if let Some(length) = length {
+            request = request.header("Content-Length", length.to_string());
+        }
+        tokio::time::timeout(Duration::from_secs(5), request.send())
+            .await
+            .expect("the body is read past the maximum")
+    }
+
+    /// `chunks`, and then nothing more, ever.
+    fn unfinished(chunks: &[&'static str]) -> Body {
+        let chunks: Vec<_> = chunks.iter().map(|c| Ok::<_, std::io::Error>(*c)).collect();
+        Body::from_bytes_stream(
+            futures_util::stream::iter(chunks).chain(futures_util::stream::pending()),
+        )
+    }
+
+    #[tokio::test]
+    async fn should_refuse_a_json_body_over_the_maximum_without_waiting_for_the_rest() {
+        for (content_type, length, body) in [
+            // Its length says so: nothing is read.
+            ("application/json", Some(11), unfinished(&[])),
+            ("application/problem+json", Some(11), unfinished(&[])),
+            // It does not say (chunked), or it lies.
+            (
+                "application/json; charset=utf-8",
+                None,
+                unfinished(&["123456", "78901"]),
+            ),
+            (
+                "application/json",
+                Some(5),
+                unfinished(&["123456", "78901"]),
+            ),
+        ] {
+            // Act
+            let response = post(content_type, length, body).await;
+
+            // Assert: and a web on another origin can read why.
+            response.assert_status(StatusCode::PAYLOAD_TOO_LARGE);
+            response.assert_header("access-control-allow-origin", "http://localhost:5173");
+            let body = response.json().await;
+            let code = body.value().object().get("codigo").string().to_string();
+            assert_eq!(code, "peticion.demasiado_grande");
+        }
+    }
+
+    #[tokio::test]
+    async fn should_hand_over_whole_a_body_that_fits_or_is_not_json() {
+        for (content_type, body) in [
+            ("application/json", "1234567890"),
+            // An upload has a maximum of its own (`FICHEROS_TAMANO_MAXIMO`).
+            ("image/png", "12345678901"),
+        ] {
+            // Act
+            let response = post(content_type, None, Body::from(body)).await;
+
+            // Assert
+            response.assert_status_is_ok();
+            response.assert_text(body.len().to_string()).await;
+        }
     }
 
     #[tokio::test]

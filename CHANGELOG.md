@@ -11,6 +11,9 @@
 - **Un estado que solo cambian las transiciones** (PLAN Fase 50.3): `--generado estado --por-defecto estado=Borrador`, que
   antes se rechazaba. `crear` pone ese valor y ninguna petición lo cambia; sin esto, el `PUT` se salta la regla de la
   transición y su evento. `generar transicion` avisa si es el caso.
+- **Un límite para el cuerpo JSON** (PLAN Fase 50.4): la API leía entero lo que le mandaran, también en el login, que es
+  público. Ahora más de 2 MiB es un `413` con `peticion.demasiado_grande`, sin leer el resto. `JSON_TAMANO_MAXIMO`, en
+  bytes, lo cambia. Lo gana todo proyecto al subir los crates.
 - `puerto generar campo <Entidad>` acepta `--generado` y `--por-defecto`, sobre campos nuevos o de los que ya tiene.
 
 ### Changed
@@ -32,6 +35,8 @@ Un proyecto de la 0.36:
 1. Sube los crates del runtime a la 0.37 en el `[workspace.dependencies]` del `Cargo.toml` raíz y ejecuta `puerto generar
    bootstrap`. Compila sin tocar nada más, salvo que tengas una ruta que responda `ErrorObtener` donde pone `ErrorBorrar`, o
    al revés: ya no son el mismo tipo. Borrar documenta ahora un `409`: `task api:openapi` y, con web, `task web:sync`.
+   Si alguna ruta tuya recibe más de 2 MiB de JSON, o subes ficheros `.json` mayores, pon `JSON_TAMANO_MAXIMO` en `.env` y
+   en producción.
 2. **Recomendado, el bloqueo optimista.** Lo que ya tienes sigue como estaba hasta que lo pidas. Por cada entidad,
    `puerto generar bloqueo-optimista <Entidad>`, y al final `task sqlx:prepare`; no lleva migración. Antes de darlo por
    bueno:

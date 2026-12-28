@@ -6711,7 +6711,7 @@ da su ruta; que `puerto actualizar` cambie el `AGENTS.md` de un proyecto; agrupa
 
 ## Fase 50 — Puerto estable: lo que se pierde o se pisa sin avisar
 
-**Estado:** aprobada por Sergio el 2026-12-28 («dejemos puerto estable»). Sale de repasar los patrones de un proyecto
+**Estado:** hecha en `main` el 2026-12-28, sin publicar (aprobada por Sergio ese día: «dejemos puerto estable»). Sale de repasar los patrones de un proyecto
 generado con la 0.36.0 contra un Postgres de verdad. Va antes que agrupar entidades en un contexto (Fase 51): son errores en
 proyectos en uso.
 
@@ -6768,13 +6768,14 @@ evento.
 Escenarios: la petición de actualizar no tiene `estado`, y actualizar conserva el que había; `generado` sin `por_defecto` en un enum
 se sigue rechazando; el aviso sale solo si el `PUT` lo acepta; `generar campo --generado` sobre una entidad con código a mano.
 
-### 50.4 — Un límite para el cuerpo JSON
+### 50.4 — Un límite para el cuerpo JSON ✅
 
 La API leía entero cualquier cuerpo: 64 MB llegaron al login, que es público.
 
 - `puerto-web` corta un cuerpo JSON de más de 2 MB con un `413 peticion.demasiado_grande`, sin leerlo si la cabecera ya lo dice.
   `JSON_TAMANO_MAXIMO` (bytes) lo cambia. Va en el runtime: lo gana todo proyecto al subir de versión.
-- Las subidas de ficheros no cambian: su cuerpo no es JSON y tienen `FICHEROS_TAMANO_MAXIMO`.
+- Las subidas de ficheros no cambian: su cuerpo no es JSON y tienen `FICHEROS_TAMANO_MAXIMO`. Salvo la de un `.json`, que
+  pasa por los dos límites: el runtime no sabe qué ruta sube ficheros, y una señal en la petición la pondría quien ataca.
 
 Escenarios: un JSON de más, con y sin `Content-Length`, es un 413 y no llega al handler; uno que cabe llega entero; un fichero mayor
 que el límite de JSON pasa; un valor que no es un número no deja arrancar, como en las demás variables.

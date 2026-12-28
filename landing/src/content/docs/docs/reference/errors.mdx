@@ -40,6 +40,7 @@ formado» (400) de «el nombre está vacío» (422) solo por el estado
 
 | Estado | Código | De dónde |
 |---|---|---|
+| `413` | `peticion.demasiado_grande` | un cuerpo JSON de más de `JSON_TAMANO_MAXIMO` (2 MiB por defecto) |
 | `401` | `auth.no_autenticado` | `BearerAuth`: sin token, o con uno inválido o caducado |
 | `401` | `auth.credenciales_invalidas` | el login local |
 | `403` | `auth.prohibido` | `#[requiere_rol]` |

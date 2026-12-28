@@ -221,8 +221,11 @@ de uso que necesita el cliente se lo pide a su repositorio.
   editan a mano
 - `/health` es solo vida; `/health/ready` sondea las dependencias (`puerto_sqlx::ping` con `--db`)
   y responde 503 si una cae; SIGTERM drena durante `PLAZO_APAGADO` (ADR-0008). `Config::from_env()`
-  lee `SERVICE_PORT`, `CORS_ALLOWED_ORIGINS` y `PUERTO_BANNER` tras `.env`: un valor puesto pero
-  inválido es un error de arranque. Todo de `puerto-web`
+  lee `SERVICE_PORT`, `CORS_ALLOWED_ORIGINS`, `JSON_TAMANO_MAXIMO` y `PUERTO_BANNER` tras `.env`: un
+  valor puesto pero inválido es un error de arranque. Todo de `puerto-web`
+- Un cuerpo JSON de más de `JSON_TAMANO_MAXIMO` (2 MiB) es un `413 peticion.demasiado_grande` antes de
+  llegar a la ruta (`limitar_json`, en `app.rs`). Va por el `Content-Type`, así que un `.json` subido a
+  un campo `fichero` también lo pasa
 
 ## Convenciones de Rust
 
