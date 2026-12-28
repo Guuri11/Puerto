@@ -6711,7 +6711,7 @@ da su ruta; que `puerto actualizar` cambie el `AGENTS.md` de un proyecto; agrupa
 
 ## Fase 50 — Puerto estable: lo que se pierde o se pisa sin avisar
 
-**Estado:** hecha en `main` el 2026-12-28, sin publicar (aprobada por Sergio ese día: «dejemos puerto estable»). Sale de repasar los patrones de un proyecto
+**Estado:** ✅ publicada en la v0.37.0 el 2026-12-28 (aprobada por Sergio ese día: «dejemos puerto estable»). Sale de repasar los patrones de un proyecto
 generado con la 0.36.0 contra un Postgres de verdad. Va antes que agrupar entidades en un contexto (Fase 51): son errores en
 proyectos en uso.
 
@@ -6789,7 +6789,7 @@ es CRUD; los reintentos del worker, volver a encolar los `descartados` y el tama
 
 ## Fase 51 — Varias entidades en un contexto
 
-**Estado:** ✅ hecha en `main` el 2026-12-28, sin publicar. La opción y la forma (`--contexto`, un módulo cada una) las eligió Sergio.
+**Estado:** ✅ publicada en la v0.37.0 el 2026-12-28. La opción y la forma (`--contexto`, un módulo cada una) las eligió Sergio.
 Decisión: ADR-0043.
 
 Hasta ahora, una entidad es un contexto: `Pedido` y `LineaPedido` son ocho crates, y una línea no puede llamar al dominio de su
