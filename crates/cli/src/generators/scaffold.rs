@@ -294,6 +294,44 @@ impl EntityShape {
         self
     }
 
+    /// The fields `--por-defecto` and `--generado` name.
+    pub(crate) fn server_set_names(&self) -> Vec<&str> {
+        let defaults = self.defaults.iter().map(|(name, _)| name);
+        defaults
+            .chain(&self.generated)
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// `fields` with `--por-defecto` and `--generado` on the ones they name, the rest as they are
+    /// (50.3): `generar campo` adds to what the entity has, a scaffold says it all again.
+    pub(crate) fn add_server_set(
+        &self,
+        pascal: &str,
+        mut fields: Vec<Field>,
+    ) -> Result<Vec<Field>, String> {
+        fn named<'a>(
+            fields: &'a mut [Field],
+            pascal: &str,
+            name: &str,
+        ) -> Result<&'a mut Field, String> {
+            fields
+                .iter_mut()
+                .find(|f| f.name == name)
+                .ok_or_else(|| format!("'{name}' no es un campo de {pascal}"))
+        }
+        for (name, value) in &self.defaults {
+            named(&mut fields, pascal, name)?.default = Some(value.clone());
+        }
+        for name in &self.generated {
+            named(&mut fields, pascal, name)?.generated = true;
+        }
+        for field in &fields {
+            crate::validation::validate_server_set(field)?;
+        }
+        Ok(fields)
+    }
+
     fn is_empty(&self) -> bool {
         self.uniques.is_empty()
             && self.order.is_empty()

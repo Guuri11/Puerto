@@ -668,7 +668,13 @@ fn should_leave_a_field_added_before_the_repository_to_its_create_table() {
     scaffold::run_generate_domain("Lista", &output, &[]).unwrap();
     let field = puerto_toml::parse_field_arg("nota:opt:String").unwrap();
 
-    crate::generators::add_field::run_add_fields("Lista", &output, &[field]).unwrap();
+    crate::generators::add_field::run_add_fields(
+        "Lista",
+        &output,
+        &[field],
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap();
     generate_layers("Lista", &["aplicacion", "repositorio"], &output);
 
     let migrations: Vec<(PathBuf, Vec<u8>)> = files_of(&output)

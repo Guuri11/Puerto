@@ -92,7 +92,13 @@ fn generar_campo_does_not_bring_a_left_out_write_back() {
     crate::generators::format::format_project(&output).unwrap();
 
     let field = puerto_toml::parse_field_arg("peso:i64").unwrap();
-    crate::generators::add_field::run_add_fields("Voto", &output, &[field]).unwrap();
+    crate::generators::add_field::run_add_fields(
+        "Voto",
+        &output,
+        &[field],
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap();
 
     assert!(!output.join(UPDATE).exists());
     let detail = "web/src/contextos/voto/contenedores/detalle-voto.tsx";

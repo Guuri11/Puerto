@@ -214,6 +214,7 @@ fn should_add_the_fields_and_keep_what_was_written_by_hand() {
         "Producto",
         &output,
         &fields(&["stock:i64", "nota:opt:String"]),
+        &scaffold::EntityShape::default(),
     )
     .unwrap();
 
@@ -272,10 +273,14 @@ fn should_leave_conflict_markers_and_fail_when_a_field_lands_on_a_line_changed_b
     fs::write(output.join(MODELO), modelo).unwrap();
 
     // Act
-    let err =
-        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]))
-            .unwrap_err()
-            .to_string();
+    let err = crate::generators::add_field::run_add_fields(
+        "Producto",
+        &output,
+        &fields(&["stock:i64"]),
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap_err()
+    .to_string();
 
     // Assert
     assert!(err.contains("conflictos"), "{err}");
@@ -296,8 +301,13 @@ fn should_write_the_alter_table_migration_with_a_database() {
     let (dir, output) = producto_project("campo_db", with_db, &["nombre:String", "precio:i64"]);
 
     // Act
-    crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]))
-        .unwrap();
+    crate::generators::add_field::run_add_fields(
+        "Producto",
+        &output,
+        &fields(&["stock:i64"]),
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap();
 
     // Assert
     let migration = fs::read_dir(output.join("migraciones"))
@@ -330,10 +340,14 @@ fn should_refuse_a_field_the_entity_already_has_and_write_nothing() {
     let before = read(&output, MODELO);
 
     // Act
-    let err =
-        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["precio:i64"]))
-            .unwrap_err()
-            .to_string();
+    let err = crate::generators::add_field::run_add_fields(
+        "Producto",
+        &output,
+        &fields(&["precio:i64"]),
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap_err()
+    .to_string();
 
     // Assert
     assert!(err.contains("precio"), "{err}");
@@ -348,10 +362,14 @@ fn should_refuse_an_entity_that_is_not_declared() {
     let (dir, output) = producto_project("campo_undeclared", in_memory, &["nombre:String"]);
 
     // Act
-    let err =
-        crate::generators::add_field::run_add_fields("Cliente", &output, &fields(&["stock:i64"]))
-            .unwrap_err()
-            .to_string();
+    let err = crate::generators::add_field::run_add_fields(
+        "Cliente",
+        &output,
+        &fields(&["stock:i64"]),
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap_err()
+    .to_string();
 
     // Assert
     assert!(err.contains("puerto generar scaffold Cliente"), "{err}");
@@ -375,8 +393,12 @@ fn should_add_the_fields_in_a_project_with_a_devenv_profile() {
     std::os::unix::fs::symlink(store.join("perfil"), output.join("enlace")).unwrap();
 
     // Act
-    let result =
-        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]));
+    let result = crate::generators::add_field::run_add_fields(
+        "Producto",
+        &output,
+        &fields(&["stock:i64"]),
+        &scaffold::EntityShape::default(),
+    );
 
     // Assert
     assert!(result.is_ok(), "{:?}", result.map_err(|e| e.to_string()));
@@ -420,8 +442,13 @@ fn an_entity_written_before_the_lock_is_still_generated_without_it() {
         let (dir, output) = producto_before_the_lock(name, setup, &["nombre:String", "precio:i64"]);
 
         // Act
-        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]))
-            .unwrap();
+        crate::generators::add_field::run_add_fields(
+            "Producto",
+            &output,
+            &fields(&["stock:i64"]),
+            &scaffold::EntityShape::default(),
+        )
+        .unwrap();
 
         // Assert
         assert!(read(&output, MODELO).contains("pub stock: i64,"));

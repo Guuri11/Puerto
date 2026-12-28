@@ -224,8 +224,9 @@ enum GenerateAction {
             value_delimiter = ','
         )]
         defaults: Vec<String>,
-        /// Los String únicos que inventa el dominio al crear, separados por comas (p. ej. codigo):
-        /// `<Entidad>::generar_<campo>()`, en dominio/src/generados.rs
+        /// Los campos que ni crear ni actualizar piden, separados por comas: un String único que
+        /// inventa el dominio (p. ej. codigo: `<Entidad>::generar_<campo>()`, en
+        /// dominio/src/generados.rs) o, con --por-defecto, lo que solo cambian sus métodos (estado)
         #[arg(value_name = "CAMPOS", long = "generado", value_delimiter = ',')]
         generated: Vec<String>,
         /// Proyectos con auth: el campo Uuid de quien es cada fila (p. ej. comprador_id). Lo pone
@@ -270,6 +271,19 @@ enum GenerateAction {
         /// nota:opt:String)
         #[arg(value_name = "CAMPOS", raw = true)]
         fields: Vec<String>,
+        /// Los campos, nuevos o de los que ya tiene, que ni crear ni actualizar piden, separados por
+        /// comas: con --por-defecto, solo los cambian los métodos de la entidad (p. ej. estado);
+        /// sin él, un String único que inventa el dominio
+        #[arg(value_name = "CAMPOS", long = "generado", value_delimiter = ',')]
+        generated: Vec<String>,
+        /// El valor que crear pone a un campo, nuevo o de los que ya tiene, sin que la petición lo
+        /// pida (p. ej. estado=Borrador), separados por comas; actualizar sí lo cambia
+        #[arg(
+            value_name = "CAMPO=VALOR",
+            long = "por-defecto",
+            value_delimiter = ','
+        )]
+        defaults: Vec<String>,
     },
     /// Añade un caso de uso a una entidad que ya existe
     #[command(name = "caso-de-uso")]
@@ -470,8 +484,9 @@ enum GenerateAction {
             value_delimiter = ','
         )]
         defaults: Vec<String>,
-        /// Los String únicos que inventa el dominio al crear, separados por comas (p. ej. codigo):
-        /// `<Entidad>::generar_<campo>()`, en dominio/src/generados.rs
+        /// Los campos que ni crear ni actualizar piden, separados por comas: un String único que
+        /// inventa el dominio (p. ej. codigo: `<Entidad>::generar_<campo>()`, en
+        /// dominio/src/generados.rs) o, con --por-defecto, lo que solo cambian sus métodos (estado)
         #[arg(value_name = "CAMPOS", long = "generado", value_delimiter = ',')]
         generated: Vec<String>,
         /// Proyectos con auth: el campo Uuid de quien es cada fila (p. ej. comprador_id). Lo pone
@@ -1029,10 +1044,19 @@ fn run_generate(
                 scaffold::run_generate_domain_with(&name, cwd, &parsed, &shape)
             })
             .map(|()| format_after_generation(cwd)),
-        GenerateAction::Field { name, fields } => commands::list::require_puerto_project(cwd)
+        GenerateAction::Field {
+            name,
+            fields,
+            generated,
+            defaults,
+        } => commands::list::require_puerto_project(cwd)
             .and_then(|_| commands::list::require_entity(cwd, &name, "scaffold"))
             .and_then(|_| parse_cli_fields(cwd, &fields))
-            .and_then(|parsed| crate::generators::add_field::run_add_fields(&name, cwd, &parsed))
+            .and_then(|parsed| {
+                let server_set =
+                    scaffold::EntityShape::default().with_server_set(&defaults, &generated);
+                crate::generators::add_field::run_add_fields(&name, cwd, &parsed, &server_set)
+            })
             .map(|()| format_after_generation(cwd)),
         GenerateAction::OptimisticLock { name } => commands::list::require_puerto_project(cwd)
             .and_then(|_| crate::generators::add_field::run_optimistic_lock(&name, cwd))

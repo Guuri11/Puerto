@@ -217,6 +217,18 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
         // 46.2: a form that only creates, and one that only edits, what the server makes up too.
         ("Voto", &["title:String", "urgent:bool"]),
         ("Ajuste", &["title:String", "code:String!"]),
+        // 50.3: what only the entity's methods change, of each type a default takes.
+        (
+            "Tramite",
+            &[
+                "title:String",
+                "state:State:enum:Open/Closed",
+                "attempts:i64",
+                "rate:f64",
+                "done:bool",
+                "origin:Origin:String",
+            ],
+        ),
     ],
     // 27.17: the server sets them — `status` on create, `sku` made up by the domain.
     shapes: &[
@@ -230,6 +242,21 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
             None,
         ),
         ("Ajuste", &[], &[], &[], &[], &["code"], None),
+        (
+            "Tramite",
+            &[],
+            &[],
+            &[],
+            &[
+                "state=Open",
+                "attempts=0",
+                "rate=1.5",
+                "done=false",
+                "origin=web",
+            ],
+            &["state", "attempts", "rate", "done", "origin"],
+            None,
+        ),
     ],
     role_only: &[],
     portada: Some("/app"),
@@ -545,6 +572,16 @@ pub(super) const AUTH_OIDC_EVENTS: Scenario = Scenario {
     shapes: &[
         ("Marca", &[], &[], &[], &[], &[], Some("propietario_id")),
         ("Encargo", &[], &[], &[], &[], &[], Some("titular_id")),
+        // 50.3: its state only changes through its transitions.
+        (
+            "Producto",
+            &[],
+            &[],
+            &[],
+            &["status=Draft"],
+            &["status"],
+            None,
+        ),
     ],
     ..EVENTS_DB
 };
@@ -1665,7 +1702,13 @@ fn add_fields_over_hand_edits(output: &Path, entity: &str, args: &[&str]) {
         .iter()
         .map(|arg| puerto_toml::parse_field_arg(arg).unwrap())
         .collect();
-    crate::generators::add_field::run_add_fields(entity, output, &fields).unwrap();
+    crate::generators::add_field::run_add_fields(
+        entity,
+        output,
+        &fields,
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap();
     crate::generators::format::format_project(output).unwrap();
     assert!(
         fs::read_to_string(&modelo)
@@ -1761,9 +1804,19 @@ fn postgres_generar_campo_project_compiles_lints_and_passes_integration_tests() 
                     "anexos:vec:fichero",
                 ],
             );
-            // 50.1: one more, on an entity that has files by now.
+            // 50.1: one more, on an entity that has files by now. 50.3: with its value for the rows
+            // that exist, and `estado`, which was already there, out of the requests.
             let revisado = puerto_toml::parse_field_arg("revisado:bool").unwrap();
-            crate::generators::add_field::run_add_fields("Lote", output, &[revisado]).unwrap();
+            crate::generators::add_field::run_add_fields(
+                "Lote",
+                output,
+                &[revisado],
+                &scaffold::EntityShape::default().with_server_set(
+                    &["revisado=true".into(), "estado=Abierto".into()],
+                    &["estado".into()],
+                ),
+            )
+            .unwrap();
             crate::generators::format::format_project(output).unwrap();
         },
     );

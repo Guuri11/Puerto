@@ -149,7 +149,8 @@ puerto generar scaffold <Entidad> [--forzar] [opciones] [-- <campos>]  # todas l
 puerto generar dominio|aplicacion|repositorio|presentacion <Entidad>   # una capa; sobre una que existe,
                                           # preguntan o se niegan (--forzar). dominio admite -- <campos>
 puerto generar web <Entidad> [--forzar]   # solo las pantallas (proyectos con web)
-puerto generar campo <Entidad> -- <campos>   # campos nuevos, fusionados a tres bandas; con --db, el ALTER TABLE
+puerto generar campo <Entidad> [--generado <campo>] [--por-defecto campo=valor] [-- <campos>]   # campos nuevos, o que el
+                                          # servidor pone, fusionados a tres bandas; con --db, el ALTER TABLE
 puerto generar caso-de-uso <Entidad> <accion> [--interno]
 puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <roles>] [--solo-rol] [--interno]
 puerto generar objeto-valor <Nombre> <tipo|email|dinero> [--ejemplo <valor>]   # o <Nombre> -- <campos>: un compuesto
@@ -175,7 +176,7 @@ puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia
   ficheros `foto:fichero`, `anexos:vec:fichero` (sus rutas, en `.claude/rules/contrato.md`).
   La tabla entera, en `.claude/rules/value_objects.md`
 - **Opciones de `scaffold`**: `--unico a,b`, `--orden=-puntos,nombre`, `--por-defecto campo=valor`,
-  `--generado <campo>`, `--ejemplo campo=valor`, `--textos 'campo.Variante=texto'`,
+  `--generado <campo>` (con `--por-defecto`, solo lo cambian los métodos), `--ejemplo campo=valor`, `--textos 'campo.Variante=texto'`,
   `--sin crear,actualizar,borrar` (los que la entidad no tendrá); con auth,
   `--publico <casos>`, `--rol caso=rol`, `--privado <campos>`, `--propietario <campo>`,
   `--solo-rol <casos>`. Un re-scaffold sin ellas conserva lo que dice el bloque

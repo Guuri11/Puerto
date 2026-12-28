@@ -8,10 +8,11 @@ use crate::generators::bootstrap::{regenerate_bootstrap, uses_unit_of_work};
 use crate::generators::crates::add_lib_module;
 use crate::generators::layout::{self, Layer};
 use crate::generators::naming::{
-    capitalize, entity_ctx, event_variant, is_crud_entity, pascal_to_snake, snake_to_words,
-    to_pascal_case, transition_use_case, write_file,
+    capitalize, crud_use_case, entity_ctx, event_variant, is_crud_entity, pascal_to_snake,
+    snake_to_words, to_pascal_case, transition_use_case, write_file,
 };
 use crate::generators::render::render;
+use crate::generators::types::is_enum_vo;
 
 /// `internal` (27.13, `--interno`): no route, no button, no caller — the worker calls it.
 /// `role_only` (28.2, `--solo-rol`): on an owned entity, only `roles` reach it, not the owner.
@@ -206,6 +207,14 @@ pub fn run_generate_transition(
         eprintln!("⚠ {line}");
     }
     let rule = layout::domain_file(&snake, verb);
+    if let Some(note) = crate::puerto_toml::read(base)?
+        .entity
+        .iter()
+        .find(|e| e.name == pascal)
+        .and_then(|e| state_the_put_changes(e, verb))
+    {
+        println!("  {note}");
+    }
     println!(
         "  Escribe la regla en `puede_{verb}` ({rule}); si rechaza lo de `Madre{pascal}::aleatorio()`, \
          cambia también `Madre{pascal}::para_{verb}()`, en el mismo fichero: es de donde parten los \
@@ -213,6 +222,35 @@ pub fn run_generate_transition(
         layout::use_case(&snake, &uc)
     );
     Ok(())
+}
+
+/// 50.3: the state `actualizar` still takes from the request, past the rule and the event of
+/// `verb`, with the command that takes it out; `None` if there is none.
+pub(crate) fn state_the_put_changes(
+    entity: &crate::puerto_toml::Entity,
+    verb: &str,
+) -> Option<String> {
+    let pascal = &entity.name;
+    let update = crud_use_case("update", &pascal_to_snake(pascal));
+    let states: Vec<&crate::puerto_toml::Field> = entity
+        .fields
+        .iter()
+        .filter(|f| is_enum_vo(f) && f.field_type == "String" && !f.generated && !f.unique)
+        .collect();
+    let first = states
+        .first()
+        .filter(|_| entity.use_cases.contains(&update))?;
+    let value = first
+        .default
+        .as_ref()
+        .or_else(|| first.enum_variants.as_ref()?.first())?;
+    let names: Vec<String> = states.iter().map(|f| format!("`{}`", f.name)).collect();
+    Some(format!(
+        "Actualizar también cambia {}, sin pasar por `puede_{verb}`. Un estado que solo cambian las \
+         transiciones: puerto generar campo {pascal} --generado {name} --por-defecto {name}={value}",
+        names.join(", "),
+        name = first.name,
+    ))
 }
 
 /// 28.5: `puede_<verb>` in the entity's `Dto<Entity>` — the field at the end of the struct, its

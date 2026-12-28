@@ -6751,7 +6751,7 @@ Escenarios: en memoria y en Postgres, guardar con una lectura vieja es `Conflict
 resucita; lo que se ha leído y cambiado una vez se guarda; un campo nuevo en una entidad sin `leido_en` no se lo añade; el comando da
 byte a byte lo que escribiría un `scaffold`, salvo lo escrito a mano. Y contra un proyecto en marcha, las 60 rondas de antes.
 
-### 50.3 — Un campo que solo cambian los métodos de la entidad
+### 50.3 — Un campo que solo cambian los métodos de la entidad ✅
 
 Con `estado:Estado:enum:Borrador/Enviado` y la transición `enviar`, el `PUT` acepta `estado`: quien edita se salta la regla y su
 evento.

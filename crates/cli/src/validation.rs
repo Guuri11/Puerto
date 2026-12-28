@@ -488,12 +488,14 @@ pub fn validate_owner(
 
 /// A field the server sets (27.17): a `por_defecto` is a variant of its enum or a literal of its
 /// `String` (not blank), `i64`, `f64` or `bool`; a `generado` is a unique `String` or its value
-/// object, never an enum; a field is not both, nor a reference.
+/// object, never an enum. A field with both (50.3) starts on its default and only the entity's
+/// methods change it. None is a reference.
 pub fn validate_server_set(field: &Field) -> Result<(), String> {
     let name = &field.name;
-    if field.generated && field.default.is_some() {
+    if field.generated && field.default.is_some() && field.unique {
         return Err(format!(
-            "el campo '{name}' es generado y tiene un por_defecto: elige uno de los dos"
+            "el campo '{name}' es único, y un generado con por_defecto empieza igual en todas las \
+             filas: quita uno de los dos"
         ));
     }
     let set = field.generated || field.default.is_some();
@@ -503,13 +505,15 @@ pub fn validate_server_set(field: &Field) -> Result<(), String> {
         ));
     }
     if field.generated
+        && field.default.is_none()
         && (field.field_type != "String"
             || !field.unique
             || crate::generators::types::is_enum_vo(field))
     {
         return Err(format!(
             "el campo '{name}' no puede ser generado: solo un String único (o su objeto valor, no \
-             un enum)"
+             un enum), que inventa el servidor, o un campo con por_defecto, que solo cambian los \
+             métodos de la entidad"
         ));
     }
     if let Some(value) = &field.default {

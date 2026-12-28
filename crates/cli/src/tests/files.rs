@@ -367,7 +367,13 @@ fn generar_campo_keeps_the_files_the_entity_already_had() {
 
         // Act
         let paginas = puerto_toml::parse_field_arg("paginas:i64").unwrap();
-        crate::generators::add_field::run_add_fields("Documento", &output, &[paginas]).unwrap();
+        crate::generators::add_field::run_add_fields(
+            "Documento",
+            &output,
+            &[paginas],
+            &scaffold::EntityShape::default(),
+        )
+        .unwrap();
 
         // Assert
         let config = puerto_toml::read(&output).unwrap();

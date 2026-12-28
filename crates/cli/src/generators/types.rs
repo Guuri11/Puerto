@@ -632,9 +632,7 @@ fn server_value(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinition
     if field.owner {
         return "params.actor.id_usuario".to_string();
     }
-    let primitive = if field.generated {
-        format!("{pascal}::generar_{}()", field.name)
-    } else if let Some(value) = &field.default {
+    let primitive = if let Some(value) = &field.default {
         if is_enum_vo(field) {
             return format!(
                 "{}::{value}",
@@ -648,6 +646,8 @@ fn server_value(field: &Field, pascal: &str, shared_vos: &[ValueObjectDefinition
                 .map_or_else(|_| value.clone(), |v| format!("{v:?}")),
             _ => value.clone(),
         }
+    } else if field.generated {
+        format!("{pascal}::generar_{}()", field.name)
     } else {
         return String::new();
     };

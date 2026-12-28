@@ -92,7 +92,9 @@ unico = true             # índice único en la base de datos
                          # PeticionCrear y ParamsCrear; actualizar lo cambia. Una variante o un literal
 # generado = true        # 27.17 (`--generado campo`): un String único (o su VO, no enum) que inventa
                          # `<Entidad>::generar_<campo>()` (dominio/src/generados.rs); fuera de las dos
-                         # peticiones, y actualizar lo conserva
+                         # peticiones, y actualizar lo conserva. Con `por_defecto` (50.3), de
+                         # cualquier tipo que lo admita y no único: empieza en él y solo lo cambian
+                         # los métodos de la entidad (un estado con transiciones)
 # privado = true         # proyectos con auth, campos de texto (String, Option<String>, su objeto valor
                          # no enum): `Option` en Dto<Entidad>; una ruta pública recibe
                          # `auth: BearerAuthOpcional` y sin sesión responde from_dominio_publico (el
@@ -334,7 +336,7 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | ------- | ---------------- |
 | `puerto nuevo` | Lo crea desde la plantilla, con el Saludo salvo `--sin-demo`; `[proyecto]` `db`, `web` (salvo `--sin-web`), `eventos` (necesita `db`), `auth` (`local` necesita `db`; el caso de uso del Saludo, en `publicos`), `portada` y `ruta_app` (`/panel`; necesita web) |
 | `generar scaffold`, `generar dominio` | Inserta o actualiza el `[[entidad]]` con sus campos (`dominio` también, para que las capas siguientes los vean), y las opciones: `publicos`, `roles`, `propietario`, `solo_rol`, `unicos`, `orden`; por campo, `unico`, `por_defecto`, `generado`, `privado`, `ejemplo`, `textos`. `--sin` deja casos fuera de `casos_de_uso`. Un re-scaffold sin ellas conserva lo del bloque |
-| `generar campo` | Los campos nuevos, al bloque de una entidad CRUD con código |
+| `generar campo` | Los campos nuevos, al bloque de una entidad CRUD con código; `por_defecto` y `generado`, en los que nombran `--por-defecto` y `--generado`, nuevos o no |
 | `generar caso-de-uso` | La acción en `casos_de_uso` (con `--interno`, también en `internos`) |
 | `generar transicion` | El verbo en `transiciones`, su caso de uso en `casos_de_uso`, `--evento` en `eventos`, `--rol` en `roles`, `--solo-rol` en `solo_rol`, `--interno` en `internos` |
 | `generar objeto-valor` | Un `[[objeto_valor]]`: `tipo`, `ejemplo` y `clase` (`email`, `dinero`), o sus `[[objeto_valor.campos]]` sin `tipo` (un compuesto) |

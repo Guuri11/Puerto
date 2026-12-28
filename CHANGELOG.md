@@ -8,6 +8,10 @@
   `ErrorRepositorio::Conflicto`: un `409` con `<entidad>.conflicto`. La entidad recuerda lo que leyó en `leido_en`, que
   no es una columna.
 - **`puerto generar bloqueo-optimista <Entidad>`** lo añade a una entidad que ya existe, fusionado con lo que escribiste.
+- **Un estado que solo cambian las transiciones** (PLAN Fase 50.3): `--generado estado --por-defecto estado=Borrador`, que
+  antes se rechazaba. `crear` pone ese valor y ninguna petición lo cambia; sin esto, el `PUT` se salta la regla de la
+  transición y su evento. `generar transicion` avisa si es el caso.
+- `puerto generar campo <Entidad>` acepta `--generado` y `--por-defecto`, sobre campos nuevos o de los que ya tiene.
 
 ### Changed
 
@@ -38,6 +42,10 @@ Un proyecto de la 0.36:
    - Un método tuyo que cambie la entidad tiene que poner `actualizado_en`, o el siguiente en guardar no verá el cambio.
    - Una ruta con su propio enum de respuestas (las de antes de la 0.35, y las tuyas) necesita su `409` en `from_status`; sin
      él, el conflicto sale como `500`. El comando dice cuáles son, y el test nuevo de borrar no pasa hasta que lo tiene.
+3. **Recomendado, los estados con transiciones.** Si una entidad tiene transiciones y su estado se puede cambiar editándola,
+   `puerto generar campo <Entidad> --generado estado --por-defecto estado=<el primero>`. La petición de actualizar pierde
+   ese campo: mira antes quién lo manda. No lleva migración.
+4. `task comprobar`.
 
 ## [0.36.0] - 2026-12-28
 

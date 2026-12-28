@@ -50,7 +50,10 @@ también en `dominio`.
   primero; `[[entidad]] orden`).
 - `--por-defecto estado=Pendiente`: lo pone el servidor al crear, y la petición no lo pide; actualizar
   sí lo cambia. `--generado codigo` (un `String` único): lo inventa `<Entidad>::generar_codigo()`, en
-  `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva.
+  `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva. Los dos sobre el mismo campo
+  (`--generado estado --por-defecto estado=Borrador`): empieza en ese valor y solo lo cambian los
+  métodos de la entidad. Es lo que quiere un estado con transiciones: si no, el `PUT` lo cambia sin
+  pasar por su regla ni emitir su evento.
 - `--sin actualizar,borrar`: los casos que la entidad no tendrá.
 - `--ejemplo campo=valor`: el valor válido que usan los tests de un campo con objeto valor propio.
   `--textos 'estado.AlaVenta=A la venta'`: lo que las pantallas leen de una variante de un enum.
@@ -158,6 +161,9 @@ cualquier otro (por ejemplo, para aceptar solo imágenes).
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
   `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
   referencia obligatoria: las filas que ya existen no tendrían valor válido.
+- **Que un campo deje de pedirse:** `puerto generar campo <Entidad> --generado estado --por-defecto
+  estado=Borrador`, sin campos nuevos o con ellos. Sale de las peticiones y del formulario; la tabla
+  no cambia.
 - **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
   generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
   ejecuta `puerto generar scaffold <Nombre> --forzar`. Los casos de uso añadidos con

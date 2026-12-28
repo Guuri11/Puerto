@@ -59,7 +59,10 @@ también en `dominio`.
   primero; `[[entidad]] orden`).
 - `--por-defecto estado=Pendiente`: lo pone el servidor al crear, y la petición no lo pide; actualizar
   sí lo cambia. `--generado codigo` (un `String` único): lo inventa `<Entidad>::generar_codigo()`, en
-  `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva.
+  `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva. Los dos sobre el mismo campo
+  (`--generado estado --por-defecto estado=Borrador`): empieza en ese valor y solo lo cambian los
+  métodos de la entidad. Es lo que quiere un estado con transiciones: si no, el `PUT` lo cambia sin
+  pasar por su regla ni emitir su evento.
 - `--sin actualizar,borrar`: los casos que la entidad no tendrá.
 - `--ejemplo campo=valor`: el valor válido que usan los tests de un campo con objeto valor propio.
   `--textos 'estado.AlaVenta=A la venta'`: lo que las pantallas leen de una variante de un enum.
@@ -165,6 +168,9 @@ cualquier otro (por ejemplo, para aceptar solo imágenes).
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,
   `task sqlx:migrate && task sqlx:prepare`. No añade un campo único (`!`) ni, con `db`, una
   referencia obligatoria: las filas que ya existen no tendrían valor válido.
+- **Que un campo deje de pedirse:** `puerto generar campo <Entidad> --generado estado --por-defecto
+  estado=Borrador`, sin campos nuevos o con ellos. Sale de las peticiones y del formulario; la tabla
+  no cambia.
 - **Quitar, renombrar o cambiar el tipo de un campo**, si el código sigue siendo lo que escribió el
   generador: cambia el bloque `[[entidad]]` de `puerto.toml` (o pasa la nueva lista de campos) y
   ejecuta `puerto generar scaffold <Nombre> --forzar`. Los casos de uso añadidos con
@@ -6991,7 +6997,7 @@ use dominio_producto::errores::ErrorProducto;
 use dominio_producto::modelo::{IdProducto, Producto, PropsProducto};
 use dominio_producto::repositorio::RepositorioProducto;
 use dominio_producto::unit_of_work::UnitOfWorkFactoryProducto;
-use dominio_producto::valores::{Name, Sku, Status};
+use dominio_producto::valores::{Name, Sku};
 use nucleo::valores::Direccion;
 use puerto_nucleo::auth::Principal;
 use std::collections::HashMap;
@@ -7006,7 +7012,6 @@ pub struct ParamsActualizarProducto {
     pub name: String,
     pub sku: String,
     pub price: i64,
-    pub status: String,
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
@@ -7053,7 +7058,6 @@ impl ActualizarProducto for ActualizarProductoImpl {
             .ok_or(ErrorProducto::NoEncontrado)?;
         let name = Name::new(params.name)?;
         let sku = Sku::new(params.sku)?;
-        let status = params.status.parse::<Status>()?;
         let origin = Direccion::new(
             params.origin_calle,
             params.origin_ciudad,
@@ -7063,6 +7067,7 @@ impl ActualizarProducto for ActualizarProductoImpl {
         .map_err(|nucleo::errores::ErrorDireccion::Vacio(campo)| {
             ErrorProducto::Validacion(format!("origin_{campo}_vacio"))
         })?;
+        let status = entidad.status.clone();
         let evento = entidad.actualizar(PropsProducto {
             name,
             sku,
@@ -7125,7 +7130,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7164,7 +7168,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7200,7 +7203,6 @@ mod tests {
                 name: "".to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7234,7 +7236,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: "".to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7721,7 +7722,6 @@ pub struct ParamsCrearProducto {
     pub name: String,
     pub sku: String,
     pub price: i64,
-    pub status: String,
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
@@ -7762,7 +7762,6 @@ impl CrearProducto for CrearProductoImpl {
     async fn ejecutar(&self, params: ParamsCrearProducto) -> Result<Producto, ErrorProducto> {
         let name = Name::new(params.name)?;
         let sku = Sku::new(params.sku)?;
-        let status = params.status.parse::<Status>()?;
         let origin = Direccion::new(
             params.origin_calle,
             params.origin_ciudad,
@@ -7776,7 +7775,7 @@ impl CrearProducto for CrearProductoImpl {
             name,
             sku,
             price: params.price,
-            status,
+            status: Status::Draft,
             tags: params.tags,
             released_at: params.released_at,
             meta: params.meta,
@@ -7817,7 +7816,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7857,7 +7855,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7893,7 +7890,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7924,7 +7920,6 @@ mod tests {
                 name: "".to_string(),
                 sku: props.sku.valor().to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7955,7 +7950,6 @@ mod tests {
                 name: props.name.valor().to_string(),
                 sku: "".to_string(),
                 price: props.price,
-                status: props.status.as_str().to_string(),
                 tags: props.tags,
                 released_at: props.released_at,
                 meta: props.meta,
@@ -7969,40 +7963,6 @@ mod tests {
         // Comprobar
         assert!(resultado.is_err());
         assert_eq!(resultado.unwrap_err().to_string(), "producto.sku_invalido");
-        assert!(uow_factory.grabado().guardados.is_empty());
-    }
-
-    #[tokio::test]
-    async fn deberia_devolver_error_sin_registrar_nada_cuando_status_es_una_cadena_vacia() {
-        // Preparar
-        let props = MadreProducto::new().construir_props();
-        let uow_factory = UnitOfWorkFactoryGrabadora::new();
-        let caso_de_uso = caso_de_uso(&uow_factory);
-
-        // Actuar
-        let resultado = caso_de_uso
-            .ejecutar(ParamsCrearProducto {
-                actor: MadrePrincipal::aleatorio(),
-                name: props.name.valor().to_string(),
-                sku: props.sku.valor().to_string(),
-                price: props.price,
-                status: "".to_string(),
-                tags: props.tags,
-                released_at: props.released_at,
-                meta: props.meta,
-                origin_calle: props.origin.calle().to_string(),
-                origin_ciudad: props.origin.ciudad().to_string(),
-                origin_cp: props.origin.cp().map(str::to_string),
-                origin_numero: props.origin.numero(),
-            })
-            .await;
-
-        // Comprobar
-        assert!(resultado.is_err());
-        assert_eq!(
-            resultado.unwrap_err().to_string(),
-            "producto.status_invalido"
-        );
         assert!(uow_factory.grabado().guardados.is_empty());
     }
 }
@@ -10313,7 +10273,6 @@ pub struct PeticionCrearProducto {
     pub name: String,
     pub sku: String,
     pub price: i64,
-    pub status: String,
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
@@ -10352,7 +10311,6 @@ pub struct PeticionActualizarProducto {
     pub name: String,
     pub sku: String,
     pub price: i64,
-    pub status: String,
     pub tags: Vec<String>,
     pub released_at: Option<DateTime<Utc>>,
     pub meta: HashMap<String, String>,
@@ -10560,7 +10518,6 @@ impl ApiProducto {
                 name: cuerpo.name.clone(),
                 sku: cuerpo.sku.clone(),
                 price: cuerpo.price,
-                status: cuerpo.status.clone(),
                 tags: cuerpo.tags.clone(),
                 released_at: cuerpo.released_at,
                 meta: cuerpo.meta.clone(),
@@ -10625,7 +10582,6 @@ impl ApiProducto {
                 name: cuerpo.name.clone(),
                 sku: cuerpo.sku.clone(),
                 price: cuerpo.price,
-                status: cuerpo.status.clone(),
                 tags: cuerpo.tags.clone(),
                 released_at: cuerpo.released_at,
                 meta: cuerpo.meta.clone(),
@@ -10732,7 +10688,6 @@ mod tests {
             name: "example".to_string(),
             sku: "example".to_string(),
             price: 42,
-            status: "example".to_string(),
             tags: vec![],
             released_at: None,
             meta: HashMap::new(),
@@ -10750,7 +10705,6 @@ mod tests {
             name: "example".to_string(),
             sku: "example".to_string(),
             price: 42,
-            status: "example".to_string(),
             tags: vec![],
             released_at: None,
             meta: HashMap::new(),
@@ -14860,6 +14814,8 @@ variantes = [
     "Draft",
     "Published",
 ]
+por_defecto = "Draft"
+generado = true
 
 [[entidad.campos]]
 nombre = "tags"
@@ -18294,7 +18250,6 @@ async function rellenar(peticion: Esquemas["PeticionCrearProducto"]) {
   escribir("Name", peticion.name);
   escribir("Sku", peticion.sku);
   escribir("Price", String(peticion.price));
-  escribir("Status", peticion.status);
   escribir("Tags", peticion.tags.join(", "));
   escribir("Released at", aFechaHoraLocal(peticion.releasedAt));
   escribir("Meta", formatearEntradas(peticion.meta));
@@ -18322,19 +18277,6 @@ describe("ContenedorFormularioProducto", () => {
     const [creado] = guardados.elementos.values();
     expect(creado).toMatchObject(peticion);
     expect(historial.at(-1)).toBe(`/productos/${creado?.id}`);
-  });
-
-  test("debería traer elegida la primera variante de Status", async () => {
-    // Preparar
-    const api = apiFalsa([coleccionProducto()]);
-
-    // Actuar
-    renderizarPantalla(<ContenedorFormularioProducto />, { api });
-
-    // Comprobar
-    await screen.findByText("Guardar");
-    const select = screen.getByLabelText("Status") as HTMLSelectElement;
-    expect(select.value).toBe("Draft");
   });
 
   test("debería guardar la edición cuando se envía el formulario", async () => {
@@ -18645,7 +18587,6 @@ const TEXTOS: Record<string, string> = {
 const CAMPOS: Record<string, string> = {
   "producto.name_invalido": "name",
   "producto.sku_invalido": "sku",
-  "producto.status_invalido": "status",
   "producto.validacion.origin_calle_vacio": "originCalle",
   "producto.validacion.origin_ciudad_vacio": "originCiudad",
   "producto.duplicado": "sku",
@@ -18697,7 +18638,6 @@ import {
   textoOpcional,
 } from "../../../compartido/formularios";
 import { ErrorCampo } from "../../../compartido/ui/error-campo";
-import { TEXTOS_PRODUCTO_STATUS } from "../../../generado/textos";
 import type { ProblemaProducto } from "../mensajes";
 
 type Producto = Esquemas["DtoProducto"];
@@ -18708,7 +18648,6 @@ export interface ValoresFormularioProducto {
   name: string;
   sku: string;
   price: string;
-  status: string;
   tags: string;
   releasedAt: string;
   meta: string;
@@ -18725,7 +18664,6 @@ export function aFormularioProducto(producto: Producto | null): ValoresFormulari
       name: "",
       sku: "",
       price: "",
-      status: "Draft",
       tags: "",
       releasedAt: "",
       meta: "",
@@ -18739,7 +18677,6 @@ export function aFormularioProducto(producto: Producto | null): ValoresFormulari
     name: producto.name,
     sku: producto.sku,
     price: String(producto.price),
-    status: producto.status,
     tags: producto.tags.join(", "),
     releasedAt: aFechaHoraLocal(producto.releasedAt),
     meta: formatearEntradas(producto.meta),
@@ -18756,7 +18693,6 @@ export function aPeticionProducto(valores: ValoresFormularioProducto): PeticionP
     name: valores.name,
     sku: valores.sku,
     price: Number(valores.price),
-    status: valores.status,
     tags: separarLista(valores.tags),
     releasedAt: fechaHoraOpcional(valores.releasedAt),
     meta: leerEntradas(valores.meta),
@@ -18827,23 +18763,6 @@ export function VistaFormularioProducto({
         />
       </label>
       <ErrorCampo problema={problema} campo="price" />
-      <label className="fieldset">
-        <span className="fieldset-legend">Status</span>
-        <select
-          className="select w-full"
-          aria-invalid={problema?.campo === "status"}
-          required
-          value={valores.status}
-          onChange={(event) => alCambiar({ ...valores, status: event.target.value })}
-        >
-          {Object.entries(TEXTOS_PRODUCTO_STATUS).map(([valor, texto]) => (
-            <option key={valor} value={valor}>
-              {texto}
-            </option>
-          ))}
-        </select>
-      </label>
-      <ErrorCampo problema={problema} campo="status" />
       <label className="fieldset">
         <span className="fieldset-legend">Tags</span>
         <input
@@ -20113,7 +20032,6 @@ export const MadreProducto = {
       name: "example",
       sku: "example",
       price: 42,
-      status: "Draft",
       tags: ["example"],
       releasedAt: "2026-01-01T10:00:00.000Z",
       meta: { key: "value" },
@@ -20131,6 +20049,7 @@ export const MadreProducto = {
     return {
       id: crypto.randomUUID(),
       ...MadreProducto.peticion(),
+      status: "Draft",
       puedeCancelar: true,
       ...cambios,
     };
@@ -20140,7 +20059,7 @@ export const MadreProducto = {
 /** El `/productos` de la API falsa, con `semilla`. */
 export function coleccionProducto(semilla: Producto[] = []) {
   // Lo que actualizar conserva: lo que pone la API, no la petición (27.17, 28.5).
-  return coleccion("/productos", "producto", semilla, {}, ["puedeCancelar"]);
+  return coleccion("/productos", "producto", semilla, {}, ["status", "puedeCancelar"]);
 }
 
 === web/src/pruebas/renderizar.tsx ===

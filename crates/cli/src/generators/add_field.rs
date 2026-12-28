@@ -6,6 +6,9 @@
 //! (three-way, like git): the field lands, the user's edits stay, and a field that lands on a line
 //! the user changed leaves conflict markers. A `--db` project also gets an `ALTER TABLE` migration.
 //!
+//! `--generado` and `--por-defecto` (50.3) mark fields the same way, new or not: what the server
+//! sets leaves the requests, and the table stays as it is.
+//!
 //! `puerto generar bloqueo-optimista <Entidad>` (50.2) brings an entity written before 0.37 up to
 //! date the same way.
 
@@ -16,6 +19,7 @@ use crate::generators::domain::has_optimistic_lock;
 use crate::generators::infrastructure::{foreign_key_name, join_table_sql, sql_ddl_col};
 use crate::generators::layout::{self, Layer};
 use crate::generators::naming::{is_crud_entity, pascal_to_snake, pluralize, to_pascal_case};
+use crate::generators::scaffold::EntityShape;
 use crate::generators::types::{
     columns, example_of, is_composite_vo, is_enum_vo, is_reference, is_vec_reference,
 };
@@ -29,12 +33,14 @@ pub fn run_add_fields(
     name: &str,
     base: &Path,
     new_fields: &[Field],
+    server_set: &EntityShape,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
     let snake = pascal_to_snake(&pascal);
     let entity = crud_entity_with_code(&config, base, &pascal, "generar campo")?;
-    if new_fields.is_empty() {
+    let marked = server_set.server_set_names();
+    if new_fields.is_empty() && marked.is_empty() {
         return Err(format!(
             "faltan los campos, tras --: puerto generar campo {pascal} -- stock:i64"
         )
@@ -46,6 +52,7 @@ pub fn run_add_fields(
     // An entity without fields has the default `nombre`: it stays.
     let mut fields = crate::generators::all_fields(&entity.fields);
     fields.extend(new_fields.iter().cloned());
+    let fields = server_set.add_server_set(&pascal, fields)?;
     // What `scaffold` checks, on the whole list: a new field that repeats one, a reserved word…
     crate::validation::validate_unique_field_names(&fields)?;
     if db {
@@ -64,13 +71,19 @@ pub fn run_add_fields(
     let merged = merge_into(base, before.path(), after.path())?;
 
     let names: Vec<&str> = new_fields.iter().map(|f| f.name.as_str()).collect();
-    println!("✓ puerto.toml: {pascal} gana {}", names.join(", "));
+    if !names.is_empty() {
+        println!("✓ puerto.toml: {pascal} gana {}", names.join(", "));
+    }
+    for f in fields.iter().filter(|f| marked.contains(&f.name.as_str())) {
+        println!("✓ puerto.toml: {}", who_sets(f));
+    }
     println!(
         "✓ {} fichero(s) puestos al día, sin tocar lo que habías escrito",
         merged.updated
     );
     // Before the repository, its CREATE TABLE is still to be written, with every field (47.4).
     if db
+        && !names.is_empty()
         && base
             .join(layout::crate_manifest(
                 &snake,
@@ -221,6 +234,19 @@ fn crud_entity_with_code<'a>(
         ));
     }
     Ok(entity)
+}
+
+/// Who gives `field` its value, once the server does (27.17, 50.3).
+fn who_sets(field: &Field) -> String {
+    let name = &field.name;
+    match (&field.default, field.generated) {
+        (Some(value), true) => format!(
+            "`{name}` empieza en {value} y solo lo cambian los métodos de la entidad: ni crear ni \
+             actualizar lo piden"
+        ),
+        (Some(value), false) => format!("crear pone `{name}` en {value}; actualizar sí lo pide"),
+        _ => format!("`{name}` lo inventa el servidor: ni crear ni actualizar lo piden"),
+    }
 }
 
 /// A unique field would take the same value in every existing row; a required reference has no
@@ -429,6 +455,14 @@ fn initial_value(field: &Field, column: &Field) -> Option<String> {
         return None;
     }
     let quoted = |text: &str| format!("'{}'", text.replace('\'', "''"));
+    // 50.3: what `crear` gives a new row.
+    if let Some(value) = &field.default {
+        return Some(if ty == "String" {
+            quoted(value)
+        } else {
+            value.clone()
+        });
+    }
     if is_enum_vo(field) {
         return field
             .enum_variants

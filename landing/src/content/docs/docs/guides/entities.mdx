@@ -157,9 +157,14 @@ puerto generar scaffold Entrada \
 - `--generado` (un `String` único, o su objeto valor) lo saca de las dos peticiones. `crear` lo
   pide a `Entrada::generar_codigo()`, en `dominio/src/generados.rs`, que es tuyo: por defecto, 8
   caracteres `A-Z0-9`. `actualizar` conserva el que tenía.
+- Los dos sobre el mismo campo (`--generado estado --por-defecto estado=Borrador`): empieza en ese
+  valor y ninguna petición lo cambia. Es lo que quiere un estado con
+  [transiciones](/docs/guides/use-cases/#un-cambio-de-estado-de-punta-a-punta): sin él, editar la
+  entidad se salta su regla y su evento.
 
 La web no los ofrece al crear. Quedan en el campo (`por_defecto`, `generado`), y un re-scaffold
-sin los flags los conserva.
+sin los flags los conserva. En una entidad que ya existe, los mismos flags en `generar campo`:
+`puerto generar campo Entrada --generado estado --por-defecto estado=Confirmada`.
 
 ## Cada entidad tiene su propio tipo de id
 

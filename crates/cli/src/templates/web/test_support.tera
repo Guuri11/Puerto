@@ -37,7 +37,7 @@ export const Madre{{ pascal }} = {
 {%- if has_form %}
 {% endif %}
   aleatorio(cambios: Partial<{{ pascal }}> = {}): {{ pascal }} {
-{%- set server_set = fields | filter(attribute="defaulted", value=true) | concat(with=fields | filter(attribute="generated", value=true)) %}
+{%- set server_set = fields | filter(attribute="defaulted", value=true) | concat(with=fields | filter(attribute="defaulted", value=false) | filter(attribute="generated", value=true)) %}
 {%- set file_lists = files | filter(attribute="list", value=true) %}
 {%- if server_set or transitions or file_lists or not has_form %}
     return {

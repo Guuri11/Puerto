@@ -103,6 +103,7 @@ fn scaffold_refuses_a_server_set_field_it_cannot_set_before_writing() {
         (&["titular="][..], &[][..], "titular"),
         (&[][..], &["titular"][..], "titular"),
         (&[][..], &["estado"][..], "estado"),
+        // 50.3: every row with the same value of a unique field.
         (&["codigo=ABC"][..], &["codigo"][..], "codigo"),
     ] {
         let err = scaffold_entrada(&output, &shape(defaults, generated)).unwrap_err();
@@ -144,5 +145,120 @@ por_defecto = "quizas"
 
     assert!(err.contains("plazas"), "{err}");
     assert!(err.contains("activa"), "{err}");
+    cleanup(&dir);
+}
+
+// ── 50.3: a field only the entity's methods change ──────────────────────────
+
+/// The structs a request is read into, and what the use cases take.
+fn asked_for(output: &Path) -> String {
+    let dto = read(output, "contextos/entrada/rest/src/dto.rs");
+    ["PeticionCrearEntrada", "PeticionActualizarEntrada"]
+        .iter()
+        .map(|name| {
+            let (_, body) = dto.split_once(&format!("pub struct {name} {{")).unwrap();
+            body.split_once("\n}").unwrap().0
+        })
+        .collect()
+}
+
+#[test]
+fn a_generated_field_with_a_default_is_in_no_request_and_a_rescaffold_keeps_it() {
+    let (dir, output) = project("server_fields_state", false);
+
+    scaffold_entrada(&output, &shape(&["estado=Pendiente"], &["estado"])).unwrap();
+    scaffold_entrada(&output, &scaffold::EntityShape::default()).unwrap();
+
+    let estado = field(&output, "estado");
+    assert!(estado.generated);
+    assert_eq!(estado.default.as_deref(), Some("Pendiente"));
+    assert!(!asked_for(&output).contains("estado"));
+    assert!(asked_for(&output).contains("titular"));
+    // Its value is in puerto.toml: there is nothing to make up.
+    assert!(
+        !output
+            .join("contextos/entrada/dominio/src/generados.rs")
+            .exists()
+    );
+    validate::run_validate(&output).unwrap();
+    cleanup(&dir);
+}
+
+#[test]
+fn generar_campo_takes_a_field_out_of_the_requests_and_keeps_what_was_written_by_hand() {
+    let (dir, output) = project("server_fields_campo", false);
+    // `titular` already has a default of its own: naming `estado` does not take it away.
+    scaffold_entrada(&output, &shape(&["titular=Ana"], &[])).unwrap();
+    crate::generators::format::format_project(&output).unwrap();
+    let model = output.join("contextos/entrada/dominio/src/modelo.rs");
+    let by_hand = format!(
+        "{}// una regla escrita a mano\n",
+        fs::read_to_string(&model).unwrap()
+    );
+    fs::write(&model, &by_hand).unwrap();
+
+    crate::generators::add_field::run_add_fields(
+        "Entrada",
+        &output,
+        &[],
+        &shape(&["estado=Pendiente"], &["estado"]),
+    )
+    .unwrap();
+
+    assert!(field(&output, "estado").generated);
+    assert_eq!(field(&output, "titular").default.as_deref(), Some("Ana"));
+    assert!(!asked_for(&output).contains("estado"));
+    assert_eq!(fs::read_to_string(&model).unwrap(), by_hand);
+    assert!(!output.join("migraciones").exists());
+    validate::run_validate(&output).unwrap();
+    cleanup(&dir);
+}
+
+#[test]
+fn generar_campo_refuses_a_server_set_field_it_cannot_set_before_writing() {
+    let (dir, output) = project("server_fields_campo_no", false);
+    scaffold_entrada(&output, &scaffold::EntityShape::default()).unwrap();
+    let manifest = read(&output, "puerto.toml");
+
+    for (defaults, generated, expected) in [
+        (&[][..], &[][..], "faltan los campos"),
+        (&[][..], &["nada"][..], "'nada' no es un campo de Entrada"),
+        (&[][..], &["estado"][..], "estado"),
+        (&["estado=Borrada"][..], &["estado"][..], "Borrada"),
+    ] {
+        let err = crate::generators::add_field::run_add_fields(
+            "Entrada",
+            &output,
+            &[],
+            &shape(defaults, generated),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(expected), "{defaults:?} {generated:?}: {err}");
+        assert_eq!(read(&output, "puerto.toml"), manifest);
+    }
+    cleanup(&dir);
+}
+
+#[test]
+fn a_transition_says_what_the_put_still_changes_past_its_rule() {
+    let (dir, output) = project("server_fields_transition", false);
+    let note = |output: &Path| {
+        let entity = puerto_toml::read(output).unwrap().entity;
+        let entrada = entity.iter().find(|e| e.name == "Entrada").unwrap();
+        crate::generators::transition::state_the_put_changes(entrada, "confirmar")
+    };
+
+    scaffold_entrada(&output, &scaffold::EntityShape::default()).unwrap();
+    let said = note(&output).unwrap();
+    assert!(
+        said.contains(
+            "puerto generar campo Entrada --generado estado --por-defecto estado=Pendiente"
+        ),
+        "{said}"
+    );
+
+    scaffold_entrada(&output, &shape(&["estado=Pendiente"], &["estado"])).unwrap();
+    assert_eq!(note(&output), None);
     cleanup(&dir);
 }

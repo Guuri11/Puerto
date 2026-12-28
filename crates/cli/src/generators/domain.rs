@@ -438,7 +438,7 @@ pub fn write_domain_files(
     // 27.17: written once — the user's from then on, like a transition's method.
     let generated: Vec<&str> = eff
         .iter()
-        .filter(|f| f.generated)
+        .filter(|f| f.generated && f.default.is_none())
         .map(|f| f.name.as_str())
         .collect();
     let generados = base.join(layout::domain_file(snake, "generados"));
