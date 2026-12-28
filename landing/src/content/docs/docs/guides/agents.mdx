@@ -35,6 +35,11 @@ El fichero raíz cubre:
   (`task comprobar:rapido`) lo ejecuta además un hook de git antes de cada push, así que nada sube
   en rojo aunque nadie se acuerde, y `.github/workflows/comprobar.yml` las pasa todas en GitHub
   ([ADR-0040](/docs/decisions/adr/0040-las-comprobaciones/));
+- usar lo que cambió, además de probarlo: la skill `verify` (`.claude/skills/verify/SKILL.md`) dice
+  cómo arrancar el proyecto, recorrer el cambio y enseñar la salida o una captura. Claude Code la
+  recuerda antes de cada commit;
+- no leer `.env`: `.claude/settings.json` se lo impide a Claude Code, y `.env.example` dice qué
+  variables hay;
 - cómo trabajar: un commit por pieza, y qué cambios tiene que leer una persona.
 
 `contextos/AGENTS.md` recorre un contexto fichero a fichero, con las reglas que un agente tiene

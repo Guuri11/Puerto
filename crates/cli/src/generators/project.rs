@@ -652,7 +652,12 @@ const NO_WEB_BLOCK_START: &str = "<!-- sin-web -->";
 const NO_WEB_BLOCK_END: &str = "<!-- /sin-web -->";
 
 /// The project files with those blocks.
-const WEB_BLOCK_FILES: [&str; 3] = ["AGENTS.md", "Taskfile.yml", "devenv.nix"];
+const WEB_BLOCK_FILES: [&str; 4] = [
+    "AGENTS.md",
+    "Taskfile.yml",
+    "devenv.nix",
+    ".claude/skills/verify/SKILL.md",
+];
 
 /// `text` with the blocks that hold in a project with `web/`, or in one without it, and the marker
 /// lines gone.

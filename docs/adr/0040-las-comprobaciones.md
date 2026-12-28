@@ -28,7 +28,6 @@ al trabajo si falla.
    tiene su propio módulo de hooks (`git-hooks`), que trae otro input y pre-commit para lanzar un comando.
 6. **Los ficheros generados los vigila `puerto validar`, no una regla de permisos** de Claude Code: vale para cualquier
    agente y para una persona, y deja que Puerto los reescriba.
-
 7. **La CI es el mismo `task comprobar`, dentro de `devenv shell`.** Un solo fichero para todos los proyectos: las
    herramientas de cada uno ya están en su `devenv.nix` (ADR-0031), así que ningún generador tiene que tocarlo al añadir
    una base de datos o Kafka. Con una acción por herramienta arrancaría antes, y habría dos listas que mantener. La CLI
@@ -37,6 +36,9 @@ al trabajo si falla.
    capa y los e2e de Puerto; lo que nadie prueba es lo que cruza varios contextos, y es lo que una persona puede leer
    para saber si es lo que pidió. Con OIDC, quien comprueba los tokens entra como argumento, igual que el pool: la API
    pregunta al proveedor al arrancar, y un test que necesita Keycloak en marcha no se ejecuta.
+9. **`.env` no se lee**, y lo dice `.claude/settings.json` porque es donde Claude Code lo impone. Solo el de la raíz:
+   el de `web/` lleva valores que acaban en el navegador. No es una barrera (un `grep -r` lo encuentra): evita la
+   lectura por descuido, que es la que ocurre.
 
 ## Consecuencias
 

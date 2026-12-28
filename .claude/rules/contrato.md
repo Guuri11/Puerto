@@ -43,7 +43,9 @@ paths:
 - Toolchain fijada + edition 2024 (ADR-0009); `AGENTS.md` + `CLAUDE.md` en la raíz, y
   `contextos/AGENTS.md`, `presentacion/AGENTS.md` (ADR-0010); la skill
   `.claude/skills/actualizar-puerto/SKILL.md` (ADR-0033: la subida la hace el agente, con
-  `puerto actualizar`), que el `AGENTS.md` raíz nombra
+  `puerto actualizar`) y la skill `verify` (48.6: arrancar el proyecto y usar lo que cambió; el
+  nombre lo reconoce Claude Code, que la recuerda antes de un commit), que el `AGENTS.md` raíz nombra;
+  `.claude/settings.json` deniega `Read(./.env)`
 - `.puerto/` (ADR-0032): cada `puerto generar …` que cambia algo deja ahí su ficha (`historial/<nnnn>/`
   con `operacion.toml`, `antes/` y `despues/`) para `puerto deshacer`; local, con su propio
   `.gitignore` (`*`). Puerto nunca hace commits

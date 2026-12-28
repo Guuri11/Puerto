@@ -6520,7 +6520,7 @@ Hecho el 2026-12-28. Dos cambios que pidió: la escucha en vivo de `puerto-sqlx`
 no, cada recorrido con eventos tardaba 10 s más y dejaba su base de datos sin borrar), y un proyecto `--db` abre el pool
 desde el principio, aunque aún no tenga ninguna entidad en Postgres. Un recorrido tarda medio segundo.
 
-### 48.6 — Lo de Claude Code: la skill `verify` y el `.env`
+### 48.6 — Lo de Claude Code: la skill `verify` y el `.env` ✅
 
 - `.claude/skills/verify/SKILL.md` (en la plantilla, `.liquid`): cómo arrancar este proyecto (contenedores, API, web,
   `task sembrar`), recorrer lo que cambió como quien lo usa, probar algo que debe fallar y enseñar la salida o una
@@ -6533,6 +6533,9 @@ desde el principio, aunque aún no tenga ninguna entidad en Postgres. Un recorri
 
 Escenarios: las tareas que nombra la skill existen en el `Taskfile.yml` de cada variante (`flavours()`, en
 `tests/taskfile.rs`); el JSON es válido.
+
+Hecho el 2026-12-28. La regla es `Read(./.env)`: `Read(.env)` casa a cualquier profundidad, y `web/.env` no tiene nada
+que esconder.
 
 ### Radagast y la guía de migración
 

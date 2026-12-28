@@ -115,8 +115,8 @@ Cargo no admite ciclos, así que el mapa de contextos lo vigila el compilador.
   `cargo-generate.toml` (`puerto.toml`, `presentacion/api/Cargo.toml`, `web/index.html`,
   `web/src/marca/marca.ts`). Los ficheros que no están en la lista se copian tal cual.
 - **Los `Cargo.toml` de la plantilla se llaman `Cargo.toml.liquid`**: cargo-generate les quita la
-  extensión (también a `.claude/skills/actualizar-puerto/SKILL.md.liquid`: con su nombre, Claude
-  Code la tomaría por una skill de este repositorio). El raíz lleva `PUERTO_RUNTIME_VERSION`, que `commands/new.rs` sustituye por la versión
+  extensión (también a los `SKILL.md.liquid` de `.claude/skills/`: con su nombre, Claude
+  Code los tomaría por skills de este repositorio). El raíz lleva `PUERTO_RUNTIME_VERSION`, que `commands/new.rs` sustituye por la versión
   de la CLI (`runtime::render_manifest`).
 - **`no_workspace: true`** tiene que ir en `GenerateArgs` — evita que cargo-generate intente añadir
   el proyecto generado como miembro del workspace de Puerto.

@@ -1,0 +1,28 @@
+---
+name: verify
+description: Arranca este proyecto y comprueba un cambio usándolo, además de los tests. Úsala antes de dar por terminado un cambio que se nota desde fuera (una ruta, una pantalla, un correo, una regla de negocio) y cuando alguien pida ver que algo funciona.
+---
+
+# Comprobar un cambio usándolo
+
+Los tests dicen que cada pieza hace lo que dice su test. Esto es ver el cambio funcionar. Si no se nota
+desde fuera (un refactor, un test, un documento), no hace falta: dilo y termina.
+
+1. **Arranca.** `task run` en segundo plano; si el proyecto tiene contenedores, los arranca antes. Está
+   lista cuando `/health/ready` responde 200. Si el puerto está ocupado, puede ser otro proyecto: no lo
+   pares, usa otro (`SERVICE_PORT=8099` delante de esta orden y de las siguientes).
+<!-- web -->
+   Para una pantalla, también `task web:dev`: <http://localhost:5173>.
+<!-- /web -->
+2. **Pon datos.** `task sembrar`, o los que necesites con `curl`. `scripts/sembrar.sh` enseña cómo
+   llamar a la API y, con auth, cómo iniciar sesión.
+3. **Recorre lo que cambió** como quien lo usa, de principio a fin: lo que hace antes, el cambio y
+   dónde se ve después.
+4. **Prueba algo que debe fallar**: un dato inválido, sin sesión o con la de otra persona. Tiene que
+   responder el código de error que toca.
+5. **Enséñalo.** Las órdenes y lo que respondieron, o una captura de la pantalla. Di también lo que no
+   has podido probar.
+6. **Déjalo como estaba.** Para lo que arrancaste y no borres datos que no son tuyos.
+
+Si el recorrido pasa por varios casos de uso o contextos, merece quedarse como test:
+`presentacion/api/tests/recorridos.rs`.

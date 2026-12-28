@@ -287,6 +287,11 @@ devenv, en `devenv.nix`: `devenv shell`, o `direnv allow` una vez y se cargan al
 directorio. Las tareas están en `Taskfile.yml`: `task` las lista. Los servicios (la base de datos,
 el correo, el proveedor de auth) corren en `docker-compose.yml`.
 
+`.env` tiene las claves de cada máquina y no se lee: una clave que llega a una conversación ya no se
+recupera. Qué variables hay lo dice `.env.example`; si hay que cambiar una, pídeselo a la persona. En
+Claude Code lo impone `.claude/settings.json`; con su sandbox activado la regla alcanza también a la
+API que arranques desde ahí, que no podría leer `.env`: ejecútala fuera de él.
+
 ## Comprueba antes de terminar
 
 ```bash
@@ -297,6 +302,9 @@ task comprobar:rapido   # lo que no necesita contenedores ni más que unos segun
 `git push` ejecuta antes `task comprobar:rapido` (`.githooks/pre-push`, que activa `devenv shell`): si
 falla, no sube nada. Arréglalo; `--no-verify` es decisión de una persona. En GitHub,
 `.github/workflows/comprobar.yml` ejecuta `task comprobar` en cada push a `main` y en cada PR.
+
+Un cambio que se nota desde fuera, además, se usa: `.claude/skills/verify/SKILL.md` dice cómo
+arrancarlo, recorrerlo y enseñarlo.
 
 `task comprobar` falla en el primer paso que no pasa, y dice cuál. No arregla nada ni escribe lo que
 se genera: eso es tuyo, antes:

@@ -777,6 +777,52 @@ fn the_ci_arrives_as_written_and_installs_the_cli_of_the_projects_minor() {
     cleanup(&checked.dir);
 }
 
+// ── 48.6: Claude Code's files ────────────────────────────────────────────────
+
+/// Claude Code reads the skill right before a commit: a task it names that this project lacks stops
+/// it there. And `.env` has the project's secrets.
+#[test]
+fn the_verify_skill_names_tasks_every_project_has_and_the_env_is_not_read() {
+    for (name, options) in flavours() {
+        let (dir, output) = project(&format!("{name}_verify"), options);
+
+        let skill = read(&output, ".claude/skills/verify/SKILL.md");
+        assert!(skill.starts_with("---\nname: verify\ndescription: "));
+        assert!(skill.lines().count() < 40, "{name}");
+        assert!(!skill.contains("<!--"), "{name}: {skill}");
+        let named: Vec<&str> = skill
+            .split("task ")
+            .skip(1)
+            .map(|rest| {
+                let end = rest.find(|c: char| !(c.is_ascii_lowercase() || c == ':' || c == '-'));
+                &rest[..end.unwrap_or(rest.len())]
+            })
+            .filter(|task| !task.starts_with('-'))
+            .collect();
+        assert!(named.contains(&"run"), "{name}: {named:?}");
+        assert_eq!(
+            named.contains(&"web:dev"),
+            output.join("web").is_dir(),
+            "{name}: {named:?}"
+        );
+        let taskfile = read(&output, "Taskfile.yml");
+        for task in named {
+            assert!(
+                taskfile.contains(&format!("\n  {task}:\n")),
+                "{name}: {task}"
+            );
+        }
+
+        let settings: serde_json::Value =
+            serde_json::from_str(&read(&output, ".claude/settings.json")).unwrap();
+        assert_eq!(
+            settings,
+            serde_json::json!({ "permissions": { "deny": ["Read(./.env)"] } })
+        );
+        cleanup(&dir);
+    }
+}
+
 // ── 34.2: devenv ─────────────────────────────────────────────────────────────
 
 /// The `packages` of a `devenv.nix`, one per line, comments and markers left out.
