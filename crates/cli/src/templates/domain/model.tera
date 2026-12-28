@@ -45,7 +45,10 @@ pub struct {{ pascal }} {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
-{% for f in fields %}    pub {{ f.name }}: {{ f.rust_type }},
+{% if optimistic %}    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
+{% endif %}{% for f in fields %}    pub {{ f.name }}: {{ f.rust_type }},
 {% endfor %}{% for f in files %}    /// {% if f.list %}Los ficheros de `{{ f.name }}`: se añaden y se quitan uno a uno{% else %}El fichero de `{{ f.name }}`, si tiene{% endif %}, por su ruta (`{{ f.subir }}`).
     pub {{ f.name }}: {% if f.list %}Vec<Fichero>{% else %}Option<Fichero>{% endif %},
 {% endfor %}}
@@ -60,7 +63,8 @@ impl {{ pascal }} {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
-{% for f in fields %}            {{ f.name }}: props.{{ f.name }},
+{% if optimistic %}            leido_en: None,
+{% endif %}{% for f in fields %}            {{ f.name }}: props.{{ f.name }},
 {% endfor %}{% for f in files %}            {{ f.name }}: {% if f.list %}Vec::new(){% else %}None{% endif %},
 {% endfor %}        })
     }

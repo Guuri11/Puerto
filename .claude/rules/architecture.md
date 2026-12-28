@@ -65,8 +65,11 @@ doble), `valores.rs` (objetos valor locales), `pruebas/madres.rs`; con eventos, 
   lógico: `borrado`, `borrado_en`, `actualizado_en`). Con eventos (ADR-0026),
   `crear(props) -> Result<(Entidad, Evento<Entidad>), _>`, y `actualizar` / `borrar` devuelven su
   evento, `#[must_use]`; `new` sigue para la madre y los tests
-- **Campos**: los de sistema (`id`, `creado_en`, `actualizado_en`, `borrado`, `borrado_en`) y los
-  de `[[entidad.campos]]`; sin campos, `nombre: String`
+- **Campos**: los de sistema (`id`, `creado_en`, `actualizado_en`, `borrado`, `borrado_en`,
+  `leido_en`) y los de `[[entidad.campos]]`; sin campos, `nombre: String`
+- **`leido_en`** (ADR-0042) no es una columna: el `actualizado_en` de la fila de la que salió la
+  entidad. `guardar` es `Conflicto` (409) si la fila cambió desde entonces. Una entidad sin él en
+  su `modelo.rs` (anterior a la 0.37) se genera como estaba (`domain::has_optimistic_lock`)
 - **Validación en `new()`**: un `String` primitivo vacío tras `trim()` → `Validacion("<campo>_vacio")`;
   `Option<String>`, numéricos y demás pasan; un campo con objeto valor ya lo validó el suyo
 - **Ids tipados** (ADR-0014): `Id<Entidad>(Uuid)` en `modelo.rs`, con `generar()`, `from_uuid()`,
@@ -77,11 +80,11 @@ doble), `valores.rs` (objetos valor locales), `pruebas/madres.rs`; con eventos, 
   `#[cfg(any(test, feature = "pruebas"))]` (`dobles::MockRepositorio<Entidad>`). El trait es el
   concepto, la implementación dice cómo (`…EnMemoria`, `…Postgres`); sin sufijo `Trait`
 - **Errores**: `Error<Entidad>` (thiserror): `Validacion(String)`, `NoEncontrado`, `Duplicado`,
-  `Repositorio`, `Desconocido`, una `<Vo>Invalido` por objeto valor y, con auth, `Prohibido`. El
+  `Conflicto`, `Repositorio`, `Desconocido`, una `<Vo>Invalido` por objeto valor y, con auth, `Prohibido`. El
   mensaje es un código legible por máquina (`producto.validacion.nombre_vacio`), nunca una frase
 - **`ErrorRepositorio`** (ADR-0015, `puerto_nucleo`, `#[non_exhaustive]`): `Duplicado`,
-  `DatosInvalidos`, `NoDisponible`, `ReferenciaInexistente(&'static str)`, el mismo para toda
-  entidad y adaptador. `impl From<ErrorRepositorio> for Error<Entidad>`: `Duplicado → Duplicado`,
+  `Conflicto`, `DatosInvalidos`, `NoDisponible`, `ReferenciaInexistente(&'static str)`, el mismo para toda
+  entidad y adaptador. `impl From<ErrorRepositorio> for Error<Entidad>`: `Duplicado → Duplicado`, `Conflicto → Conflicto`,
   `ReferenciaInexistente(campo) → Validacion("<campo>_no_encontrado")`, el resto y `_` →
   `Repositorio`; así los casos de uso lo propagan con `?`
 - **Listas** (ADR-0016): `PeticionPagina::new(limite, desplazamiento)` (campos privados; 20 por

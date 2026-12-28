@@ -63,7 +63,11 @@ Postgres) están tras la feature `pruebas` de cada crate, que los demás crates 
 - **Ids tipados**: el id de una entidad es su propio tipo, `IdProducto` (`modelo.rs`):
   `IdProducto::generar()` para uno nuevo, `from_uuid` / `.valor()` solo en los bordes (rutas, DTO,
   filas).
-- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`,
+- **`guardar` no pisa a nadie**: si la fila cambió desde que se leyó la entidad (`leido_en`), es
+  `Conflicto` (409) y no se escribe nada. Guarda una vez cada lectura: para guardar otra vez la misma
+  entidad, vuelve a leerla. Un método tuyo que cambie la entidad pone `actualizado_en`: es lo que se
+  compara.
+- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`, `Conflicto`,
   `DatosInvalidos`, `NoDisponible`, `ReferenciaInexistente`. Cada error de entidad tiene
   `From<ErrorRepositorio>`, así que un caso de uso usa `?`. Es `#[non_exhaustive]`: el `From`
   conserva un brazo `_`.

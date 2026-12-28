@@ -80,8 +80,14 @@ pub fn generate_events(
 }
 
 /// The ports a CRUD entity's writes go through, and their recording fake.
-pub fn generate_domain_unit_of_work(pascal: &str, snake: &str) -> Result<String, RenderError> {
-    render("domain/unit_of_work.tera", &entity_ctx(pascal, snake))
+pub fn generate_domain_unit_of_work(
+    pascal: &str,
+    snake: &str,
+    optimistic: bool,
+) -> Result<String, RenderError> {
+    let mut ctx = entity_ctx(pascal, snake);
+    ctx.insert("optimistic", &optimistic);
+    render("domain/unit_of_work.tera", &ctx)
 }
 
 /// Rewrites `events.rs` of every entity whose writes go through a unit of work — after a scaffold,

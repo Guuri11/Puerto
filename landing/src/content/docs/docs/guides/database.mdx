@@ -158,6 +158,20 @@ task sqlx:check       # comprueba que .sqlx/ coincide con las consultas (para CI
 
 `task sqlx:online` y `task sqlx:offline` cambian el modo para trabajar en local.
 
+## Dos escrituras a la vez
+
+Un caso de uso lee la entidad, la cambia y la guarda entera. Si otra petición cambió la fila entre medias,
+`guardar` no escribe nada y responde `ErrorRepositorio::Conflicto`, un `409` con `<entidad>.conflicto`
+([ADR-0042](/docs/decisions/adr/0042-el-bloqueo-optimista/)). Compara el `actualizado_en` de la fila con
+el que se leyó, que la entidad guarda en `leido_en` (no es una columna):
+
+- Guarda una vez cada lectura. Para guardar otra vez la misma entidad, vuelve a leerla.
+- Un método tuyo que cambie la entidad pone `actualizado_en`: es lo que se compara.
+- No avisa a dos personas con el mismo formulario abierto: cada `PUT` lee la fila de nuevo.
+
+En una entidad de antes de la 0.37, `puerto generar bloqueo-optimista <Entidad>` lo añade sin tocar lo
+que escribiste.
+
 ## Los errores del driver
 
 Cada repositorio Postgres traduce los errores del driver con una sola función,

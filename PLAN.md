@@ -6726,3 +6726,60 @@ formulario, y un fichero no va en ninguno.
 
 Escenarios: un campo más en una entidad con `fichero` y `vec:fichero` los conserva, en su sitio; lo mismo si solo tiene
 ficheros; con `--db`, el proyecto compila y pasa sus tests contra Postgres (en el compile matrix).
+
+### 50.2 — Dos escrituras a la vez: la segunda no pisa a la primera ✅
+
+Un caso de uso lee la entidad, la cambia y la guarda entera. Si otra petición la cambió en medio, la pisa: un `PUT` a la vez
+que un `DELETE` devolvía la vida a la fila (26–32 de 60 rondas), y dos transiciones a la vez respondían 200 las dos y emitían dos
+eventos (59 de 60).
+
+- La entidad gana un campo de sistema, `leido_en: Option<DateTime<Utc>>`: el `actualizado_en` de la fila de la que salió, y
+  `None` si es nueva. No es una columna: lo pone el repositorio al leer.
+- `guardar` (el repositorio, y la unidad de trabajo con eventos) solo escribe si la fila sigue con ese `actualizado_en`. Si no,
+  `ErrorRepositorio::Conflicto`, y no se guarda nada ni se registra el evento. En memoria y en Postgres.
+- `Error<Entidad>::Conflicto` → `<entidad>.conflicto`, 409. La web: «Alguien lo ha cambiado mientras tanto. Vuelve a
+  intentarlo.»
+- Guardar dos veces la misma entidad sin volver a leerla también es un conflicto; `UnitOfWorkFactoryGrabadora` lo dice en los tests.
+- Lo que ya está escrito no cambia: Puerto mira si `modelo.rs` tiene `leido_en`, y una entidad que no lo tiene se sigue generando
+  como estaba (`scaffold --forzar`, `generar campo`, una transición…).
+- **`puerto generar bloqueo-optimista <Entidad>`** lo añade a una que ya existe, fusionado a tres bandas como `generar campo`: lo
+  escrito a mano se queda, y donde chocan deja marcas de conflicto. Con `--db` no hay migración.
+  - Se niega si la entidad no está en `puerto.toml`, no es CRUD o no tiene código. Si ya lo tiene, lo dice y no toca nada.
+- `leido_en` es un nombre de campo reservado.
+
+Escenarios: en memoria y en Postgres, guardar con una lectura vieja es `Conflicto` y no cambia la fila; una fila borrada no
+resucita; lo que se ha leído y cambiado una vez se guarda; un campo nuevo en una entidad sin `leido_en` no se lo añade; el comando da
+byte a byte lo que escribiría un `scaffold`, salvo lo escrito a mano. Y contra un proyecto en marcha, las 60 rondas de antes.
+
+### 50.3 — Un campo que solo cambian los métodos de la entidad
+
+Con `estado:Estado:enum:Borrador/Enviado` y la transición `enviar`, el `PUT` acepta `estado`: quien edita se salta la regla y su
+evento.
+
+- `--generado estado --por-defecto estado=Borrador`, que antes se rechazaba, quiere decir que `crear` pone ese valor y que ni
+  `crear` ni `actualizar` lo admiten. Fuera de las dos peticiones y del formulario; se ve en la lista y en el detalle. Lo cambian
+  los métodos de la entidad.
+- Vale para lo que admite un `por_defecto`: un enum, `String`, `i64`, `f64` y `bool`. Sin `por_defecto`, `generado` sigue siendo un
+  `String` único que inventa el servidor.
+- `generar transicion` avisa si la entidad tiene un enum que el `PUT` acepta, con el comando que lo quita.
+- `puerto generar campo <Entidad> --generado estado [--por-defecto estado=Borrador] [-- <campos>]` lo aplica a una entidad que ya
+  existe, con la misma fusión. Sin migración: la columna no cambia.
+
+Escenarios: la petición de actualizar no tiene `estado`, y actualizar conserva el que había; `generado` sin `por_defecto` en un enum
+se sigue rechazando; el aviso sale solo si el `PUT` lo acepta; `generar campo --generado` sobre una entidad con código a mano.
+
+### 50.4 — Un límite para el cuerpo JSON
+
+La API leía entero cualquier cuerpo: 64 MB llegaron al login, que es público.
+
+- `puerto-web` corta un cuerpo JSON de más de 2 MB con un `413 peticion.demasiado_grande`, sin leerlo si la cabecera ya lo dice.
+  `JSON_TAMANO_MAXIMO` (bytes) lo cambia. Va en el runtime: lo gana todo proyecto al subir de versión.
+- Las subidas de ficheros no cambian: su cuerpo no es JSON y tienen `FICHEROS_TAMANO_MAXIMO`.
+
+Escenarios: un JSON de más, con y sin `Content-Length`, es un 413 y no llega al handler; uno que cabe llega entero; un fichero mayor
+que el límite de JSON pasa; un valor que no es un número no deja arrancar, como en las demás variables.
+
+### Fuera de alcance (Fase 50)
+
+Enseñar `leido_en` en la API para que dos personas con el mismo formulario abierto no se pisen (`If-Match`); la entidad `Usuario`, que no
+es CRUD; los reintentos del worker, volver a encolar los `descartados` y el tamaño del pool, que se han leído pero no han fallado.

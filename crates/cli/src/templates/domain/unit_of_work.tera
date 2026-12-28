@@ -8,7 +8,9 @@ use crate::{eventos::Evento{{ pascal }}, modelo::{{ pascal }}};
 /// `?` temprano es el rollback.
 #[async_trait]
 pub trait UnitOfWork{{ pascal }}: Send {
-    async fn guardar(&mut self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio>;
+{% if optimistic %}    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
+{% endif %}    async fn guardar(&mut self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio>;
     async fn registrar(&mut self, evento: Evento{{ pascal }}) -> Result<(), ErrorRepositorio>;
     async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio>;
 }
@@ -53,7 +55,7 @@ pub mod dobles {
 
     /// Un `UnitOfWorkFactory{{ pascal }}` falso para los tests de casos de uso: sus unidades de
     /// trabajo apuntan lo que guardan y registran y si hicieron `commit`, y fallan donde se les
-    /// haya indicado.
+    /// haya indicado.{% if optimistic %} Guardar dos veces la misma lectura es `Conflicto`, como en Postgres.{% endif %}
     #[derive(Clone, Default)]
     pub struct UnitOfWorkFactoryGrabadora {
         grabado: Arc<Mutex<Grabado>>,
@@ -96,8 +98,17 @@ pub mod dobles {
     impl UnitOfWork{{ pascal }} for UnitOfWorkGrabadora {
         async fn guardar(&mut self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio> {
             self.factory.fallar_en(FallarEn::Guardar)?;
-            lock(&self.factory.grabado).guardados.push(entidad.clone());
-            Ok(())
+{% if optimistic %}            let mut grabado = lock(&self.factory.grabado);
+            let repetida = grabado
+                .guardados
+                .iter()
+                .any(|e| e.id == entidad.id && e.leido_en == entidad.leido_en);
+            if repetida {
+                return Err(ErrorRepositorio::Conflicto);
+            }
+            grabado.guardados.push(entidad.clone());
+{% else %}            lock(&self.factory.grabado).guardados.push(entidad.clone());
+{% endif %}            Ok(())
         }
 
         async fn registrar(&mut self, evento: Evento{{ pascal }}) -> Result<(), ErrorRepositorio> {

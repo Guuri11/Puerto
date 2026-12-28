@@ -30,6 +30,7 @@ detalle todo lo que sigue.
 | `puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <rol>] [--interno]` | un cambio de estado de punta a punta (`cancelar`): el método `<verbo>` de la entidad en `dominio/src/<verbo>.rs` (la regla, por escribir), el caso de uso `<verbo>_<entidad>` con sus tests, `POST /<plural>/{id}/<verbo>` en `rest/src/<verbo>_<entidad>.rs` y, con pantallas, su botón en el detalle; con `--interno`, sin ruta ni botón |
 | `puerto generar objeto-valor <Nombre> <tipo> [--ejemplo <valor>]` | un objeto valor compartido (`[[objeto_valor]]`), reutilizable por todas las entidades; con `--ejemplo`, el valor válido que usan los tests de sus campos (dale uno en cuanto su `new` tenga una regla) |
 | `puerto generar migracion <nombre>` | una migración SQL vacía (proyectos `db`) |
+| `puerto generar bloqueo-optimista <Entidad>` | en una entidad de antes de la 0.37, que guardar una que otro cambió desde que se leyó sea un `Conflicto` (409) y no la pise; las nuevas ya lo hacen. Lo fusiona con lo que escribiste, como `campo`, y no lleva migración |
 | `puerto generar ciclo-cuenta [--forzar]` | el ciclo de la cuenta local (restablecer y cambiar la contraseña, verificar el email, el perfil) en un proyecto `--auth local` de antes de la 0.34; lista los ficheros tuyos que reescribe |
 | `puerto generar bootstrap` | vuelve a cablear `presentacion/cableado` y `generado/bootstrap.rs` a partir de `puerto.toml` |
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
@@ -707,7 +708,11 @@ Postgres) están tras la feature `pruebas` de cada crate, que los demás crates 
 - **Ids tipados**: el id de una entidad es su propio tipo, `IdProducto` (`modelo.rs`):
   `IdProducto::generar()` para uno nuevo, `from_uuid` / `.valor()` solo en los bordes (rutas, DTO,
   filas).
-- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`,
+- **`guardar` no pisa a nadie**: si la fila cambió desde que se leyó la entidad (`leido_en`), es
+  `Conflicto` (409) y no se escribe nada. Guarda una vez cada lectura: para guardar otra vez la misma
+  entidad, vuelve a leerla. Un método tuyo que cambie la entidad pone `actualizado_en`: es lo que se
+  compara.
+- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`, `Conflicto`,
   `DatosInvalidos`, `NoDisponible`, `ReferenciaInexistente`. Cada error de entidad tiene
   `From<ErrorRepositorio>`, así que un caso de uso usa `?`. Es `#[non_exhaustive]`: el `From`
   conserva un brazo `_`.
@@ -3221,6 +3226,9 @@ pub enum ErrorDocumento {
     NoEncontrado,
     #[error("documento.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("documento.conflicto")]
+    Conflicto,
     #[error("documento.repositorio")]
     Repositorio,
     #[error("documento.desconocido")]
@@ -3243,6 +3251,7 @@ impl From<ErrorRepositorio> for ErrorDocumento {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -3271,6 +3280,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorDocumento::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "documento.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorDocumento::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "documento.conflicto");
     }
 
     #[test]
@@ -3344,6 +3359,9 @@ pub struct Documento {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub titulo: String,
     pub autor_id: Uuid,
     /// El fichero de `portada`, si tiene, por su ruta (`subir_portada_documento`).
@@ -3362,6 +3380,7 @@ impl Documento {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             titulo: props.titulo,
             autor_id: props.autor_id,
             portada: None,
@@ -3633,6 +3652,8 @@ pub trait RepositorioDocumento: Send + Sync {
         filtro: FiltroDocumento,
     ) -> Result<Pagina<Documento>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdDocumento) -> Result<Option<Documento>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Documento) -> Result<(), ErrorRepositorio>;
 }
 
@@ -3717,6 +3738,7 @@ impl TryFrom<FilaDocumento> for Documento {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             titulo: fila.titulo,
             autor_id: fila.autor_id,
             portada: fila.portada.map(|json| json.0),
@@ -3766,13 +3788,14 @@ pub fn construir() -> Documento {
     MadreDocumento::aleatorio()
 }
 
-/// Una entidad documento guardada.
+/// Una entidad documento guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Documento {
-    let entidad = construir();
+    let mut entidad = construir();
     RepositorioDocumentoPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -3893,11 +3916,12 @@ impl RepositorioDocumento for RepositorioDocumentoPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO documentos (id, creado_en, actualizado_en, borrado, borrado_en, titulo, autor_id, portada, anexos)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, titulo = $6, autor_id = $7, portada = $8, anexos = $9",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, titulo = $6, autor_id = $7, portada = $8, anexos = $9
+             WHERE documentos.actualizado_en = $10",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -3907,10 +3931,17 @@ impl RepositorioDocumento for RepositorioDocumentoPostgres {
             db.autor_id,
             db.portada as _,
             db.anexos as _,
+            entidad.leido_en,
         )
         .execute(&self.pool)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 }
@@ -4000,6 +4031,24 @@ mod pruebas_integracion {
             .unwrap()
             .unwrap();
         assert_eq!(encontrado.titulo, "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_documento_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -4160,6 +4209,7 @@ pub fn a_respuesta_error(err: ErrorDocumento) -> (StatusCode, Json<RespuestaErro
         ErrorDocumento::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorDocumento::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorDocumento::Duplicado => StatusCode::CONFLICT,
+        ErrorDocumento::Conflicto => StatusCode::CONFLICT,
         ErrorDocumento::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorDocumento::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorDocumento::Prohibido => StatusCode::FORBIDDEN,
@@ -4202,6 +4252,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "documento.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorDocumento::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "documento.conflicto");
     }
 
     #[test]
@@ -4523,6 +4583,9 @@ pub enum RespuestaSubirPortadaDocumento {
     Prohibido(Json<RespuestaError>),
     #[oai(status = 404)]
     NoEncontrado(Json<RespuestaError>),
+    /// Otro la cambió desde que se leyó.
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
     /// Más grande que `FICHEROS_TAMANO_MAXIMO`.
     #[oai(status = 413)]
     DemasiadoGrande(Json<RespuestaError>),
@@ -4541,6 +4604,7 @@ impl RespuestaSubirPortadaDocumento {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
             StatusCode::FORBIDDEN => Self::Prohibido(error),
             StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
             StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
             StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
             _ => Self::ErrorInterno(error),
@@ -4588,6 +4652,9 @@ pub enum RespuestaQuitarPortadaDocumento {
     Prohibido(Json<RespuestaError>),
     #[oai(status = 404)]
     NoEncontrado(Json<RespuestaError>),
+    /// Otro la cambió desde que se leyó.
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
     /// El almacén de ficheros, o quien comprueba el token, no responde.
     #[oai(status = 503)]
     NoDisponible(Json<RespuestaError>),
@@ -4601,6 +4668,7 @@ impl RespuestaQuitarPortadaDocumento {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
             StatusCode::FORBIDDEN => Self::Prohibido(error),
             StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
             StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
             _ => Self::ErrorInterno(error),
         }
@@ -4620,6 +4688,9 @@ pub enum RespuestaSubirAnexosDocumento {
     Prohibido(Json<RespuestaError>),
     #[oai(status = 404)]
     NoEncontrado(Json<RespuestaError>),
+    /// Otro la cambió desde que se leyó.
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
     /// Más grande que `FICHEROS_TAMANO_MAXIMO`.
     #[oai(status = 413)]
     DemasiadoGrande(Json<RespuestaError>),
@@ -4638,6 +4709,7 @@ impl RespuestaSubirAnexosDocumento {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
             StatusCode::FORBIDDEN => Self::Prohibido(error),
             StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
             StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
             StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
             _ => Self::ErrorInterno(error),
@@ -4685,6 +4757,9 @@ pub enum RespuestaQuitarAnexosDocumento {
     Prohibido(Json<RespuestaError>),
     #[oai(status = 404)]
     NoEncontrado(Json<RespuestaError>),
+    /// Otro la cambió desde que se leyó.
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
     /// El almacén de ficheros, o quien comprueba el token, no responde.
     #[oai(status = 503)]
     NoDisponible(Json<RespuestaError>),
@@ -4698,6 +4773,7 @@ impl RespuestaQuitarAnexosDocumento {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
             StatusCode::FORBIDDEN => Self::Prohibido(error),
             StatusCode::NOT_FOUND => Self::NoEncontrado(error),
+            StatusCode::CONFLICT => Self::Conflicto(error),
             StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
             _ => Self::ErrorInterno(error),
         }
@@ -4960,6 +5036,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deberia_responder_409_cuando_cambio_mientras_se_subia_a_portada() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .subir_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::Conflicto));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente
+            .put(ruta_portada())
+            .content_type("image/png")
+            .body(vec![1u8, 2, 3])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cambio_mientras_se_quitaba_portada() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .quitar_portada_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::Conflicto));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_portada()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
     async fn deberia_responder_503_cuando_el_almacen_de_portada_no_responde() {
         // Preparar
         let mut dobles = Dobles::new();
@@ -5166,6 +5281,45 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cambio_mientras_se_subia_a_anexos() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .subir_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::Conflicto));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente
+            .post(ruta_anexos())
+            .content_type("image/png")
+            .body(vec![1u8, 2, 3])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cambio_mientras_se_quitaba_anexos() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .quitar_anexos_documento
+            .expect_ejecutar()
+            .return_once(|_| Err(ErrorDocumento::Conflicto));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_anexos_fichero()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -5690,6 +5844,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_documento_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorDocumento::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -6627,6 +6797,9 @@ pub enum ErrorEquipo {
     NoEncontrado,
     #[error("equipo.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("equipo.conflicto")]
+    Conflicto,
     #[error("equipo.repositorio")]
     Repositorio,
     #[error("equipo.desconocido")]
@@ -6643,6 +6816,7 @@ impl From<ErrorRepositorio> for ErrorEquipo {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
             ErrorRepositorio::ReferenciaInexistente(campo) => {
                 Self::Validacion(format!("{campo}_no_encontrado"))
@@ -6661,6 +6835,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorEquipo::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "equipo.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorEquipo::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "equipo.conflicto");
     }
 
     #[test]
@@ -6744,6 +6924,9 @@ pub struct Equipo {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub nombre: String,
     pub responsable_id: IdUsuario,
     pub miembros: Vec<IdUsuario>,
@@ -6759,6 +6942,7 @@ impl Equipo {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             nombre: props.nombre,
             responsable_id: props.responsable_id,
             miembros: props.miembros,
@@ -6983,6 +7167,8 @@ pub trait RepositorioEquipo: Send + Sync {
         filtro: FiltroEquipo,
     ) -> Result<Pagina<Equipo>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdEquipo) -> Result<Option<Equipo>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Equipo) -> Result<(), ErrorRepositorio>;
 }
 
@@ -7068,6 +7254,7 @@ impl TryFrom<FilaEquipo> for Equipo {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             nombre: fila.nombre,
             responsable_id: IdUsuario::from_uuid(fila.responsable_id),
             miembros: fila
@@ -7126,13 +7313,14 @@ pub async fn construir(pool: &PgPool) -> Equipo {
     .unwrap()
 }
 
-/// Una entidad equipo guardada.
+/// Una entidad equipo guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Equipo {
-    let entidad = construir(pool).await;
+    let mut entidad = construir(pool).await;
     RepositorioEquipoPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -7270,11 +7458,12 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
         };
         // La fila y sus conjuntos (`vec:ref`) se guardan juntos o nada.
         let mut tx = self.pool.begin().await.map_err(rechazado)?;
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO equipos (id, creado_en, actualizado_en, borrado, borrado_en, nombre, responsable_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, nombre = $6, responsable_id = $7",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, nombre = $6, responsable_id = $7
+             WHERE equipos.actualizado_en = $8",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -7282,10 +7471,17 @@ impl RepositorioEquipo for RepositorioEquipoPostgres {
             db.borrado_en,
             db.nombre,
             db.responsable_id,
+            entidad.leido_en,
         )
         .execute(&mut *tx)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         // `miembros` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
         sqlx::query!("DELETE FROM equipos_miembros WHERE equipo_id = $1", db.id)
             .execute(&mut *tx)
@@ -7366,6 +7562,24 @@ mod pruebas_integracion {
             .unwrap()
             .unwrap();
         assert_eq!(encontrado.nombre, "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_equipo_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -7492,6 +7706,7 @@ mod pruebas_integracion {
             .guardar(&entidad)
             .await
             .unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
 
         // Actuar
         entidad.miembros = vec![segundo.id];
@@ -7654,6 +7869,7 @@ pub fn a_respuesta_error(err: ErrorEquipo) -> (StatusCode, Json<RespuestaError>)
         ErrorEquipo::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorEquipo::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorEquipo::Duplicado => StatusCode::CONFLICT,
+        ErrorEquipo::Conflicto => StatusCode::CONFLICT,
         ErrorEquipo::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorEquipo::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorEquipo::Prohibido => StatusCode::FORBIDDEN,
@@ -7694,6 +7910,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "equipo.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorEquipo::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "equipo.conflicto");
     }
 
     #[test]
@@ -8276,6 +8502,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_equipo_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorEquipo::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -9380,6 +9622,9 @@ pub enum ErrorFavorito {
     NoEncontrado,
     #[error("favorito.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("favorito.conflicto")]
+    Conflicto,
     #[error("favorito.repositorio")]
     Repositorio,
     #[error("favorito.desconocido")]
@@ -9396,6 +9641,7 @@ impl From<ErrorRepositorio> for ErrorFavorito {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
             ErrorRepositorio::ReferenciaInexistente(campo) => {
                 Self::Validacion(format!("{campo}_no_encontrado"))
@@ -9414,6 +9660,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorFavorito::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "favorito.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorFavorito::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "favorito.conflicto");
     }
 
     #[test]
@@ -9496,6 +9748,9 @@ pub struct Favorito {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub propietario_id: Uuid,
     pub equipo_id: IdEquipo,
 }
@@ -9510,6 +9765,7 @@ impl Favorito {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             propietario_id: props.propietario_id,
             equipo_id: props.equipo_id,
         })
@@ -9649,6 +9905,8 @@ pub trait RepositorioFavorito: Send + Sync {
         filtro: FiltroFavorito,
     ) -> Result<Pagina<Favorito>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdFavorito) -> Result<Option<Favorito>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Favorito) -> Result<(), ErrorRepositorio>;
 }
 
@@ -9733,6 +9991,7 @@ impl TryFrom<FilaFavorito> for Favorito {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             propietario_id: fila.propietario_id,
             equipo_id: IdEquipo::from_uuid(fila.equipo_id),
         }))
@@ -9785,13 +10044,14 @@ pub async fn construir(pool: &PgPool) -> Favorito {
     .unwrap()
 }
 
-/// Una entidad favorito guardada.
+/// Una entidad favorito guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Favorito {
-    let entidad = construir(pool).await;
+    let mut entidad = construir(pool).await;
     RepositorioFavoritoPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -9921,11 +10181,12 @@ impl RepositorioFavorito for RepositorioFavoritoPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO favoritos (id, creado_en, actualizado_en, borrado, borrado_en, propietario_id, equipo_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, propietario_id = $6, equipo_id = $7",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, propietario_id = $6, equipo_id = $7
+             WHERE favoritos.actualizado_en = $8",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -9933,10 +10194,17 @@ impl RepositorioFavorito for RepositorioFavoritoPostgres {
             db.borrado_en,
             db.propietario_id,
             db.equipo_id,
+            entidad.leido_en,
         )
         .execute(&self.pool)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 }
@@ -9999,6 +10267,24 @@ mod pruebas_integracion {
             .await
             .unwrap();
         assert!(encontrado.is_some());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_favorito_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -10202,6 +10488,7 @@ pub fn a_respuesta_error(err: ErrorFavorito) -> (StatusCode, Json<RespuestaError
         ErrorFavorito::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorFavorito::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorFavorito::Duplicado => StatusCode::CONFLICT,
+        ErrorFavorito::Conflicto => StatusCode::CONFLICT,
         ErrorFavorito::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorFavorito::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorFavorito::Prohibido => StatusCode::FORBIDDEN,
@@ -10242,6 +10529,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "favorito.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorFavorito::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "favorito.conflicto");
     }
 
     #[test]
@@ -10811,6 +11108,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_favorito_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorFavorito::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -11755,6 +12068,9 @@ pub enum ErrorJugador {
     NoEncontrado,
     #[error("jugador.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("jugador.conflicto")]
+    Conflicto,
     #[error("jugador.repositorio")]
     Repositorio,
     #[error("jugador.desconocido")]
@@ -11771,6 +12087,7 @@ impl From<ErrorRepositorio> for ErrorJugador {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
             ErrorRepositorio::ReferenciaInexistente(campo) => {
                 Self::Validacion(format!("{campo}_no_encontrado"))
@@ -11789,6 +12106,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorJugador::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "jugador.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorJugador::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "jugador.conflicto");
     }
 
     #[test]
@@ -11874,6 +12197,9 @@ pub struct Jugador {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub equipo_id: IdEquipo,
     pub dorsal: i64,
     pub email: String,
@@ -11890,6 +12216,7 @@ impl Jugador {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             equipo_id: props.equipo_id,
             dorsal: props.dorsal,
             email: props.email,
@@ -12089,6 +12416,8 @@ pub trait RepositorioJugador: Send + Sync {
         filtro: FiltroJugador,
     ) -> Result<Pagina<Jugador>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdJugador) -> Result<Option<Jugador>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Jugador) -> Result<(), ErrorRepositorio>;
 }
 
@@ -12179,6 +12508,7 @@ impl TryFrom<FilaJugador> for Jugador {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             equipo_id: IdEquipo::from_uuid(fila.equipo_id),
             dorsal: fila.dorsal,
             email: fila.email,
@@ -12237,13 +12567,14 @@ pub async fn construir(pool: &PgPool) -> Jugador {
     .unwrap()
 }
 
-/// Una entidad jugador guardada.
+/// Una entidad jugador guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Jugador {
-    let entidad = construir(pool).await;
+    let mut entidad = construir(pool).await;
     RepositorioJugadorPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -12379,11 +12710,12 @@ impl RepositorioJugador for RepositorioJugadorPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO jugadores (id, creado_en, actualizado_en, borrado, borrado_en, equipo_id, dorsal, email, ojeador_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, equipo_id = $6, dorsal = $7, email = $8, ojeador_id = $9",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, equipo_id = $6, dorsal = $7, email = $8, ojeador_id = $9
+             WHERE jugadores.actualizado_en = $10",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -12393,10 +12725,17 @@ impl RepositorioJugador for RepositorioJugadorPostgres {
             db.dorsal,
             db.email,
             db.ojeador_id,
+            entidad.leido_en,
         )
         .execute(&self.pool)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 }
@@ -12465,6 +12804,24 @@ mod pruebas_integracion {
             .unwrap()
             .unwrap();
         assert_eq!(encontrado.email, "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_jugador_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -12769,6 +13126,7 @@ pub fn a_respuesta_error(err: ErrorJugador) -> (StatusCode, Json<RespuestaError>
         ErrorJugador::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorJugador::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorJugador::Duplicado => StatusCode::CONFLICT,
+        ErrorJugador::Conflicto => StatusCode::CONFLICT,
         ErrorJugador::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorJugador::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorJugador::Prohibido => StatusCode::FORBIDDEN,
@@ -12809,6 +13167,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "jugador.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorJugador::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "jugador.conflicto");
     }
 
     #[test]
@@ -13432,6 +13800,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_jugador_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorJugador::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -14437,6 +14821,9 @@ pub enum ErrorMarca {
     NoEncontrado,
     #[error("marca.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("marca.conflicto")]
+    Conflicto,
     #[error("marca.repositorio")]
     Repositorio,
     #[error("marca.desconocido")]
@@ -14453,6 +14840,7 @@ impl From<ErrorRepositorio> for ErrorMarca {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -14467,6 +14855,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorMarca::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "marca.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorMarca::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "marca.conflicto");
     }
 
     #[test]
@@ -14538,6 +14932,9 @@ pub struct Marca {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub propietario_id: Uuid,
 }
 
@@ -14551,6 +14948,7 @@ impl Marca {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             propietario_id: props.propietario_id,
         })
     }
@@ -14676,6 +15074,8 @@ pub trait RepositorioMarca: Send + Sync {
         filtro: FiltroMarca,
     ) -> Result<Pagina<Marca>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdMarca) -> Result<Option<Marca>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Marca) -> Result<(), ErrorRepositorio>;
 }
 
@@ -14755,6 +15155,7 @@ impl TryFrom<FilaMarca> for Marca {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             propietario_id: fila.propietario_id,
         }))
     }
@@ -14798,13 +15199,14 @@ pub fn construir() -> Marca {
     MadreMarca::aleatorio()
 }
 
-/// Una entidad marca guardada.
+/// Una entidad marca guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Marca {
-    let entidad = construir();
+    let mut entidad = construir();
     RepositorioMarcaPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -14923,21 +15325,29 @@ impl RepositorioMarca for RepositorioMarcaPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO marcas (id, creado_en, actualizado_en, borrado, borrado_en, propietario_id)
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, propietario_id = $6",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, propietario_id = $6
+             WHERE marcas.actualizado_en = $7",
             db.id,
             db.creado_en,
             db.actualizado_en,
             db.borrado,
             db.borrado_en,
             db.propietario_id,
+            entidad.leido_en,
         )
         .execute(&self.pool)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 }
@@ -14998,6 +15408,24 @@ mod pruebas_integracion {
             .await
             .unwrap();
         assert!(encontrado.is_some());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_marca_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -15141,6 +15569,7 @@ pub fn a_respuesta_error(err: ErrorMarca) -> (StatusCode, Json<RespuestaError>) 
         ErrorMarca::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorMarca::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorMarca::Duplicado => StatusCode::CONFLICT,
+        ErrorMarca::Conflicto => StatusCode::CONFLICT,
         ErrorMarca::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorMarca::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorMarca::Prohibido => StatusCode::FORBIDDEN,
@@ -15181,6 +15610,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "marca.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorMarca::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "marca.conflicto");
     }
 
     #[test]
@@ -15684,6 +16123,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_marca_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorMarca::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -17049,6 +17504,9 @@ pub enum ErrorPedido {
     NoEncontrado,
     #[error("pedido.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("pedido.conflicto")]
+    Conflicto,
     #[error("pedido.repositorio")]
     Repositorio,
     #[error("pedido.desconocido")]
@@ -17065,6 +17523,7 @@ impl From<ErrorRepositorio> for ErrorPedido {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -17079,6 +17538,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorPedido::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "pedido.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorPedido::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "pedido.conflicto");
     }
 
     #[test]
@@ -17153,6 +17618,9 @@ pub struct Pedido {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub total: i64,
     pub comprador_id: Uuid,
 }
@@ -17167,6 +17635,7 @@ impl Pedido {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             total: props.total,
             comprador_id: props.comprador_id,
         })
@@ -17443,6 +17912,8 @@ pub trait RepositorioPedido: Send + Sync {
         filtro: FiltroPedido,
     ) -> Result<Pagina<Pedido>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdPedido) -> Result<Option<Pedido>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Pedido) -> Result<(), ErrorRepositorio>;
 }
 
@@ -17523,6 +17994,7 @@ impl TryFrom<FilaPedido> for Pedido {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             total: fila.total,
             comprador_id: fila.comprador_id,
         }))
@@ -17568,13 +18040,14 @@ pub fn construir() -> Pedido {
     MadrePedido::aleatorio()
 }
 
-/// Una entidad pedido guardada.
+/// Una entidad pedido guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Pedido {
-    let entidad = construir();
+    let mut entidad = construir();
     RepositorioPedidoPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -17693,11 +18166,12 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO pedidos (id, creado_en, actualizado_en, borrado, borrado_en, total, comprador_id)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, total = $6, comprador_id = $7",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, total = $6, comprador_id = $7
+             WHERE pedidos.actualizado_en = $8",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -17705,10 +18179,17 @@ impl RepositorioPedido for RepositorioPedidoPostgres {
             db.borrado_en,
             db.total,
             db.comprador_id,
+            entidad.leido_en,
         )
         .execute(&self.pool)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 }
@@ -17770,6 +18251,24 @@ mod pruebas_integracion {
             .await
             .unwrap();
         assert!(encontrado.is_some());
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_pedido_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -17925,6 +18424,7 @@ pub fn a_respuesta_error(err: ErrorPedido) -> (StatusCode, Json<RespuestaError>)
         ErrorPedido::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorPedido::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorPedido::Duplicado => StatusCode::CONFLICT,
+        ErrorPedido::Conflicto => StatusCode::CONFLICT,
         ErrorPedido::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorPedido::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorPedido::Prohibido => StatusCode::FORBIDDEN,
@@ -17965,6 +18465,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "pedido.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorPedido::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "pedido.conflicto");
     }
 
     #[test]
@@ -18824,6 +19334,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_pedido_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorPedido::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]
@@ -20013,6 +20539,9 @@ pub enum ErrorProducto {
     NoEncontrado,
     #[error("producto.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("producto.conflicto")]
+    Conflicto,
     #[error("producto.repositorio")]
     Repositorio,
     #[error("producto.desconocido")]
@@ -20033,6 +20562,7 @@ impl From<ErrorRepositorio> for ErrorProducto {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -20047,6 +20577,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorProducto::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "producto.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorProducto::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "producto.conflicto");
     }
 
     #[test]
@@ -20125,6 +20661,9 @@ pub struct Producto {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub name: Name,
     pub sku: String,
     pub price: i64,
@@ -20141,6 +20680,7 @@ impl Producto {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             name: props.name,
             sku: props.sku,
             price: props.price,
@@ -20357,6 +20897,8 @@ pub trait RepositorioProducto: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Producto>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdProducto) -> Result<Option<Producto>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Producto) -> Result<(), ErrorRepositorio>;
 }
 
@@ -20560,6 +21102,7 @@ impl TryFrom<FilaProducto> for Producto {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             name: Name::new(fila.name)?,
             sku: fila.sku,
             price: fila.price,
@@ -20616,13 +21159,14 @@ pub fn construir() -> Producto {
     .unwrap()
 }
 
-/// Una entidad producto guardada.
+/// Una entidad producto guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Producto {
-    let entidad = construir();
+    let mut entidad = construir();
     RepositorioProductoPostgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -20735,11 +21279,12 @@ impl RepositorioProducto for RepositorioProductoPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO productos (id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, sku = $7, price = $8, status = $9",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, sku = $7, price = $8, status = $9
+             WHERE productos.actualizado_en = $10",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -20749,10 +21294,17 @@ impl RepositorioProducto for RepositorioProductoPostgres {
             db.sku,
             db.price,
             db.status,
+            entidad.leido_en,
         )
         .execute(&self.pool)
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 }
@@ -20819,6 +21371,24 @@ mod pruebas_integracion {
             .unwrap()
             .unwrap();
         assert_eq!(encontrado.sku, "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_producto_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -20992,6 +21562,7 @@ pub fn a_respuesta_error(err: ErrorProducto) -> (StatusCode, Json<RespuestaError
         ErrorProducto::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorProducto::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorProducto::Duplicado => StatusCode::CONFLICT,
+        ErrorProducto::Conflicto => StatusCode::CONFLICT,
         ErrorProducto::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorProducto::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorProducto::Prohibido => StatusCode::FORBIDDEN,
@@ -21034,6 +21605,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "producto.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorProducto::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "producto.conflicto");
     }
 
     #[test]
@@ -21717,6 +22298,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_producto_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorProducto::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 
     #[tokio::test]

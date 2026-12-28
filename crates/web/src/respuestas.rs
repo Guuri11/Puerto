@@ -70,7 +70,7 @@ error_de_ruta! {
 }
 
 error_de_ruta! {
-    /// Obtener una entidad por su id, y borrarla ([`ErrorBorrar`]).
+    /// Obtener una entidad por su id.
     ErrorObtener {
         NoAutorizado = 401,
         Prohibido = 403,
@@ -78,8 +78,15 @@ error_de_ruta! {
     }
 }
 
-/// Borrar responde lo mismo que obtener.
-pub type ErrorBorrar = ErrorObtener;
+error_de_ruta! {
+    /// Borrar una entidad: un conflicto si otro la cambió desde que se leyó (ADR-0042).
+    ErrorBorrar {
+        NoAutorizado = 401,
+        Prohibido = 403,
+        NoEncontrado = 404,
+        Conflicto = 409,
+    }
+}
 
 error_de_ruta! {
     ErrorListar {
@@ -139,6 +146,7 @@ mod tests {
     fn should_answer_the_statuses_each_operation_documents_and_500_for_any_other() {
         assert_eq!(statuses::<ErrorCrear>(), [401, 403, 409, 422, 500, 503]);
         assert_eq!(statuses::<ErrorObtener>(), [401, 403, 404, 500, 503]);
+        assert_eq!(statuses::<ErrorBorrar>(), [401, 403, 404, 409, 500, 503]);
         assert_eq!(statuses::<ErrorListar>(), [401, 403, 500, 503]);
         assert_eq!(
             statuses::<ErrorActualizar>(),

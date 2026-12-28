@@ -195,6 +195,7 @@ pub creado_en: DateTime<Utc>,
 pub actualizado_en: DateTime<Utc>,
 pub borrado: bool,
 pub borrado_en: Option<DateTime<Utc>>,
+pub leido_en: Option<DateTime<Utc>>,   // no es una columna: el actualizado_en con el que se leyó (ADR-0042)
 ```
 
 En el JSON, `creadoEn`, `actualizadoEn`…

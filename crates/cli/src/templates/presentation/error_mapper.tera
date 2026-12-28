@@ -12,7 +12,8 @@ pub fn a_respuesta_error(err: Error{{ pascal }}) -> (StatusCode, Json<RespuestaE
         Error{{ pascal }}::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         Error{{ pascal }}::NoEncontrado => StatusCode::NOT_FOUND,
         Error{{ pascal }}::Duplicado => StatusCode::CONFLICT,
-        Error{{ pascal }}::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
+{% if optimistic %}        Error{{ pascal }}::Conflicto => StatusCode::CONFLICT,
+{% endif %}        Error{{ pascal }}::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         Error{{ pascal }}::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,{% if auth %}
         Error{{ pascal }}::Prohibido => StatusCode::FORBIDDEN,{% endif %}{% if files %}
         Error{{ pascal }}::FicheroNoEncontrado(_) => StatusCode::NOT_FOUND,
@@ -29,6 +30,7 @@ mod tests {
 {{ macros::error_case(name="deberia_mapear_validacion_a_422_con_su_codigo", error="Error" ~ pascal ~ '::Validacion("nombre_vacio".into())', status="UNPROCESSABLE_ENTITY", code=snake ~ ".validacion.nombre_vacio") }}
 {{- macros::error_case(name="deberia_mapear_no_encontrado_a_404_con_su_codigo", error="Error" ~ pascal ~ "::NoEncontrado", status="NOT_FOUND", code=snake ~ ".no_encontrado") }}
 {{- macros::error_case(name="deberia_mapear_duplicado_a_409_con_su_codigo", error="Error" ~ pascal ~ "::Duplicado", status="CONFLICT", code=snake ~ ".duplicado") }}
+{%- if optimistic %}{{ macros::error_case(name="deberia_mapear_conflicto_a_409_con_su_codigo", error="Error" ~ pascal ~ "::Conflicto", status="CONFLICT", code=snake ~ ".conflicto") }}{% endif %}
 {{- macros::error_case(name="deberia_mapear_repositorio_a_500_con_su_codigo", error="Error" ~ pascal ~ "::Repositorio", status="INTERNAL_SERVER_ERROR", code=snake ~ ".repositorio") }}
 {{- macros::error_case(name="deberia_mapear_desconocido_a_500_con_su_codigo", error="Error" ~ pascal ~ "::Desconocido", status="INTERNAL_SERVER_ERROR", code=snake ~ ".desconocido") }}
 {%- if auth %}{{ macros::error_case(name="deberia_mapear_prohibido_a_403_con_su_codigo", error="Error" ~ pascal ~ "::Prohibido", status="FORBIDDEN", code=snake ~ ".prohibido") }}{% endif %}

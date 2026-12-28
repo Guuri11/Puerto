@@ -73,7 +73,7 @@ derivación de identificadores, en `.claude/rules/puerto-toml.md`.
 - Todos los identificadores derivados salen de `nombre` y de `casos_de_uso`. Sin `campos`, la
   entidad lleva `nombre: String` (también un correo)
 - **Nombres reservados** (los rechazan la CLI y `puerto validar`): los campos de sistema (`id`,
-  `creado_en`, `actualizado_en`, `borrado`, `borrado_en`), las palabras clave de Rust, las entidades
+  `creado_en`, `actualizado_en`, `borrado`, `borrado_en`, `leido_en`), las palabras clave de Rust, las entidades
   que chocan con lo generado (`Error`, `String`, `Option`, `Uuid`…) o con un contexto (`Correo`;
   `Usuario`, `Me`, `Auth` con auth) y, con `--db`, las palabras reservadas de PostgreSQL como
   nombre de campo (`desc`, `order`, `user`…) y las entidades cuya tabla crea Puerto (`Sesion`,
@@ -161,6 +161,7 @@ puerto generar notificacion <nombre> --tras <evento>,… --para <campo>   # a la
 puerto generar correo <nombre> [--tras <evento>,… --para <campo>] [-- <campos>]
 puerto generar web-bloque [<hueco>/<variante> [<Entidad>]] [--forzar]          # sin argumento, el catálogo
 puerto generar migracion <nombre>                                               # con --db
+puerto generar bloqueo-optimista <Entidad>   # `leido_en` y `Conflicto` (ADR-0042) en una entidad de antes de la 0.37
 puerto generar ciclo-cuenta [--forzar]   # el ciclo de la cuenta local en un proyecto de antes de la 0.34
 puerto generar bootstrap [--permitir-faltantes]   # regenera cableado y bootstrap.rs; se niega si hay deriva
 puerto generar snippets [--ide zed|vscode]

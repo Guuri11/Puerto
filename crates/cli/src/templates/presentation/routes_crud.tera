@@ -524,7 +524,20 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
     }
-{% endif %}{% if access.create.protected %}
+{% if optimistic %}
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_{{ snake }}_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles.borrar.expect_ejecutar().returning(|_| Err(Error{{ pascal }}::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
+    }
+{% endif %}{% endif %}{% if access.create.protected %}
     #[tokio::test]
     async fn deberia_responder_401_cuando_se_crea_sin_token() {
         // Preparar — sin expectativas: nunca se llega al caso de uso

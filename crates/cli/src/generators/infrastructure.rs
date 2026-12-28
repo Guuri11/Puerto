@@ -123,6 +123,7 @@ pub fn generate_infra_entity(
     snake: &str,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
+    optimistic: bool,
 ) -> Result<String, RenderError> {
     let eff = effective_fields(fields);
     let files = crate::generators::types::file_ctxs(snake, fields);
@@ -149,6 +150,7 @@ pub fn generate_infra_entity(
     ctx.insert("imports", &imports);
     ctx.insert("fields", &field_ctxs(&eff, pascal, shared_vos));
     ctx.insert("files", &files);
+    ctx.insert("optimistic", &optimistic);
     render("infrastructure/entity.tera", &ctx)
 }
 
@@ -281,6 +283,8 @@ fn pg_crud_ctx(
     ctx.insert("has_map", &cols.iter().any(|f| f.field_type == MAP_TYPE));
     ctx.insert("all_params", &sql_params_list(5 + cols.len()));
     ctx.insert("all_updates", &sql_conflict_set(&cols));
+    // The last one: what the row said when the entity was read (`leido_en`).
+    ctx.insert("read_param", &format!("${}", 6 + cols.len()));
     ctx.insert("page_where", &sql_list_where(snake, &eff, 3));
     ctx.insert("count_where", &sql_list_where(snake, &eff, 1));
     ctx
@@ -620,13 +624,15 @@ pub fn write_repository_files(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let events = crate::puerto_toml::events_enabled(base);
     let shape = shape_of(base, pascal);
+    let optimistic = crate::generators::domain::has_optimistic_lock(base, snake);
     if db {
         write_file(
             &base.join(layout::infra_file(snake, "fila")),
-            &generate_infra_entity(pascal, snake, fields, shared_vos)?,
+            &generate_infra_entity(pascal, snake, fields, shared_vos, optimistic)?,
         )?;
         let mut ctx = pg_crud_ctx(pascal, snake, fields, shared_vos, &shape);
         ctx.insert("events", &events);
+        ctx.insert("optimistic", &optimistic);
         write_file(
             &base.join(layout::infra_file(snake, "repositorio")),
             &render("infrastructure/repository_pg_crud.tera", &ctx)?,
@@ -642,25 +648,14 @@ pub fn write_repository_files(
             &render("infrastructure/siembra.tera", &ctx)?,
         )?;
     } else {
+        // A reference is seeded, and filtered by, `CustomerId::generate()`: nothing checks it.
+        let mut imports = vec![];
+        push_reference_imports(&mut imports, &effective_fields(fields), None);
+        let mut ctx = seed_ctx_with(pascal, snake, fields, shared_vos, &imports, &shape);
+        ctx.insert("optimistic", &optimistic);
         write_file(
             &base.join(layout::infra_file(snake, "repositorio")),
-            &render(
-                "infrastructure/repository_inmemory_crud.tera",
-                // A reference is seeded, and filtered by, `CustomerId::generate()`: nothing
-                // checks it.
-                &seed_ctx_with(
-                    pascal,
-                    snake,
-                    fields,
-                    shared_vos,
-                    &{
-                        let mut imports = vec![];
-                        push_reference_imports(&mut imports, &effective_fields(fields), None);
-                        imports
-                    },
-                    &shape,
-                ),
-            )?,
+            &render("infrastructure/repository_inmemory_crud.tera", &ctx)?,
         )?;
     }
     crate::generators::crates::finish(

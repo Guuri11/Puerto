@@ -30,12 +30,13 @@ pub async fn guardar(pool: &PgPool, entidad: &{{ pascal }}) {
     uow.commit().await.unwrap();
 }
 {% endif %}
-/// Una entidad {{ snake }} guardada.
+/// Una entidad {{ snake }} guardada{% if optimistic %}, como recién leída: se puede cambiar y guardar otra vez{% endif %}.
 pub async fn sembrar(pool: &PgPool) -> {{ pascal }} {
-    let entidad = construir({% if seeds_references %}pool).await{% else %}){% endif %};
+    let {% if optimistic %}mut {% endif %}entidad = construir({% if seeds_references %}pool).await{% else %}){% endif %};
     {% if events %}guardar(pool, &entidad).await;{% else %}Repositorio{{ pascal }}Postgres::new(pool.clone())
         .guardar(&entidad)
         .await
         .unwrap();{% endif %}
-    entidad
+{% if optimistic %}    entidad.leido_en = Some(entidad.actualizado_en);
+{% endif %}    entidad
 }

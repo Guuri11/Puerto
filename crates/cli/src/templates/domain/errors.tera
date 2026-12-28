@@ -10,7 +10,10 @@ pub enum Error{{ pascal }} {
     NoEncontrado,
     #[error("{{ snake }}.duplicado")]
     Duplicado,
-    #[error("{{ snake }}.repositorio")]
+{% if optimistic %}    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("{{ snake }}.conflicto")]
+    Conflicto,
+{% endif %}    #[error("{{ snake }}.repositorio")]
     Repositorio,
     #[error("{{ snake }}.desconocido")]
     Desconocido,
@@ -34,7 +37,8 @@ impl From<ErrorRepositorio> for Error{{ pascal }} {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
-{% if references %}            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
+{% if optimistic %}            ErrorRepositorio::Conflicto => Self::Conflicto,
+{% endif %}{% if references %}            // Una referencia nombra una fila inexistente: la entrada de quien llama, en ese campo.
             ErrorRepositorio::ReferenciaInexistente(campo) => {
                 Self::Validacion(format!("{campo}_no_encontrado"))
             }
@@ -68,7 +72,13 @@ mod tests {
         let err = Error{{ pascal }}::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "{{ snake }}.duplicado");
     }
-
+{% if optimistic %}
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = Error{{ pascal }}::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "{{ snake }}.conflicto");
+    }
+{% endif %}
     #[test]
     fn deberia_convertir_datos_invalidos_en_un_error_de_repositorio() {
         let err = Error{{ pascal }}::from(ErrorRepositorio::DatosInvalidos);

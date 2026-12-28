@@ -28,6 +28,7 @@ pub fn generate_model(
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
     events: bool,
+    optimistic: bool,
 ) -> Result<String, RenderError> {
     let eff = effective_fields(fields);
 
@@ -68,7 +69,17 @@ pub fn generate_model(
     ctx.insert("fields", &field_ctxs);
     ctx.insert("files", &files);
     ctx.insert("events", &events);
+    ctx.insert("optimistic", &optimistic);
     render("domain/model.tera", &ctx)
+}
+
+/// Whether the entity knows what it was read from (`leido_en`, ADR-0042), so a save over a row that
+/// changed since is refused. Every new one does; one written before 0.37 is generated as it was
+/// until `puerto generar bloqueo-optimista`. The code says it: the use cases, the row and the
+/// repository of an entity go with its `modelo.rs`.
+pub(crate) fn has_optimistic_lock(base: &Path, snake: &str) -> bool {
+    fs::read_to_string(base.join(layout::domain_file(snake, "modelo")))
+        .map_or(true, |model| model.contains("pub leido_en: "))
 }
 
 /// Appends the id type of every reference among `fields`, once each. `own`: the entity of a file
@@ -354,7 +365,10 @@ pub fn write_domain_files(
         .map(|vo| json!({ "vo_pascal": vo, "vo_snake": pascal_to_snake(vo) }))
         .collect();
     let access = crate::generators::auth::Access::of(base, pascal);
+    // Before `modelo.rs` is written: it is the one that says it.
+    let optimistic = has_optimistic_lock(base, snake);
     let mut errors_ctx = entity_ctx(pascal, snake);
+    errors_ctx.insert("optimistic", &optimistic);
     errors_ctx.insert("vo_fields", &vo_fields);
     errors_ctx.insert("auth", &access.is_auth());
     errors_ctx.insert("references", &eff.iter().any(is_reference));
@@ -376,10 +390,11 @@ pub fn write_domain_files(
     let events = config.as_ref().is_some_and(|c| c.project.has_events());
     let mut repository_ctx = ctx.clone();
     repository_ctx.insert("events", &events);
+    repository_ctx.insert("optimistic", &optimistic);
 
     write(
         "modelo",
-        generate_model(pascal, snake, fields, shared_vos, events)?,
+        generate_model(pascal, snake, fields, shared_vos, events, optimistic)?,
     )?;
     write("errores", render("domain/errors.tera", &errors_ctx)?)?;
     let valores = base.join(layout::domain_file(snake, "valores"));
@@ -413,7 +428,7 @@ pub fn write_domain_files(
         )?;
         write(
             "unit_of_work",
-            crate::generators::events::generate_domain_unit_of_work(pascal, snake)?,
+            crate::generators::events::generate_domain_unit_of_work(pascal, snake, optimistic)?,
         )?;
     }
     write_file(

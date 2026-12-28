@@ -26,6 +26,7 @@ detalle todo lo que sigue.
 | `puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <rol>] [--interno]` | un cambio de estado de punta a punta (`cancelar`): el método `<verbo>` de la entidad en `dominio/src/<verbo>.rs` (la regla, por escribir), el caso de uso `<verbo>_<entidad>` con sus tests, `POST /<plural>/{id}/<verbo>` en `rest/src/<verbo>_<entidad>.rs` y, con pantallas, su botón en el detalle; con `--interno`, sin ruta ni botón |
 | `puerto generar objeto-valor <Nombre> <tipo> [--ejemplo <valor>]` | un objeto valor compartido (`[[objeto_valor]]`), reutilizable por todas las entidades; con `--ejemplo`, el valor válido que usan los tests de sus campos (dale uno en cuanto su `new` tenga una regla) |
 | `puerto generar migracion <nombre>` | una migración SQL vacía (proyectos `db`) |
+| `puerto generar bloqueo-optimista <Entidad>` | en una entidad de antes de la 0.37, que guardar una que otro cambió desde que se leyó sea un `Conflicto` (409) y no la pise; las nuevas ya lo hacen. Lo fusiona con lo que escribiste, como `campo`, y no lleva migración |
 | `puerto generar ciclo-cuenta [--forzar]` | el ciclo de la cuenta local (restablecer y cambiar la contraseña, verificar el email, el perfil) en un proyecto `--auth local` de antes de la 0.34; lista los ficheros tuyos que reescribe |
 | `puerto generar bootstrap` | vuelve a cablear `presentacion/cableado` y `generado/bootstrap.rs` a partir de `puerto.toml` |
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
@@ -1137,6 +1138,9 @@ pub enum ErrorAjuste {
     NoEncontrado,
     #[error("ajuste.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("ajuste.conflicto")]
+    Conflicto,
     #[error("ajuste.repositorio")]
     Repositorio,
     #[error("ajuste.desconocido")]
@@ -1150,6 +1154,7 @@ impl From<ErrorRepositorio> for ErrorAjuste {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -1164,6 +1169,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorAjuste::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "ajuste.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorAjuste::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "ajuste.conflicto");
     }
 
     #[test]
@@ -1273,6 +1284,9 @@ pub struct Ajuste {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub title: String,
     pub code: String,
 }
@@ -1287,6 +1301,7 @@ impl Ajuste {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             title: props.title,
             code: props.code,
         })
@@ -1482,6 +1497,8 @@ pub trait RepositorioAjuste: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Ajuste>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdAjuste) -> Result<Option<Ajuste>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Ajuste) -> Result<(), ErrorRepositorio>;
 }
 
@@ -1599,6 +1616,11 @@ impl RepositorioAjuste for RepositorioAjusteEnMemoria {
     async fn guardar(&self, entidad: &Ajuste) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         // Como los índices únicos parciales: solo las filas vivas ocupan sus valores.
         let ocupado = !entidad.borrado
             && filas
@@ -1608,7 +1630,9 @@ impl RepositorioAjuste for RepositorioAjusteEnMemoria {
             tracing::warn!(id = %entidad.id, "guardar rechazado: un valor único ya está ocupado");
             return Err(ErrorRepositorio::Duplicado);
         }
-        filas.insert(entidad.id, entidad.clone());
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -1649,6 +1673,7 @@ mod tests {
         let repositorio = RepositorioAjusteEnMemoria::new();
         let mut entidad = nuevo_ajuste();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -1661,6 +1686,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_ajuste_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioAjusteEnMemoria::new();
+        let entidad = nuevo_ajuste();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -1814,6 +1868,7 @@ pub fn a_respuesta_error(err: ErrorAjuste) -> (StatusCode, Json<RespuestaError>)
         ErrorAjuste::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorAjuste::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorAjuste::Duplicado => StatusCode::CONFLICT,
+        ErrorAjuste::Conflicto => StatusCode::CONFLICT,
         ErrorAjuste::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorAjuste::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -1853,6 +1908,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "ajuste.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorAjuste::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "ajuste.conflicto");
     }
 
     #[test]
@@ -2185,6 +2250,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_ajuste_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorAjuste::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -2945,6 +3026,9 @@ pub enum ErrorArticulo {
     NoEncontrado,
     #[error("articulo.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("articulo.conflicto")]
+    Conflicto,
     #[error("articulo.repositorio")]
     Repositorio,
     #[error("articulo.desconocido")]
@@ -2964,6 +3048,7 @@ impl From<ErrorRepositorio> for ErrorArticulo {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -2978,6 +3063,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorArticulo::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "articulo.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorArticulo::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "articulo.conflicto");
     }
 
     #[test]
@@ -3055,6 +3146,9 @@ pub struct Articulo {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub name: Name,
     pub sku: Sku,
     pub weight: Weight,
@@ -3070,6 +3164,7 @@ impl Articulo {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             name: props.name,
             sku: props.sku,
             weight: props.weight,
@@ -3244,6 +3339,8 @@ pub trait RepositorioArticulo: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Articulo>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdArticulo) -> Result<Option<Articulo>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Articulo) -> Result<(), ErrorRepositorio>;
 }
 
@@ -3415,6 +3512,11 @@ impl RepositorioArticulo for RepositorioArticuloEnMemoria {
     async fn guardar(&self, entidad: &Articulo) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         // Como los índices únicos parciales: solo las filas vivas ocupan sus valores.
         let ocupado = !entidad.borrado
             && filas
@@ -3424,7 +3526,9 @@ impl RepositorioArticulo for RepositorioArticuloEnMemoria {
             tracing::warn!(id = %entidad.id, "guardar rechazado: un valor único ya está ocupado");
             return Err(ErrorRepositorio::Duplicado);
         }
-        filas.insert(entidad.id, entidad.clone());
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -3467,6 +3571,7 @@ mod tests {
         let repositorio = RepositorioArticuloEnMemoria::new();
         let mut entidad = nuevo_articulo();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -3479,6 +3584,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_articulo_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioArticuloEnMemoria::new();
+        let entidad = nuevo_articulo();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -3644,6 +3778,7 @@ pub fn a_respuesta_error(err: ErrorArticulo) -> (StatusCode, Json<RespuestaError
         ErrorArticulo::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorArticulo::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorArticulo::Duplicado => StatusCode::CONFLICT,
+        ErrorArticulo::Conflicto => StatusCode::CONFLICT,
         ErrorArticulo::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorArticulo::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorArticulo::NameInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -3686,6 +3821,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "articulo.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorArticulo::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "articulo.conflicto");
     }
 
     #[test]
@@ -4128,6 +4273,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_articulo_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorArticulo::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -4792,6 +4953,9 @@ pub enum ErrorBillete {
     NoEncontrado,
     #[error("billete.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("billete.conflicto")]
+    Conflicto,
     #[error("billete.repositorio")]
     Repositorio,
     #[error("billete.desconocido")]
@@ -4807,6 +4971,7 @@ impl From<ErrorRepositorio> for ErrorBillete {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -4821,6 +4986,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorBillete::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "billete.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorBillete::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "billete.conflicto");
     }
 
     #[test]
@@ -4894,6 +5065,9 @@ pub struct Billete {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub state: State,
 }
 
@@ -4907,6 +5081,7 @@ impl Billete {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             state: props.state,
         })
     }
@@ -5030,6 +5205,8 @@ pub trait RepositorioBillete: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Billete>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdBillete) -> Result<Option<Billete>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Billete) -> Result<(), ErrorRepositorio>;
 }
 
@@ -5176,7 +5353,14 @@ impl RepositorioBillete for RepositorioBilleteEnMemoria {
     async fn guardar(&self, entidad: &Billete) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -5211,6 +5395,7 @@ mod tests {
         let repositorio = RepositorioBilleteEnMemoria::new();
         let mut entidad = nuevo_billete();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -5223,6 +5408,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_billete_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioBilleteEnMemoria::new();
+        let entidad = nuevo_billete();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -5364,6 +5578,7 @@ pub fn a_respuesta_error(err: ErrorBillete) -> (StatusCode, Json<RespuestaError>
         ErrorBillete::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorBillete::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorBillete::Duplicado => StatusCode::CONFLICT,
+        ErrorBillete::Conflicto => StatusCode::CONFLICT,
         ErrorBillete::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorBillete::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorBillete::StateInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -5404,6 +5619,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "billete.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorBillete::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "billete.conflicto");
     }
 
     #[test]
@@ -5815,6 +6040,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_billete_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorBillete::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -6706,6 +6947,9 @@ pub enum ErrorCase {
     NoEncontrado,
     #[error("case.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("case.conflicto")]
+    Conflicto,
     #[error("case.repositorio")]
     Repositorio,
     #[error("case.desconocido")]
@@ -6725,6 +6969,7 @@ impl From<ErrorRepositorio> for ErrorCase {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -6739,6 +6984,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorCase::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "case.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorCase::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "case.conflicto");
     }
 
     #[test]
@@ -6827,6 +7078,9 @@ pub struct Case {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub title: String,
     pub summary: Option<String>,
     pub views: Option<i64>,
@@ -6852,6 +7106,7 @@ impl Case {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             title: props.title,
             summary: props.summary,
             views: props.views,
@@ -7147,6 +7402,8 @@ use crate::modelo::{Case, IdCase};
 pub trait RepositorioCase: Send + Sync {
     async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Case>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdCase) -> Result<Option<Case>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Case) -> Result<(), ErrorRepositorio>;
 }
 
@@ -7328,7 +7585,14 @@ impl RepositorioCase for RepositorioCaseEnMemoria {
     async fn guardar(&self, entidad: &Case) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -7369,6 +7633,7 @@ mod tests {
         let repositorio = RepositorioCaseEnMemoria::new();
         let mut entidad = nuevo_case();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -7381,6 +7646,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_case_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioCaseEnMemoria::new();
+        let entidad = nuevo_case();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -7572,6 +7866,7 @@ pub fn a_respuesta_error(err: ErrorCase) -> (StatusCode, Json<RespuestaError>) {
         ErrorCase::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCase::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorCase::Duplicado => StatusCode::CONFLICT,
+        ErrorCase::Conflicto => StatusCode::CONFLICT,
         ErrorCase::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCase::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCase::StatusInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -7614,6 +7909,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "case.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorCase::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "case.conflicto");
     }
 
     #[test]
@@ -8092,6 +8397,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_case_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorCase::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -8878,6 +9199,9 @@ pub enum ErrorCategoria {
     NoEncontrado,
     #[error("categoria.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("categoria.conflicto")]
+    Conflicto,
     #[error("categoria.repositorio")]
     Repositorio,
     #[error("categoria.desconocido")]
@@ -8893,6 +9217,7 @@ impl From<ErrorRepositorio> for ErrorCategoria {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -8907,6 +9232,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorCategoria::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "categoria.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorCategoria::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "categoria.conflicto");
     }
 
     #[test]
@@ -8980,6 +9311,9 @@ pub struct Categoria {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub name: Name,
 }
 
@@ -8993,6 +9327,7 @@ impl Categoria {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             name: props.name,
         })
     }
@@ -9123,6 +9458,8 @@ pub trait RepositorioCategoria: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Categoria>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdCategoria) -> Result<Option<Categoria>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Categoria) -> Result<(), ErrorRepositorio>;
 }
 
@@ -9261,7 +9598,14 @@ impl RepositorioCategoria for RepositorioCategoriaEnMemoria {
     async fn guardar(&self, entidad: &Categoria) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -9296,6 +9640,7 @@ mod tests {
         let repositorio = RepositorioCategoriaEnMemoria::new();
         let mut entidad = nuevo_categoria();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -9308,6 +9653,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_categoria_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioCategoriaEnMemoria::new();
+        let entidad = nuevo_categoria();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -9449,6 +9823,7 @@ pub fn a_respuesta_error(err: ErrorCategoria) -> (StatusCode, Json<RespuestaErro
         ErrorCategoria::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCategoria::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorCategoria::Duplicado => StatusCode::CONFLICT,
+        ErrorCategoria::Conflicto => StatusCode::CONFLICT,
         ErrorCategoria::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCategoria::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCategoria::NameInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -9489,6 +9864,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "categoria.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorCategoria::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "categoria.conflicto");
     }
 
     #[test]
@@ -9913,6 +10298,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_categoria_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorCategoria::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -10764,6 +11165,9 @@ pub enum ErrorCliente {
     NoEncontrado,
     #[error("cliente.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("cliente.conflicto")]
+    Conflicto,
     #[error("cliente.repositorio")]
     Repositorio,
     #[error("cliente.desconocido")]
@@ -10783,6 +11187,7 @@ impl From<ErrorRepositorio> for ErrorCliente {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -10797,6 +11202,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorCliente::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "cliente.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorCliente::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "cliente.conflicto");
     }
 
     #[test]
@@ -10876,6 +11287,9 @@ pub struct Cliente {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub name: String,
     pub email: Email,
     pub credit: Money,
@@ -10893,6 +11307,7 @@ impl Cliente {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             name: props.name,
             email: props.email,
             credit: props.credit,
@@ -11122,6 +11537,8 @@ pub trait RepositorioCliente: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Cliente>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdCliente) -> Result<Option<Cliente>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Cliente) -> Result<(), ErrorRepositorio>;
 }
 
@@ -11239,7 +11656,14 @@ impl RepositorioCliente for RepositorioClienteEnMemoria {
     async fn guardar(&self, entidad: &Cliente) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -11274,6 +11698,7 @@ mod tests {
         let repositorio = RepositorioClienteEnMemoria::new();
         let mut entidad = nuevo_cliente();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -11286,6 +11711,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_cliente_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioClienteEnMemoria::new();
+        let entidad = nuevo_cliente();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -11458,6 +11912,7 @@ pub fn a_respuesta_error(err: ErrorCliente) -> (StatusCode, Json<RespuestaError>
         ErrorCliente::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCliente::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorCliente::Duplicado => StatusCode::CONFLICT,
+        ErrorCliente::Conflicto => StatusCode::CONFLICT,
         ErrorCliente::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCliente::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCliente::EmailInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -11500,6 +11955,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "cliente.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorCliente::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "cliente.conflicto");
     }
 
     #[test]
@@ -11964,6 +12429,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cliente_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorCliente::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -13011,6 +13492,9 @@ pub enum ErrorCuenta {
     NoEncontrado,
     #[error("cuenta.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("cuenta.conflicto")]
+    Conflicto,
     #[error("cuenta.repositorio")]
     Repositorio,
     #[error("cuenta.desconocido")]
@@ -13040,6 +13524,7 @@ impl From<ErrorRepositorio> for ErrorCuenta {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -13054,6 +13539,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorCuenta::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "cuenta.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorCuenta::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "cuenta.conflicto");
     }
 
     #[test]
@@ -13181,6 +13672,9 @@ pub struct Cuenta {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub title: String,
     pub price: i64,
     pub name: Name,
@@ -13204,6 +13698,7 @@ impl Cuenta {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             title: props.title,
             price: props.price,
             name: props.name,
@@ -13544,6 +14039,8 @@ pub trait RepositorioCuenta: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Cuenta>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdCuenta) -> Result<Option<Cuenta>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Cuenta) -> Result<(), ErrorRepositorio>;
 }
 
@@ -13854,6 +14351,11 @@ impl RepositorioCuenta for RepositorioCuentaEnMemoria {
     async fn guardar(&self, entidad: &Cuenta) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         // Como los índices únicos parciales: solo las filas vivas ocupan sus valores.
         let ocupado = !entidad.borrado
             && filas
@@ -13863,7 +14365,9 @@ impl RepositorioCuenta for RepositorioCuentaEnMemoria {
             tracing::warn!(id = %entidad.id, "guardar rechazado: un valor único ya está ocupado");
             return Err(ErrorRepositorio::Duplicado);
         }
-        filas.insert(entidad.id, entidad.clone());
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -13905,6 +14409,7 @@ mod tests {
         let repositorio = RepositorioCuentaEnMemoria::new();
         let mut entidad = nuevo_cuenta();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -13917,6 +14422,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_cuenta_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioCuentaEnMemoria::new();
+        let entidad = nuevo_cuenta();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -14115,6 +14649,7 @@ pub fn a_respuesta_error(err: ErrorCuenta) -> (StatusCode, Json<RespuestaError>)
         ErrorCuenta::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCuenta::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorCuenta::Duplicado => StatusCode::CONFLICT,
+        ErrorCuenta::Conflicto => StatusCode::CONFLICT,
         ErrorCuenta::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCuenta::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorCuenta::NameInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -14162,6 +14697,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "cuenta.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorCuenta::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "cuenta.conflicto");
     }
 
     #[test]
@@ -14677,6 +15222,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cuenta_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorCuenta::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -15562,6 +16123,9 @@ pub enum ErrorLineaPedido {
     NoEncontrado,
     #[error("linea_pedido.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("linea_pedido.conflicto")]
+    Conflicto,
     #[error("linea_pedido.repositorio")]
     Repositorio,
     #[error("linea_pedido.desconocido")]
@@ -15577,6 +16141,7 @@ impl From<ErrorRepositorio> for ErrorLineaPedido {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -15591,6 +16156,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorLineaPedido::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "linea_pedido.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorLineaPedido::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "linea_pedido.conflicto");
     }
 
     #[test]
@@ -15671,6 +16242,9 @@ pub struct LineaPedido {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub title: String,
     pub quantity: i64,
     pub rate: f64,
@@ -15690,6 +16264,7 @@ impl LineaPedido {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             title: props.title,
             quantity: props.quantity,
             rate: props.rate,
@@ -15937,6 +16512,8 @@ pub trait RepositorioLineaPedido: Send + Sync {
         &self,
         id: IdLineaPedido,
     ) -> Result<Option<LineaPedido>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &LineaPedido) -> Result<(), ErrorRepositorio>;
 }
 
@@ -16079,7 +16656,14 @@ impl RepositorioLineaPedido for RepositorioLineaPedidoEnMemoria {
     async fn guardar(&self, entidad: &LineaPedido) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -16114,6 +16698,7 @@ mod tests {
         let repositorio = RepositorioLineaPedidoEnMemoria::new();
         let mut entidad = nuevo_linea_pedido();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -16126,6 +16711,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_linea_pedido_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioLineaPedidoEnMemoria::new();
+        let entidad = nuevo_linea_pedido();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -16302,6 +16916,7 @@ pub fn a_respuesta_error(err: ErrorLineaPedido) -> (StatusCode, Json<RespuestaEr
         ErrorLineaPedido::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorLineaPedido::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorLineaPedido::Duplicado => StatusCode::CONFLICT,
+        ErrorLineaPedido::Conflicto => StatusCode::CONFLICT,
         ErrorLineaPedido::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorLineaPedido::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorLineaPedido::SkuInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -16342,6 +16957,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "linea_pedido.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorLineaPedido::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "linea_pedido.conflicto");
     }
 
     #[test]
@@ -16805,6 +17430,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_linea_pedido_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorLineaPedido::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -17564,6 +18205,9 @@ pub enum ErrorPersona {
     NoEncontrado,
     #[error("persona.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("persona.conflicto")]
+    Conflicto,
     #[error("persona.repositorio")]
     Repositorio,
     #[error("persona.desconocido")]
@@ -17581,6 +18225,7 @@ impl From<ErrorRepositorio> for ErrorPersona {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -17595,6 +18240,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorPersona::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "persona.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorPersona::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "persona.conflicto");
     }
 
     #[test]
@@ -17671,6 +18322,9 @@ pub struct Persona {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub name: String,
     pub middle_name: Option<MiddleName>,
     pub tags: Vec<Tag>,
@@ -17686,6 +18340,7 @@ impl Persona {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             name: props.name,
             middle_name: props.middle_name,
             tags: props.tags,
@@ -17864,6 +18519,8 @@ pub trait RepositorioPersona: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Persona>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdPersona) -> Result<Option<Persona>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Persona) -> Result<(), ErrorRepositorio>;
 }
 
@@ -18021,7 +18678,14 @@ impl RepositorioPersona for RepositorioPersonaEnMemoria {
     async fn guardar(&self, entidad: &Persona) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -18056,6 +18720,7 @@ mod tests {
         let repositorio = RepositorioPersonaEnMemoria::new();
         let mut entidad = nuevo_persona();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -18068,6 +18733,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_persona_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioPersonaEnMemoria::new();
+        let entidad = nuevo_persona();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -18221,6 +18915,7 @@ pub fn a_respuesta_error(err: ErrorPersona) -> (StatusCode, Json<RespuestaError>
         ErrorPersona::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorPersona::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorPersona::Duplicado => StatusCode::CONFLICT,
+        ErrorPersona::Conflicto => StatusCode::CONFLICT,
         ErrorPersona::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorPersona::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorPersona::MiddleNameInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -18262,6 +18957,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "persona.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorPersona::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "persona.conflicto");
     }
 
     #[test]
@@ -18691,6 +19396,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_persona_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorPersona::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -19818,6 +20539,9 @@ pub enum ErrorProducto {
     NoEncontrado,
     #[error("producto.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("producto.conflicto")]
+    Conflicto,
     #[error("producto.repositorio")]
     Repositorio,
     #[error("producto.desconocido")]
@@ -19831,6 +20555,7 @@ impl From<ErrorRepositorio> for ErrorProducto {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -19845,6 +20570,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorProducto::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "producto.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorProducto::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "producto.conflicto");
     }
 
     #[test]
@@ -19924,6 +20655,9 @@ pub struct Producto {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub title: String,
     pub price: i64,
     pub in_stock: bool,
@@ -19943,6 +20677,7 @@ impl Producto {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             title: props.title,
             price: props.price,
             in_stock: props.in_stock,
@@ -20167,6 +20902,8 @@ pub trait RepositorioProducto: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Producto>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdProducto) -> Result<Option<Producto>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Producto) -> Result<(), ErrorRepositorio>;
 }
 
@@ -20283,7 +21020,14 @@ impl RepositorioProducto for RepositorioProductoEnMemoria {
     async fn guardar(&self, entidad: &Producto) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -20324,6 +21068,7 @@ mod tests {
         let repositorio = RepositorioProductoEnMemoria::new();
         let mut entidad = nuevo_producto();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -20336,6 +21081,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_producto_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioProductoEnMemoria::new();
+        let entidad = nuevo_producto();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -20626,6 +21400,7 @@ pub fn a_respuesta_error(err: ErrorProducto) -> (StatusCode, Json<RespuestaError
         ErrorProducto::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorProducto::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorProducto::Duplicado => StatusCode::CONFLICT,
+        ErrorProducto::Conflicto => StatusCode::CONFLICT,
         ErrorProducto::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorProducto::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -20665,6 +21440,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "producto.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorProducto::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "producto.conflicto");
     }
 
     #[test]
@@ -21108,6 +21893,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_producto_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorProducto::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -21825,6 +22626,9 @@ pub enum ErrorReserva {
     NoEncontrado,
     #[error("reserva.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("reserva.conflicto")]
+    Conflicto,
     #[error("reserva.repositorio")]
     Repositorio,
     #[error("reserva.desconocido")]
@@ -21840,6 +22644,7 @@ impl From<ErrorRepositorio> for ErrorReserva {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -21854,6 +22659,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorReserva::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "reserva.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorReserva::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "reserva.conflicto");
     }
 
     #[test]
@@ -21928,6 +22739,9 @@ pub struct Reserva {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub reference: String,
     pub tenant_id: TenantId,
 }
@@ -21942,6 +22756,7 @@ impl Reserva {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             reference: props.reference,
             tenant_id: props.tenant_id,
         })
@@ -22114,6 +22929,8 @@ pub trait RepositorioReserva: Send + Sync {
         pagina: PeticionPagina,
     ) -> Result<Pagina<Reserva>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdReserva) -> Result<Option<Reserva>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Reserva) -> Result<(), ErrorRepositorio>;
 }
 
@@ -22247,7 +23064,14 @@ impl RepositorioReserva for RepositorioReservaEnMemoria {
     async fn guardar(&self, entidad: &Reserva) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -22282,6 +23106,7 @@ mod tests {
         let repositorio = RepositorioReservaEnMemoria::new();
         let mut entidad = nuevo_reserva();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -22294,6 +23119,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_reserva_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioReservaEnMemoria::new();
+        let entidad = nuevo_reserva();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -22439,6 +23293,7 @@ pub fn a_respuesta_error(err: ErrorReserva) -> (StatusCode, Json<RespuestaError>
         ErrorReserva::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorReserva::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorReserva::Duplicado => StatusCode::CONFLICT,
+        ErrorReserva::Conflicto => StatusCode::CONFLICT,
         ErrorReserva::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorReserva::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorReserva::TenantIdInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -22479,6 +23334,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "reserva.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorReserva::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "reserva.conflicto");
     }
 
     #[test]
@@ -22894,6 +23759,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_reserva_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorReserva::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -23563,6 +24444,9 @@ pub enum ErrorVoto {
     NoEncontrado,
     #[error("voto.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("voto.conflicto")]
+    Conflicto,
     #[error("voto.repositorio")]
     Repositorio,
     #[error("voto.desconocido")]
@@ -23576,6 +24460,7 @@ impl From<ErrorRepositorio> for ErrorVoto {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -23590,6 +24475,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorVoto::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "voto.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorVoto::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "voto.conflicto");
     }
 
     #[test]
@@ -23662,6 +24553,9 @@ pub struct Voto {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub title: String,
     pub urgent: bool,
 }
@@ -23676,6 +24570,7 @@ impl Voto {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             title: props.title,
             urgent: props.urgent,
         })
@@ -23838,6 +24733,8 @@ use crate::modelo::{IdVoto, Voto};
 pub trait RepositorioVoto: Send + Sync {
     async fn buscar_todos(&self, pagina: PeticionPagina) -> Result<Pagina<Voto>, ErrorRepositorio>;
     async fn buscar_por_id(&self, id: IdVoto) -> Result<Option<Voto>, ErrorRepositorio>;
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&self, entidad: &Voto) -> Result<(), ErrorRepositorio>;
 }
 
@@ -23951,7 +24848,14 @@ impl RepositorioVoto for RepositorioVotoEnMemoria {
     async fn guardar(&self, entidad: &Voto) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-        filas.insert(entidad.id, entidad.clone());
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
         Ok(())
     }
 }
@@ -23986,6 +24890,7 @@ mod tests {
         let repositorio = RepositorioVotoEnMemoria::new();
         let mut entidad = nuevo_voto();
         repositorio.guardar(&entidad).await.unwrap();
+        entidad.leido_en = Some(entidad.actualizado_en);
         entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
@@ -23998,6 +24903,35 @@ mod tests {
             .unwrap();
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
+    }
+
+    #[tokio::test]
+    async fn no_deberia_pisar_voto_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = RepositorioVotoEnMemoria::new();
+        let entidad = nuevo_voto();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -24132,6 +25066,7 @@ pub fn a_respuesta_error(err: ErrorVoto) -> (StatusCode, Json<RespuestaError>) {
         ErrorVoto::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorVoto::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorVoto::Duplicado => StatusCode::CONFLICT,
+        ErrorVoto::Conflicto => StatusCode::CONFLICT,
         ErrorVoto::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorVoto::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
     };
@@ -24171,6 +25106,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "voto.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorVoto::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "voto.conflicto");
     }
 
     #[test]
@@ -27362,6 +28307,7 @@ const TEXTOS: Record<string, string> = {
   "ajuste.validacion.title_vacio": "Title: campo obligatorio",
   "ajuste.validacion.code_vacio": "Code: campo obligatorio",
   "ajuste.duplicado": "Code: ya está en uso",
+  "ajuste.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "ajuste.no_encontrado": "Ya no existe",
   "ajuste.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "ajuste.desconocido": "Algo ha ido mal",
@@ -27953,6 +28899,7 @@ const TEXTOS: Record<string, string> = {
   "articulo.sku_invalido": "Sku: no válido",
   "articulo.weight_invalido": "Weight: no válido",
   "articulo.duplicado": "Sku: ya está en uso",
+  "articulo.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "articulo.no_encontrado": "Ya no existe",
   "articulo.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "articulo.desconocido": "Algo ha ido mal",
@@ -28589,6 +29536,7 @@ export interface ProblemaBillete {
 const TEXTOS: Record<string, string> = {
   "billete.state_invalido": "State: no válido",
   "billete.duplicado": "Estos valores ya están en uso",
+  "billete.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "billete.no_encontrado": "Ya no existe",
   "billete.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "billete.desconocido": "Algo ha ido mal",
@@ -29202,6 +30150,7 @@ const TEXTOS: Record<string, string> = {
   "case.middle_name_invalido": "Middle name: no válido",
   "case.label_invalido": "Labels: no válido",
   "case.duplicado": "Estos valores ya están en uso",
+  "case.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "case.no_encontrado": "Ya no existe",
   "case.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "case.desconocido": "Algo ha ido mal",
@@ -30042,6 +30991,7 @@ export interface ProblemaCategoria {
 const TEXTOS: Record<string, string> = {
   "categoria.name_invalido": "Name: no válido",
   "categoria.duplicado": "Estos valores ya están en uso",
+  "categoria.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "categoria.no_encontrado": "Ya no existe",
   "categoria.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "categoria.desconocido": "Algo ha ido mal",
@@ -30635,6 +31585,7 @@ const TEXTOS: Record<string, string> = {
   "cliente.validacion.address_calle_vacio": "Calle: campo obligatorio",
   "cliente.validacion.address_ciudad_vacio": "Ciudad: campo obligatorio",
   "cliente.duplicado": "Estos valores ya están en uso",
+  "cliente.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "cliente.no_encontrado": "Ya no existe",
   "cliente.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "cliente.desconocido": "Algo ha ido mal",
@@ -31373,6 +32324,7 @@ const TEXTOS: Record<string, string> = {
   "cuenta.contact_invalido": "Contact: no válido",
   "cuenta.fee_invalido": "Fee: no válido",
   "cuenta.duplicado": "Sku: ya está en uso",
+  "cuenta.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "cuenta.no_encontrado": "Ya no existe",
   "cuenta.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "cuenta.desconocido": "Algo ha ido mal",
@@ -32172,6 +33124,7 @@ const TEXTOS: Record<string, string> = {
   "linea_pedido.validacion.title_vacio": "Title: campo obligatorio",
   "linea_pedido.sku_invalido": "Sku: no válido",
   "linea_pedido.duplicado": "Estos valores ya están en uso",
+  "linea_pedido.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "linea_pedido.no_encontrado": "Ya no existe",
   "linea_pedido.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "linea_pedido.desconocido": "Algo ha ido mal",
@@ -32901,6 +33854,7 @@ const TEXTOS: Record<string, string> = {
   "persona.middle_name_invalido": "Middle name: no válido",
   "persona.tag_invalido": "Tags: no válido",
   "persona.duplicado": "Estos valores ya están en uso",
+  "persona.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "persona.no_encontrado": "Ya no existe",
   "persona.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "persona.desconocido": "Algo ha ido mal",
@@ -33676,6 +34630,7 @@ export interface ProblemaProducto {
 const TEXTOS: Record<string, string> = {
   "producto.validacion.title_vacio": "Title: campo obligatorio",
   "producto.duplicado": "Estos valores ya están en uso",
+  "producto.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "producto.no_encontrado": "Ya no existe",
   "producto.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "producto.desconocido": "Algo ha ido mal",
@@ -34384,6 +35339,7 @@ const TEXTOS: Record<string, string> = {
   "reserva.validacion.reference_vacio": "Reference: campo obligatorio",
   "reserva.tenant_id_invalido": "Tenant id: no válido",
   "reserva.duplicado": "Estos valores ya están en uso",
+  "reserva.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "reserva.no_encontrado": "Ya no existe",
   "reserva.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "reserva.desconocido": "Algo ha ido mal",
@@ -34899,6 +35855,7 @@ export interface ProblemaVoto {
 const TEXTOS: Record<string, string> = {
   "voto.validacion.title_vacio": "Title: campo obligatorio",
   "voto.duplicado": "Estos valores ya están en uso",
+  "voto.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "voto.no_encontrado": "Ya no existe",
   "voto.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "voto.desconocido": "Algo ha ido mal",

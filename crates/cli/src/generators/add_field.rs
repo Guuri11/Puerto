@@ -5,17 +5,21 @@
 //! and with the new fields. Every file that differs between the two is merged into the project's
 //! (three-way, like git): the field lands, the user's edits stay, and a field that lands on a line
 //! the user changed leaves conflict markers. A `--db` project also gets an `ALTER TABLE` migration.
+//!
+//! `puerto generar bloqueo-optimista <Entidad>` (50.2) brings an entity written before 0.37 up to
+//! date the same way.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::generators::domain::has_optimistic_lock;
 use crate::generators::infrastructure::{foreign_key_name, join_table_sql, sql_ddl_col};
-use crate::generators::layout;
+use crate::generators::layout::{self, Layer};
 use crate::generators::naming::{is_crud_entity, pascal_to_snake, pluralize, to_pascal_case};
 use crate::generators::types::{
     columns, example_of, is_composite_vo, is_enum_vo, is_reference, is_vec_reference,
 };
-use crate::puerto_toml::{Field, ValueObjectDefinition};
+use crate::puerto_toml::{Entity, Field, PuertoConfig, ValueObjectDefinition};
 use crate::tree::{NOT_COPIED, copy_project};
 
 /// Never merged: the migrations, which this command writes itself.
@@ -29,22 +33,7 @@ pub fn run_add_fields(
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
     let snake = pascal_to_snake(&pascal);
-    let Some(entity) = config.entity.iter().find(|e| e.name == pascal) else {
-        return Err(format!(
-            "{pascal} no está en puerto.toml; una entidad nueva se crea con `puerto generar \
-             scaffold {pascal} -- …`"
-        )
-        .into());
-    };
-    if !is_crud_entity(&snake, &entity.use_cases)
-        || !base.join(layout::domain_file(&snake, "modelo")).exists()
-    {
-        return Err(format!(
-            "{pascal} no es una entidad CRUD con código: `generar campo` añade campos a una entidad \
-             que escribió `puerto generar scaffold`"
-        )
-        .into());
-    }
+    let entity = crud_entity_with_code(&config, base, &pascal, "generar campo")?;
     if new_fields.is_empty() {
         return Err(format!(
             "faltan los campos, tras --: puerto generar campo {pascal} -- stock:i64"
@@ -118,21 +107,120 @@ pub fn run_add_fields(
         println!("{}", crate::generators::bootstrap::api_changed(base));
     }
 
-    if merged.conflicts.is_empty() {
+    merged.into_result("el campo")
+}
+
+/// `puerto generar bloqueo-optimista <Entidad>` (50.2, ADR-0042): what every new entity has — a
+/// save over a row that changed since it was read is a `Conflicto` — merged into one written
+/// before. No migration: `leido_en` is not a column.
+pub fn run_optimistic_lock(name: &str, base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let config = crate::puerto_toml::read(base)?;
+    let pascal = to_pascal_case(name);
+    let snake = pascal_to_snake(&pascal);
+    let entity = crud_entity_with_code(&config, base, &pascal, "generar bloqueo-optimista")?;
+    if has_optimistic_lock(base, &snake) {
+        println!("{pascal} ya lo tiene: su modelo.rs lleva `leido_en`");
         return Ok(());
     }
-    let list: Vec<String> = merged
-        .conflicts
-        .iter()
-        .map(|p| format!("  {}", p.display()))
+    let db = config.project.db;
+    let before = rendered(base, &pascal, db, &entity.fields, &config.value_object)?;
+    // Without the old model, the generators write a new entity's.
+    let copy = tempfile::tempdir()?;
+    copy_project(base, copy.path())?;
+    fs::remove_file(copy.path().join(layout::domain_file(&snake, "modelo")))?;
+    let after = rendered(
+        copy.path(),
+        &pascal,
+        db,
+        &entity.fields,
+        &config.value_object,
+    )?;
+    let merged = merge_into(base, before.path(), after.path())?;
+
+    println!(
+        "✓ {pascal}: {} fichero(s) puestos al día, sin tocar lo que habías escrito",
+        merged.updated
+    );
+    println!(
+        "  Guardar una entidad que otro cambió desde que se leyó es ahora un `Conflicto` (409). Un \
+         caso de uso tuyo que guarde dos veces la misma tiene que volver a leerla."
+    );
+    if db {
+        println!("  La consulta de `guardar` cambió: task sqlx:prepare");
+    }
+    let answers_500 = responses_without_conflict(base, &snake);
+    if !answers_500.is_empty() {
+        println!(
+            "  Un conflicto saldría como un 500 en estas respuestas: {}. Añádeles su variante \
+             `Conflicto` (`#[oai(status = 409)]`) y su línea `StatusCode::CONFLICT` en `from_status`.",
+            answers_500.join(", ")
+        );
+    }
+    if crate::generators::consistency::is_wired(base, &snake) {
+        println!("{}", crate::generators::bootstrap::api_changed(base));
+    }
+
+    merged.into_result("lo nuevo")
+}
+
+/// The response enums of the entity's routes (one with a `from_status`, written by hand or by a
+/// Puerto before 0.35) that turn a `409` into a `500`. Not the ones that never save over a row.
+pub(crate) fn responses_without_conflict(base: &Path, snake: &str) -> Vec<String> {
+    const NEVER_CONFLICT: [&str; 4] = [
+        "RespuestaCrear",
+        "RespuestaObtener",
+        "RespuestaListar",
+        "RespuestaDescargar",
+    ];
+    let dir = format!("{}/src", layout::crate_dir(snake, Layer::Rest));
+    let mut files: Vec<_> = fs::read_dir(base.join(&dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".rs"))
         .collect();
-    Err(format!(
-        "{} fichero(s) con conflictos: el campo cae sobre líneas que cambiaste a mano. Busca \
-         `<<<<<<<` en cada uno, quédate con lo que quieras de los dos lados y compila:\n{}",
-        merged.conflicts.len(),
-        list.join("\n")
-    )
-    .into())
+    files.sort();
+    let mut found = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(base.join(&dir).join(&file)).unwrap_or_default();
+        for block in source.split("impl ").skip(1) {
+            let block = block.split("\n}\n").next().unwrap_or_default();
+            let name = block.split([' ', '{', '<']).next().unwrap_or_default();
+            if block.contains("fn from_status(")
+                && !block.contains("StatusCode::CONFLICT")
+                && !NEVER_CONFLICT.iter().any(|read| name.starts_with(read))
+            {
+                found.push(format!("{name} ({dir}/{file})"));
+            }
+        }
+    }
+    found
+}
+
+/// The entity `pascal`, which `command` can merge into: declared, CRUD, and with its code.
+fn crud_entity_with_code<'a>(
+    config: &'a PuertoConfig,
+    base: &Path,
+    pascal: &str,
+    command: &str,
+) -> Result<&'a Entity, String> {
+    let snake = pascal_to_snake(pascal);
+    let Some(entity) = config.entity.iter().find(|e| e.name == pascal) else {
+        return Err(format!(
+            "{pascal} no está en puerto.toml; una entidad nueva se crea con `puerto generar \
+             scaffold {pascal} -- …`"
+        ));
+    };
+    if !is_crud_entity(&snake, &entity.use_cases)
+        || !base.join(layout::domain_file(&snake, "modelo")).exists()
+    {
+        return Err(format!(
+            "{pascal} no es una entidad CRUD con código: `{command}` cambia una entidad que \
+             escribió `puerto generar scaffold`"
+        ));
+    }
+    Ok(entity)
 }
 
 /// A unique field would take the same value in every existing row; a required reference has no
@@ -181,6 +269,27 @@ fn rendered(
 struct Merged {
     updated: usize,
     conflicts: Vec<PathBuf>,
+}
+
+impl Merged {
+    /// An error that names the files with conflict markers; `what`: what landed on them.
+    fn into_result(self, what: &str) -> Result<(), Box<dyn std::error::Error>> {
+        if self.conflicts.is_empty() {
+            return Ok(());
+        }
+        let list: Vec<String> = self
+            .conflicts
+            .iter()
+            .map(|p| format!("  {}", p.display()))
+            .collect();
+        Err(format!(
+            "{} fichero(s) con conflictos: {what} cae sobre líneas que cambiaste a mano. Busca \
+             `<<<<<<<` en cada uno, quédate con lo que quieras de los dos lados y compila:\n{}",
+            self.conflicts.len(),
+            list.join("\n")
+        )
+        .into())
+    }
 }
 
 /// Every file `after` changed with respect to `before`, merged into `base`: written as is where

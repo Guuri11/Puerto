@@ -31,7 +31,8 @@ impl TryFrom<Fila{{ pascal }}> for {{ pascal }} {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
-{% for f in fields %}            {{ f.name }}: {{ f.from_row }},
+{% if optimistic %}            leido_en: Some(fila.actualizado_en),
+{% endif %}{% for f in fields %}            {{ f.name }}: {{ f.from_row }},
 {% endfor %}{% for f in files %}            {{ f.name }}: fila.{{ f.name }}{% if f.list %}.0{% else %}.map(|json| json.0){% endif %},
 {% endfor %}        }))
     }

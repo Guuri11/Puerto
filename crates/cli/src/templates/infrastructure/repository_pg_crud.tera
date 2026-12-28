@@ -99,11 +99,12 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
         // La fila y sus conjuntos (`vec:ref`) se guardan juntos o nada.
         let mut tx = self.pool.begin().await.map_err(rechazado)?;
 {%- endif %}
-        sqlx::query!(
+        {% if optimistic %}let escritas = {% endif %}sqlx::query!(
             "INSERT INTO {{ plural }} ({{ all_cols }})
              VALUES ({{ all_params }})
              ON CONFLICT (id) DO UPDATE
-             SET {{ all_updates }}",
+             SET {{ all_updates }}{% if optimistic %}
+             WHERE {{ plural }}.actualizado_en = {{ read_param }}{% endif %}",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -112,10 +113,17 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}Postgres {
 {% for f in fields %}{% if f.is_composite %}{% for c in f.columns %}            db.{{ c.name }},
 {% endfor %}{% elif not f.is_vec_ref %}            {% if f.is_array %}&db.{{ f.name }}{% elif f.is_map %}db.{{ f.name }} as _{% else %}db.{{ f.name }}{% endif %},
 {% endif %}{% endfor %}{% for f in files %}            db.{{ f.name }} as _,
-{% endfor %}        )
+{% endfor %}{% if optimistic %}            entidad.leido_en,
+{% endif %}        )
         .execute({% if vec_refs %}&mut *tx{% else %}&self.pool{% endif %})
         .await
-        .map_err(rechazado)?;{% for v in vec_refs %}
+        .map_err(rechazado)?{% if optimistic %}
+        .rows_affected(){% endif %};{% if optimistic %}
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }{% endif %}{% for v in vec_refs %}
         // `{{ v.name }}` es un conjunto (`vec:ref`): se reemplaza entero, en la misma transacción.
         sqlx::query!("DELETE FROM {{ v.table }} WHERE {{ v.owner_column }} = $1", db.id)
             .execute(&mut *tx)
@@ -209,7 +217,25 @@ mod pruebas_integracion {
         assert!(encontrado.is_some());
 {% endif %}    }
 
-{% endif %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+{% if optimistic %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_{{ snake }}_cuando_ha_cambiado_desde_que_se_leyo(pool: PgPool) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = repositorio_de_prueba(pool.clone());
+        let id = sembrar(&pool).await.id;
+        let mut primera = repositorio.buscar_por_id(id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
+
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(id).await.unwrap().is_none());
+    }
+
+{% endif %}{% endif %}    #[sqlx::test(migrator = "migrador::MIGRADOR")]
     async fn deberia_listar_{{ plural }}_sin_las_filas_borradas(pool: PgPool) {
         // Preparar
         sembrar(&pool).await;
@@ -298,7 +324,8 @@ mod pruebas_integracion {
         let mut entidad = construir({% if seeds_references %}&pool).await{% else %}){% endif %};
         entidad.{{ r.name }} = vec![primero.id, segundo.id];
         {% if events %}guardar(&pool, &entidad).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&entidad).await.unwrap();{% endif %}
-
+{% if optimistic %}        entidad.leido_en = Some(entidad.actualizado_en);
+{% endif %}
         // Actuar
         entidad.{{ r.name }} = vec![segundo.id];
         {% if events %}guardar(&pool, &entidad).await;{% else %}repositorio_de_prueba(pool.clone()).guardar(&entidad).await.unwrap();{% endif %}

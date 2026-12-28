@@ -12,6 +12,9 @@ pub enum ErrorRepositorio {
     /// A unique constraint rejected the write.
     #[error("repositorio.duplicado")]
     Duplicado,
+    /// The row changed between reading the entity and saving it: nothing was written (ADR-0042).
+    #[error("repositorio.conflicto")]
+    Conflicto,
     /// A stored row no longer passes the domain's rules.
     #[error("repositorio.datos_invalidos")]
     DatosInvalidos,
@@ -33,6 +36,10 @@ mod tests {
         assert_eq!(
             ErrorRepositorio::Duplicado.to_string(),
             "repositorio.duplicado"
+        );
+        assert_eq!(
+            ErrorRepositorio::Conflicto.to_string(),
+            "repositorio.conflicto"
         );
         assert_eq!(
             ErrorRepositorio::DatosInvalidos.to_string(),

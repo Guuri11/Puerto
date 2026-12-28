@@ -384,3 +384,164 @@ fn should_add_the_fields_in_a_project_with_a_devenv_profile() {
 
     cleanup(&dir);
 }
+
+// ── 50.2: optimistic locking on an entity written before it ─────────────────
+
+const ERRORES: &str = "contextos/producto/dominio/src/errores.rs";
+
+/// Every file of the entity and what it holds, by its path.
+fn producto_files(output: &Path, db: bool) -> Vec<(String, Option<String>)> {
+    let mut files = crate::generators::conflict::entity_files("producto", db, false);
+    files.push("contextos/producto/infraestructura/src/pruebas/siembra.rs".into());
+    files
+        .iter()
+        .map(|f| f.to_string_lossy().to_string())
+        .map(|f| (f.clone(), fs::read_to_string(output.join(&f)).ok()))
+        .collect()
+}
+
+/// `producto_project` as 0.36 wrote it: a `modelo.rs` without `leido_en` is what tells it apart.
+fn producto_before_the_lock(name: &str, setup: fn(&Path), args: &[&str]) -> (PathBuf, PathBuf) {
+    let (dir, output) = producto_project(name, setup, args);
+    fs::write(output.join(MODELO), "// 0.36\n").unwrap();
+    scaffold::run_scaffold("Producto", &output, &fields(args), OverwritePolicy::Force).unwrap();
+    crate::generators::format::format_project(&output).unwrap();
+    (dir, output)
+}
+
+#[test]
+fn an_entity_written_before_the_lock_is_still_generated_without_it() {
+    for (name, setup, db) in [
+        ("bloqueo_viejo", in_memory as fn(&Path), false),
+        ("bloqueo_viejo_db", with_db, true),
+        ("bloqueo_viejo_eventos", with_events, true),
+    ] {
+        // Arrange
+        let (dir, output) = producto_before_the_lock(name, setup, &["nombre:String", "precio:i64"]);
+
+        // Act
+        crate::generators::add_field::run_add_fields("Producto", &output, &fields(&["stock:i64"]))
+            .unwrap();
+
+        // Assert
+        assert!(read(&output, MODELO).contains("pub stock: i64,"));
+        for (path, content) in producto_files(&output, db) {
+            let content = content.unwrap_or_default();
+            for word in ["leido_en", "Conflicto"] {
+                assert!(!content.contains(word), "{path} gained {word}: {content}");
+            }
+        }
+
+        cleanup(&dir);
+    }
+}
+
+#[test]
+fn bloqueo_optimista_writes_what_a_new_entity_has_and_keeps_what_was_written_by_hand() {
+    let args = ["nombre:String", "precio:i64"];
+    for (name, setup, db) in [
+        ("bloqueo", in_memory as fn(&Path), false),
+        ("bloqueo_db", with_db, true),
+        ("bloqueo_eventos", with_events, true),
+    ] {
+        // Arrange
+        let (dir, output) = producto_before_the_lock(name, setup, &args);
+        edit_by_hand(&output);
+        let migrations = || {
+            fs::read_dir(output.join("migraciones"))
+                .map(|d| d.count())
+                .unwrap_or_default()
+        };
+        let migrations_before = migrations();
+
+        // Act
+        crate::generators::add_field::run_optimistic_lock("Producto", &output).unwrap();
+
+        // Assert
+        let (expected_dir, expected) = producto_project(&format!("{name}_nuevo"), setup, &args);
+        for ((path, got), (_, wanted)) in producto_files(&output, db)
+            .into_iter()
+            .zip(producto_files(&expected, db))
+        {
+            let got = got.map(|s| {
+                s.replace(RULE, "")
+                    .replace("// consulta escrita a mano\n", "")
+            });
+            assert_eq!(got, wanted, "{path}");
+        }
+        assert!(read(&output, MODELO).contains("pub fn es_caro"));
+        assert!(read(&output, ERRORES).contains("Conflicto"));
+        assert_eq!(migrations(), migrations_before, "{name}: no column changes");
+
+        cleanup(&dir);
+        cleanup(&expected_dir);
+    }
+}
+
+#[test]
+fn bloqueo_optimista_changes_nothing_on_an_entity_that_has_it() {
+    // Arrange
+    let (dir, output) = producto_project("bloqueo_ya", in_memory, &["nombre:String"]);
+    let before = producto_files(&output, false);
+
+    // Act
+    crate::generators::add_field::run_optimistic_lock("Producto", &output).unwrap();
+
+    // Assert
+    assert_eq!(producto_files(&output, false), before);
+
+    cleanup(&dir);
+}
+
+/// Radagast's routes answer with enums of their own (as every project before 0.35): deleting has no
+/// `409` there, and the conflict would leave as a `500` without a word.
+#[test]
+fn bloqueo_optimista_names_the_responses_that_would_answer_a_conflict_with_a_500() {
+    let (dir, output) = producto_project("bloqueo_respuestas", in_memory, &["nombre:String"]);
+    let answer = |name: &str, arm: &str| {
+        format!(
+            "impl {name} {{\n    pub fn from_status(status: StatusCode, error: E) -> Self {{\n        \
+             match status {{\n            {arm}_ => Self::ErrorInterno(error),\n        }}\n    }}\n}}\n\n"
+        )
+    };
+    fs::write(
+        output.join("contextos/producto/rest/src/respuestas.rs"),
+        [
+            answer("RespuestaObtenerProducto", ""),
+            answer("RespuestaBorrarProducto", ""),
+            answer(
+                "RespuestaActualizarProducto",
+                "StatusCode::CONFLICT => Self::Conflicto(error),\n            ",
+            ),
+        ]
+        .concat(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        crate::generators::add_field::responses_without_conflict(&output, "producto"),
+        ["RespuestaBorrarProducto (contextos/producto/rest/src/respuestas.rs)"]
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn bloqueo_optimista_refuses_an_entity_without_crud_code() {
+    // Arrange
+    let (dir, output) = producto_project("bloqueo_no_crud", in_memory, &["nombre:String"]);
+
+    for (entity, says) in [
+        ("Cliente", "no está en puerto.toml"),
+        ("Saludo", "no es una entidad CRUD"),
+    ] {
+        // Act
+        let err = crate::generators::add_field::run_optimistic_lock(entity, &output)
+            .unwrap_err()
+            .to_string();
+
+        // Assert
+        assert!(err.contains(says), "{err}");
+    }
+
+    cleanup(&dir);
+}

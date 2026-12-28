@@ -65,7 +65,12 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}EnMemoria {
     async fn guardar(&self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio> {
         tracing::debug!(id = %entidad.id, "guardar");
         let mut filas = self.escribir();
-{% if unique_conditions %}        // Como los índices únicos parciales: solo las filas vivas ocupan sus valores.
+{% if optimistic %}        // Otra petición la cambió desde que se leyó: no se pisa.
+        if filas.get(&entidad.id).map(|fila| fila.actualizado_en) != entidad.leido_en {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
+{% endif %}{% if unique_conditions %}        // Como los índices únicos parciales: solo las filas vivas ocupan sus valores.
         let ocupado = !entidad.borrado
             && filas.values().any(|fila| {
                 fila.id != entidad.id
@@ -76,8 +81,11 @@ impl Repositorio{{ pascal }} for Repositorio{{ pascal }}EnMemoria {
             tracing::warn!(id = %entidad.id, "guardar rechazado: un valor único ya está ocupado");
             return Err(ErrorRepositorio::Duplicado);
         }
-{% endif %}        filas.insert(entidad.id, entidad.clone());
-        Ok(())
+{% endif %}{% if optimistic %}        let mut fila = entidad.clone();
+        fila.leido_en = Some(fila.actualizado_en);
+        filas.insert(entidad.id, fila);
+{% else %}        filas.insert(entidad.id, entidad.clone());
+{% endif %}        Ok(())
     }
 }
 
@@ -118,7 +126,8 @@ mod tests {
         let repositorio = Repositorio{{ pascal }}EnMemoria::new();
         let mut entidad = nuevo_{{ snake }}();
         repositorio.guardar(&entidad).await.unwrap();
-        entidad.actualizado_en = chrono::Utc::now();
+{% if optimistic %}        entidad.leido_en = Some(entidad.actualizado_en);
+{% endif %}        entidad.actualizado_en = chrono::Utc::now();
 
         // Actuar
         repositorio.guardar(&entidad).await.unwrap();
@@ -128,7 +137,26 @@ mod tests {
         assert_eq!(pagina.total, 1);
         assert_eq!(pagina.elementos[0].actualizado_en, entidad.actualizado_en);
     }
+{% if optimistic %}
+    #[tokio::test]
+    async fn no_deberia_pisar_{{ snake }}_cuando_ha_cambiado_desde_que_se_leyo() {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let repositorio = Repositorio{{ pascal }}EnMemoria::new();
+        let entidad = nuevo_{{ snake }}();
+        repositorio.guardar(&entidad).await.unwrap();
+        let mut primera = repositorio.buscar_por_id(entidad.id).await.unwrap().unwrap();
+        let segunda = primera.clone();
+        primera.borrar();
+        repositorio.guardar(&primera).await.unwrap();
 
+        // Actuar
+        let resultado = repositorio.guardar(&segunda).await;
+
+        // Comprobar: sigue borrada.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(repositorio.buscar_por_id(entidad.id).await.unwrap().is_none());
+    }
+{% endif %}
     #[tokio::test]
     async fn no_deberia_encontrar_{{ snake }}_tras_su_borrado() {
         // Preparar

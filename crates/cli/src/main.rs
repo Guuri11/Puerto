@@ -546,6 +546,14 @@ enum GenerateAction {
         #[arg(value_name = "NOMBRE")]
         name: String,
     },
+    /// Hace que guardar una entidad que otro cambió desde que se leyó sea un conflicto (409) y no la
+    /// pise: en una de antes de la 0.37 (las nuevas ya lo hacen), sin tocar lo que escribiste
+    #[command(name = "bloqueo-optimista")]
+    OptimisticLock {
+        /// Nombre de la entidad en PascalCase (p. ej. Producto)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+    },
     /// Lleva el ciclo de la cuenta local (restablecer y cambiar la contraseña, verificar el email,
     /// el perfil) a un proyecto --auth local de antes de la 0.34: su migración, sus casos de uso,
     /// sus correos y su web. Lo hace sobre una copia y lista los ficheros tuyos que cambiaría;
@@ -1025,6 +1033,9 @@ fn run_generate(
             .and_then(|_| commands::list::require_entity(cwd, &name, "scaffold"))
             .and_then(|_| parse_cli_fields(cwd, &fields))
             .and_then(|parsed| crate::generators::add_field::run_add_fields(&name, cwd, &parsed))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::OptimisticLock { name } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| crate::generators::add_field::run_optimistic_lock(&name, cwd))
             .map(|()| format_after_generation(cwd)),
         GenerateAction::Application { name, force } => {
             let policy = if force {

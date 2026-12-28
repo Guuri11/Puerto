@@ -30,6 +30,7 @@ detalle todo lo que sigue.
 | `puerto generar transicion <Entidad> <verbo> [--evento <tipo>] [--rol <rol>] [--interno]` | un cambio de estado de punta a punta (`cancelar`): el método `<verbo>` de la entidad en `dominio/src/<verbo>.rs` (la regla, por escribir), el caso de uso `<verbo>_<entidad>` con sus tests, `POST /<plural>/{id}/<verbo>` en `rest/src/<verbo>_<entidad>.rs` y, con pantallas, su botón en el detalle; con `--interno`, sin ruta ni botón |
 | `puerto generar objeto-valor <Nombre> <tipo> [--ejemplo <valor>]` | un objeto valor compartido (`[[objeto_valor]]`), reutilizable por todas las entidades; con `--ejemplo`, el valor válido que usan los tests de sus campos (dale uno en cuanto su `new` tenga una regla) |
 | `puerto generar migracion <nombre>` | una migración SQL vacía (proyectos `db`) |
+| `puerto generar bloqueo-optimista <Entidad>` | en una entidad de antes de la 0.37, que guardar una que otro cambió desde que se leyó sea un `Conflicto` (409) y no la pise; las nuevas ya lo hacen. Lo fusiona con lo que escribiste, como `campo`, y no lleva migración |
 | `puerto generar ciclo-cuenta [--forzar]` | el ciclo de la cuenta local (restablecer y cambiar la contraseña, verificar el email, el perfil) en un proyecto `--auth local` de antes de la 0.34; lista los ficheros tuyos que reescribe |
 | `puerto generar bootstrap` | vuelve a cablear `presentacion/cableado` y `generado/bootstrap.rs` a partir de `puerto.toml` |
 | `puerto generar evento <Entidad> <nombre>` | un evento de dominio propio (proyectos con `eventos`) |
@@ -735,7 +736,11 @@ Postgres) están tras la feature `pruebas` de cada crate, que los demás crates 
 - **Ids tipados**: el id de una entidad es su propio tipo, `IdProducto` (`modelo.rs`):
   `IdProducto::generar()` para uno nuevo, `from_uuid` / `.valor()` solo en los bordes (rutas, DTO,
   filas).
-- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`,
+- **`guardar` no pisa a nadie**: si la fila cambió desde que se leyó la entidad (`leido_en`), es
+  `Conflicto` (409) y no se escribe nada. Guarda una vez cada lectura: para guardar otra vez la misma
+  entidad, vuelve a leerla. Un método tuyo que cambie la entidad pone `actualizado_en`: es lo que se
+  compara.
+- **Los repositorios devuelven `ErrorRepositorio`** (`puerto_nucleo`): `Duplicado`, `Conflicto`,
   `DatosInvalidos`, `NoDisponible`, `ReferenciaInexistente`. Cada error de entidad tiene
   `From<ErrorRepositorio>`, así que un caso de uso usa `?`. Es `#[non_exhaustive]`: el `From`
   conserva un brazo `_`.
@@ -2517,6 +2522,9 @@ pub enum ErrorProducto {
     NoEncontrado,
     #[error("producto.duplicado")]
     Duplicado,
+    /// Otra petición la cambió entre que se leyó y se guardó: no se ha escrito nada.
+    #[error("producto.conflicto")]
+    Conflicto,
     #[error("producto.repositorio")]
     Repositorio,
     #[error("producto.desconocido")]
@@ -2536,6 +2544,7 @@ impl From<ErrorRepositorio> for ErrorProducto {
     fn from(err: ErrorRepositorio) -> Self {
         match err {
             ErrorRepositorio::Duplicado => Self::Duplicado,
+            ErrorRepositorio::Conflicto => Self::Conflicto,
             ErrorRepositorio::DatosInvalidos | ErrorRepositorio::NoDisponible => Self::Repositorio,
             _ => Self::Repositorio,
         }
@@ -2550,6 +2559,12 @@ mod tests {
     fn deberia_convertir_un_duplicado_en_el_duplicado_de_la_entidad() {
         let err = ErrorProducto::from(ErrorRepositorio::Duplicado);
         assert_eq!(err.to_string(), "producto.duplicado");
+    }
+
+    #[test]
+    fn deberia_convertir_un_conflicto_en_el_conflicto_de_la_entidad() {
+        let err = ErrorProducto::from(ErrorRepositorio::Conflicto);
+        assert_eq!(err.to_string(), "producto.conflicto");
     }
 
     #[test]
@@ -2822,6 +2837,9 @@ pub struct Producto {
     pub actualizado_en: DateTime<Utc>,
     pub borrado: bool,
     pub borrado_en: Option<DateTime<Utc>>,
+    /// El `actualizado_en` de la fila de la que salió; `None`, si aún no se ha guardado. `guardar` no
+    /// escribe si la fila ha cambiado desde entonces (ADR-0042 de Puerto).
+    pub leido_en: Option<DateTime<Utc>>,
     pub name: Name,
     pub sku: Sku,
     pub price: i64,
@@ -2842,6 +2860,7 @@ impl Producto {
             actualizado_en: ahora,
             borrado: false,
             borrado_en: None,
+            leido_en: None,
             name: props.name,
             sku: props.sku,
             price: props.price,
@@ -3166,6 +3185,8 @@ use crate::{eventos::EventoProducto, modelo::Producto};
 /// `?` temprano es el rollback.
 #[async_trait]
 pub trait UnitOfWorkProducto: Send {
+    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
     async fn guardar(&mut self, entidad: &Producto) -> Result<(), ErrorRepositorio>;
     async fn registrar(&mut self, evento: EventoProducto) -> Result<(), ErrorRepositorio>;
     async fn commit(self: Box<Self>) -> Result<(), ErrorRepositorio>;
@@ -3215,7 +3236,7 @@ pub mod dobles {
 
     /// Un `UnitOfWorkFactoryProducto` falso para los tests de casos de uso: sus unidades de
     /// trabajo apuntan lo que guardan y registran y si hicieron `commit`, y fallan donde se les
-    /// haya indicado.
+    /// haya indicado. Guardar dos veces la misma lectura es `Conflicto`, como en Postgres.
     #[derive(Clone, Default)]
     pub struct UnitOfWorkFactoryGrabadora {
         grabado: Arc<Mutex<Grabado>>,
@@ -3260,7 +3281,15 @@ pub mod dobles {
     impl UnitOfWorkProducto for UnitOfWorkGrabadora {
         async fn guardar(&mut self, entidad: &Producto) -> Result<(), ErrorRepositorio> {
             self.factory.fallar_en(FallarEn::Guardar)?;
-            lock(&self.factory.grabado).guardados.push(entidad.clone());
+            let mut grabado = lock(&self.factory.grabado);
+            let repetida = grabado
+                .guardados
+                .iter()
+                .any(|e| e.id == entidad.id && e.leido_en == entidad.leido_en);
+            if repetida {
+                return Err(ErrorRepositorio::Conflicto);
+            }
+            grabado.guardados.push(entidad.clone());
             Ok(())
         }
 
@@ -3431,6 +3460,7 @@ impl TryFrom<FilaProducto> for Producto {
             actualizado_en: fila.actualizado_en,
             borrado: fila.borrado,
             borrado_en: fila.borrado_en,
+            leido_en: Some(fila.actualizado_en),
             name: Name::new(fila.name)?,
             sku: Sku::new(fila.sku)?,
             price: fila.price,
@@ -3518,10 +3548,11 @@ pub async fn guardar(pool: &PgPool, entidad: &Producto) {
     uow.commit().await.unwrap();
 }
 
-/// Una entidad producto guardada.
+/// Una entidad producto guardada, como recién leída: se puede cambiar y guardar otra vez.
 pub async fn sembrar(pool: &PgPool) -> Producto {
-    let entidad = construir();
+    let mut entidad = construir();
     guardar(pool, &entidad).await;
+    entidad.leido_en = Some(entidad.actualizado_en);
     entidad
 }
 
@@ -3764,11 +3795,12 @@ impl UnitOfWorkProducto for UnitOfWorkProductoPostgres {
             }
             error
         };
-        sqlx::query!(
+        let escritas = sqlx::query!(
             "INSERT INTO productos (id, creado_en, actualizado_en, borrado, borrado_en, name, sku, price, status, tags, released_at, meta, origin_calle, origin_ciudad, origin_cp, origin_numero)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              ON CONFLICT (id) DO UPDATE
-             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, sku = $7, price = $8, status = $9, tags = $10, released_at = $11, meta = $12, origin_calle = $13, origin_ciudad = $14, origin_cp = $15, origin_numero = $16",
+             SET actualizado_en = $3, borrado = $4, borrado_en = $5, name = $6, sku = $7, price = $8, status = $9, tags = $10, released_at = $11, meta = $12, origin_calle = $13, origin_ciudad = $14, origin_cp = $15, origin_numero = $16
+             WHERE productos.actualizado_en = $17",
             db.id,
             db.creado_en,
             db.actualizado_en,
@@ -3785,10 +3817,17 @@ impl UnitOfWorkProducto for UnitOfWorkProductoPostgres {
             db.origin_ciudad,
             db.origin_cp,
             db.origin_numero,
+            entidad.leido_en,
         )
         .execute(self.tx.tx())
         .await
-        .map_err(rechazado)?;
+        .map_err(rechazado)?
+        .rows_affected();
+        // Otra petición la cambió desde que se leyó: no se pisa.
+        if escritas == 0 {
+            tracing::warn!(id = %entidad.id, "guardar rechazado: la fila ha cambiado");
+            return Err(ErrorRepositorio::Conflicto);
+        }
         Ok(())
     }
 
@@ -3878,6 +3917,8 @@ mod pruebas_integracion {
     async fn deberia_actualizar_producto_cuando_se_guarda_de_nuevo(pool: PgPool) {
         // Preparar
         let mut entidad = construir();
+        // Como si se hubiera leído después de crearla.
+        entidad.leido_en = Some(entidad.actualizado_en);
         crear(&pool, &entidad).await.unwrap();
         entidad.name = Name::new("updated".to_string()).unwrap();
         entidad.actualizado_en = chrono::Utc::now();
@@ -3897,6 +3938,40 @@ mod pruebas_integracion {
             .unwrap()
             .unwrap();
         assert_eq!(encontrado.name.valor(), "updated");
+    }
+
+    #[sqlx::test(migrator = "migrador::MIGRADOR")]
+    async fn no_deberia_pisar_producto_ni_registrar_nada_cuando_ha_cambiado_desde_que_se_leyo(
+        pool: PgPool,
+    ) {
+        // Preparar: dos lecturas de la misma fila, y la primera la borra.
+        let entidad = construir();
+        crear(&pool, &entidad).await.unwrap();
+        let repositorio = RepositorioProductoPostgres::new(pool.clone());
+        let uow_factory = UnitOfWorkFactoryProductoPostgres::new(pool.clone());
+        let mut primera = repositorio
+            .buscar_por_id(entidad.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let segunda = primera.clone();
+        let borrado = primera.borrar();
+        uow_factory.guardar(&primera, borrado).await.unwrap();
+
+        // Actuar
+        let actualizado = EventoProducto::Actualizado(SnapshotProducto::from_entidad(&segunda));
+        let resultado = uow_factory.guardar(&segunda, actualizado).await;
+
+        // Comprobar: sigue borrada, y solo constan su creación y su borrado.
+        assert_eq!(resultado.unwrap_err(), ErrorRepositorio::Conflicto);
+        assert!(
+            repositorio
+                .buscar_por_id(entidad.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(contar(&pool, "SELECT COUNT(*) FROM outbox").await, 2);
     }
 
     #[sqlx::test(migrator = "migrador::MIGRADOR")]
@@ -4059,6 +4134,7 @@ pub fn a_respuesta_error(err: ErrorProducto) -> (StatusCode, Json<RespuestaError
         ErrorProducto::Validacion(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorProducto::NoEncontrado => StatusCode::NOT_FOUND,
         ErrorProducto::Duplicado => StatusCode::CONFLICT,
+        ErrorProducto::Conflicto => StatusCode::CONFLICT,
         ErrorProducto::Repositorio => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorProducto::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,
         ErrorProducto::NameInvalido => StatusCode::UNPROCESSABLE_ENTITY,
@@ -4101,6 +4177,16 @@ mod tests {
         // Comprobar
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(cuerpo.codigo, "producto.duplicado");
+    }
+
+    #[test]
+    fn deberia_mapear_conflicto_a_409_con_su_codigo() {
+        // Actuar
+        let (status, Json(cuerpo)) = a_respuesta_error(ErrorProducto::Conflicto);
+
+        // Comprobar
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(cuerpo.codigo, "producto.conflicto");
     }
 
     #[test]
@@ -4587,6 +4673,22 @@ mod tests {
 
         // Comprobar
         respuesta.assert_status(StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_producto_cambio_mientras_se_borraba() {
+        // Preparar
+        let mut dobles = Dobles::default();
+        dobles
+            .borrar
+            .expect_ejecutar()
+            .returning(|_| Err(ErrorProducto::Conflicto));
+
+        // Actuar
+        let respuesta = dobles.cliente().delete(ruta_elemento()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
     }
 }
 
@@ -7784,6 +7886,7 @@ const TEXTOS: Record<string, string> = {
   "producto.validacion.origin_calle_vacio": "Calle: campo obligatorio",
   "producto.validacion.origin_ciudad_vacio": "Ciudad: campo obligatorio",
   "producto.duplicado": "Sku: ya está en uso",
+  "producto.conflicto": "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo",
   "producto.no_encontrado": "Ya no existe",
   "producto.repositorio": "No se ha podido guardar; inténtalo más tarde",
   "producto.desconocido": "Algo ha ido mal",

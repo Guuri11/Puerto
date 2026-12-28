@@ -27,6 +27,7 @@ el estado que da `a_respuesta_error` en `contextos/<c>/rest/src/errores.rs` a ca
 | `<Vo>Invalido` (una por objeto valor) | `<entidad>.<vo>_invalido` | `422` |
 | `NoEncontrado` | `<entidad>.no_encontrado` | `404` |
 | `Duplicado` | `<entidad>.duplicado` | `409` |
+| `Conflicto` (otro la cambió desde que se leyó) | `<entidad>.conflicto` | `409` |
 | `Prohibido` (proyectos con auth) | `<entidad>.prohibido` | `403` |
 | `Repositorio` | `<entidad>.repositorio` | `500` |
 | `Desconocido` | `<entidad>.desconocido` | `500` |
@@ -54,6 +55,7 @@ resultado que un caso de uso trata de forma distinta. Cada error de entidad se c
 | `ErrorRepositorio` | Pasa a ser | Estado |
 |---|---|---|
 | `Duplicado` | `<entidad>.duplicado` | `409` |
+| `Conflicto` (la fila cambió desde que se leyó) | `<entidad>.conflicto` | `409` |
 | `ReferenciaInexistente(campo)` (una clave foránea rechazó la escritura) | `<entidad>.validacion.<campo>_no_encontrado` | `422` |
 | `DatosInvalidos` (una fila guardada que el dominio rechaza) | `<entidad>.repositorio` | `500` |
 | `NoDisponible` (el almacén falló) | `<entidad>.repositorio` | `500` |

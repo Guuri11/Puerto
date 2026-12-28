@@ -190,6 +190,8 @@ pub fn write_presentation_files(
     let mut error_mapper_ctx = build_error_mapper_ctx(pascal, snake, fields);
     // `{Entity}Error::Forbidden` exists in every CRUD entity of an auth project.
     error_mapper_ctx.insert("auth", &access.is_auth());
+    let optimistic = crate::generators::domain::has_optimistic_lock(base, snake);
+    error_mapper_ctx.insert("optimistic", &optimistic);
     let mut dto_ctx = build_dto_ctx(pascal, snake, fields, true);
     dto_ctx.insert("transitions", &routed_transitions(base, pascal));
     dto_ctx.insert("crud", &crud);
@@ -201,12 +203,11 @@ pub fn write_presentation_files(
         &base.join(layout::rest_file(snake, "errores")),
         &render("presentation/error_mapper.tera", &error_mapper_ctx)?,
     )?;
+    let mut routes_ctx = build_routes_crud_ctx(pascal, snake, fields, &access, crud);
+    routes_ctx.insert("optimistic", &optimistic);
     write_file(
         &base.join(layout::rest_file(snake, "rutas")),
-        &render(
-            "presentation/routes_crud.tera",
-            &build_routes_crud_ctx(pascal, snake, fields, &access, crud),
-        )?,
+        &render("presentation/routes_crud.tera", &routes_ctx)?,
     )?;
     write_file_routes(pascal, snake, base, fields, &access)?;
     crate::generators::crates::finish(base, snake, Layer::Rest, &ContextDeps::read(base, fields))
@@ -234,6 +235,10 @@ fn write_file_routes(
     let get = crud_use_case("get", snake);
     let mut ctx = entity_ctx(pascal, snake);
     ctx.insert("files", &files);
+    ctx.insert(
+        "optimistic",
+        &crate::generators::domain::has_optimistic_lock(base, snake),
+    );
     ctx.insert("subir_protected", &access.is_protected(&update));
     ctx.insert("subir_roles", &access.route_roles(&update));
     ctx.insert("descargar_protected", &access.is_protected(&get));

@@ -142,7 +142,10 @@ pub enum Respuesta{{ f.subir_pascal }} {
     Prohibido(Json<RespuestaError>),
     #[oai(status = 404)]
     NoEncontrado(Json<RespuestaError>),
-    /// Más grande que `FICHEROS_TAMANO_MAXIMO`.
+{% if optimistic %}    /// Otro la cambió desde que se leyó.
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+{% endif %}    /// Más grande que `FICHEROS_TAMANO_MAXIMO`.
     #[oai(status = 413)]
     DemasiadoGrande(Json<RespuestaError>),
     #[oai(status = 422)]
@@ -160,7 +163,8 @@ impl Respuesta{{ f.subir_pascal }} {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
             StatusCode::FORBIDDEN => Self::Prohibido(error),
             StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
+{% if optimistic %}            StatusCode::CONFLICT => Self::Conflicto(error),
+{% endif %}            StatusCode::UNPROCESSABLE_ENTITY => Self::NoProcesable(error),
             StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
             _ => Self::ErrorInterno(error),
         }
@@ -207,7 +211,10 @@ pub enum Respuesta{{ f.quitar_pascal }} {
     Prohibido(Json<RespuestaError>),
     #[oai(status = 404)]
     NoEncontrado(Json<RespuestaError>),
-    /// El almacén de ficheros{% if subir_protected %}, o quien comprueba el token,{% endif %} no responde.
+{% if optimistic %}    /// Otro la cambió desde que se leyó.
+    #[oai(status = 409)]
+    Conflicto(Json<RespuestaError>),
+{% endif %}    /// El almacén de ficheros{% if subir_protected %}, o quien comprueba el token,{% endif %} no responde.
     #[oai(status = 503)]
     NoDisponible(Json<RespuestaError>),
     #[oai(status = 500)]
@@ -220,7 +227,8 @@ impl Respuesta{{ f.quitar_pascal }} {
             StatusCode::UNAUTHORIZED => Self::NoAutorizado(error),
             StatusCode::FORBIDDEN => Self::Prohibido(error),
             StatusCode::NOT_FOUND => Self::NoEncontrado(error),
-            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
+{% if optimistic %}            StatusCode::CONFLICT => Self::Conflicto(error),
+{% endif %}            StatusCode::SERVICE_UNAVAILABLE => Self::NoDisponible(error),
             _ => Self::ErrorInterno(error),
         }
     }
@@ -475,7 +483,46 @@ mod tests {
         // Comprobar
         respuesta.assert_status(StatusCode::NO_CONTENT);
     }
+{% if optimistic %}
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cambio_mientras_se_subia_a_{{ f.name }}() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .{{ f.subir }}
+            .expect_ejecutar()
+            .return_once(|_| Err(Error{{ pascal }}::Conflicto));
+        let cliente = cliente(dobles);
 
+        // Actuar
+        let respuesta = cliente
+            .{% if f.list %}post{% else %}put{% endif %}(ruta_{{ f.name }}())
+            .content_type("image/png")
+            .body(vec![1u8, 2, 3])
+            .send()
+            .await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn deberia_responder_409_cuando_cambio_mientras_se_quitaba_{{ f.name }}() {
+        // Preparar
+        let mut dobles = Dobles::new();
+        dobles
+            .{{ f.quitar }}
+            .expect_ejecutar()
+            .return_once(|_| Err(Error{{ pascal }}::Conflicto));
+        let cliente = cliente(dobles);
+
+        // Actuar
+        let respuesta = cliente.delete(ruta_{{ f.name }}{% if f.list %}_fichero{% endif %}()).send().await;
+
+        // Comprobar
+        respuesta.assert_status(StatusCode::CONFLICT);
+    }
+{% endif %}
     #[tokio::test]
     async fn deberia_responder_503_cuando_el_almacen_de_{{ f.name }}_no_responde() {
         // Preparar

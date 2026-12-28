@@ -736,7 +736,15 @@ fn entity_template_ctx(
         })
         .unwrap_or_default();
     let files = web_files(&entity, fields);
-    let problems = web_problems(&entity, &eff, &web_fields, &groups, &verbs, &files);
+    let problems = web_problems(
+        &entity,
+        &eff,
+        &web_fields,
+        &groups,
+        &verbs,
+        &files,
+        crate::generators::domain::has_optimistic_lock(base, &entity.snake),
+    );
     insert_files(&mut ctx, &entity, &files, access);
     // What the fake API's `PUT` keeps (27.17, 28.5): what the API sets, not the request — and the
     // files (Fase 38), which only their own routes change.
@@ -1152,6 +1160,7 @@ fn web_problems(
     groups: &[Vec<String>],
     transitions: &[String],
     files: &[WebFileCtx],
+    optimistic: bool,
 ) -> Vec<WebProblemCtx> {
     let snake = &entity.snake;
     let mut problems: Vec<WebProblemCtx> = vec![];
@@ -1214,6 +1223,14 @@ fn web_problems(
         }
     }
     problems.push(duplicate_problem(snake, eff, web_fields, groups));
+    if optimistic {
+        problems.push(WebProblemCtx {
+            code: format!("{snake}.conflicto"),
+            field: None,
+            label: String::new(),
+            text: "Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo".to_string(),
+        });
+    }
     for (code, text) in [
         ("no_encontrado", "Ya no existe"),
         (

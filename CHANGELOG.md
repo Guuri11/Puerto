@@ -1,11 +1,43 @@
 ## [Unreleased]
 
+### Added
+
+- **Dos escrituras a la vez ya no se pisan** (PLAN Fase 50.2, ADR-0042). Un caso de uso lee la entidad, la cambia y la
+  guarda entera: un `PUT` a la vez que un `DELETE` devolvía la vida a la fila, y dos transiciones a la vez respondían 200
+  las dos y emitían dos eventos. Ahora `guardar` no escribe si la fila cambió desde que se leyó, y responde
+  `ErrorRepositorio::Conflicto`: un `409` con `<entidad>.conflicto`. La entidad recuerda lo que leyó en `leido_en`, que
+  no es una columna.
+- **`puerto generar bloqueo-optimista <Entidad>`** lo añade a una entidad que ya existe, fusionado con lo que escribiste.
+
+### Changed
+
+- `leido_en` es un nombre de campo reservado.
+- `puerto-web`: `ErrorBorrar` es un tipo suyo, con el `409`; era otro nombre de `ErrorObtener`.
+
 ### Fixed
 
 - **`puerto generar campo` quitaba los ficheros de la entidad.** Desde la 0.34, añadir un campo a una entidad con un
   `foto:fichero` o un `anexos:vec:fichero` los borraba de `puerto.toml`, del dominio, del repositorio y de la API, sin
   decirlo, y `puerto validar` lo daba por bueno. Si te ha pasado, `puerto deshacer` lo revierte, o míralo en `git diff`.
 - El detalle de una entidad en la TUI no enseñaba sus ficheros.
+
+### Migration Guide
+
+Un proyecto de la 0.36:
+
+1. Sube los crates del runtime a la 0.37 en el `[workspace.dependencies]` del `Cargo.toml` raíz y ejecuta `puerto generar
+   bootstrap`. Compila sin tocar nada más, salvo que tengas una ruta que responda `ErrorObtener` donde pone `ErrorBorrar`, o
+   al revés: ya no son el mismo tipo. Borrar documenta ahora un `409`: `task api:openapi` y, con web, `task web:sync`.
+2. **Recomendado, el bloqueo optimista.** Lo que ya tienes sigue como estaba hasta que lo pidas. Por cada entidad,
+   `puerto generar bloqueo-optimista <Entidad>`, y al final `task sqlx:prepare`; no lleva migración. Antes de darlo por
+   bueno:
+   - Si un fichero queda con `<<<<<<<`, quédate con lo tuyo y añádele las líneas nuevas de `leido_en`: lo habías cambiado a
+     mano justo ahí.
+   - Un caso de uso tuyo que guarde dos veces la misma lectura es ahora un `Conflicto`: que la vuelva a leer. Un test que
+     cree una entidad y la guarde otra vez pone antes `entidad.leido_en = Some(entidad.actualizado_en)`.
+   - Un método tuyo que cambie la entidad tiene que poner `actualizado_en`, o el siguiente en guardar no verá el cambio.
+   - Una ruta con su propio enum de respuestas (las de antes de la 0.35, y las tuyas) necesita su `409` en `from_status`; sin
+     él, el conflicto sale como `500`. El comando dice cuáles son, y el test nuevo de borrar no pasa hasta que lo tiene.
 
 ## [0.36.0] - 2026-12-28
 

@@ -13,7 +13,14 @@ use crate::puerto_toml::{Field, ValueObjectDefinition};
 
 /// Fields every generated entity already has. A `[[entidad.campos]]` entry with one of these names
 /// emits the struct field twice (E0124).
-pub const SYSTEM_FIELDS: &[&str] = &["id", "creado_en", "actualizado_en", "borrado", "borrado_en"];
+pub const SYSTEM_FIELDS: &[&str] = &[
+    "id",
+    "creado_en",
+    "actualizado_en",
+    "borrado",
+    "borrado_en",
+    "leido_en",
+];
 
 /// Rust keywords, strict and reserved. Field names become struct fields and entity names become
 /// module names, so either can land on one.

@@ -16,7 +16,9 @@ pub trait Repositorio{{ pascal }}: Send + Sync {
     async fn buscar_por_id(&self, id: Id{{ pascal }}) -> Result<Option<{{ pascal }}>, ErrorRepositorio>;
 {% if events %}    // Sin `guardar`: las escrituras pasan por `UnitOfWorkFactory{{ pascal }}`, que registra sus
     // eventos.
-{% else %}    async fn guardar(&self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio>;
+{% else %}{% if optimistic %}    /// `Conflicto`, sin escribir nada, si la fila cambió desde que se leyó `entidad`. Guardarla otra vez
+    /// es volver a leerla antes.
+{% endif %}    async fn guardar(&self, entidad: &{{ pascal }}) -> Result<(), ErrorRepositorio>;
 {% endif %}}
 
 #[cfg(any(test, feature = "pruebas"))]

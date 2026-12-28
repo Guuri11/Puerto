@@ -594,3 +594,15 @@ Decidido el 2026-12-28 con Sergio.
 | Dónde | Nombre |
 |---|---|
 | el manual de los generadores, para el agente | la skill `.claude/skills/generar-con-puerto/SKILL.md` |
+
+## Fase 50 — puerto estable
+
+Decidido el 2026-12-28 con Sergio.
+
+| Dónde | Nombre |
+|---|---|
+| la CLI | `puerto generar bloqueo-optimista <Entidad>`; `scaffold --generado <campo> --por-defecto <campo>=<valor>`, los dos juntos; `generar campo <Entidad> --generado <campo>` |
+| la entidad | el campo de sistema `leido_en` |
+| errores | `ErrorRepositorio::Conflicto`, `Error<Entidad>::Conflicto` → `<entidad>.conflicto` (409); `peticion.demasiado_grande` (413) |
+| configuración | `JSON_TAMANO_MAXIMO` (bytes; 2 MB) |
+| textos | «Alguien lo ha cambiado mientras tanto. Vuelve a intentarlo» |
