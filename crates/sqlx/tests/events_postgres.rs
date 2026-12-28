@@ -664,6 +664,31 @@ async fn postgres_listening_hands_out_each_notice_and_skips_what_is_not_one() {
     }
 }
 
+/// `#[sqlx::test]` closes the pool to drop the test's database: with a listener that kept its
+/// connection, a test over the whole API took sqlx's 10 s more and left its database behind (48.5).
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_listening_ends_when_the_pool_closes() {
+    let Some(pool) = database().await else {
+        return eprintln!("{SKIP}");
+    };
+    // The listener's is the only connection open: with an idle one too, sqlx does not wait for it.
+    let pool = PgPool::connect_with((*pool.connect_options()).clone())
+        .await
+        .unwrap();
+    let emisor = broadcast::channel(16).0;
+    let mut avisos = emisor.subscribe();
+    puerto_sqlx::en_vivo::escuchar(&pool, emisor).await.unwrap();
+
+    tokio::time::timeout(Duration::from_secs(2), pool.close())
+        .await
+        .expect("the listener kept its connection");
+
+    // Its task is over too: nobody is left to send a notice.
+    let last = tokio::time::timeout(Duration::from_secs(2), avisos.recv()).await;
+    assert_eq!(last, Ok(Err(broadcast::error::RecvError::Closed)));
+}
+
 #[tokio::test]
 #[ignore = "needs Postgres: make test/db"]
 async fn postgres_notice_for_one_person_reaches_the_listening_api() {

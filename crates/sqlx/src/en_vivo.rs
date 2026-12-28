@@ -44,7 +44,7 @@ impl AvisosEnVivo for AvisosEnVivoPostgres {
 }
 
 /// Listens on [`CANAL_EN_VIVO`] with a connection of its own and sends every notice to `emisor`,
-/// from a task that lives as long as the process. A failed `LISTEN` is a startup error. When the
+/// from a task that lives until the pool closes. A failed `LISTEN` is a startup error. When the
 /// connection drops, `PgListener` reconnects on its own; what was notified meanwhile is lost.
 pub async fn escuchar(
     pool: &PgPool,
@@ -64,6 +64,8 @@ pub async fn escuchar(
                         "en vivo: una notificación que no es un aviso"
                     ),
                 },
+                // Whoever closes the pool waits for this connection.
+                Err(sqlx::Error::PoolClosed) => break,
                 Err(err) => {
                     tracing::warn!(error = %err, "en vivo: falló el LISTEN; se reintenta en 1 s");
                     tokio::time::sleep(Duration::from_secs(1)).await;
