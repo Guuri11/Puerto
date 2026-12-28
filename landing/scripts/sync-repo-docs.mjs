@@ -4,6 +4,7 @@
  *
  *   ../docs/adr/NNNN-*.md  →  src/content/docs/docs/decisions/adr/NNNN-*.md
  *   ../CHANGELOG.md        →  src/content/docs/docs/changelog.md
+ *                          →  src/content/docs/docs/upgrading/<versión>.md, src/data/migraciones.json
  *
  * Corre antes de cada `dev` y `build`. Lo que escribe está en .gitignore: la fuente es el
  * repo, y estos ficheros se regeneran.
@@ -99,6 +100,64 @@ writeFileSync(
   ].join('\n'),
 );
 
+// ── Migraciones: una página por versión con cambios incompatibles o pasos que dar ───────────
+// La 0.21 rehízo la forma de los proyectos: no se sube desde antes (guides/upgrading.mdx).
+const UPGRADES_OUT = join(OUT, 'upgrading');
+rmSync(UPGRADES_OUT, { recursive: true, force: true });
+mkdirSync(UPGRADES_OUT, { recursive: true });
+
+const upgrades = changelog
+  .split(/^## (?=\[)/m)
+  .map((text) => {
+    const [, version, major, minor] = text.match(/^\[((\d+)\.(\d+)\.\d+)\]/) ?? [];
+    const part = (name) => text.match(new RegExp(`^### ${name}\\n([\\s\\S]*?)(?=^### |$(?![\\s\\S]))`, 'm'))?.[1].trim();
+    const intro = text.split(/^### /m)[0].split('\n').slice(1).join('\n').trim();
+    return { version, major: +major, minor: +minor, intro, breaking: part('Breaking'), steps: part('Migration Guide') };
+  })
+  .filter((u) => u.version && (u.major > 0 || u.minor > 21) && (u.breaking || u.steps))
+  .reverse();
+
+for (const u of upgrades) {
+  u.name = `${u.major}.${u.minor}`;
+  u.slug = `${u.major}-${u.minor}`;
+  // El changelog se escribió en inglés hasta la 0.23.
+  u.english = u.major === 0 && u.minor < 24;
+  writeFileSync(
+    join(UPGRADES_OUT, `${u.slug}.md`),
+    [
+      '---',
+      `title: Pasar a la ${u.name}`,
+      `description: ${yaml(`Cómo pasar un proyecto Puerto a la ${u.name} desde la versión anterior: lo que deja de ser compatible y los pasos, en orden, a mano o con tu agente.`)}`,
+      `editUrl: ${yaml('https://github.com/Guuri11/Puerto/edit/main/CHANGELOG.md')}`,
+      '---',
+      '',
+      rewriteLinks(u.intro, '.'),
+      '',
+      `Es la guía que imprime \`puerto actualizar\` para esta versión${u.english ? ', en inglés, como el changelog de entonces' : ''}. Lo demás que cambió está en el [changelog](/docs/changelog/), y el recorrido entero, en [Actualizar un proyecto](/docs/guides/upgrading/).`,
+      '',
+      ...(u.breaking ? ['## Lo que deja de ser compatible', '', rewriteLinks(u.breaking, '.'), ''] : []),
+      '## Los pasos',
+      '',
+      u.steps ? rewriteLinks(u.steps, '.') : 'Ninguno propio de esta versión: sube los crates del runtime y sigue.',
+      '',
+    ].join('\n'),
+  );
+}
+writeFileSync(
+  join(LANDING, 'src/data/migraciones.json'),
+  JSON.stringify(
+    upgrades.map(({ name, slug, intro, english }) => ({
+      name,
+      slug,
+      english,
+      // La primera frase, sin las referencias al plan ni a las ADR.
+      summary: intro.replace(/\s+/g, ' ').replace(/ \((?:PLAN|Fase)[^)]*\)/g, '').replace(/`/g, '').match(/^.*?\.(?= |$)/)[0],
+    })),
+    null,
+    2,
+  ),
+);
+
 // ── Referencia del CLI, desde la ayuda real (src/data/harvest/cli.json, `pnpm harvest`) ─────
 const cli = JSON.parse(readFileSync(join(LANDING, 'src/data/harvest/cli.json'), 'utf8'));
 
@@ -155,7 +214,7 @@ const GUIDES = {
   'generar snippets': ['Snippets del IDE', '/docs/guides/configuration/#snippets-del-ide'],
   listar: ['puerto.toml', '/docs/reference/puerto-toml/'],
   validar: ['Lo que comprueba puerto validar', '/docs/reference/puerto-toml/#lo-que-comprueba-puerto-validar'],
-  actualizar: ['Actualizar', '/docs/guides/upgrading/'],
+  actualizar: ['Actualizar un proyecto', '/docs/guides/upgrading/'],
 };
 
 const commandDoc = ({ command, help }) => {
@@ -280,4 +339,4 @@ writeFileSync(
   ].join('\n'),
 );
 
-console.log(`sync-repo-docs: ${files.length} ADR, el changelog, las referencias de la CLI y de las tareas.`);
+console.log(`sync-repo-docs: ${files.length} ADR, el changelog, ${upgrades.length} migraciones, las referencias de la CLI y de las tareas.`);

@@ -1,92 +1,132 @@
 ---
-title: Actualizar
-description: "Cómo recibe arreglos un proyecto Puerto con cargo update, cómo pasa a una minor nueva y por qué sus guías de migración se escriben también para agentes."
+title: Actualizar un proyecto
+description: "Los pasos para llevar un proyecto Puerto que ya existe a la última versión: la CLI, las guías de cada versión, los crates y lo que no llega solo."
 ---
 
-import { Steps, Aside } from '@astrojs/starlight/components';
+import { Steps, Aside, Code } from '@astrojs/starlight/components';
+import { minor } from '@/lib/repo';
+import migraciones from '@/data/migraciones.json';
 
 Un proyecto Puerto tiene dos cosas que cambian con Puerto: el código que generó, que es tuyo, y
-los crates del runtime de los que depende, que no lo son. Se actualizan de forma distinta.
+los crates del runtime de los que depende, que no lo son. Los crates se suben; tu código no lo
+reescribe nadie sin que lo pidas. Por eso una versión nueva trae una guía que dice qué hay que tocar.
 
-## Los parches llegan con `cargo update`
+## Un arreglo: `cargo update`
 
-Los crates del runtime (`puerto-nucleo`, `puerto-web`, `puerto-sqlx` y los demás) se publican a
-la vez que la CLI, y un proyecto pide la minor que lo generó:
-
-```toml title="Cargo.toml"
-[workspace.dependencies]
-puerto-nucleo = "0.23"
-puerto-web = "0.23"
-```
-
-Un arreglo en una release patch (`0.23.1`) llega al proyecto con `cargo update`. No hay nada que
-regenerar. Para eso existe el runtime
+Los crates del runtime (`puerto-nucleo`, `puerto-web`, `puerto-sqlx` y los demás) se publican a la vez
+que la CLI, y un proyecto pide la minor que lo generó. Una versión patch de esa minor llega con
+`cargo update`, sin regenerar nada
 ([ADR-0017](/docs/decisions/adr/0017-runtime-crates-next-to-the-generator/)).
 
-## Una minor nueva es un paso deliberado
+## Una versión nueva, paso a paso
 
-Mientras Puerto esté en `0.x`, una minor puede cambiar lo que escribe el generador y la API del
-runtime. Cada uno de esos cambios está bajo **Breaking** en el [changelog](/docs/changelog/), con
-una **Migration Guide** cuando hay proyectos que migrar.
+Mientras Puerto esté en `0.x`, una minor puede cambiar lo que escribe el generador y la API del runtime.
+Se cruzan todas las que hay entre la tuya y la última, en orden y en una sola subida.
 
 <Steps>
 
-1. **Actualiza la CLI.**
+1. **Parte de un repositorio limpio.** Con todo en un commit, `git diff` enseñará al final justo lo que
+   cambió la subida.
+
+2. **Actualiza la CLI.**
 
    ```bash
-   cargo install puerto --locked --force
+   cargo install puerto --locked
    ```
 
-2. **Pregúntale al proyecto.**
+3. **Pregúntale al proyecto.** `puerto actualizar`, en la raíz. No toca nada: dice de qué versión es el
+   proyecto, y la guía de cada una de las que vas a cruzar.
+
+4. **Aplica las guías**, de la más antigua a la más nueva. Son las de [la tabla de abajo](#las-guías-versión-a-versión).
+   Antes de un `--forzar`, comprueba que esos ficheros siguen como los dejó el generador: los reescribe, y
+   lo que añadiste se pierde. `puerto generar --simular …` enseña qué cambiaría, y `puerto deshacer`
+   revierte el último.
+
+5. **Sube los crates** del `Cargo.toml` raíz, todos a la misma. Si una guía pide algo antes de subirlos (la
+   0.34 pide una migración), eso va primero.
+
+   <Code lang="toml" title="Cargo.toml" code={`[workspace.dependencies]\npuerto-nucleo = "${minor}"\npuerto-web = "${minor}"\n# …y los demás puerto-*`} />
+
+6. **Regenera lo que es de Puerto**: el cableado y, según el proyecto, lo que sale del código.
 
    ```bash
-   puerto actualizar
+   puerto generar bootstrap
+   task sqlx:migrate && task sqlx:prepare   # con base de datos
+   task web:sync                            # con web
    ```
 
-   No toca código: dice de qué minor es el proyecto y cuál es la de la CLI, los pasos y, de la más
-   antigua a la más nueva, el **Breaking** y la **Migration Guide** de cada versión que cruzas, del
-   changelog que lleva dentro la CLI. `puerto validar` también avisa de cada crate del runtime que
-   está en otra minor.
-
-3. **Que lo haga tu agente.** Desde la 0.33 cada proyecto trae la skill
-   `.claude/skills/actualizar-puerto/SKILL.md`, y su `AGENTS.md` la nombra: pídele que actualice
-   Puerto. Aplica cada guía, sube los crates del `Cargo.toml` raíz y termina con:
+7. **Comprueba.** Si tu proyecto tiene `task comprobar`, lo pasa todo. Si no:
 
    ```bash
-   puerto generar bootstrap     # regenera lo que es de Puerto
    puerto validar
    task test && task lint && task format
    ```
 
-   No hace commits: revisas el resultado con `git diff`
-   ([ADR-0033](/docs/decisions/adr/0033-actualizar-lo-hace-el-agente/)).
+8. **Léelo y haz el commit.** `git diff`, con más cuidado en las migraciones y en lo que toque permisos.
 
 </Steps>
 
-## La 0.21 no tiene guía de migración
+## Que lo haga tu agente
 
-La 0.21 cambió la forma de todos los proyectos generados: un crate por contexto y capa bajo
-`contextos/`, `nucleo/` y `presentacion/`
-([ADR-0023](/docs/decisions/adr/0023-crates-por-contexto-y-capa/)), y todo lo generado,
+Es un trabajo para un agente: las guías están escritas para que las siga, y los tests le dicen cuándo ha
+terminado. Desde la 0.33 cada proyecto trae la skill `actualizar-puerto`, así que basta con pedirle que
+actualice Puerto. En uno anterior, actualiza la CLI y pégale esto:
+
+> Sube este proyecto a la última versión de Puerto. Ejecuta `puerto actualizar` y sigue sus pasos: aplica
+> la guía de cada versión, de la más antigua a la más nueva. Donde una guía diga `--forzar`, comprueba
+> antes con `git log` que ese fichero sigue como lo generó Puerto; si lo hemos cambiado, haz el cambio a
+> mano. No hagas commits. Termina con `puerto validar`, los tests y el lint en verde, y dime qué no has
+> podido hacer.
+
+Puerto no hace el commit, ni el agente tampoco: lo revisas tú
+([ADR-0033](/docs/decisions/adr/0033-actualizar-lo-hace-el-agente/)).
+
+## Las guías, versión a versión
+
+Tu versión es la de `puerto-nucleo` en el `Cargo.toml` raíz. Empieza por la primera fila posterior y baja
+hasta la última. Una versión que no sale aquí solo pide subir los crates.
+
+<table>
+  <thead><tr><th>Versión</th><th>Qué trajo</th></tr></thead>
+  <tbody>
+    {migraciones.map((m) => (
+      <tr>
+        <td><a href={`/docs/upgrading/${m.slug}/`}>{m.name}</a></td>
+        <td lang={m.english ? 'en' : undefined}>{m.summary}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+## Lo que no llega solo
+
+Con los pasos de arriba tu proyecto funciona con la última versión. Pero lo que Puerto escribió una vez
+es tuyo, y no cambia: las tareas del `Taskfile.yml`, la CI, los hooks, las instrucciones del agente. Las
+guías lo marcan como **opcional**. Para tenerlo como un proyecto de hoy, genera uno al lado con tus mismas
+opciones y compara:
+
+```bash
+puerto nuevo --nombre mi-app --db --auth local --sin-portada --destino /tmp
+LC_ALL=C diff -rq --exclude=.git --exclude=target --exclude=node_modules \
+  --exclude=migraciones . /tmp/mi-app | grep -v '^Only in \.'
+```
+
+Sale lo que tiene el nuevo y no el tuyo, y los ficheros distintos: mira cada uno con `diff -u`, trae lo que
+te sirva y deja lo que cambiaste tú. Las migraciones se quedan fuera a propósito: las tuyas ya están
+aplicadas, y las del nuevo crearían las mismas tablas otra vez.
+
+Con una entidad que no has tocado,
+`puerto generar --simular scaffold <Entidad> --forzar` dice qué ficheros cambiarían si la volvieras a
+generar.
+
+## Un proyecto anterior a la 0.21
+
+No se sube: se genera de nuevo. La 0.21 cambió la forma de todos los proyectos: un crate por contexto y
+capa ([ADR-0023](/docs/decisions/adr/0023-crates-por-contexto-y-capa/)), y todo lo generado,
 `puerto.toml` y la CLI en castellano
-([ADR-0024](/docs/decisions/adr/0024-lo-generado-en-castellano/)). Los crates del runtime
-`puerto-core`, `puerto-events` y `puerto-mail` pasaron a ser `puerto-nucleo`, `puerto-eventos` y
-`puerto-correo`. Salió sin guía de migración, porque no había proyectos generados que migrar. Un
-proyecto generado por la 0.20 sigue funcionando con los crates de la 0.20, que siguen en
-crates.io; para pasarlo a la 0.21, genera un proyecto nuevo con `puerto nuevo` y trae tu código.
-
-## Las guías de migración se escriben también para agentes
-
-Cuando una release cambia el código generado, su guía termina con un párrafo pensado para
-pegárselo tal cual a tu agente. Por ejemplo, el de la 0.14 (en inglés, como el changelog de
-entonces):
-
-> Upgrade this Puerto project from 0.13 to 0.14. In the root `Cargo.toml` add
-> `[workspace.dependencies]` with `puerto-core = "0.14"`, `puerto-web = "0.14"` and, if
-> `infrastructure` uses sqlx, `puerto-sqlx = "0.14"`; […] then run `puerto generate bootstrap`,
-> `puerto validate` and `make test`.
-
-El agente hace la parte mecánica, y los tests le dicen cuándo ha terminado.
+([ADR-0024](/docs/decisions/adr/0024-lo-generado-en-castellano/)). Salió sin guía, porque no había
+proyectos que migrar. Uno de la 0.20 sigue funcionando con sus crates, que siguen en crates.io; para
+pasarlo, genera uno nuevo con `puerto nuevo` y trae tu código.
 
 <Aside type="note" title="Por qué el runtime se versiona así">
 Todo enum público y todo struct que puedas recibir de un crate del runtime es `#[non_exhaustive]`

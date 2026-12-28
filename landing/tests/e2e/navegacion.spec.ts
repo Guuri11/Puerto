@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 /**
  * Lo que tiene que cumplir toda página del sitio. Cada página nueva se añade a `PAGINAS`: si
@@ -31,7 +32,8 @@ const PAGINAS = [
   { ruta: '/docs/guides/testing/', h1: 'Tests' },
   { ruta: '/docs/guides/agents/', h1: 'Trabajar con agentes' },
   { ruta: '/docs/guides/configuration/', h1: 'Configuración y arranque' },
-  { ruta: '/docs/guides/upgrading/', h1: 'Actualizar' },
+  { ruta: '/docs/guides/upgrading/', h1: 'Actualizar un proyecto' },
+  { ruta: '/docs/upgrading/0-35/', h1: 'Pasar a la 0.35' },
   { ruta: '/docs/reference/cli/', h1: 'CLI' },
   { ruta: '/docs/reference/puerto-toml/', h1: 'El manifiesto puerto.toml' },
   { ruta: '/docs/reference/field-types/', h1: 'Tipos de campo' },
@@ -86,7 +88,7 @@ test('el título y la descripción caben en la SERP', async ({ page }) => {
 
 test('ningún enlace interno de la home ni de las docs está roto', async ({ page }) => {
   const destinos = new Set<string>();
-  for (const ruta of ['/', '/docs/', '/docs/start/architecture/', '/docs/guides/events/', '/docs/reference/cli/']) {
+  for (const ruta of ['/', '/docs/', '/docs/start/architecture/', '/docs/guides/events/', '/docs/guides/upgrading/', '/docs/reference/cli/']) {
     await page.goto(ruta);
     const enlaces = await page
       .locator('a[href^="/"]')
@@ -97,6 +99,27 @@ test('ningún enlace interno de la home ni de las docs está roto', async ({ pag
   for (const destino of destinos) {
     const respuesta = await page.request.get(destino);
     expect(respuesta.status(), `enlace roto: ${destino}`).toBe(200);
+  }
+});
+
+test('cada versión con guía de migración en el changelog está en la guía y en la barra lateral', async ({ page }) => {
+  // Sin esto, una release con pasos que dar sale y un proyecto que sube no se entera.
+  const changelog = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8');
+  const conGuia = changelog
+    .split(/^## \[/m)
+    .filter((s) => /^\d/.test(s) && s.includes('\n### Migration Guide\n'))
+    .map((s) => s.match(/^(\d+)\.(\d+)/)!)
+    // La 0.21 rehízo la forma de los proyectos: no se sube desde antes.
+    .filter(([, major, minor]) => Number(major) > 0 || Number(minor) > 21)
+    .map(([, major, minor]) => `/docs/upgrading/${major}-${minor}/`);
+  expect(conGuia.length).toBeGreaterThan(8);
+  await page.goto('/docs/guides/upgrading/');
+  for (const ruta of conGuia) {
+    await expect(page.locator(`main table a[href="${ruta}"]`), ruta).toHaveCount(1);
+    await expect(page.locator(`nav a[href="${ruta}"]`).first(), ruta).toBeAttached();
+    const respuesta = await page.request.get(ruta);
+    expect(respuesta.status(), ruta).toBe(200);
+    expect(await respuesta.text(), ruta).toContain('Los pasos');
   }
 });
 

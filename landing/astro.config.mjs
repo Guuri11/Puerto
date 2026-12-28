@@ -92,7 +92,13 @@ export default defineConfig({
             { label: 'Tests', slug: 'docs/guides/testing' },
             { label: 'Trabajar con agentes', slug: 'docs/guides/agents' },
             { label: 'Configuración y arranque', slug: 'docs/guides/configuration' },
-            { label: 'Actualizar', slug: 'docs/guides/upgrading' },
+          ],
+        },
+        {
+          label: 'Migraciones',
+          items: [
+            { label: 'Actualizar un proyecto', slug: 'docs/guides/upgrading' },
+            { autogenerate: { directory: 'docs/upgrading' } },
           ],
         },
         {

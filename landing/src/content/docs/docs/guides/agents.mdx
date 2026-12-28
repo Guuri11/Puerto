@@ -14,44 +14,40 @@ arquitectura con un mensaje preciso.
 
 ## Las reglas vienen con el proyecto
 
-Cada proyecto tiene un `AGENTS.md` en la raíz y un `CLAUDE.md` de una línea (`@AGENTS.md`), así que
-Claude Code, Codex, Cursor y los demás cargan las mismas instrucciones. `contextos/AGENTS.md`
-detalla los cuatro crates de un contexto, y `presentacion/AGENTS.md` el cableado y los binarios;
-un proyecto con web añade `web/AGENTS.md`, y uno con eventos `presentacion/worker/AGENTS.md`.
-Como todo lo que genera Puerto, están en castellano.
+Un agente lee entero el fichero de la raíz en cada sesión, así que ahí solo está lo que hace falta
+siempre, en 150 líneas como mucho. El resto está donde se usa
+([ADR-0041](/docs/decisions/adr/0041-las-instrucciones-del-agente/)):
 
-El fichero raíz cubre:
+| Dónde | Qué dice | Cuándo se lee |
+|---|---|---|
+| `AGENTS.md` | la arquitectura y la regla de dependencias, qué es generado y qué es tuyo, el orden de trabajo, las convenciones, las comprobaciones | siempre |
+| `contextos/AGENTS.md` | los cuatro crates de un contexto y las reglas que más se rompen: los dos constructores, los ids tipados, un fichero por caso de uso, las escrituras con eventos, cómo se protege una ruta | al tocar un contexto |
+| `contextos/usuario/`, `contextos/correo/` | las cuentas y los roles; los correos y sus plantillas | al tocar ese contexto |
+| `presentacion/AGENTS.md`, `presentacion/worker/AGENTS.md` | el cableado, el contrato de errores, las sondas; los consumidores y las tareas programadas | al tocar los binarios |
+| `web/AGENTS.md` | las carpetas del frontend, lo que se regenera, sus tests | al tocar la web |
+| la skill `generar-con-puerto` | cada comando, sus opciones y la sintaxis de los campos | antes de generar |
+| la skill `verify` | cómo arrancar el proyecto, recorrer un cambio y enseñarlo | antes de darlo por terminado |
+| la skill `actualizar-puerto` | cómo [subir de versión](/docs/guides/upgrading/) | cuando se lo pides |
 
-- la arquitectura y la regla de dependencias, con lo que cada crate **nunca** debe contener;
-- los crates del runtime y de qué se encarga cada uno, para que el agente no copie su código;
-- los comandos de `puerto`, la sintaxis de los campos, y qué ficheros se regeneran, cuáles se
-  parchean y cuáles son tuyos;
-- el orden de trabajo: generar, listar los escenarios, el test que falla, la regla en el dominio
-  y después el endpoint, la API primero;
-- las secciones de lo que el proyecto tiene activado: el frontend, los eventos de dominio, la
-  auth, el correo;
-- las convenciones: TDD, nombres de tests, códigos de error, logs, ningún `unwrap()`;
-- las comprobaciones antes de decir «hecho»: `task comprobar`, que las pasa todas. Lo rápido
-  (`task comprobar:rapido`) lo ejecuta además un hook de git antes de cada push, así que nada sube
-  en rojo aunque nadie se acuerde, y `.github/workflows/comprobar.yml` las pasa todas en GitHub
-  ([ADR-0040](/docs/decisions/adr/0040-las-comprobaciones/));
-- usar lo que cambió, además de probarlo: la skill `verify` (`.claude/skills/verify/SKILL.md`) dice
-  cómo arrancar el proyecto, recorrer el cambio y enseñar la salida o una captura. Claude Code la
-  recuerda antes de cada commit;
-- no leer `.env`: `.claude/settings.json` se lo impide a Claude Code, y `.env.example` dice qué
-  variables hay;
-- cómo trabajar: un commit por pieza, y qué cambios tiene que leer una persona.
+Junto a cada `AGENTS.md` hay un `CLAUDE.md` de una línea (`@AGENTS.md`): Claude Code lo carga al abrir un
+fichero de ese directorio, y Codex, Cursor y los demás leen el `AGENTS.md`. Las skills están en
+`.claude/skills/`, y el fichero raíz da su ruta para quien no las conozca. Como todo lo que genera
+Puerto, están en castellano.
 
-`contextos/AGENTS.md` recorre un contexto fichero a fichero, con las reglas que un agente tiene
-más probabilidades de romper: los dos constructores, los ids tipados, un fichero por caso de uso,
-las escrituras por la unidad de trabajo en un proyecto con eventos, los tests junto al código, las
-madres. `presentacion/AGENTS.md` dice qué está generado y no se edita, el contrato de errores, las
-sondas de salud y la forma de un handler.
+Lo que no puede fallar no se le pide a nadie: lo comprueba una herramienta.
+
+- `task comprobar` pasa todas las comprobaciones. Lo rápido (`task comprobar:rapido`) lo ejecuta además
+  un hook de git antes de cada push, así que nada sube en rojo aunque nadie se acuerde, y
+  `.github/workflows/comprobar.yml` las pasa todas en GitHub
+  ([ADR-0040](/docs/decisions/adr/0040-las-comprobaciones/)).
+- `puerto validar` falla si alguien editó un fichero generado, y dice dónde va ese cambio.
+- `.claude/settings.json` impide a Claude Code leer `.env`, y `.env.example` dice qué variables hay.
 
 <Aside type="note" title="Con tests, para que no se desfasen">
 Las instrucciones para agentes son salida generada, y Puerto las prueba como cualquier otra: el
-fichero raíz tiene que cubrir lo esencial, y ningún `AGENTS.md` puede describir algo que el
-generador ya no hace, como un fichero `mod.rs` o el antiguo puerto de logger. Antes de que
+fichero raíz tiene que cubrir lo esencial y no pasar de su límite, la skill tiene que nombrar cada
+comando, y ningún `AGENTS.md` puede describir algo que el generador ya no hace, como un fichero
+`mod.rs` o el antiguo puerto de logger. Antes de que
 existiera ese test se habían desfasado, y los agentes seguían reglas equivocadas
 ([ADR-0010](/docs/decisions/adr/0010-generated-agent-rules-are-tested/)).
 </Aside>
@@ -77,8 +73,8 @@ un tipo del frontend que no coincide con la API.
 
 El código que un agente tiene más probabilidades de escribir mal sin que se note es el que conecta
 cosas: la inyección de dependencias, las declaraciones de módulos, las tablas de rutas, la raíz de
-composición del frontend. En un proyecto Puerto el agente no lo escribe. `AGENTS.md` le dice que
-ejecute el generador:
+composición del frontend. En un proyecto Puerto el agente no lo escribe. La skill `generar-con-puerto`
+le dice qué generador ejecutar:
 
 ```bash
 puerto generar scaffold Producto -- nombre:String precio:i64 sku:String!
@@ -121,4 +117,4 @@ que el historial muestra lo que hizo en pasos que una persona puede revisar.
 Cuando una release cambia el código generado, su guía de migración en el
 [changelog](/docs/changelog/) se escribe para que la aplique un agente. `puerto actualizar` le da
 las de cada versión que cruza el proyecto, y la skill `actualizar-puerto` del proyecto le dice el
-resto. Mira [Actualizar](/docs/guides/upgrading/).
+resto. Mira [Actualizar un proyecto](/docs/guides/upgrading/).

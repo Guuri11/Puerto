@@ -6690,13 +6690,13 @@ ADR-0041 (por qué un `CLAUDE.md` en cada directorio y no quitar el de la raíz;
 la señala. `contrato.md`, donde dice que auth, eventos y correo añaden su sección al raíz; `docs/glosario.md`, la skill;
 `landing/`, si su descripción del `AGENTS.md` deja de ser cierta.
 
-### 49.5 — Las migraciones, en la web
+### 49.5 — Las migraciones, en la web ✅
 
 Pedido por Sergio el 2026-12-28: una sección de la web que diga a un proyecto que ya existe qué pasos seguir para estar a la
 última.
 
 - Un grupo «Migraciones» en la barra lateral de las docs: «Actualizar un proyecto» (la guía que hay, en
-  `/docs/guides/upgrading/`) y una página por versión con cambios que hacer, de la más nueva a la más antigua.
+  `/docs/guides/upgrading/`) y una página por versión con cambios que hacer, en el orden en que se aplican: de la más antigua a la más nueva.
 - Las páginas de cada versión salen del «Breaking» y la «Migration Guide» del `CHANGELOG.md`, con `sync-repo-docs.mjs`: nada
   se escribe dos veces (`landing/CLAUDE.md`).
 - La guía dice qué versiones cruza cada proyecto y enlaza sus páginas: una tabla que sale también del changelog.

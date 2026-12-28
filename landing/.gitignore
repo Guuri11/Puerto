@@ -17,5 +17,7 @@ docs/material-cliente/
 # Copiados del repo por scripts/sync-repo-docs.mjs: la fuente es ../docs/adr y ../CHANGELOG.md
 src/content/docs/docs/decisions/adr/
 src/content/docs/docs/changelog.md
+src/content/docs/docs/upgrading/
+src/data/migraciones.json
 src/content/docs/docs/reference/cli.md
 src/content/docs/docs/reference/tareas.md
