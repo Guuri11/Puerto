@@ -733,6 +733,50 @@ fn devenv_turns_the_hooks_on_unless_the_repository_has_its_own() {
     cleanup(&dir);
 }
 
+// ── 48.4: the CI ─────────────────────────────────────────────────────────────
+
+/// cargo-generate reads `${{ … }}` as its own `{{ … }}` in a file it renders, and embedded files
+/// lose their names' dots easily: the workflow arrives as it is in the template.
+#[test]
+fn the_ci_arrives_as_written_and_installs_the_cli_of_the_projects_minor() {
+    let checked = Checked::new(
+        "tf_ci",
+        base(NewOptions {
+            db: true,
+            no_web: true,
+            ..Default::default()
+        }),
+    );
+    let workflow = read(&checked.output, ".github/workflows/comprobar.yml");
+    let template = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/template/.github/workflows/comprobar.yml"
+    );
+    assert_eq!(workflow, fs::read_to_string(template).unwrap());
+
+    // The step that installs the CLI, run with a cargo that logs its call.
+    let (_, step) = workflow.split_once("minor=").expect("no minor=");
+    let script: Vec<&str> = step
+        .lines()
+        .take_while(|l| !l.trim_start().starts_with("- "))
+        .map(str::trim)
+        .collect();
+    let mut command = std::process::Command::new("bash");
+    command
+        .current_dir(&checked.output)
+        .args(["-ec", &format!("minor={}", script.join("\n"))])
+        .env("PATH", &checked.path);
+    let (ok, text) = output_of(command);
+
+    assert!(ok, "{text}");
+    let minor = crate::runtime::requirement(env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        read(&checked.dir, "calls.log"),
+        format!("cargo install puerto --locked --version ~{minor}\n")
+    );
+    cleanup(&checked.dir);
+}
+
 // ── 34.2: devenv ─────────────────────────────────────────────────────────────
 
 /// The `packages` of a `devenv.nix`, one per line, comments and markers left out.

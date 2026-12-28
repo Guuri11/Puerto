@@ -29,11 +29,17 @@ al trabajo si falla.
 6. **Los ficheros generados los vigila `puerto validar`, no una regla de permisos** de Claude Code: vale para cualquier
    agente y para una persona, y deja que Puerto los reescriba.
 
+7. **La CI es el mismo `task comprobar`, dentro de `devenv shell`.** Un solo fichero para todos los proyectos: las
+   herramientas de cada uno ya están en su `devenv.nix` (ADR-0031), así que ningún generador tiene que tocarlo al añadir
+   una base de datos o Kafka. Con una acción por herramienta arrancaría antes, y habría dos listas que mantener. La CLI
+   `puerto` se instala en la minor de los crates `puerto-*`: no hay otra versión que subir.
+
 ## Consecuencias
 
 - El hook mira la carpeta y no los commits que se suben: con cambios a medias puede fallar por ellos, o pasar gracias a
   ellos.
-- Lo que el hook no mira (Postgres, la web) puede llegar en rojo al repositorio.
+- Lo que el hook no mira (Postgres, la web) puede llegar en rojo al repositorio: lo dice la CI, que comprueba lo subido.
+- La CI es de GitHub. En otro sitio son los mismos tres pasos: devenv, la CLI y `task comprobar`.
 - `puerto validar` compara con lo que escribe la CLI instalada. Con el runtime en otra minor es un aviso; en la misma,
   un patch de Puerto que cambiara esos ficheros pondría en rojo cada proyecto, así que ese cambio va en una minor
   (skill `release`).

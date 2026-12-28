@@ -293,7 +293,8 @@ task comprobar:rapido   # lo que no necesita contenedores ni más que unos segun
 ```
 
 `git push` ejecuta antes `task comprobar:rapido` (`.githooks/pre-push`, que activa `devenv shell`): si
-falla, no sube nada. Arréglalo; `--no-verify` es decisión de una persona.
+falla, no sube nada. Arréglalo; `--no-verify` es decisión de una persona. En GitHub,
+`.github/workflows/comprobar.yml` ejecuta `task comprobar` en cada push a `main` y en cada PR.
 
 `task comprobar` falla en el primer paso que no pasa, y dice cuál. No arregla nada ni escribe lo que
 se genera: eso es tuyo, antes:

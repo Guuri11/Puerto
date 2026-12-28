@@ -6481,7 +6481,7 @@ nuevo`. `enterShell` no pisa un `core.hooksPath` que ya estaba.
 Hecho el 2026-12-28 (ADR-0040). `enterShell` respeta también el `core.hooksPath` global de la persona. Probado con devenv
 y con direnv: en un proyecto recién creado, el primer push tarda 21 s; uno sin cambios, menos de 1 s.
 
-### 48.4 — La CI
+### 48.4 — La CI (escrita; falta verla en GitHub)
 
 - `.github/workflows/comprobar.yml`, en cada push a `main` y en cada PR: copia `.env.example` a `.env` y ejecuta `task
   comprobar` dentro de `devenv shell`. Un solo fichero para todos los proyectos, sin variantes por funcionalidad: las
@@ -6493,6 +6493,10 @@ y con direnv: en un proyecto recién creado, el primer push tarda 21 s; uno sin 
 Escenarios: el paquete de crates.io lleva el workflow (`cargo package --list`) y `puerto nuevo` lo copia tal cual, con sus
 `${{ }}`. Antes de publicar, en verde en un repositorio de GitHub de verdad, con un proyecto `--db --auth local` y web, y
 en rojo con un test roto. Se apunta lo que tarda, en frío y con caché.
+
+Escrita el 2026-12-28. Sergio la probará en Radagast en vez de en un repositorio de prueba. Aquí: `actionlint` limpio y
+sus pasos ensayados en un clon de un proyecto `--db --auth local` con web, con las herramientas de devenv y sin las de la
+máquina (66 s, sin instalar devenv ni la CLI). No se ha visto en GitHub: la caché, el tiempo en frío y las acciones.
 
 ### 48.5 — Un recorrido por la API de verdad
 
