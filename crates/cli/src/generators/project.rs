@@ -177,8 +177,8 @@ fn add_env_to_gitignore(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// The tasks of a `--db` project: the containers, the database, SQLx; `run` and
-/// `test:infraestructura` start the database first, and `run` no longer warns of the in-memory
-/// repositories.
+/// `test:infraestructura` start the database first, `run` no longer warns of the in-memory
+/// repositories, and `comprobar` checks the query cache too.
 fn add_db_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     add_compose_tasks(base)?;
     add_tasks(base, "db:arrancar", DB_TASKS)?;
@@ -189,7 +189,18 @@ fn add_db_tasks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(src) = fs::read_to_string(&path) {
         fs::write(
             &path,
-            src.replace(" (en memoria: los datos se pierden al reiniciar)", ""),
+            src.replace(" (en memoria: los datos se pierden al reiniciar)", "")
+                // The check compares with the database as the migrations leave it.
+                .replacen(
+                    "      - task: test\n",
+                    "      - task: sqlx:migrate\n      - task: sqlx:check\n      - task: test\n",
+                    1,
+                )
+                .replacen(
+                    "      - presentacion/**/*\n",
+                    "      - presentacion/**/*\n      - migrador/**/*\n      - migraciones/*\n      - .sqlx/*\n",
+                    1,
+                ),
         )?;
     }
     Ok(())

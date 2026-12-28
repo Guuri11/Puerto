@@ -288,26 +288,27 @@ el correo, el proveedor de auth) corren en `docker-compose.yml`.
 ## Comprueba antes de terminar
 
 ```bash
-puerto validar   # el manifiesto y el código están de acuerdo
-task test        # tests unitarios y de integración
-task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
-task format      # comprobación de rustfmt; `task format:fix` lo aplica
+task comprobar          # todo: puerto validar, formato, lint y tests
+task comprobar:rapido   # lo que no necesita contenedores ni más que unos segundos, mientras trabajas
 ```
 
+Falla en el primer paso que no pasa, y dice cuál. No arregla nada ni escribe lo que se genera: eso es
+tuyo, antes:
+
+- `task format:fix`, si falla el formato.
 - **Con `web/`:** `task web:sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
-  que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
-  pasan las comprobaciones del frontend.
-- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
-  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
-  de `.sqlx/`.
+  que escribió; hasta entonces fallan los tests por el desfase.
+- **En un proyecto `--db`:** `task sqlx:migrate && task sqlx:prepare` tras cambiar una consulta o una
+  migración, y commit de `.sqlx/`. `task comprobar` arranca los contenedores y aplica las migraciones
+  pendientes; `task test`, a solas, los necesita arrancados (`task docker-compose:up`).
 
 `rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
 toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
 
 ## Cómo se trabaja aquí
 
-**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
-en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task comprobar` en verde,
+haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
 nada comprobable no se cumple; un commit por pieza se ve en `git log`.
 
 **Dónde tiene que leer el diff una persona**: calibra según lo que perdona el sistema cuando el
@@ -428,6 +429,37 @@ tasks:
     dotenv: [".env"]
     cmd: scripts/sembrar.sh
 
+  comprobar:
+    desc: "Todo lo que tiene que estar en verde antes de terminar: puerto validar, formato, lint y tests"
+    cmds:
+      - puerto validar
+      - task: format
+      - task: lint
+      - task: test
+
+  comprobar:rapido:
+    desc: "Lo rápido, sin contenedores: puerto validar, formato, clippy y los tests de dominio y aplicación (nada, si nada cambió desde que pasó)"
+    # Lo que mira. Un crate tuyo fuera de estos directorios, añádelo.
+    sources:
+      - Cargo.toml
+      - Cargo.lock
+      - puerto.toml
+      - rust-toolchain.toml
+      - nucleo/**/*
+      - contextos/**/*
+      - presentacion/**/*
+      - web/src/generado/*
+    # Task da por hecha una ejecución que alguien mató: la marca dice que esta terminó.
+    generates: [.task/comprobado]
+    cmds:
+      - rm -f .task/comprobado
+      - puerto validar
+      - task: format
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - task: test:dominio
+      - task: test:aplicacion
+      - touch .task/comprobado
+
   test:
     desc: Ejecuta todos los tests
     cmds:
@@ -459,10 +491,6 @@ tasks:
   format:fix:
     desc: Corrige el formato del código
     cmd: cargo fmt --all
-
-  check:
-    desc: Comprobación rápida de compilación (sin binario)
-    cmd: cargo check --workspace
 
   clean:
     desc: Borra lo compilado

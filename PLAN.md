@@ -6441,7 +6441,7 @@ demo, dejaba el `bootstrap.rs` de la plantilla, sin `/en-vivo` ni pool, hasta el
 rojo tras subir un patch de la CLI pararía la CI de cada proyecto, un cambio en esos ficheros va en una minor (skill
 `release`).
 
-### 48.2 — `task comprobar`, un solo comando
+### 48.2 — `task comprobar`, un solo comando ✅
 
 - `task comprobar`: `puerto validar`, `format`, `lint` y `test`; con `--db`, arranca antes los contenedores y pasa
   `sqlx:check`. Es lo que ejecuta la CI.
@@ -6455,6 +6455,11 @@ rojo tras subir un patch de la CLI pararía la CI de cada proyecto, un cambio en
 Escenarios: `comprobar` falla si falla cualquiera de sus pasos, y dice cuál; `comprobar:rapido` no ejecuta cargo la
 segunda vez, sí tras cambiar un `.rs`, un `Cargo.toml` o `puerto.toml`, y también si la vez anterior falló; no necesita
 Docker en un proyecto `--db`; con `--sin-web` no nombra la web.
+
+Hecho el 2026-12-28. Con `--db`, `comprobar` aplica las migraciones pendientes antes de `sqlx:check`: en la CI la base de
+datos nace vacía. Task da por hecha una ejecución que mató un `SIGKILL` (oomd), así que `comprobar:rapido` deja una marca
+al terminar. Probado de verdad en un proyecto `--db --auth local` con web: recién creado, 29 s; tras un scaffold, en rojo
+hasta `sqlx:prepare`; en rojo también si falta una consulta en `.sqlx/`.
 
 ### 48.3 — El hook de git: no se sube nada en rojo
 

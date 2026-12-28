@@ -115,9 +115,7 @@ fn a_new_project_carries_the_skill_that_updates_it_and_its_agents_md_names_it() 
     for step in [
         "puerto actualizar",
         "puerto generar bootstrap",
-        "puerto validar",
-        "task test",
-        "task lint",
+        "task comprobar",
         "git diff",
     ] {
         assert!(skill.contains(step), "{step}\n{skill}");

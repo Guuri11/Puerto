@@ -287,33 +287,34 @@ el correo, el proveedor de auth) corren en `docker-compose.yml`.
 ## Comprueba antes de terminar
 
 ```bash
-puerto validar   # el manifiesto y el código están de acuerdo
-task test        # tests unitarios y de integración
-task lint        # clippy --all-targets -D warnings: la toolchain está fijada en rust-toolchain.toml
-task format      # comprobación de rustfmt; `task format:fix` lo aplica
+task comprobar          # todo: puerto validar, formato, lint y tests
+task comprobar:rapido   # lo que no necesita contenedores ni más que unos segundos, mientras trabajas
 ```
 
+Falla en el primer paso que no pasa, y dice cuál. No arregla nada ni escribe lo que se genera: eso es
+tuyo, antes:
+
+- `task format:fix`, si falla el formato.
 <!-- web -->
 - **Con `web/`:** `task web:sync` tras un scaffold o cualquier cambio de ruta o DTO, y commit de lo
-  que escribió; hasta entonces `task test` falla por el desfase. `task test` y `task lint` también
-  pasan las comprobaciones del frontend.
+  que escribió; hasta entonces fallan los tests por el desfase.
 <!-- /web -->
 <!-- sin-web -->
 - **Tras un scaffold o cualquier cambio de ruta o DTO:** `task api:openapi`, y commit de
   `docs/api/openapi.json`, el contrato del que se genera un cliente de la API; hasta entonces
-  `task test` falla por el desfase.
+  fallan los tests por el desfase.
 <!-- /sin-web -->
-- **En un proyecto `--db`:** `task docker-compose:up` antes de `task test` (los `#[sqlx::test]`
-  necesitan Postgres), y `task sqlx:prepare` tras cambiar una consulta o una migración; haz commit
-  de `.sqlx/`.
+- **En un proyecto `--db`:** `task sqlx:migrate && task sqlx:prepare` tras cambiar una consulta o una
+  migración, y commit de `.sqlx/`. `task comprobar` arranca los contenedores y aplica las migraciones
+  pendientes; `task test`, a solas, los necesita arrancados (`task docker-compose:up`).
 
 `rust-toolchain.toml` fija la versión de Rust: clippy gana lints entre versiones, así que una
 toolchain fijada es lo que hace que `task lint` dé la misma respuesta en todas las máquinas.
 
 ## Cómo se trabaja aquí
 
-**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task test` y `task lint`
-en verde, haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
+**Haz un commit por pieza.** Termina un caso de uso (o un arreglo), deja `task comprobar` en verde,
+haz commit y empieza el siguiente. Una regla como «pasos pequeños» que no está atada a
 nada comprobable no se cumple; un commit por pieza se ve en `git log`.
 
 **Dónde tiene que leer el diff una persona**: calibra según lo que perdona el sistema cuando el

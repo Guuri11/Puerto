@@ -98,6 +98,8 @@ en memoria de la API generada con el que hablan HTTP todos los tests de pantalla
 ## Ejecutarlos
 
 ```bash
+task comprobar              # todo lo de abajo y puerto validar; para en el primer fallo y dice cuál
+task comprobar:rapido       # sin contenedores ni web; no hace nada si nada cambió desde que pasó
 task test                   # cargo nextest sobre el workspace, y después bun test en web/
 task test:dominio           # todos los crates dominio_*
 task test:aplicacion        # todos los crates aplicacion_*

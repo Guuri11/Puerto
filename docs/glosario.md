@@ -574,3 +574,15 @@ se decidieron por el camino y los confirmó Sergio ese día, antes de publicar l
 ## Pendiente
 
 Nada por ahora. Una palabra nueva se pregunta antes de usarla.
+
+## Fase 48 — las comprobaciones las pasa una herramienta
+
+Decidido el 2026-12-28 con Sergio. **Recorrido** es un test que usa la API entera como quien la usa. `verify` y
+`pre-push` los imponen Claude Code y git.
+
+| Dónde | Nombre |
+|---|---|
+| Taskfile | `task comprobar`, `task comprobar:rapido` (y su marca, `.task/comprobado`); se quita `task check` |
+| CI | `.github/workflows/comprobar.yml` |
+| tests | `presentacion/api/tests/recorridos.rs` |
+| `bootstrap.rs` | `construir_app_con_pool(config, pool)` |

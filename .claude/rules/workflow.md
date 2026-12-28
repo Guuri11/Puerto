@@ -227,9 +227,7 @@ Ejecuta `puerto generar bootstrap` (o `task generar:bootstrap`) desde la raíz d
 #### 9. Comprobación final
 
 ```bash
-task test
-task lint
-task format
+task comprobar
 ```
 
 ---

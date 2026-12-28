@@ -22,8 +22,7 @@ hagas commits; el usuario revisa el resultado con `git diff`.
 4. **Las versiones.** Sube los crates `puerto-*` del `[workspace.dependencies]` del `Cargo.toml` raíz
    a la versión que dice `puerto actualizar`.
 5. **El cableado.** `puerto generar bootstrap`.
-6. **Comprueba.** `puerto validar` (ya sin el aviso de versión), `task test` y `task lint`. Con
-   `db`, antes `task docker-compose:up`, y `task sqlx:prepare` si cambió una consulta o una
-   migración. Con `web/`, `task web:sync`.
+6. **Comprueba.** `task sqlx:migrate && task sqlx:prepare` si cambió una consulta o una migración
+   (con `db`), `task web:sync` con `web/`, y `task comprobar` (ya sin el aviso de versión).
 7. **Cuéntalo.** Qué guías aplicaste, qué hiciste a mano y qué no pudiste hacer. El usuario lo
    revisa con `git diff` y hace el commit.

@@ -448,6 +448,178 @@ fn the_parametrised_tasks_refuse_to_run_without_their_values() {
     cleanup(&dir);
 }
 
+// ── 48.2: `task comprobar` ───────────────────────────────────────────────────
+
+/// A project whose tools log their call to `calls.log` and succeed, but for the one whose call
+/// starts with what `falla` holds. `run` gives (success, output, the calls it made).
+struct Checked {
+    dir: PathBuf,
+    output: PathBuf,
+    path: String,
+}
+
+impl Checked {
+    fn new(name: &str, options: NewOptions) -> Self {
+        let (dir, output) = project(name, options);
+        let script = |tool: &str| {
+            format!(
+                r#"call="{tool} $*"; echo "$call" >> '{0}/calls.log'
+fails=$(cat '{0}/falla' 2>/dev/null) && case "$call" in "$fails"*) exit 1;; esac; exit 0"#,
+                dir.display()
+            )
+        };
+        let tools = ["puerto", "cargo", "bun", "docker", "sqlx"].map(|t| (t, script(t)));
+        let tools: Vec<(&str, &str)> = tools.iter().map(|(t, s)| (*t, s.as_str())).collect();
+        let path = path_with(&dir, &tools);
+        Checked { dir, output, path }
+    }
+
+    fn run(&self, name: &str) -> (bool, String, Vec<String>) {
+        let log = self.dir.join("calls.log");
+        let _ = fs::remove_file(&log);
+        let mut command = task_command(&self.output);
+        command.arg(name).env("PATH", &self.path);
+        let (ok, text) = output_of(command);
+        let calls = fs::read_to_string(log).unwrap_or_default();
+        (ok, text, calls.lines().map(String::from).collect())
+    }
+
+    /// From now on that call fails; with an empty one, none does.
+    fn fail(&self, call: &str) {
+        let path = self.dir.join("falla");
+        if call.is_empty() {
+            fs::remove_file(path).unwrap();
+        } else {
+            fs::write(path, call).unwrap();
+        }
+    }
+}
+
+const CLIPPY: &str = "cargo clippy --workspace --all-targets -- -D warnings";
+
+#[test]
+fn comprobar_runs_every_check_and_names_the_one_that_fails() {
+    let checked = Checked::new(
+        "tf_comprobar",
+        base(NewOptions {
+            db: true,
+            ..Default::default()
+        }),
+    );
+
+    let (ok, text, calls) = checked.run("comprobar");
+
+    assert!(ok, "{text}");
+    // Each needs the ones before it: the query cache is checked against a migrated database.
+    let steps = [
+        ("puerto validar", "puerto validar"),
+        ("cargo fmt --all -- --check", "format"),
+        (CLIPPY, "lint"),
+        ("bun run lint", "web:lint"),
+        ("docker compose up -d --wait", "docker-compose:up"),
+        ("sqlx migrate run", "sqlx:migrate"),
+        ("cargo sqlx prepare --workspace --check", "sqlx:check"),
+        ("cargo nextest run --workspace", "test"),
+        ("bun test", "web:test"),
+    ];
+    let mut at = 0;
+    for (call, _) in steps {
+        let found = calls[at..].iter().position(|c| c.starts_with(call));
+        at += found.unwrap_or_else(|| panic!("{call} after {at}: {calls:#?}"));
+    }
+    for (call, name) in steps {
+        checked.fail(call);
+        let (ok, text, _) = checked.run("comprobar");
+        assert!(!ok, "{call}: {text}");
+        assert!(text.contains(name), "{call}: {text}");
+    }
+    cleanup(&checked.dir);
+}
+
+#[test]
+fn comprobar_rapido_runs_again_only_after_a_change_or_a_failure_and_starts_no_container() {
+    let checked = Checked::new(
+        "tf_rapido",
+        base(NewOptions {
+            db: true,
+            ..Default::default()
+        }),
+    );
+
+    let (ok, text, calls) = checked.run("comprobar:rapido");
+
+    assert!(ok, "{text}");
+    for call in [
+        "puerto validar",
+        "cargo fmt --all -- --check",
+        CLIPPY,
+        "cargo nextest run --workspace -E package(dominio_*)",
+        "cargo nextest run --workspace -E package(aplicacion_*)",
+    ] {
+        assert!(
+            calls.iter().any(|c| c.starts_with(call)),
+            "{call}: {calls:#?}"
+        );
+    }
+    for tool in ["docker", "sqlx", "bun"] {
+        assert!(!calls.iter().any(|c| c.starts_with(tool)), "{calls:#?}");
+    }
+    let (ok, text, calls) = checked.run("comprobar:rapido");
+    assert!(ok && calls.is_empty(), "nothing changed: {text}{calls:#?}");
+
+    for file in [
+        "contextos/saludo/dominio/src/modelo.rs",
+        "presentacion/api/src/app.rs",
+        "nucleo/Cargo.toml",
+        "Cargo.toml",
+        "puerto.toml",
+        "web/src/generado/rutas.tsx",
+    ] {
+        let path = checked.output.join(file);
+        fs::write(&path, fs::read_to_string(&path).unwrap() + "\n").unwrap();
+        assert!(!checked.run("comprobar:rapido").2.is_empty(), "{file}");
+        assert!(checked.run("comprobar:rapido").2.is_empty(), "{file}");
+    }
+
+    // Killed halfway: Task has already noted what it looked at.
+    fs::remove_file(checked.output.join(".task/comprobado")).unwrap();
+    assert!(!checked.run("comprobar:rapido").2.is_empty());
+
+    // A failure is not remembered as checked.
+    fs::write(checked.output.join("nucleo/src/nuevo.rs"), "").unwrap();
+    checked.fail(CLIPPY);
+    for _ in 0..2 {
+        let (ok, text, calls) = checked.run("comprobar:rapido");
+        assert!(!ok && calls.iter().any(|c| c == CLIPPY), "{text}{calls:#?}");
+    }
+    checked.fail("");
+    assert!(!checked.run("comprobar:rapido").2.is_empty());
+    cleanup(&checked.dir);
+}
+
+/// No `contextos/`, `migraciones/` nor `web/` to look at.
+#[test]
+fn comprobar_rapido_works_in_the_smallest_project() {
+    let checked = Checked::new(
+        "tf_rapido_minimo",
+        base(NewOptions {
+            no_db: true,
+            no_web: true,
+            no_demo: true,
+            ..Default::default()
+        }),
+    );
+
+    let (ok, text, calls) = checked.run("comprobar:rapido");
+    let (_, _, again) = checked.run("comprobar:rapido");
+
+    assert!(ok && !calls.is_empty(), "{text}{calls:#?}");
+    assert!(again.is_empty(), "{again:#?}");
+    let taskfile = read(&checked.output, "Taskfile.yml");
+    assert!(!taskfile.contains("web"), "{taskfile}");
+    cleanup(&checked.dir);
+}
+
 // ── 34.2: devenv ─────────────────────────────────────────────────────────────
 
 /// The `packages` of a `devenv.nix`, one per line, comments and markers left out.

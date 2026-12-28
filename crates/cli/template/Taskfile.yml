@@ -17,6 +17,39 @@ tasks:
     dotenv: [".env"]
     cmd: scripts/sembrar.sh
 
+  comprobar:
+    desc: "Todo lo que tiene que estar en verde antes de terminar: puerto validar, formato, lint y tests"
+    cmds:
+      - puerto validar
+      - task: format
+      - task: lint
+      - task: test
+
+  comprobar:rapido:
+    desc: "Lo rápido, sin contenedores: puerto validar, formato, clippy y los tests de dominio y aplicación (nada, si nada cambió desde que pasó)"
+    # Lo que mira. Un crate tuyo fuera de estos directorios, añádelo.
+    sources:
+      - Cargo.toml
+      - Cargo.lock
+      - puerto.toml
+      - rust-toolchain.toml
+      - nucleo/**/*
+      - contextos/**/*
+      - presentacion/**/*
+      # <!-- web -->
+      - web/src/generado/*
+      # <!-- /web -->
+    # Task da por hecha una ejecución que alguien mató: la marca dice que esta terminó.
+    generates: [.task/comprobado]
+    cmds:
+      - rm -f .task/comprobado
+      - puerto validar
+      - task: format
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - task: test:dominio
+      - task: test:aplicacion
+      - touch .task/comprobado
+
   test:
     desc: Ejecuta todos los tests
     cmds:
@@ -52,10 +85,6 @@ tasks:
   format:fix:
     desc: Corrige el formato del código
     cmd: cargo fmt --all
-
-  check:
-    desc: Comprobación rápida de compilación (sin binario)
-    cmd: cargo check --workspace
 
   clean:
     desc: Borra lo compilado
