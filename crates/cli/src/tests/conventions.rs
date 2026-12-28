@@ -386,9 +386,6 @@ fn root_agent_rules_say_how_to_work_with_puerto() {
     let agents = include_str!("../../template/AGENTS.md");
     for must in [
         "## Trabajar con Puerto",
-        // what `generate use-case` leaves
-        "todo!()",
-        "#[ignore = \"escribe este test\"]",
         // generated vs yours
         "Se reescriben en cada ejecución",
         "Se escriben una vez",
@@ -457,6 +454,9 @@ fn the_generators_skill_names_every_generate_subcommand() {
         );
     }
     for top in [
+        // what `generar caso-de-uso` leaves
+        "todo!()",
+        "#[ignore = \"escribe este test\"]",
         "puerto validar",
         "puerto validar --json",
         "puerto listar",

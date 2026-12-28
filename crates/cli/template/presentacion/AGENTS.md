@@ -29,7 +29,8 @@ presentacion/
 - **Cómo se construye cada caso de uso es tuyo**: `cableado/src/<contexto>/casos.rs`. Puerto lo
   escribe una vez y después solo añade al final la función de un caso de uso nuevo. Para darle a
   un caso de uso algo más (otro puerto, el repositorio de otro contexto con `dependencias.pool`):
-  el campo en su `Impl`, el adaptador en `infra_<c>` y la línea en su función de `casos.rs`. El crate
+  el campo en su `Impl` (y en `fn caso_de_uso`, donde lo construyen sus tests), el adaptador en
+  `infra_<c>` y la línea en su función de `casos.rs`. El crate
   que pida esa línea lo añades tú a `cableado/Cargo.toml`: Puerto conserva lo que hay.
 - **`cableado` no sabe de HTTP**: construye los casos de uso; `api` monta las rutas sobre ellos.
 - **`Api<Entidad>` guarda puertos** — `Arc<dyn CrearProducto>`, nunca el `CrearProductoImpl`.

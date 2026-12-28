@@ -168,3 +168,25 @@ fn the_rules_of_a_feature_are_only_in_a_project_that_has_it() {
         cleanup(&dir);
     }
 }
+
+/// Claude Code asks for less than 200 lines a file, and the root is read in every session: past its
+/// limit, what a new feature explains belongs next to its code or in a skill.
+#[test]
+fn agent_rules_stay_short() {
+    let all = [("tf_todo", everything())];
+    for (name, options) in flavours().into_iter().chain(all) {
+        let (dir, output) = project(&format!("{name}_cortas"), options);
+        for rules in dirs_with(&output, "AGENTS.md") {
+            let lines = fs::read_to_string(output.join(&rules).join("AGENTS.md"))
+                .unwrap()
+                .lines()
+                .count();
+            let limit = if rules.is_empty() { 150 } else { 200 };
+            assert!(
+                lines <= limit,
+                "{name}: {rules}/AGENTS.md has {lines} lines"
+            );
+        }
+        cleanup(&dir);
+    }
+}

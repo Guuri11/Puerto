@@ -640,17 +640,11 @@ pub fn apply_no_demo(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The heading of the root `AGENTS.md` section that describes `web/`.
-const AGENTS_WEB_SECTION: &str = "## Frontend (`web/`)";
-
 /// Strip the web frontend from a freshly generated project (`puerto nuevo --sin-web`): the `web/`
-/// directory, `[proyecto] web` and the root `AGENTS.md` section that describes it.
+/// directory, `[proyecto] web` and the lines that only hold with it.
 pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     ignore_not_found(fs::remove_dir_all(base.join("web")))?;
 
-    let agents_path = base.join("AGENTS.md");
-    let agents = fs::read_to_string(&agents_path)?;
-    fs::write(&agents_path, without_section(&agents, AGENTS_WEB_SECTION))?;
     write_web_blocks(base, false)?;
 
     let mut config = crate::puerto_toml::read(base)?;
@@ -662,9 +656,8 @@ pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The markers around the lines that only hold with `web/`, or only without it — inside sections
-/// that stay, so [`without_section`] cannot drop them. In a YAML or nix file they are a comment
-/// (`# <!-- web -->`).
+/// The markers around the lines that only hold with `web/`, or only without it. In a YAML or nix
+/// file they are a comment (`# <!-- web -->`).
 const WEB_BLOCK_START: &str = "<!-- web -->";
 const WEB_BLOCK_END: &str = "<!-- /web -->";
 const NO_WEB_BLOCK_START: &str = "<!-- sin-web -->";
@@ -748,22 +741,8 @@ pub fn write_main(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// `markdown` without the `## ` section that starts at `heading`, up to the next `## ` heading.
-fn without_section(markdown: &str, heading: &str) -> String {
-    let Some(start) = markdown.find(&format!("{heading}\n")) else {
-        return markdown.to_string();
-    };
-    let body = start + heading.len();
-    let end = markdown[body..]
-        .find("\n## ")
-        .map_or(markdown.len(), |offset| body + offset + 1);
-    format!("{}{}", &markdown[..start], &markdown[end..])
-}
-
 #[cfg(test)]
 mod tests {
-    use super::without_section;
-
     #[test]
     fn should_drop_web_blocks_and_their_markers_when_there_is_no_web() {
         let markdown = "a\n<!-- web -->\nw\n<!-- /web -->\nb\n";
@@ -774,27 +753,5 @@ mod tests {
     fn should_keep_web_blocks_without_their_markers_when_there_is_web() {
         let markdown = "a\n<!-- web -->\nw\n<!-- /web -->\nb\n";
         assert_eq!(super::web_blocks(markdown, true), "a\nw\nb\n");
-    }
-
-    #[test]
-    fn should_keep_the_next_section_when_removing_one_in_the_middle() {
-        let markdown = "# T\n\n## A\n\na\n\n## Web\n\nw\n\n## B\n\nb\n";
-        assert_eq!(
-            without_section(markdown, "## Web"),
-            "# T\n\n## A\n\na\n\n## B\n\nb\n"
-        );
-    }
-
-    #[test]
-    fn should_drop_up_to_the_end_when_the_section_is_the_last_one() {
-        assert_eq!(
-            without_section("## A\n\na\n\n## Web\n\nw\n", "## Web"),
-            "## A\n\na\n\n"
-        );
-    }
-
-    #[test]
-    fn should_leave_the_markdown_alone_when_the_section_is_absent() {
-        assert_eq!(without_section("## A\n\na\n", "## Web"), "## A\n\na\n");
     }
 }
