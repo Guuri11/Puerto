@@ -6482,7 +6482,7 @@ nuevo`. `enterShell` no pisa un `core.hooksPath` que ya estaba.
 Hecho el 2026-12-28 (ADR-0040). `enterShell` respeta también el `core.hooksPath` global de la persona. Probado con devenv
 y con direnv: en un proyecto recién creado, el primer push tarda 21 s; uno sin cambios, menos de 1 s.
 
-### 48.4 — La CI (escrita; falta verla en GitHub)
+### 48.4 — La CI ✅
 
 - `.github/workflows/comprobar.yml`, en cada push a `main` y en cada PR: copia `.env.example` a `.env` y ejecuta `task
   comprobar` dentro de `devenv shell`. Un solo fichero para todos los proyectos, sin variantes por funcionalidad: las
@@ -6497,7 +6497,8 @@ en rojo con un test roto. Se apunta lo que tarda, en frío y con caché.
 
 Escrita el 2026-12-28. Sergio la probará en Radagast en vez de en un repositorio de prueba. Aquí: `actionlint` limpio y
 sus pasos ensayados en un clon de un proyecto `--db --auth local` con web, con las herramientas de devenv y sin las de la
-máquina (66 s, sin instalar devenv ni la CLI). No se ha visto en GitHub: la caché, el tiempo en frío y las acciones.
+máquina (66 s, sin instalar devenv ni la CLI). Vista en GitHub en Comiditas, el 2026-12-28, con los dos arreglos de la 52.1:
+15 minutos en frío y 6–7 con caché.
 
 ### 48.5 — Un recorrido por la API de verdad ✅
 
@@ -6830,3 +6831,77 @@ correo y una notificación.
 
 Mover una entidad de un contexto a otro; un agregado que se guarda entero (el pedido con sus líneas en una transacción), que es una
 decisión de dominio y no de carpetas; agrupar las rutas o las pantallas por contexto.
+
+---
+
+## Fase 52 — Lo que encontró Comiditas (la 0.37)
+
+**Estado:** aprobada por Sergio el 2026-12-29 («hazlo todo ya»). Comiditas (`~/dev/comiditas`) es una app hecha con la 0.37.0 y
+desplegada. Sus huecos se comprobaron ese día sobre copias. La 52.1 sale en la 0.37.1; lo demás, en la 0.38.
+
+### 52.1 — Un proyecto nuevo pasa su CI ✅
+
+- `.github/workflows/comprobar.yml` solo se ejecutaba en `main`, y `puerto nuevo` crea el repositorio con la rama de git
+  (`init.defaultBranch`, o `master`): un push no comprobaba nada. Ahora, en `main` y en `master`.
+- `nixpkgs#devenv` es la última de todas, que no siempre está compilada: la 2.4.0 no compilaba. Ahora, la de
+  `nixpkgs/nixos-26.05`. En Comiditas, con los dos cambios, la CI pasa en GitHub: es lo que faltaba por ver de la 48.4.
+- `docker-compose.yml` sin `container_name`: era el mismo en dos copias del repositorio, y la segunda no arrancaba. Compose les
+  da el de su carpeta. Los puertos siguen en `.env`.
+
+Escenarios: la rama que deja `puerto nuevo` es una de las del workflow; ningún `docker-compose.yml` generado fija un nombre (los
+snapshots).
+
+### 52.2 — `generar campo` en cualquier entidad con código
+
+`generar campo` (y `bloqueo-optimista`) pedía `obtener` y `listar`. Una app que se sale del CRUD los quita, y a partir de ahí cada
+campo va a mano en todas las capas.
+
+- Vale para toda entidad cuyo `modelo.rs` tenga su `Props<Entidad>`, lo que escribe Puerto. El Saludo, no.
+- Los casos de uso que la entidad no tiene no cuentan: ni salen conflictos por `crear` o `actualizar` si no están, ni vuelven a
+  `casos_de_uso`, al cableado ni a la web. De una entidad sin pantallas de Puerto, en `web/` solo se tocan los ficheros suyos que hay.
+- **Dos añadidos en el mismo sitio se quedan los dos**, lo tuyo primero: una variante tuya en `errores.rs` y la del campo, o un test
+  tuyo y el suyo. El comando dice en qué ficheros. Donde lo tuyo cambia una línea que cambia el campo, sigue habiendo marcas. Pasaba
+  también en Despensa (Fase 47, fuera de alcance).
+- Un `fichero` sigue pidiendo `obtener` y `actualizar`: usa sus permisos.
+
+Escenarios: un campo en una entidad sin `obtener`, con y sin web, deja `puerto validar` en verde, no trae nada de los casos que faltan y
+escribe su migración; el Saludo se rechaza; un `fichero` sin `actualizar` se rechaza sin escribir nada; dos añadidos en el mismo sitio, sin
+marcas; una línea cambiada por los dos lados, con marcas. Y en el compile matrix, el proyecto compila y pasa sus tests.
+
+### 52.3 — El cliente de la API no depende de una entidad CRUD
+
+`generado/dependencias.ts` solo daba `api` si alguna entidad tenía `obtener` y `listar`: quitar el último `listar` dejaba sin cliente a
+las pantallas de todas las demás.
+
+- Una vez que está `web/src/api/cliente.ts`, `Dependencias` lleva `api`. Un proyecto recién creado sigue sin él: no tiene todavía
+  `esquema.d.ts`.
+
+Escenarios: sin ninguna entidad CRUD y con `cliente.ts`, `dependencias.ts` lleva `api` (también con auth) y no cambia el menú; recién
+creado, no lo lleva.
+
+### 52.4 — `--orden` por un campo opcional
+
+- `--orden=caduca_en` y `--orden=-caduca_en` sobre un `opt:`. Lo que no tiene valor va al final en los dos sentidos: es lo que se espera
+  de «lo que antes caduca, primero» y de «lo último que se tachó, primero». En Postgres, `NULLS LAST`; en memoria, lo mismo.
+- Un `Vec`, un `HashMap`, un fichero o un compuesto se siguen rechazando.
+
+Escenarios: los dos sentidos en memoria y en Postgres, sobre un opcional de cada clase (primitivo, `f64`, objeto valor, enum, referencia),
+en el compile matrix; un `opt:fichero` se rechaza.
+
+### 52.5 — La API sirve la web compilada
+
+Desplegar con un solo proceso y un solo origen obligaba a escribirlo: la Swagger UI ocupa `/`.
+
+- `WEB_DIR=/srv/web` (la carpeta que deja `task web:build`): `puerto-web` la sirve en `/`, en vez de la Swagger UI. Una ruta que no es un
+  fichero es una pantalla: responde `index.html`, sin caché. `/api/…` y `/health…` siguen siendo de la API, y ahí lo que no existe es un `404`.
+- Sin `WEB_DIR`, nada cambia. Si la carpeta no tiene `index.html`, el servidor no arranca y lo dice, como con las demás variables.
+- Va en el runtime: lo gana todo proyecto al subir los crates.
+
+Escenarios: la raíz, un fichero y una pantalla salen de la carpeta; la API, su 404 y las sondas, de la API; sin `WEB_DIR`, la Swagger UI; una
+carpeta sin `index.html` es un error de arranque.
+
+### Fuera de alcance (Fase 52)
+
+Referencias a una entidad sin `obtener`: el caso de Comiditas (`usa`) es una lista de `{unidad, nombre, agota}`, que no es una referencia; un
+campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile y el despliegue, hasta que haya una segunda app desplegada;
+`generar transicion` en una entidad sin `obtener`.
