@@ -186,8 +186,8 @@ fn validation_rejects_an_order_that_names_no_sortable_field() {
     for (keys, expected) in [
         (&["equipo"][..], "'equipo' no es un campo"),
         (&["faltas", "-faltas"][..], "'faltas' dos veces"),
-        (&["motivos"][..], "'motivos'"),
-        (&["acta"][..], "'acta'"),
+        (&["motivos"][..], "'motivos' es un"),
+        (&["acta"][..], "'acta' es un"),
         (&["-"][..], "'-'"),
     ] {
         let errors = errors_of(keys);

@@ -1493,7 +1493,9 @@ pub fn validate_entity_shape(entity: &crate::puerto_toml::Entity) -> Vec<String>
     }
     for (i, key) in entity.order.iter().enumerate() {
         let name = key.strip_prefix('-').unwrap_or(key);
-        match fields.iter().find(|f| f.name == name) {
+        // The files too, which are not in `fields`: naming one is not a typo.
+        let field = fields.iter().chain(&entity.fields).find(|f| f.name == name);
+        match field {
             None if name.is_empty() => errors.push(format!(
                 "orden: '{key}' no nombra ningún campo: un campo, o `-` y un campo para el orden \
                  descendente"
