@@ -44,14 +44,34 @@ fn template_generated_web_files_are_exactly_what_the_generator_writes_for_no_ent
 
     assert_eq!(
         read(&output, &format!("{generated}/dependencias.ts")),
-        generate_web_dependencies(&config).unwrap(),
+        generate_web_dependencies(&output, &config).unwrap(),
         "template/{generated}/dependencias.ts is stale"
     );
     assert_eq!(
         read(&output, &format!("{generated}/rutas.tsx")),
-        generate_web_routes(&config).unwrap(),
+        generate_web_routes(&output, &config).unwrap(),
         "template/{generated}/rutas.tsx is stale"
     );
+    cleanup(&dir);
+}
+
+/// 52.3: the screens of every other entity lost `api` with the last `obtener` or `listar`.
+#[test]
+fn the_api_client_stays_when_no_entity_has_screens_anymore() {
+    let (dir, output) = web_project("web_client_stays");
+    let dependencies = || read(&output, "web/src/generado/dependencias.ts");
+    assert!(
+        !dependencies().contains("api"),
+        "a fresh project has no schema"
+    );
+    scaffold::run_scaffold("Producto", &output, &[], OverwritePolicy::Ask).unwrap();
+    let with_screens = dependencies();
+    assert!(with_screens.contains("api: ClienteApi;"));
+
+    super::partial_crud::lose_obtener(&output, "Producto");
+
+    assert_eq!(dependencies(), with_screens);
+    assert!(!read(&output, "web/src/generado/rutas.tsx").contains("Producto"));
     cleanup(&dir);
 }
 

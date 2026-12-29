@@ -7,6 +7,9 @@
   `generar bloqueo-optimista`.
 - **Menos conflictos en `generar campo`**: si tú y el campo solo añadís en el mismo sitio, como una variante de error o un
   test, se quedan los dos y el comando dice en qué fichero.
+- **El cliente de la API ya no se va con el último `listar`** (PLAN Fase 52.3): `generado/dependencias.ts` lo quitaba si
+  ninguna entidad tenía `obtener` y `listar`, y con él se quedaban sin API todas las pantallas. Con eventos, lo mismo con la
+  conexión en vivo.
 
 ### Fixed
 

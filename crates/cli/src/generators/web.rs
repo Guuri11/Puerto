@@ -76,10 +76,12 @@ fn has_form(crud: CrudWrites) -> bool {
     crud.create || crud.update
 }
 
+const CLIENT_FILE: &str = "web/src/api/cliente.ts";
+
 /// Written with the first entity, never overwritten: both import `api/esquema.d.ts`, which exists
 /// only after `task web:sync`, and a fresh project's `bun run typecheck` must pass.
 const ONCE_FILES: [(&str, &str); 3] = [
-    ("web/src/api/cliente.ts", "web/client.tera"),
+    (CLIENT_FILE, "web/client.tera"),
     ("web/src/pruebas/api-falsa.ts", "web/fake_api.tera"),
     (
         "web/src/pruebas/api-falsa.test.ts",
@@ -2222,7 +2224,13 @@ pub(super) fn fits(line: &str) -> bool {
     line.chars().count() <= LINE_WIDTH
 }
 
-fn generated_ctx(config: &PuertoConfig) -> tera::Context {
+/// Whether the frontend has the typed client of the API: from the first screens on, also when no
+/// entity has them anymore (52.3). A fresh project has no `api/esquema.d.ts` to import yet.
+fn has_client(base: &Path, config: &PuertoConfig) -> bool {
+    config.entity.iter().any(has_web_slice) || base.join(CLIENT_FILE).exists()
+}
+
+fn generated_ctx(base: &Path, config: &PuertoConfig) -> tera::Context {
     let mut sliced: Vec<RoutedEntityCtx> = config
         .entity
         .iter()
@@ -2297,11 +2305,10 @@ fn generated_ctx(config: &PuertoConfig) -> tera::Context {
             .collect::<Vec<_>>(),
     );
     ctx.insert("saved_notice", &sliced.iter().any(|e| e.saved_notice));
+    let client = has_client(base, config);
+    ctx.insert("client", &client);
     // Fase 41: the live connection, built here with the client it goes through.
-    ctx.insert(
-        "en_vivo",
-        &(config.project.has_events() && !sliced.is_empty()),
-    );
+    ctx.insert("en_vivo", &(config.project.has_events() && client));
     ctx.insert("notificaciones", &config.project.notificaciones);
     ctx.insert("entities", &sliced);
     ctx.insert("roles", &roles);
@@ -2360,18 +2367,21 @@ pub fn generate_web_texts(config: &PuertoConfig) -> Result<Option<String>, Rende
 }
 
 /// `web/src/generado/dependencias.ts` — the composition root.
-pub fn generate_web_dependencies(config: &PuertoConfig) -> Result<String, RenderError> {
-    render_ts("web/dependencies.tera", &generated_ctx(config))
+pub fn generate_web_dependencies(
+    base: &Path,
+    config: &PuertoConfig,
+) -> Result<String, RenderError> {
+    render_ts("web/dependencies.tera", &generated_ctx(base, config))
 }
 
 /// `web/src/generado/rutas.tsx` — the route table and the menu entries.
-pub fn generate_web_routes(config: &PuertoConfig) -> Result<String, RenderError> {
-    render_ts("web/routes.tera", &generated_ctx(config))
+pub fn generate_web_routes(base: &Path, config: &PuertoConfig) -> Result<String, RenderError> {
+    render_ts("web/routes.tera", &generated_ctx(base, config))
 }
 
 /// `web/src/generado/roles.ts` — auth projects only.
-pub fn generate_web_roles(config: &PuertoConfig) -> Result<String, RenderError> {
-    render_ts("web/roles.tera", &generated_ctx(config))
+pub fn generate_web_roles(base: &Path, config: &PuertoConfig) -> Result<String, RenderError> {
+    render_ts("web/roles.tera", &generated_ctx(base, config))
 }
 
 /// Rewrites the `generado/*` files from puerto.toml. Nothing in a project without `web`.
@@ -2385,7 +2395,7 @@ pub fn regenerate_web(
     // Fase 41: what `dependencias.ts` and `rutas.tsx` import with events — missing in a project
     // from before, whose entities were written without them.
     let routable = crate::generators::consistency::routable(base, config);
-    if config.project.has_events() && routable.entity.iter().any(has_web_slice) {
+    if config.project.has_events() && has_client(base, &routable) {
         for (path, template) in EN_VIVO_ONCE_FILES {
             let path = base.join(path);
             if !path.exists() {
@@ -2409,16 +2419,22 @@ pub fn web_generated_files(
     let mut files = vec![
         (
             generated("dependencias.ts"),
-            Some(generate_web_dependencies(config)?),
+            Some(generate_web_dependencies(base, config)?),
         ),
-        (generated("rutas.tsx"), Some(generate_web_routes(config)?)),
+        (
+            generated("rutas.tsx"),
+            Some(generate_web_routes(base, config)?),
+        ),
         (generated("textos.ts"), generate_web_texts(config)?),
     ];
     if config.project.has_auth() {
-        files.push((generated("roles.ts"), Some(generate_web_roles(config)?)));
+        files.push((
+            generated("roles.ts"),
+            Some(generate_web_roles(base, config)?),
+        ));
     }
     // The menu's tests, while a list asks for a role (27.8): without one there is nothing to hide.
-    let ctx = generated_ctx(config);
+    let ctx = generated_ctx(base, config);
     let hides = ctx
         .get("menu_roles")
         .and_then(|v| v.as_array())

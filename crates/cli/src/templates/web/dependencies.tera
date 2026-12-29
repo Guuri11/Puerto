@@ -2,8 +2,8 @@
 //
 // La raíz de composición: el único módulo que construye el cliente de la API. Las pantallas llegan
 // a él con `useDependencias()`, así un test les da un falso.
-{% if entities or auth %}
-{% if entities -%}
+{% if client or auth %}
+{% if client -%}
 import { type ClienteApi, crearClienteApi } from "../api/cliente";
 {% endif -%}
 {% if en_vivo -%}
@@ -13,7 +13,7 @@ import { type FuenteEnVivo, fuenteEnVivo } from "../api/en-vivo";
 {% if local -%}
 import type { Cuentas } from "../auth/cuentas";
 {% endif -%}
-{% if entities -%}
+{% if client -%}
 import { middlewareBearer } from "../auth/middleware-bearer";
 {% endif -%}
 {% if local -%}
@@ -24,7 +24,7 @@ import { ajustesOidcDeEntorno, pasarelaOidc } from "../auth/pasarela-oidc";
 import type { PasarelaAuth } from "../auth/sesion";
 {% endif %}
 export interface Dependencias {
-{%- if entities %}
+{%- if client %}
   api: ClienteApi;
 {%- endif %}
 {%- if auth %}
@@ -43,17 +43,17 @@ export function crearDependencias(): Dependencias {
 {%- if auth %}
   const auth = {% if local %}pasarelaLocal(){% else %}pasarelaOidc(ajustesOidcDeEntorno()){% endif %};
 {%- endif %}
-{%- if entities %}
+{%- if client %}
   const api = crearClienteApi();
 {%- if auth %}
   api.use(middlewareBearer(auth));
 {%- endif %}
 {%- endif %}
-{%- if local and not entities %}
+{%- if local and not client %}
   return { auth, cuentas: auth };
 {%- elif local %}
   return { api, auth, cuentas: auth{% if en_vivo %}, enVivo: fuenteEnVivo(api){% endif %} };
-{%- elif auth and entities %}
+{%- elif auth and client %}
   return { api, auth{% if en_vivo %}, enVivo: fuenteEnVivo(api){% endif %} };
 {%- elif auth %}
   return { auth };

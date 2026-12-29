@@ -6868,7 +6868,7 @@ Escenarios: un campo en una entidad sin `obtener`, con y sin web, deja `puerto v
 escribe su migración; el Saludo se rechaza; un `fichero` sin `actualizar` se rechaza sin escribir nada; dos añadidos en el mismo sitio, sin
 marcas; una línea cambiada por los dos lados, con marcas. Y en el compile matrix, el proyecto compila y pasa sus tests.
 
-### 52.3 — El cliente de la API no depende de una entidad CRUD
+### 52.3 — El cliente de la API no depende de una entidad CRUD ✅
 
 `generado/dependencias.ts` solo daba `api` si alguna entidad tenía `obtener` y `listar`: quitar el último `listar` dejaba sin cliente a
 las pantallas de todas las demás.
