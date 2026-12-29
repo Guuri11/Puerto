@@ -6836,7 +6836,7 @@ decisión de dominio y no de carpetas; agrupar las rutas o las pantallas por con
 
 ## Fase 52 — Lo que encontró Comiditas (la 0.37)
 
-**Estado:** aprobada por Sergio el 2026-12-29 («hazlo todo ya»). Comiditas (`~/dev/comiditas`) es una app hecha con la 0.37.0 y
+**Estado:** ✅ hecha en `main` el 2026-12-29, sin publicar; aprobada por Sergio ese día («hazlo todo ya»). Comiditas (`~/dev/comiditas`) es una app hecha con la 0.37.0 y
 desplegada. Sus huecos se comprobaron ese día sobre copias. La 52.1 sale en la 0.37.1; lo demás, en la 0.38.
 
 ### 52.1 — Un proyecto nuevo pasa su CI ✅
