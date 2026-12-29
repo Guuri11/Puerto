@@ -17,6 +17,7 @@ envía tráfico.
 | `SERVICE_PORT` | `8080` | el puerto en el que escucha la API |
 | `CORS_ALLOWED_ORIGINS` | cualquier origen | separados por comas; `.env` lista los servidores de desarrollo |
 | `JSON_TAMANO_MAXIMO` | `2097152` (2 MiB) | en bytes: un cuerpo JSON mayor es un `413` con `peticion.demasiado_grande` |
+| `WEB_DIR` | — | la carpeta de la web compilada, para que [la sirva la API](#la-web-servida-por-la-api) |
 | `RUST_LOG` | `info` | el filtro de `tracing` |
 | `PUERTO_BANNER` | `true` | `false` oculta el banner de arranque |
 | `DATABASE_URL` | — | proyectos `--db` |
@@ -39,7 +40,7 @@ Los puertos de lo que corre en `docker-compose.yml` también están en `.env`: `
 | Ruta | |
 |---|---|
 | `/api/…` | la API |
-| `/` | la Swagger UI |
+| `/` | la Swagger UI o, con `WEB_DIR`, tu web |
 | `/health` | vida: `200 ok` mientras el proceso responde |
 | `/health/ready` | disponibilidad: `200 ready`, o `503` cuando una dependencia no responde (`SELECT 1` con `--db`) |
 
@@ -48,6 +49,25 @@ terminar, por debajo de los 10 de `docker stop`
 ([ADR-0008](/docs/decisions/adr/0008-liveness-readiness-graceful-shutdown/)). Un fallo al
 arrancar, como una base de datos caída, es un mensaje de error y el código de salida 1, nunca un
 panic.
+
+## La web, servida por la API
+
+En desarrollo la web la sirve Vite. Desplegada, basta un proceso y un origen: compila la web
+(`bun run build` en `web/` deja `web/dist`) y dile a la API dónde está.
+
+```bash
+WEB_DIR=/srv/web CORS_ALLOWED_ORIGINS=https://miapp.es ./mi-app
+```
+
+La sirve en `/`, en vez de la Swagger UI. Una dirección que no es un fichero es una pantalla de la web,
+así que responde `index.html`, sin caché para que un despliegue se vea a la primera. `/api/…` y
+`/health…` siguen siendo de la API, y ahí lo que no existe es un `404`. Si la carpeta no tiene
+`index.html`, el servidor no arranca.
+
+<Aside type="caution">
+El navegador manda `Origin` también en las escrituras a su propio servidor. Deja `CORS_ALLOWED_ORIGINS`
+sin poner o incluye el origen de tu web: con solo los de desarrollo, cada `POST` es un `403`.
+</Aside>
 
 ## Tu propio middleware y tus rutas
 

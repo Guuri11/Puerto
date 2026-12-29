@@ -12,6 +12,9 @@
   conexión en vivo.
 - **`--orden` por un campo opcional** (PLAN Fase 52.4): `--orden=caduca_en`, `--orden=-comprada_en`. Las filas sin valor van
   al final en los dos sentidos (`NULLS LAST` en Postgres, lo mismo en memoria).
+- **La API sirve la web compilada** (PLAN Fase 52.5): con `WEB_DIR=/srv/web`, `puerto-web` la da en `/` en vez de la Swagger
+  UI, y una dirección que no es un fichero responde `index.html`. Lo gana todo proyecto al subir los crates; sin la variable,
+  nada cambia. `CORS_ALLOWED_ORIGINS`, vacía o con el origen de la web.
 
 ### Fixed
 

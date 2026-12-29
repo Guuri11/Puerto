@@ -59,8 +59,11 @@ disponibilidad.
 `puerto_web::Config::from_env()` lee el entorno, después de `.env`: `SERVICE_PORT` (por defecto
 `8080`), `CORS_ALLOWED_ORIGINS` (separados por comas; sin ninguno, vale cualquier origen),
 `JSON_TAMANO_MAXIMO` (bytes, 2 MiB por defecto: un cuerpo JSON mayor es un `413
-peticion.demasiado_grande` y no llega a tu ruta), `PUERTO_BANNER` (`false` oculta el banner). Un
-valor definido pero inválido detiene el servidor al arrancar.
+peticion.demasiado_grande` y no llega a tu ruta), `PUERTO_BANNER` (`false` oculta el banner) y
+`WEB_DIR` (la carpeta de la web compilada, `web/dist` tras `bun run build`: la sirve en `/` en vez de
+la Swagger UI, y toda ruta que no es un fichero es una pantalla; para desplegar con un solo proceso.
+`CORS_ALLOWED_ORIGINS`, entonces, vacía o con el origen de la propia web: sin él, sus escrituras son
+un 403). Un valor definido pero inválido detiene el servidor al arrancar.
 
 ## Patrón de un handler
 

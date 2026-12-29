@@ -616,3 +616,9 @@ Decidido el 2026-12-28 con Sergio.
 | la CLI | `scaffold` y `dominio --contexto <contexto>` |
 | `puerto.toml` | `contexto`, en `[[entidad]]` |
 | el código | un módulo con el nombre de la entidad, en los crates del contexto: `dominio_pedido::linea_pedido` |
+
+## Fase 52 — lo que encontró Comiditas
+
+| Dónde | Nombre |
+|---|---|
+| configuración | `WEB_DIR` (la carpeta de la web compilada), como ya la llamaba Comiditas |

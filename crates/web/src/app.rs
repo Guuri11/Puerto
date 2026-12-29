@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::fmt::Display;
 use std::time::Duration;
 
+use poem::endpoint::{StaticFilesEndpoint, make_sync};
 use poem::error::ReadBodyError;
 use poem::http::{StatusCode, header};
 use poem::{
@@ -159,9 +160,10 @@ async fn limitar_json(mut request: Request, maximo: usize) -> poem::Result<Reque
     Ok(request)
 }
 
-/// The routes every project serves: its API under `/api`, the Swagger UI at `/`, and the health
-/// probes at `/health` and `/health/ready`. `api` is built by the project, which knows its own name
-/// and version.
+/// The routes every project serves: its API under `/api`, the health probes at `/health` and
+/// `/health/ready`, and at `/` the Swagger UI or, with `WEB_DIR`, the compiled frontend, whose
+/// `index.html` answers for every screen. `api` is built by the project, which knows its own name and
+/// version.
 pub fn rutas<T: OpenApi + 'static>(
     api: OpenApiService<T, ()>,
     config: &Config,
@@ -169,9 +171,17 @@ pub fn rutas<T: OpenApi + 'static>(
 ) -> Route {
     let api = api.server(format!("http://localhost:{}/api", config.puerto()));
     let ui = api.swagger_ui();
-    health::montar(Route::new(), ready)
-        .nest("/api", api)
-        .nest("/", ui)
+    let routes = health::montar(Route::new(), ready).nest("/api", api);
+    let Some(web) = config.web_dir() else {
+        return routes.nest("/", ui);
+    };
+    let web = StaticFilesEndpoint::new(web)
+        .index_file("index.html")
+        .fallback_to_index()
+        .no_cache_index();
+    routes
+        .at("/health/*", make_sync(|_| StatusCode::NOT_FOUND))
+        .nest("/", web)
 }
 
 /// Resolves on Ctrl-C or SIGTERM — what `docker stop` and Kubernetes send. The listener then stops
@@ -421,5 +431,56 @@ mod tests {
         // Assert
         response.assert_status_is_ok();
         response.assert_content_type("text/html; charset=utf-8");
+    }
+
+    /// 52.5: a screen opens by its address, and what the API or the probes do not have stays a 404:
+    /// a mistyped probe answering `200` would tell the orchestrator that all is well.
+    #[tokio::test]
+    async fn should_serve_the_compiled_frontend_without_hiding_the_api() {
+        // Arrange
+        let web = std::env::temp_dir().join(format!("puerto-app-web-{}", std::process::id()));
+        std::fs::create_dir_all(web.join("assets")).unwrap();
+        std::fs::write(web.join("index.html"), "la web").unwrap();
+        std::fs::write(web.join("assets/app.js"), "el js").unwrap();
+        struct Api;
+        #[OpenApi]
+        impl Api {
+            #[oai(path = "/platos", method = "get")]
+            async fn platos(&self) -> Json<String> {
+                Json("los platos".to_string())
+            }
+        }
+        let client = TestClient::new(rutas(
+            OpenApiService::new(Api, "app", "1.0"),
+            &Config::default().con_web_dir(&web),
+            siempre_disponible(),
+        ));
+
+        for (path, body) in [
+            ("/", "la web"),
+            ("/platos/1", "la web"),
+            ("/assets/app.js", "el js"),
+            ("/api/platos", "\"los platos\""),
+            ("/health", "ok"),
+            ("/health/ready", "ready"),
+        ] {
+            // Act
+            let response = client.get(path).send().await;
+
+            // Assert
+            response.assert_status_is_ok();
+            if body == "la web" {
+                response.assert_header("cache-control", "no-cache");
+            }
+            response.assert_text(body).await;
+        }
+        for path in ["/api", "/api/", "/api/nada", "/health/redy"] {
+            // Act
+            let response = client.get(path).send().await;
+
+            // Assert
+            assert_eq!(response.0.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+        std::fs::remove_dir_all(&web).unwrap();
     }
 }

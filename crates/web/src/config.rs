@@ -5,10 +5,13 @@
 //! | `SERVICE_PORT` | `8080` | the port the server listens on |
 //! | `CORS_ALLOWED_ORIGINS` | none: any origin | comma-separated origins a browser may call from |
 //! | `JSON_TAMANO_MAXIMO` | `2097152` (2 MiB) | the largest JSON body, in bytes: over it, a `413` |
+//! | `WEB_DIR` | none: the Swagger UI at `/` | the compiled frontend, served at `/`; needs an `index.html` |
 //! | `PUERTO_BANNER` | `true` | `false` hides the startup banner |
 //!
 //! A value that is set but invalid is an error at startup, never a silent default: a typo in
 //! `SERVICE_PORT` would otherwise start the server on a port nobody routes to.
+
+use std::path::{Path, PathBuf};
 
 use poem::middleware::Cors;
 
@@ -42,6 +45,7 @@ pub struct Config {
     puerto: u16,
     origenes_cors_permitidos: Vec<String>,
     json_tamano_maximo: usize,
+    web_dir: Option<PathBuf>,
     banner: bool,
 }
 
@@ -51,6 +55,7 @@ impl Default for Config {
             puerto: PUERTO_POR_DEFECTO,
             origenes_cors_permitidos: vec![],
             json_tamano_maximo: JSON_TAMANO_MAXIMO_POR_DEFECTO,
+            web_dir: None,
             banner: true,
         }
     }
@@ -92,6 +97,17 @@ impl Config {
                     },
                 )?;
         }
+        if let Some(valor) = var("WEB_DIR") {
+            let web = PathBuf::from(valor.trim());
+            if !web.join("index.html").is_file() {
+                return Err(ErrorConfig::Invalido {
+                    clave: "WEB_DIR",
+                    valor,
+                    esperado: "la carpeta de la web compilada, con su index.html",
+                });
+            }
+            config.web_dir = Some(web);
+        }
         if let Some(valor) = var("PUERTO_BANNER") {
             config.banner = match valor.trim() {
                 "true" | "1" => true,
@@ -123,6 +139,11 @@ impl Config {
         self
     }
 
+    pub fn con_web_dir(mut self, web: impl Into<PathBuf>) -> Self {
+        self.web_dir = Some(web.into());
+        self
+    }
+
     pub fn con_banner(mut self, banner: bool) -> Self {
         self.banner = banner;
         self
@@ -138,6 +159,11 @@ impl Config {
 
     pub fn json_tamano_maximo(&self) -> usize {
         self.json_tamano_maximo
+    }
+
+    /// The compiled frontend the server gives at `/`, or `None` for the Swagger UI.
+    pub fn web_dir(&self) -> Option<&Path> {
+        self.web_dir.as_deref()
     }
 
     pub fn banner(&self) -> bool {
@@ -222,6 +248,26 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn should_take_a_web_folder_only_with_an_index_inside() {
+        // Arrange: this crate's sources have no `index.html`.
+        let web = std::env::temp_dir().join(format!("puerto-config-web-{}", std::process::id()));
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(web.join("index.html"), "la web").unwrap();
+
+        // Act
+        let compiled = Config::from_variables(vars(&[("WEB_DIR", web.to_str().unwrap())]));
+        let other = Config::from_variables(vars(&[("WEB_DIR", "src")]));
+
+        // Assert
+        assert_eq!(compiled.unwrap().web_dir(), Some(web.as_path()));
+        assert_eq!(
+            other.unwrap_err().to_string(),
+            "WEB_DIR=\"src\" no es válida: se esperaba la carpeta de la web compilada, con su index.html"
+        );
+        std::fs::remove_dir_all(&web).unwrap();
     }
 
     #[test]

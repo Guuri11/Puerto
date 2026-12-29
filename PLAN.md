@@ -6888,11 +6888,11 @@ creado, no lo lleva.
 Escenarios: los dos sentidos en memoria y en Postgres, sobre un opcional de cada clase (primitivo, `f64`, objeto valor, referencia; un enum nunca es opcional),
 en el compile matrix; un `opt:fichero` se rechaza.
 
-### 52.5 — La API sirve la web compilada
+### 52.5 — La API sirve la web compilada ✅
 
 Desplegar con un solo proceso y un solo origen obligaba a escribirlo: la Swagger UI ocupa `/`.
 
-- `WEB_DIR=/srv/web` (la carpeta que deja `task web:build`): `puerto-web` la sirve en `/`, en vez de la Swagger UI. Una ruta que no es un
+- `WEB_DIR=/srv/web` (la carpeta que deja `bun run build`, `web/dist`): `puerto-web` la sirve en `/`, en vez de la Swagger UI. Una ruta que no es un
   fichero es una pantalla: responde `index.html`, sin caché. `/api/…` y `/health…` siguen siendo de la API, y ahí lo que no existe es un `404`.
 - Sin `WEB_DIR`, nada cambia. Si la carpeta no tiene `index.html`, el servidor no arranca y lo dice, como con las demás variables.
 - Va en el runtime: lo gana todo proyecto al subir los crates.

@@ -14,7 +14,8 @@ categories = ["web-programming::http-server"]
 # Auth (ADR-0021): the `Authenticator` port `BearerAuth` asks, and `#[require_role]`.
 puerto-nucleo = { workspace = true }
 puerto-macros = { workspace = true }
-poem = "3"
+# The compiled frontend (`WEB_DIR`).
+poem = { version = "3", features = ["static-files"] }
 poem-openapi = { version = "5", features = ["swagger-ui", "uuid", "chrono"] }
 tokio = { version = "1", features = ["macros", "signal", "sync"] }
 tracing = "0.1"
