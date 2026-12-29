@@ -5,6 +5,7 @@
 //! and with the new fields. Every file that differs between the two is merged into the project's
 //! (three-way, like git): the field lands, the user's edits stay, and a field that lands on a line
 //! the user changed leaves conflict markers. A `--db` project also gets an `ALTER TABLE` migration.
+//! Any entity with Puerto's code has them, whatever CRUD use cases it kept (52.2).
 //!
 //! `--generado` and `--por-defecto` (50.3) mark fields the same way, new or not: what the server
 //! sets leaves the requests, and the table stays as it is.
@@ -18,7 +19,9 @@ use std::path::{Path, PathBuf};
 use crate::generators::domain::has_optimistic_lock;
 use crate::generators::infrastructure::{foreign_key_name, join_table_sql, sql_ddl_col};
 use crate::generators::layout::{self, Layer, Place};
-use crate::generators::naming::{is_crud_entity, pascal_to_snake, pluralize, to_pascal_case};
+use crate::generators::naming::{
+    crud_use_case, pascal_to_snake, pluralize, snake_to_kebab, to_pascal_case,
+};
 use crate::generators::scaffold::EntityShape;
 use crate::generators::types::{
     columns, example_of, is_composite_vo, is_enum_vo, is_reference, is_vec_reference,
@@ -38,7 +41,7 @@ pub fn run_add_fields(
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
     let snake = config.place(&pascal);
-    let entity = crud_entity_with_code(&config, base, &pascal, "generar campo")?;
+    let entity = entity_with_code(&config, base, &pascal, "generar campo")?;
     let marked = server_set.server_set_names();
     if new_fields.is_empty() && marked.is_empty() {
         return Err(format!(
@@ -65,10 +68,20 @@ pub fn run_add_fields(
         return Err(vo_conflicts.join("\n  ").into());
     }
     crate::validation::validate_references_before_writing(&pascal, &fields, &config, base)?;
+    let changed = Entity {
+        fields: fields.clone(),
+        ..entity.clone()
+    };
+    let shape_errors = crate::validation::validate_entity_shape(&changed);
+    if !shape_errors.is_empty() {
+        return Err(shape_errors.join("\n  ").into());
+    }
 
-    let before = rendered(base, &pascal, db, &entity.fields, &config.value_object)?;
-    let after = rendered(base, &pascal, db, &fields, &config.value_object)?;
-    let merged = merge_into(base, before.path(), after.path())?;
+    let before = rendered(base, entity, db, &entity.fields, &config.value_object)?;
+    let after = rendered(base, entity, db, &fields, &config.value_object)?;
+    let merged = merge_into(base, before.path(), after.path(), |rel| {
+        belongs_to(entity, base, rel)
+    })?;
 
     let names: Vec<&str> = new_fields.iter().map(|f| f.name.as_str()).collect();
     if !names.is_empty() {
@@ -81,6 +94,7 @@ pub fn run_add_fields(
         "✓ {} fichero(s) puestos al día, sin tocar lo que habías escrito",
         merged.updated
     );
+    merged.say_kept_both();
     // Before the repository, its CREATE TABLE is still to be written, with every field (47.4).
     if db
         && !names.is_empty()
@@ -127,30 +141,33 @@ pub fn run_optimistic_lock(name: &str, base: &Path) -> Result<(), Box<dyn std::e
     let config = crate::puerto_toml::read(base)?;
     let pascal = to_pascal_case(name);
     let snake = config.place(&pascal);
-    let entity = crud_entity_with_code(&config, base, &pascal, "generar bloqueo-optimista")?;
+    let entity = entity_with_code(&config, base, &pascal, "generar bloqueo-optimista")?;
     if has_optimistic_lock(base, &snake) {
         println!("{pascal} ya lo tiene: su modelo.rs lleva `leido_en`");
         return Ok(());
     }
     let db = config.project.db;
-    let before = rendered(base, &pascal, db, &entity.fields, &config.value_object)?;
+    let before = rendered(base, entity, db, &entity.fields, &config.value_object)?;
     // Without the old model, the generators write a new entity's.
     let copy = tempfile::tempdir()?;
     copy_project(base, copy.path())?;
     fs::remove_file(copy.path().join(layout::domain_file(&snake, "modelo")))?;
     let after = rendered(
         copy.path(),
-        &pascal,
+        entity,
         db,
         &entity.fields,
         &config.value_object,
     )?;
-    let merged = merge_into(base, before.path(), after.path())?;
+    let merged = merge_into(base, before.path(), after.path(), |rel| {
+        belongs_to(entity, base, rel)
+    })?;
 
     println!(
         "✓ {pascal}: {} fichero(s) puestos al día, sin tocar lo que habías escrito",
         merged.updated
     );
+    merged.say_kept_both();
     println!(
         "  Guardar una entidad que otro cambió desde que se leyó es ahora un `Conflicto` (409). Un \
          caso de uso tuyo que guarde dos veces la misma tiene que volver a leerla."
@@ -208,8 +225,9 @@ pub(crate) fn responses_without_conflict(base: &Path, snake: &Place) -> Vec<Stri
     found
 }
 
-/// The entity `pascal`, which `command` can merge into: declared, CRUD, and with its code.
-fn crud_entity_with_code<'a>(
+/// The entity `pascal`, which `command` can merge into: declared, and with the model Puerto writes. Not
+/// the Saludo demo, whose code is another.
+fn entity_with_code<'a>(
     config: &'a PuertoConfig,
     base: &Path,
     pascal: &str,
@@ -222,12 +240,12 @@ fn crud_entity_with_code<'a>(
              scaffold {pascal} -- …`"
         ));
     };
-    if !is_crud_entity(&snake, &entity.use_cases)
-        || !base.join(layout::domain_file(&snake, "modelo")).exists()
-    {
+    let modelo = layout::domain_file(&snake, "modelo");
+    let source = fs::read_to_string(base.join(&modelo)).unwrap_or_default();
+    if !source.contains(&format!("pub struct Props{pascal} ")) {
         return Err(format!(
-            "{pascal} no es una entidad CRUD con código: `{command}` cambia una entidad que \
-             escribió `puerto generar scaffold`"
+            "{modelo} no tiene `Props{pascal}`: `{command}` cambia una entidad que escribió \
+             `puerto generar scaffold`"
         ));
     }
     Ok(entity)
@@ -273,28 +291,82 @@ fn check_new_fields(fields: &[Field], db: bool) -> Result<(), String> {
 
 /// A copy of the project with the entity written from `fields`, formatted like the project's own
 /// files (every command ends with `cargo fmt`, ADR-0019): what its files would be without hand edits.
+///
+/// The generators always write `obtener` and `listar`, and take an entity without them for a new one,
+/// with the five (`CrudWrites::among`). One that lost them (52.2) is written as if it had them, so
+/// that only the writes it kept count, and its block and the wiring are put back after: what it lacks
+/// is in the two copies alike, and never reaches the project.
 fn rendered(
     base: &Path,
-    pascal: &str,
+    entity: &Entity,
     db: bool,
     fields: &[Field],
     shared_vos: &[ValueObjectDefinition],
 ) -> Result<tempfile::TempDir, Box<dyn std::error::Error>> {
     let copy = tempfile::tempdir()?;
     copy_project(base, copy.path())?;
-    crate::generators::scaffold::write_entity(pascal, copy.path(), db, fields, shared_vos)?;
+    let reads = ["get", "list"].map(|action| crud_use_case(action, &pascal_to_snake(&entity.name)));
+    let lost: Vec<String> = reads
+        .into_iter()
+        .filter(|uc| !entity.use_cases.contains(uc))
+        .collect();
+    if !lost.is_empty() {
+        set_use_cases(copy.path(), entity, [&entity.use_cases[..], &lost].concat())?;
+    }
+    crate::generators::scaffold::write_entity(&entity.name, copy.path(), db, fields, shared_vos)?;
+    if !lost.is_empty() {
+        set_use_cases(copy.path(), entity, entity.use_cases.clone())?;
+        crate::generators::bootstrap::regenerate_bootstrap(copy.path())?;
+    }
     crate::generators::format::format_project(copy.path())
         .map_err(|e| format!("no se puede comparar sin formatear: {e}"))?;
     Ok(copy)
+}
+
+fn set_use_cases(
+    base: &Path,
+    entity: &Entity,
+    use_cases: Vec<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = crate::puerto_toml::read(base)?;
+    for block in config.entity.iter_mut().filter(|e| e.name == entity.name) {
+        block.use_cases = use_cases.clone();
+    }
+    crate::puerto_toml::write(base, &config)
+}
+
+/// Whether `rel`, which differs between the two copies, is for the project at `base`. Always, but for
+/// the frontend of an entity without Puerto's screens (52.2): only the files of its own it still has,
+/// not a link to a form it lacks in the screens of another.
+fn belongs_to(entity: &Entity, base: &Path, rel: &Path) -> bool {
+    if !rel.starts_with("web") || crate::generators::web::has_web_slice(entity) {
+        return true;
+    }
+    let kebab = snake_to_kebab(&pascal_to_snake(&entity.name));
+    let its_own = rel.starts_with(format!("web/src/contextos/{kebab}"))
+        || rel == Path::new(&format!("web/src/pruebas/{kebab}.ts"));
+    rel.starts_with(layout::WEB_GENERATED_DIR) || (its_own && base.join(rel).exists())
 }
 
 #[derive(Debug, Default)]
 struct Merged {
     updated: usize,
     conflicts: Vec<PathBuf>,
+    /// Where the user and the generator added lines at the same place: both are there.
+    kept_both: Vec<PathBuf>,
 }
 
 impl Merged {
+    fn say_kept_both(&self) {
+        if self.kept_both.is_empty() {
+            return;
+        }
+        println!("  Lo tuyo y lo nuevo caían en el mismo sitio, y están los dos. Míralos:");
+        for path in &self.kept_both {
+            println!("    {}", path.display());
+        }
+    }
+
     /// An error that names the files with conflict markers; `what`: what landed on them.
     fn into_result(self, what: &str) -> Result<(), Box<dyn std::error::Error>> {
         if self.conflicts.is_empty() {
@@ -317,14 +389,18 @@ impl Merged {
 
 /// Every file `after` changed with respect to `before`, merged into `base`: written as is where
 /// `base` still has what `before` has, merged three-way where it was edited. A file the user
-/// deleted stays deleted.
+/// deleted stays deleted, and one `wanted` rejects is left alone.
 fn merge_into(
     base: &Path,
     before: &Path,
     after: &Path,
+    wanted: impl Fn(&Path) -> bool,
 ) -> Result<Merged, Box<dyn std::error::Error>> {
     let mut merged = Merged::default();
     for rel in files_under(after, Path::new(""))? {
+        if !wanted(&rel) {
+            continue;
+        }
         let theirs = fs::read(after.join(&rel))?;
         let ancestor = fs::read(before.join(&rel)).ok();
         if ancestor.as_deref() == Some(theirs.as_slice()) {
@@ -349,8 +425,13 @@ fn merge_into(
                 match diffy::merge(&ancestor, &ours, &new) {
                     Ok(clean) => clean.into_bytes(),
                     Err(with_markers) => {
-                        merged.conflicts.push(rel.clone());
-                        with_markers.into_bytes()
+                        let (content, conflicts) = keep_both_additions(&with_markers);
+                        if conflicts {
+                            merged.conflicts.push(rel.clone());
+                        } else {
+                            merged.kept_both.push(rel.clone());
+                        }
+                        content.into_bytes()
                     }
                 }
             }
@@ -363,6 +444,50 @@ fn merge_into(
         merged.updated += 1;
     }
     Ok(merged)
+}
+
+/// A merge with conflict markers, without those of a conflict where neither side changed a line: the
+/// two only added theirs at the same place — an error variant, a test —, and both stay, the user's
+/// first (52.2, ADR-0030). Also whether some conflict is left.
+fn keep_both_additions(with_markers: &str) -> (String, bool) {
+    let (mut out, mut conflicts) = (String::new(), false);
+    let mut rest = with_markers;
+    while let Some((before, ours, original, theirs, after)) = next_conflict(rest) {
+        out.push_str(before);
+        if original.is_empty() {
+            out.push_str(ours);
+            out.push_str(theirs);
+        } else {
+            conflicts = true;
+            out.push_str(&rest[before.len()..rest.len() - after.len()]);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    // One it could not read is a conflict too.
+    (out, conflicts || rest.contains("<<<<<<< ours"))
+}
+
+/// The first conflict of a diffy merge: what goes before, its three sides, and what goes after.
+fn next_conflict(text: &str) -> Option<(&str, &str, &str, &str, &str)> {
+    let (before, rest) = split_at_line(text, "<<<<<<< ours")?;
+    let (ours, rest) = split_at_line(rest, "||||||| original")?;
+    let (original, rest) = split_at_line(rest, "=======")?;
+    let (theirs, after) = split_at_line(rest, ">>>>>>> theirs")?;
+    Some((before, ours, original, theirs, after))
+}
+
+/// `text` around its first line that is `line`.
+fn split_at_line<'a>(text: &'a str, line: &str) -> Option<(&'a str, &'a str)> {
+    let mut start = 0;
+    for current in text.split_inclusive('\n') {
+        let end = start + current.len();
+        if current.trim_end_matches('\n') == line {
+            return Some((&text[..start], &text[end..]));
+        }
+        start = end;
+    }
+    None
 }
 
 /// The files under `root/rel`, relative to `root`, outside [`NOT_COPIED`] and [`NOT_MERGED`].
@@ -639,7 +764,7 @@ mod tests {
         let project = tree(&[("a.rs", "uno\ndos\n")]);
 
         // Act
-        let merged = merge_into(project.path(), before.path(), after.path()).unwrap();
+        let merged = merge_into(project.path(), before.path(), after.path(), |_| true).unwrap();
 
         // Assert
         assert_eq!(merged.updated, 2);
@@ -662,7 +787,7 @@ mod tests {
         let project = tree(&[("a.rs", "UNO a mano\ndos\ntres\ncuatro\ncinco\n")]);
 
         // Act
-        let merged = merge_into(project.path(), before.path(), after.path()).unwrap();
+        let merged = merge_into(project.path(), before.path(), after.path(), |_| true).unwrap();
 
         // Assert
         assert!(merged.conflicts.is_empty());
@@ -680,7 +805,7 @@ mod tests {
         let project = tree(&[("a.rs", "uno\ndos a mano\n")]);
 
         // Act
-        let merged = merge_into(project.path(), before.path(), after.path()).unwrap();
+        let merged = merge_into(project.path(), before.path(), after.path(), |_| true).unwrap();
 
         // Assert
         assert_eq!(merged.conflicts, [PathBuf::from("a.rs")]);
@@ -692,6 +817,41 @@ mod tests {
         );
     }
 
+    /// 52.2: an error variant of the user's where the field's goes, and a line they had changed.
+    #[test]
+    fn should_keep_both_where_the_two_only_add_and_mark_only_a_changed_line() {
+        // Arrange
+        let before = tree(&[
+            ("errores.rs", "enum {\n    Uno,\n}\n"),
+            ("dto.rs", "a\n}\n\n\nb\n"),
+        ]);
+        let after = tree(&[
+            ("errores.rs", "enum {\n    Uno,\n    Campo,\n}\n"),
+            ("dto.rs", "a\ncampo\n}\n\n\nb campo\n"),
+        ]);
+        let project = tree(&[
+            ("errores.rs", "enum {\n    Uno,\n    Mio,\n}\n"),
+            ("dto.rs", "a\nmio\n}\n\n\nb mio\n"),
+        ]);
+
+        // Act
+        let merged = merge_into(project.path(), before.path(), after.path(), |_| true).unwrap();
+
+        // Assert
+        let read = |file: &str| fs::read_to_string(project.path().join(file)).unwrap();
+        assert_eq!(
+            read("errores.rs"),
+            "enum {\n    Uno,\n    Mio,\n    Campo,\n}\n"
+        );
+        assert_eq!(
+            read("dto.rs"),
+            "a\nmio\ncampo\n}\n\n\n<<<<<<< ours\nb mio\n||||||| original\nb\n=======\nb campo\n\
+             >>>>>>> theirs\n"
+        );
+        assert_eq!(merged.kept_both, [PathBuf::from("errores.rs")]);
+        assert_eq!(merged.conflicts, [PathBuf::from("dto.rs")]);
+    }
+
     #[test]
     fn should_not_bring_back_a_file_deleted_by_hand() {
         // Arrange
@@ -700,7 +860,7 @@ mod tests {
         let project = tree(&[("otro.rs", "x\n")]);
 
         // Act
-        merge_into(project.path(), before.path(), after.path()).unwrap();
+        merge_into(project.path(), before.path(), after.path(), |_| true).unwrap();
 
         // Assert
         assert!(!project.path().join("a.rs").exists());

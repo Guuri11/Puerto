@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+
+- **`puerto generar campo` en cualquier entidad con código** (PLAN Fase 52.2), también en la que ya no tiene `obtener` o
+  `listar`: hasta ahora la rechazaba, y cada campo iba a mano en todas las capas. Lo que le quitaste no vuelve. Lo mismo
+  `generar bloqueo-optimista`.
+- **Menos conflictos en `generar campo`**: si tú y el campo solo añadís en el mismo sitio, como una variante de error o un
+  test, se quedan los dos y el comando dice en qué fichero.
+
 ### Fixed
 
 - **La CI de un proyecto nuevo no se ejecutaba** (PLAN Fase 52.1) si git crea los repositorios en `master`, que es lo que
@@ -10,6 +18,8 @@
 - `docker-compose.yml` ya no fija el nombre de los contenedores: en una segunda copia del repositorio, `task
   docker-compose:up` fallaba. En un proyecto que ya existe, borra las líneas `container_name`; los puertos de cada copia
   van en su `.env`.
+- `puerto generar campo … -- foto:fichero` en una entidad sin `actualizar` escribía el campo y dejaba `puerto validar` en
+  rojo. Ahora se rechaza antes de escribir, como en `scaffold`.
 
 ## [0.37.0] - 2026-12-28
 

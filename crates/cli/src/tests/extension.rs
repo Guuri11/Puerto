@@ -564,13 +564,13 @@ fn bloqueo_optimista_names_the_responses_that_would_answer_a_conflict_with_a_500
 }
 
 #[test]
-fn bloqueo_optimista_refuses_an_entity_without_crud_code() {
+fn bloqueo_optimista_refuses_an_entity_puerto_did_not_write() {
     // Arrange
     let (dir, output) = producto_project("bloqueo_no_crud", in_memory, &["nombre:String"]);
 
     for (entity, says) in [
         ("Cliente", "no está en puerto.toml"),
-        ("Saludo", "no es una entidad CRUD"),
+        ("Saludo", "no tiene `PropsSaludo`"),
     ] {
         // Act
         let err = crate::generators::add_field::run_optimistic_lock(entity, &output)

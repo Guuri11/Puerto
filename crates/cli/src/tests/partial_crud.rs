@@ -112,6 +112,111 @@ fn generar_campo_does_not_bring_a_left_out_write_back() {
     cleanup(&dir);
 }
 
+/// What an app that leaves CRUD behind does to `entity`: its `obtener` goes, by hand, from the
+/// application, the wiring, the block and the web, with its screens. Not from `rutas.rs`.
+pub(super) fn lose_obtener(output: &Path, entity: &str) {
+    let snake = crate::generators::naming::pascal_to_snake(entity);
+    let uc = format!("obtener_{snake}");
+    let src = format!("contextos/{snake}/aplicacion/src");
+    fs::remove_file(output.join(format!("{src}/{uc}.rs"))).unwrap();
+    let lib = output.join(format!("{src}/lib.rs"));
+    let modules = fs::read_to_string(&lib).unwrap();
+    fs::write(&lib, modules.replace(&format!("pub mod {uc};\n"), "")).unwrap();
+    let casos = output.join(format!("presentacion/cableado/src/{snake}/casos.rs"));
+    let wiring = fs::read_to_string(&casos).unwrap();
+    let start = wiring.find(&format!("pub fn {uc}(")).unwrap();
+    let end = start + wiring[start..].find("\n}\n").unwrap() + "\n}\n".len();
+    fs::write(&casos, format!("{}{}", &wiring[..start], &wiring[end..])).unwrap();
+    let kebab = snake.replace('_', "-");
+    fs::remove_dir_all(output.join(format!("web/src/contextos/{kebab}"))).unwrap();
+
+    let mut config = puerto_toml::read(output).unwrap();
+    for block in config.entity.iter_mut().filter(|e| e.name == entity) {
+        block.use_cases.retain(|declared| *declared != uc);
+    }
+    puerto_toml::write(output, &config).unwrap();
+    crate::generators::bootstrap::regenerate_bootstrap(output).unwrap();
+}
+
+/// 52.2: what the entity lacks does not come back with the field, in any layer. A link to its form
+/// reached the screens of the entity it refers to, and its route is gone.
+#[test]
+fn generar_campo_works_on_an_entity_without_obtener_and_brings_nothing_else() {
+    // Arrange
+    let dir = temp_dir("campo_sin_obtener");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let output = generate_project("campo-sin-obtener", &dir).unwrap();
+    scaffold_without(&output, "Cliente", &[], &[], OverwritePolicy::Ask).unwrap();
+    let fields = [puerto_toml::parse_field_arg("texto:String").unwrap()];
+    scaffold_without(
+        &output,
+        "Voto",
+        &fields,
+        &["actualizar", "borrar"],
+        OverwritePolicy::Ask,
+    )
+    .unwrap();
+    crate::generators::format::format_project(&output).unwrap();
+    lose_obtener(&output, "Voto");
+    let before = crate::tree::snapshot(&output).unwrap();
+
+    // Act
+    let fields = [
+        "estado:Estado:enum:Abierto/Cerrado",
+        "cliente_id:ref:Cliente",
+    ]
+    .map(|arg| puerto_toml::parse_field_arg(arg).unwrap());
+    crate::generators::add_field::run_add_fields(
+        "Voto",
+        &output,
+        &fields,
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap();
+
+    // Assert
+    assert_eq!(use_cases(&output, "Voto"), ["crear_voto", "listar_votos"]);
+    let after = crate::tree::snapshot(&output).unwrap();
+    let changed: Vec<String> = crate::tree::changes(&before, &after)
+        .into_iter()
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    let elsewhere: Vec<&String> = changed
+        .iter()
+        .filter(|path| !path.starts_with("contextos/voto/"))
+        .collect();
+    assert_eq!(elsewhere, ["puerto.toml", "web/src/pruebas/voto.ts"]);
+    assert!(changed.contains(&"contextos/voto/rest/src/dto.rs".to_string()));
+    assert!(!changed.iter().any(|path| path.contains("obtener")));
+    let report = crate::commands::validate::report(&output).unwrap();
+    assert!(report.valid, "{:?}", report.errors);
+
+    cleanup(&dir);
+}
+
+/// 52.2: a file is uploaded with the permissions of `actualizar` and downloaded with those of
+/// `obtener`: without them, its routes would not compile.
+#[test]
+fn generar_campo_refuses_a_file_on_an_entity_without_actualizar() {
+    let dir = project("campo_fichero_sin_actualizar");
+    scaffold_without(&dir, "Voto", &[], &["actualizar"], OverwritePolicy::Ask).unwrap();
+    let before = fs::read_to_string(dir.join("puerto.toml")).unwrap();
+
+    let err = crate::generators::add_field::run_add_fields(
+        "Voto",
+        &dir,
+        &[puerto_toml::parse_field_arg("foto:fichero").unwrap()],
+        &scaffold::EntityShape::default(),
+    )
+    .unwrap_err()
+    .to_string();
+
+    assert!(err.contains("es un fichero"), "{err}");
+    assert_eq!(before, fs::read_to_string(dir.join("puerto.toml")).unwrap());
+    cleanup(&dir);
+}
+
 /// Refused before the first byte: `puerto.toml` is as it was.
 #[test]
 fn a_wrong_sin_is_refused_and_leaves_nothing_behind() {

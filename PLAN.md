@@ -6406,8 +6406,8 @@ medias, que no compila hasta que se cablea.
 
 ## Fase 48 — Las comprobaciones las pasa una herramienta, no una instrucción
 
-**Estado:** hecha y publicada en la 0.36.0 el 2026-12-28; falta ver la CI en GitHub, que Sergio probará
-con Radagast. Aprobó los nombres nuevos (al final) ese día. Sale de comparar Puerto con lo que se
+**Estado:** ✅ hecha y publicada en la 0.36.0 el 2026-12-28; la CI se vio en GitHub ese día, en Comiditas (Fase 52.1), no
+en Radagast. Sergio aprobó los nombres nuevos (al final) ese día. Sale de comparar Puerto con lo que se
 recomienda a finales de 2026 para programar con agentes: lo que no puede fallar no se pide en un Markdown, lo
 comprueba una herramienta. Hoy un proyecto generado lo pide:
 
@@ -6851,7 +6851,7 @@ desplegada. Sus huecos se comprobaron ese día sobre copias. La 52.1 sale en la 
 Escenarios: la rama que deja `puerto nuevo` es una de las del workflow; ningún `docker-compose.yml` generado fija un nombre (los
 snapshots).
 
-### 52.2 — `generar campo` en cualquier entidad con código
+### 52.2 — `generar campo` en cualquier entidad con código ✅
 
 `generar campo` (y `bloqueo-optimista`) pedía `obtener` y `listar`. Una app que se sale del CRUD los quita, y a partir de ahí cada
 campo va a mano en todas las capas.

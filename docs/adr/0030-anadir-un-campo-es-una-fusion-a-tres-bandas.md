@@ -1,6 +1,7 @@
 # 0030 — Añadir un campo es una fusión a tres bandas
 
-**Estado:** Aceptada (2026-11-26). Especificación: `PLAN.md` § Fase 33.3.
+**Estado:** Aceptada (2026-11-26); ampliada el 2026-12-29 con los añadidos en el mismo sitio. Especificación: `PLAN.md` §
+Fase 33.3 y 52.2.
 
 ## Contexto
 
@@ -25,6 +26,11 @@ Puerto escribió y el usuario cambió, como hace git con dos ramas.
   crate `diffy`. Sin cambios a mano el resultado es el de un `scaffold`; con cambios lejos del campo,
   se conservan; si el campo cae sobre una línea cambiada, el fichero queda con marcas de conflicto y
   el comando falla diciendo cuáles. Un fichero borrado a mano no vuelve.
+- **Dos añadidos en el mismo sitio se quedan los dos** (52.2), lo del usuario primero. Git los marca; en
+  Comiditas eran 4 de los 10 conflictos de un campo, todos una variante de error o un test al final de una lista, donde el
+  orden da igual. Si no da igual, lo dice el compilador; el comando nombra los ficheros.
+- **Lo que la entidad ya no tiene no cuenta** (52.2). Una sin `obtener` o `listar` se genera como si los tuviera, en las
+  dos copias, y su bloque y el cableado se reponen después: lo que falta está igual en las dos y no llega al proyecto.
 - **La base sale de la versión de Puerto que se ejecuta**, no de la que generó el proyecto: lo que
   cambiara entre las dos cuenta como un cambio del usuario y se conserva. Las copias se formatean con
   `cargo fmt`, como los ficheros del proyecto (ADR-0019); si no, todo diferiría.

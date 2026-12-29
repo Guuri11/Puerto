@@ -1801,7 +1801,8 @@ fn output_within_returns_the_stderr_of_a_process_that_ends_in_time() {
 
 // ── Fase 33.3: `generar campo` over code written by hand ──────────────────
 
-/// `Articulo`, with a custom use case: `generar campo` adds two fields after the hand edits.
+/// `Articulo`, with a custom use case: `generar campo` adds two fields after the hand edits. And
+/// `Aviso`, which loses its `obtener` before gaining one (52.2).
 pub(super) const ADDED_FIELDS: Scenario = Scenario {
     name: "added_fields",
     db: false,
@@ -1818,14 +1819,17 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     internal_use_cases: &[],
     consumers: &[],
     contexts: &[],
-    entities: &[("Articulo", &["titulo:String", "precio:i64"])],
+    entities: &[
+        ("Articulo", &["titulo:String", "precio:i64"]),
+        ("Aviso", &["texto:String"]),
+    ],
     shapes: &[],
     role_only: &[],
     portada: None,
     notifications: &[],
     scheduled: &[],
     blocks: &[],
-    left_out: &[],
+    left_out: &[("Aviso", &["crear", "actualizar", "borrar"])],
 };
 
 /// `Lote` in Postgres, and `Almacen` for the optional reference `generar campo` adds.
@@ -1838,6 +1842,7 @@ pub(super) const ADDED_FIELDS_DB: Scenario = Scenario {
         ("Almacen", &["nombre:String"]),
         ("Lote", &["codigo:String", "cantidad:i64"]),
     ],
+    left_out: &[],
     ..ADDED_FIELDS
 };
 
@@ -1913,6 +1918,86 @@ fn give_crear_a_second_dependency(output: &Path, entity: &str) {
     );
 }
 
+/// 52.2: `Aviso` loses its `obtener`, its screens and that route, and gains an error of its own, where
+/// `generar campo` puts the one of an enum.
+fn leave_crud_behind(output: &Path) {
+    super::partial_crud::lose_obtener(output, "Aviso");
+    let edit = |file: &str, cuts: &[(&str, &str, &str)]| {
+        let path = output.join("contextos/aviso").join(file);
+        let mut src = fs::read_to_string(&path).unwrap();
+        for (from, to, new) in cuts {
+            let start = src.find(from).unwrap_or_else(|| panic!("{file}: {from}"));
+            let end = start
+                + src[start..]
+                    .find(to)
+                    .unwrap_or_else(|| panic!("{file}: {to}"));
+            src.replace_range(start..end, new);
+        }
+        fs::write(path, src).unwrap();
+    };
+    edit(
+        "rest/src/rutas.rs",
+        &[
+            (
+                "use aplicacion_aviso::{",
+                "use poem_openapi",
+                "use aplicacion_aviso::listar_avisos::{ListarAvisos, ParamsListarAvisos};\n",
+            ),
+            (
+                "    param::{Path, Query}",
+                "    payload",
+                "    param::Query,\n",
+            ),
+            ("{ErrorListar, ErrorObtener}", ";", "ErrorListar"),
+            ("{DtoAviso, DtoPaginaAviso}", ";", "DtoPaginaAviso"),
+            ("use uuid::Uuid;\n", "\nuse crate", ""),
+            ("    pub obtener_aviso", "    pub listar", ""),
+            ("    /// Obtiene", "    /// Lista", ""),
+            (
+                "    use aplicacion_aviso::{",
+                "    use dominio",
+                "    use aplicacion_aviso::listar_avisos::dobles::MockListarAvisos;\n",
+            ),
+            ("        obtener: Mock", "        listar", ""),
+            (
+                "                obtener_aviso",
+                "                listar",
+                "",
+            ),
+            (
+                "    fn ruta_elemento",
+                "    #[tokio::test]\n    async fn deberia_responder_200_con",
+                "",
+            ),
+        ],
+    );
+    edit(
+        "dominio/src/errores.rs",
+        &[(
+            "    Desconocido,\n}",
+            "\n\nimpl",
+            "    Desconocido,\n    /// Escrito a mano.\n    #[error(\"aviso.caducado\")]\n    Caducado,\n}",
+        )],
+    );
+    let test = "\n    #[test]\n    fn deberia_mapear_caducado_a_409_con_su_codigo() {\n        let (status, _) = a_respuesta_error(ErrorAviso::Caducado);\n        assert_eq!(status, StatusCode::CONFLICT);\n    }\n}\n";
+    edit(
+        "rest/src/errores.rs",
+        &[(
+            "        ErrorAviso::Desconocido =>",
+            "    };",
+            "        ErrorAviso::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,\n        ErrorAviso::Caducado => StatusCode::CONFLICT,\n",
+        )],
+    );
+    let errores = output.join("contextos/aviso/rest/src/errores.rs");
+    let src = fs::read_to_string(&errores).unwrap();
+    fs::write(
+        &errores,
+        format!("{}{test}", src.strip_suffix("}\n").unwrap()),
+    )
+    .unwrap();
+    crate::generators::format::format_project(output).unwrap();
+}
+
 #[test]
 #[ignore = "slow: compiles a generated project, then installs, lints and tests its frontend"]
 fn compiles_after_generar_campo_over_hand_written_code() {
@@ -1936,6 +2021,13 @@ fn compiles_after_generar_campo_over_hand_written_code() {
         crear.contains("pub catalogo:")
             && crear.contains("catalogo: Arc::new(MockRepositorioArticulo::new())"),
         "{crear}"
+    );
+
+    leave_crud_behind(&output);
+    add_fields_over_hand_edits(
+        &output,
+        "Aviso",
+        &["nivel:Nivel:enum:Alto/Bajo", "caduca_en:opt:DateTime"],
     );
 
     assert_generated_project_is_clean(&output, ADDED_FIELDS.name, &[]);
@@ -1994,6 +2086,7 @@ pub(super) const TRANSITION_RULE: Scenario = Scenario {
         "Producto",
         &["title:String", "estado:Estado:enum:Borrador/Publicado"],
     )],
+    left_out: &[],
     ..ADDED_FIELDS
 };
 

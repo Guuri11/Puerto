@@ -151,8 +151,10 @@ cualquier otro (por ejemplo, para aceptar solo imágenes).
 - **Añadir campos:** `puerto generar campo <Entidad> -- stock:i64 nota:opt:String` (la sintaxis de
   `scaffold`). Los añade en todas las capas de la entidad y conserva lo que escribiste en ellas:
   genera la entidad sin y con los campos, y aplica la diferencia a tus ficheros como un merge de
-  git. Si un campo cae sobre una línea que cambiaste, ese fichero queda con marcas de conflicto
-  (`<<<<<<<`) y el comando lo dice: resuélvelo y compila. Con `db` escribe también
+  git. Vale para una entidad a la que le has quitado casos de uso del CRUD: no los trae de vuelta. Si un
+  campo cae sobre una línea que cambiaste, ese fichero queda con marcas de conflicto (`<<<<<<<`) y el
+  comando lo dice: resuélvelo y compila. Si los dos añadís en el mismo sitio (una variante de error, un
+  test), se quedan los dos y el comando nombra el fichero: míralo. Con `db` escribe también
   `anadir_<campo>_a_<plural>` con el `ALTER TABLE`; las filas que ya existen reciben en un campo
   obligatorio un valor por tipo (`''`, `0`, `FALSE`…, o el de ejemplo de su objeto valor) que dice
   un comentario arriba: cámbialo antes de aplicarla si no es el que quieres. Después,

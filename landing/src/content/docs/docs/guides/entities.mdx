@@ -273,7 +273,9 @@ puerto generar campo Producto -- stock:i64 nota:opt:String
 Genera la entidad sin y con los campos nuevos en dos copias del proyecto y fusiona cada fichero que
 cambia con el tuyo, a tres bandas como git: lo que escribiste se queda. Si el campo cae sobre una
 línea que cambiaste, el fichero queda con marcas de conflicto (`<<<<<<<`) y el comando lo dice y
-falla. Con `--db` escribe la migración `anadir_stock_y_nota_a_productos` (`ALTER TABLE … ADD
+falla. Si solo añadís los dos en el mismo sitio, como una variante de error tuya y la del campo, se
+quedan las dos, y el comando dice en qué fichero. Vale también para una entidad a la que le has quitado
+casos de uso del CRUD: no los trae de vuelta. Con `--db` escribe la migración `anadir_stock_y_nota_a_productos` (`ALTER TABLE … ADD
 COLUMN`); las filas que ya existen reciben un valor por tipo (`0`, `''`, `FALSE`…), con un
 comentario arriba para que lo cambies antes de aplicarla
 ([ADR-0030](/docs/decisions/adr/0030-anadir-un-campo-es-una-fusion-a-tres-bandas/)). No acepta un
