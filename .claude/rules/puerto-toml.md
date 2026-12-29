@@ -53,7 +53,9 @@ unicos = [["jugador_id", "partido_id"]]   # opcional: un único sobre varios cam
                                  # repositorio en memoria también lo comprueba. Dos o más campos propios,
                                  # sin Option/Vec/HashMap. Un re-scaffold sin --unico conserva el del bloque
 orden = ["-puntos", "nombre"]    # opcional: el orden de la lista (`--orden=-puntos,nombre`; `-`, descendente),
-                                 # después `creado_en DESC, id`. Campos propios sin Option/Vec/HashMap.
+                                 # después `creado_en DESC, id`. Campos propios sin Vec/HashMap, ficheros ni
+                                 # compuestos; las filas sin valor de un Option, al final en los dos
+                                 # sentidos (52.4).
                                  # En memoria, el mismo orden (los textos, por bytes)
 publicos = ["listar_productos"]    # opcional, proyectos con auth: rutas sin BearerAuth
 roles = { crear_producto = ["admin"] }   # opcional, proyectos con auth: #[requiere_rol] por ruta.

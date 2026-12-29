@@ -137,7 +137,8 @@ puerto generar scaffold Linea \
 `lineas_jugador_id_partido_id_key … WHERE borrado = false`, y también un `Duplicado` del
 repositorio en memoria: una segunda fila con el mismo jugador y el mismo partido responde `409`.
 `--orden` lista por esos campos (`-` para descendente) y después lo más nuevo primero:
-`ORDER BY puntos DESC, jugador_id, creado_en DESC, id`. Los dos quedan en el bloque `[[entidad]]`
+`ORDER BY puntos DESC, jugador_id, creado_en DESC, id`. Puede ser un campo opcional: las filas que
+no lo tienen van al final, en los dos sentidos. Los dos quedan en el bloque `[[entidad]]`
 (`unicos`, `orden`), y un re-scaffold sin el flag conserva lo que dice el bloque.
 
 ## Lo que pone el servidor

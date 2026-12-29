@@ -394,16 +394,24 @@ fn insert_order(ctx: &mut tera::Context, eff: &[Field], order: &[String]) {
         let Some(field) = eff.iter().find(|f| f.name == name) else {
             continue;
         };
-        sql.push(if descending {
-            format!("{name} DESC")
+        // 52.4: Postgres would put the nulls of a descending key first.
+        let nulls = if field.field_type.starts_with("Option<") {
+            " NULLS LAST"
         } else {
-            name.to_string()
-        });
-        let ascending = order_comparison(field);
-        chain.push(if descending {
-            format!("{ascending}.reverse()")
+            ""
+        };
+        let direction = if descending { " DESC" } else { "" };
+        sql.push(format!("{name}{direction}{nulls}"));
+        let compared = order_comparison(field);
+        let compared = if descending {
+            format!("{compared}.reverse()")
         } else {
-            ascending
+            compared
+        };
+        chain.push(if nulls.is_empty() {
+            compared
+        } else {
+            format!("b.{name}.is_some().cmp(&a.{name}.is_some()).then_with(|| {compared})")
         });
     }
     sql.push("creado_en DESC, id".to_string());
@@ -420,10 +428,25 @@ fn insert_order(ctx: &mut tera::Context, eff: &[Field], order: &[String]) {
 }
 
 /// `a.{field}` compared with `b.{field}`, ascending, by the primitive it holds: a VO by its value
-/// (an enum by its name), a reference by its `Uuid`, a float with `total_cmp`.
+/// (an enum by its name), a reference by its `Uuid`, a float with `total_cmp`. Two optional ones, only
+/// when both have a value or neither.
 fn order_comparison(field: &Field) -> String {
     let name = &field.name;
     let inner = crate::generators::types::vo_inner_type(field);
+    if field.field_type.starts_with("Option<") {
+        let read = if is_reference(field) || is_value_object(field) {
+            ".as_ref().map(|v| v.valor())"
+        } else {
+            ""
+        };
+        return if inner == "f64" {
+            format!(
+                "a.{name}{read}.unwrap_or_default().total_cmp(&b.{name}{read}.unwrap_or_default())"
+            )
+        } else {
+            format!("a.{name}{read}.cmp(&b.{name}{read})")
+        };
+    }
     if is_reference(field) {
         format!("a.{name}.valor().cmp(&b.{name}.valor())")
     } else if crate::generators::types::is_enum_vo(field) {

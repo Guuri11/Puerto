@@ -235,6 +235,23 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
     ],
     // 27.17: the server sets them — `status` on create, `sku` made up by the domain.
     shapes: &[
+        // 52.4: a list ordered by every optional type.
+        (
+            "Case",
+            &[],
+            &[
+                "-due_at",
+                "views",
+                "-ratio",
+                "summary",
+                "middle_name",
+                "-urgent",
+            ],
+            &[],
+            &[],
+            &[],
+            None,
+        ),
         (
             "Cuenta",
             &[],
@@ -340,7 +357,8 @@ pub(super) const REFERENCES: Scenario = Scenario {
     consumers: &[],
     contexts: &[],
     entities: REFERENCE_ENTITIES,
-    shapes: &[],
+    // 52.4: ordered by an optional reference.
+    shapes: &[("Pedido", &[], &["-reviewer_id"], &[], &[], &[], None)],
     role_only: &[],
     portada: None,
     notifications: &[],
@@ -458,7 +476,8 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     shapes: &[(
         "Producto",
         &[],
-        &[],
+        // 52.4: the rows without either go last, whichever way.
+        &["-expires_at", "views"],
         &[],
         &["active=true", "rating=2"],
         &["sku"],
@@ -1336,12 +1355,18 @@ pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
 /// and every generated project ships a `task lint` with `-D warnings` that a fresh `puerto nuevo`
 /// used to fail.
 fn assert_scenario_compiles(scenario: &Scenario) {
+    assert_edited_scenario_compiles(scenario, |_| {});
+}
+
+/// [`assert_scenario_compiles`], with `edit` applied to the project before it builds.
+fn assert_edited_scenario_compiles(scenario: &Scenario, edit: impl FnOnce(&Path)) {
     let dir = scenario_workspace(scenario.name);
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
 
     let output = generate_project(&format!("compile-{}", scenario.name), &dir).unwrap();
     apply_scenario(scenario, &output);
+    edit(&output);
     assert_generated_project_is_clean(&output, scenario.name, &[]);
     cleanup(&dir);
 }
@@ -1517,7 +1542,74 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
 #[test]
 #[ignore = "slow: compiles and tests a generated project"]
 fn compiles_with_every_type_and_value_object() {
-    assert_scenario_compiles(&EVERY_TYPE);
+    assert_edited_scenario_compiles(&EVERY_TYPE, |output| {
+        write_order_test(
+            output,
+            "Case",
+            "due_at",
+            "#[tokio::test]\nasync fn",
+            "",
+            "RepositorioCaseEnMemoria::new()",
+            "",
+        );
+    });
+}
+
+/// 52.4: a test in the project of a list ordered by `-{descending}, views`: the rows without a value
+/// go last both ways, though they are the newest. `uniques` tells its rows apart.
+fn write_order_test(
+    output: &Path,
+    entity: &str,
+    descending: &str,
+    test: &str,
+    args: &str,
+    repository: &str,
+    uniques: &str,
+) {
+    let snake = crate::generators::naming::pascal_to_snake(entity);
+    let src = format!(
+        r#"use chrono::{{Duration, Utc}};
+use dominio_{snake}::pruebas::madres::Madre{entity};
+use dominio_{snake}::repositorio::Repositorio{entity};
+use infra_{snake}::repositorio::*;
+use puerto_nucleo::PeticionPagina;
+
+{test} deberia_dejar_al_final_lo_que_no_tiene_valor({args}) {{
+    let repositorio = {repository};
+    let hoy = Utc::now();
+    let manana = hoy + Duration::days(1);
+    let filas = [
+        (Some(hoy), None),
+        (Some(manana), Some(2)),
+        (Some(manana), Some(1)),
+        (Some(manana), None),
+        (None, Some(1)),
+    ];
+    let mut ids = vec![];
+    for (i, (fecha, views)) in filas.into_iter().enumerate() {{
+        let mut fila = Madre{entity}::aleatorio();
+        fila.creado_en = hoy + Duration::seconds(i as i64);
+        fila.{descending} = fecha;
+        fila.views = views;
+        {uniques}
+        repositorio.guardar(&fila).await.unwrap();
+        ids.push(fila.id);
+    }}
+
+    let pagina = repositorio
+        .buscar_todos(PeticionPagina::default())
+        .await
+        .unwrap();
+
+    let listados: Vec<_> = pagina.elementos.iter().map(|fila| fila.id).collect();
+    assert_eq!(listados, [ids[2], ids[1], ids[3], ids[0], ids[4]]);
+}}
+"#
+    );
+    let tests = output.join(format!("contextos/{snake}/infraestructura/tests"));
+    fs::create_dir_all(&tests).unwrap();
+    fs::write(tests.join("orden.rs"), src).unwrap();
+    crate::generators::format::format_project(output).unwrap();
 }
 
 #[test]
@@ -1646,7 +1738,17 @@ pub(super) fn test_database_server() -> Option<String> {
 fn postgres_project_with_every_type_compiles_lints_and_passes_integration_tests() {
     // Nothing in the matrix generated a `--db` project, which is how `HashMap` columns, the Pg
     // repository test imports, timestamp round-trips and `unique` seeds all shipped broken.
-    assert_postgres_scenario_is_clean(&POSTGRES_EVERY_TYPE, "puerto_matrix");
+    assert_edited_postgres_scenario_is_clean(&POSTGRES_EVERY_TYPE, "puerto_matrix", |output| {
+        write_order_test(
+            output,
+            "Producto",
+            "expires_at",
+            "#[sqlx::test(migrator = \"migrador::MIGRADOR\")]\nasync fn",
+            "pool: sqlx::PgPool",
+            "RepositorioProductoPostgres::new(pool)",
+            "fila.sku = i.to_string();\nfila.price = i as i64;",
+        );
+    });
 }
 
 #[test]

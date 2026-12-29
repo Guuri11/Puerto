@@ -10,6 +10,8 @@
 - **El cliente de la API ya no se va con el último `listar`** (PLAN Fase 52.3): `generado/dependencias.ts` lo quitaba si
   ninguna entidad tenía `obtener` y `listar`, y con él se quedaban sin API todas las pantallas. Con eventos, lo mismo con la
   conexión en vivo.
+- **`--orden` por un campo opcional** (PLAN Fase 52.4): `--orden=caduca_en`, `--orden=-comprada_en`. Las filas sin valor van
+  al final en los dos sentidos (`NULLS LAST` en Postgres, lo mismo en memoria).
 
 ### Fixed
 

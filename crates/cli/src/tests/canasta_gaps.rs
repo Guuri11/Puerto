@@ -13,6 +13,7 @@ fn linea_fields() -> Vec<puerto_toml::Field> {
         puerto_toml::parse_field_arg("partido:String").unwrap(),
         puerto_toml::parse_field_arg("faltas:i64").unwrap(),
         puerto_toml::parse_field_arg("nota:opt:String").unwrap(),
+        puerto_toml::parse_field_arg("motivos:vec:String").unwrap(),
     ]
 }
 
@@ -168,19 +169,25 @@ fn scaffold_records_the_order_and_keeps_the_uniques_it_was_not_given() {
 
 #[test]
 fn validation_rejects_an_order_that_names_no_sortable_field() {
+    let mut fields = linea_fields();
+    fields.push(puerto_toml::parse_field_arg("acta:fichero").unwrap());
     let entity = |keys: &[&str]| puerto_toml::Entity {
         name: "Linea".into(),
-        fields: linea_fields(),
+        fields: fields.clone(),
+        use_cases: strings(&["obtener_linea", "actualizar_linea"]),
         order: strings(keys),
         ..Default::default()
     };
     let errors_of = |keys: &[&str]| crate::validation::validate_entity_shape(&entity(keys));
 
     assert!(errors_of(&["-faltas", "jugador"]).is_empty());
+    // 52.4: the rows without a value go last.
+    assert!(errors_of(&["nota"]).is_empty());
     for (keys, expected) in [
         (&["equipo"][..], "'equipo' no es un campo"),
         (&["faltas", "-faltas"][..], "'faltas' dos veces"),
-        (&["nota"][..], "'nota'"),
+        (&["motivos"][..], "'motivos'"),
+        (&["acta"][..], "'acta'"),
         (&["-"][..], "'-'"),
     ] {
         let errors = errors_of(keys);

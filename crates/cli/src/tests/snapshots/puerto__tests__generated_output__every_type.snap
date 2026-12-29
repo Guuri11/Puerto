@@ -51,8 +51,8 @@ modelo (`--unico`, `--orden`, `--por-defecto`, `--generado`, `--propietario`, `-
 - `--unico jugador_id,partido_id` (se puede repetir): un único sobre varios campos (una línea por
   jugador y partido). Es un índice único parcial en Postgres, y el repositorio en memoria también lo
   comprueba (`[[entidad]] unicos`).
-- `--orden=-puntos,nombre`: el orden de la lista (`-`, descendente; después, los más recientes
-  primero; `[[entidad]] orden`).
+- `--orden=-puntos,nombre`: el orden de la lista (`-`, descendente; lo que no tiene valor, al final;
+  después, los más recientes primero; `[[entidad]] orden`).
 - `--por-defecto estado=Pendiente`: lo pone el servidor al crear, y la petición no lo pide; actualizar
   sí lo cambia. `--generado codigo` (un `String` único): lo inventa `<Entidad>::generar_codigo()`, en
   `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva. Los dos sobre el mismo campo
@@ -7545,7 +7545,8 @@ use dominio_case::{
 use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 /// Guarda cases en la memoria del proceso: se pierden cuando el proceso se para.
-/// Como el adaptador de Postgres, oculta las filas borradas y lista primero las más recientes.
+/// Como el adaptador de Postgres, oculta las filas borradas y lista en el orden de `puerto.toml`
+/// (`due_at DESC NULLS LAST, views NULLS LAST, ratio DESC NULLS LAST, summary NULLS LAST, middle_name NULLS LAST, urgent DESC NULLS LAST, creado_en DESC, id`; los textos, por bytes y no con la collation de Postgres).
 /// Cubre el hueco hasta que haya base de datos (`puerto nuevo --db` genera repositorios Postgres).
 #[derive(Default)]
 pub struct RepositorioCaseEnMemoria {
@@ -7579,8 +7580,48 @@ impl RepositorioCase for RepositorioCaseEnMemoria {
         let filas = self.leer();
         let mut vivos: Vec<&Case> = filas.values().filter(|fila| !fila.borrado).collect();
         vivos.sort_by(|a, b| {
-            b.creado_en
-                .cmp(&a.creado_en)
+            b.due_at
+                .is_some()
+                .cmp(&a.due_at.is_some())
+                .then_with(|| a.due_at.cmp(&b.due_at).reverse())
+                .then_with(|| {
+                    b.views
+                        .is_some()
+                        .cmp(&a.views.is_some())
+                        .then_with(|| a.views.cmp(&b.views))
+                })
+                .then_with(|| {
+                    b.ratio.is_some().cmp(&a.ratio.is_some()).then_with(|| {
+                        a.ratio
+                            .unwrap_or_default()
+                            .total_cmp(&b.ratio.unwrap_or_default())
+                            .reverse()
+                    })
+                })
+                .then_with(|| {
+                    b.summary
+                        .is_some()
+                        .cmp(&a.summary.is_some())
+                        .then_with(|| a.summary.cmp(&b.summary))
+                })
+                .then_with(|| {
+                    b.middle_name
+                        .is_some()
+                        .cmp(&a.middle_name.is_some())
+                        .then_with(|| {
+                            a.middle_name
+                                .as_ref()
+                                .map(|v| v.valor())
+                                .cmp(&b.middle_name.as_ref().map(|v| v.valor()))
+                        })
+                })
+                .then_with(|| {
+                    b.urgent
+                        .is_some()
+                        .cmp(&a.urgent.is_some())
+                        .then_with(|| a.urgent.cmp(&b.urgent).reverse())
+                })
+                .then_with(|| b.creado_en.cmp(&a.creado_en))
                 .then_with(|| a.id.valor().cmp(&b.id.valor()))
         });
         let total = vivos.len() as u64;
@@ -29838,6 +29879,14 @@ casos_de_uso = [
     "listar_cases",
     "actualizar_case",
     "borrar_case",
+]
+orden = [
+    "-due_at",
+    "views",
+    "-ratio",
+    "summary",
+    "middle_name",
+    "-urgent",
 ]
 
 [[entidad.campos]]

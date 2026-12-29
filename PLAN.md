@@ -6879,13 +6879,13 @@ las pantallas de todas las demás.
 Escenarios: sin ninguna entidad CRUD y con `cliente.ts`, `dependencias.ts` lleva `api` (también con auth) y no cambia el menú; recién
 creado, no lo lleva.
 
-### 52.4 — `--orden` por un campo opcional
+### 52.4 — `--orden` por un campo opcional ✅
 
 - `--orden=caduca_en` y `--orden=-caduca_en` sobre un `opt:`. Lo que no tiene valor va al final en los dos sentidos: es lo que se espera
   de «lo que antes caduca, primero» y de «lo último que se tachó, primero». En Postgres, `NULLS LAST`; en memoria, lo mismo.
 - Un `Vec`, un `HashMap`, un fichero o un compuesto se siguen rechazando.
 
-Escenarios: los dos sentidos en memoria y en Postgres, sobre un opcional de cada clase (primitivo, `f64`, objeto valor, enum, referencia),
+Escenarios: los dos sentidos en memoria y en Postgres, sobre un opcional de cada clase (primitivo, `f64`, objeto valor, referencia; un enum nunca es opcional),
 en el compile matrix; un `opt:fichero` se rechaza.
 
 ### 52.5 — La API sirve la web compilada

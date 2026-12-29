@@ -1437,7 +1437,7 @@ fn validate_entity_files(entity: &crate::puerto_toml::Entity) -> Vec<String> {
 /// An entity's `unicos`: each group names two or more of its own fields, once each, none of them
 /// an `Option`, a `Vec` or a map (a null never collides in a unique index; a list or a map is not
 /// what a row is told apart by), and no group is listed twice. Its `orden`: each key (`-` for
-/// descending) names one of its own plain, required fields, once.
+/// descending) names one of its own fields with one value at most, once.
 pub fn validate_entity_shape(entity: &crate::puerto_toml::Entity) -> Vec<String> {
     let fields = crate::generators::effective_fields(&entity.fields);
     let mut errors = validate_entity_files(entity);
@@ -1500,13 +1500,13 @@ pub fn validate_entity_shape(entity: &crate::puerto_toml::Entity) -> Vec<String>
             )),
             None => errors.push(format!("orden: '{name}' no es un campo de {}", entity.name)),
             Some(f)
-                if f.field_type.starts_with("Option<")
-                    || f.field_type.starts_with("Vec<")
+                if f.field_type.starts_with("Vec<")
                     || f.field_type.starts_with("HashMap<")
+                    || crate::generators::types::is_file(f)
                     || crate::generators::types::is_composite_vo(f) =>
             {
                 errors.push(format!(
-                    "orden: '{name}' es un {}: una lista se ordena por campos simples y obligatorios",
+                    "orden: '{name}' es un {}: una lista se ordena por campos de un solo valor",
                     f.field_type
                 ));
             }

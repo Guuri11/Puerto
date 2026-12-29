@@ -204,7 +204,7 @@ enum GenerateAction {
         #[arg(value_name = "CAMPOS", long = "unico")]
         unique: Vec<String>,
         /// El orden de la lista, separado por comas, con `-` para descendente (p. ej.
-        /// --orden=-puntos,nombre). Después, lo más nuevo primero
+        /// --orden=-puntos,nombre). Lo que no tiene valor va al final; después, lo más nuevo primero
         #[arg(
             value_name = "CAMPOS",
             long = "orden",
@@ -469,7 +469,7 @@ enum GenerateAction {
         #[arg(value_name = "CAMPOS", long = "unico")]
         unique: Vec<String>,
         /// El orden de la lista, separado por comas, con `-` para descendente (p. ej.
-        /// --orden=-puntos,nombre). Después, lo más nuevo primero
+        /// --orden=-puntos,nombre). Lo que no tiene valor va al final; después, lo más nuevo primero
         #[arg(
             value_name = "CAMPOS",
             long = "orden",

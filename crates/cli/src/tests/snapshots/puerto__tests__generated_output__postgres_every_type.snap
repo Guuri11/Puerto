@@ -55,8 +55,8 @@ modelo (`--unico`, `--orden`, `--por-defecto`, `--generado`, `--propietario`, `-
 - `--unico jugador_id,partido_id` (se puede repetir): un único sobre varios campos (una línea por
   jugador y partido). Es un índice único parcial en Postgres, y el repositorio en memoria también lo
   comprueba (`[[entidad]] unicos`).
-- `--orden=-puntos,nombre`: el orden de la lista (`-`, descendente; después, los más recientes
-  primero; `[[entidad]] orden`).
+- `--orden=-puntos,nombre`: el orden de la lista (`-`, descendente; lo que no tiene valor, al final;
+  después, los más recientes primero; `[[entidad]] orden`).
 - `--por-defecto estado=Pendiente`: lo pone el servidor al crear, y la petición no lo pide; actualizar
   sí lo cambia. `--generado codigo` (un `String` único): lo inventa `<Entidad>::generar_codigo()`, en
   `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva. Los dos sobre el mismo campo
@@ -12783,7 +12783,7 @@ impl RepositorioProducto for RepositorioProductoPostgres {
             FilaProducto,
             "SELECT id, creado_en, actualizado_en, borrado, borrado_en, title, sku, price, rating, active, ref_id, published_at, summary, views, expires_at, tags, scores, meta as \"meta: Json<HashMap<String, String>>\"
              FROM productos WHERE borrado = false
-             ORDER BY creado_en DESC, id LIMIT $1 OFFSET $2",
+             ORDER BY expires_at DESC NULLS LAST, views NULLS LAST, creado_en DESC, id LIMIT $1 OFFSET $2",
             i64::from(pagina.limite()),
             i64::from(pagina.desplazamiento())
         )
@@ -20212,6 +20212,10 @@ casos_de_uso = [
     "archive_producto",
 ]
 db = true
+orden = [
+    "-expires_at",
+    "views",
+]
 
 [[entidad.campos]]
 nombre = "title"

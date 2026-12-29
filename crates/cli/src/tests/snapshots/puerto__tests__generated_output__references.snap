@@ -51,8 +51,8 @@ modelo (`--unico`, `--orden`, `--por-defecto`, `--generado`, `--propietario`, `-
 - `--unico jugador_id,partido_id` (se puede repetir): un único sobre varios campos (una línea por
   jugador y partido). Es un índice único parcial en Postgres, y el repositorio en memoria también lo
   comprueba (`[[entidad]] unicos`).
-- `--orden=-puntos,nombre`: el orden de la lista (`-`, descendente; después, los más recientes
-  primero; `[[entidad]] orden`).
+- `--orden=-puntos,nombre`: el orden de la lista (`-`, descendente; lo que no tiene valor, al final;
+  después, los más recientes primero; `[[entidad]] orden`).
 - `--por-defecto estado=Pendiente`: lo pone el servidor al crear, y la petición no lo pide; actualizar
   sí lo cambia. `--generado codigo` (un `String` único): lo inventa `<Entidad>::generar_codigo()`, en
   `dominio/src/generados.rs`, que es tuyo; actualizar lo conserva. Los dos sobre el mismo campo
@@ -12212,7 +12212,8 @@ use dominio_pedido::{
 use puerto_nucleo::{ErrorRepositorio, Pagina, PeticionPagina};
 
 /// Guarda pedidos en la memoria del proceso: se pierden cuando el proceso se para.
-/// Como el adaptador de Postgres, oculta las filas borradas y lista primero las más recientes.
+/// Como el adaptador de Postgres, oculta las filas borradas y lista en el orden de `puerto.toml`
+/// (`reviewer_id DESC NULLS LAST, creado_en DESC, id`; los textos, por bytes y no con la collation de Postgres).
 /// Cubre el hueco hasta que haya base de datos (`puerto nuevo --db` genera repositorios Postgres).
 #[derive(Default)]
 pub struct RepositorioPedidoEnMemoria {
@@ -12270,8 +12271,17 @@ impl RepositorioPedido for RepositorioPedidoEnMemoria {
             })
             .collect();
         vivos.sort_by(|a, b| {
-            b.creado_en
-                .cmp(&a.creado_en)
+            b.reviewer_id
+                .is_some()
+                .cmp(&a.reviewer_id.is_some())
+                .then_with(|| {
+                    a.reviewer_id
+                        .as_ref()
+                        .map(|v| v.valor())
+                        .cmp(&b.reviewer_id.as_ref().map(|v| v.valor()))
+                        .reverse()
+                })
+                .then_with(|| b.creado_en.cmp(&a.creado_en))
                 .then_with(|| a.id.valor().cmp(&b.id.valor()))
         });
         let total = vivos.len() as u64;
@@ -14780,6 +14790,7 @@ casos_de_uso = [
     "actualizar_pedido",
     "borrar_pedido",
 ]
+orden = ["-reviewer_id"]
 
 [[entidad.campos]]
 nombre = "cliente_id"

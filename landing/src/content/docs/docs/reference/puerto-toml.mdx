@@ -135,7 +135,7 @@ tras = ["cliente_creado"]
 | `roles` | tabla | `scaffold --rol` | Proyectos con auth: `caso_de_uso = ["rol", …]`; quien llama necesita todos |
 | `eventos` | string[] | `generar evento` | Tipos de evento propios, además de `_creado`, `_actualizado`, `_borrado` |
 | `unicos` | string[][] | `scaffold --unico`, `dominio --unico` | Únicos sobre varios campos: un índice único parcial cada uno, que también comprueba el repositorio en memoria |
-| `orden` | string[] | `scaffold --orden`, `dominio --orden` | El orden de la lista: campos propios, `-` para descendente; después, lo más nuevo primero |
+| `orden` | string[] | `scaffold --orden`, `dominio --orden` | El orden de la lista: campos propios, `-` para descendente (sin valor, al final); después, lo más nuevo primero |
 | `transiciones` | string[] | `generar transicion` | Los verbos de sus cambios de estado: cada uno es el método `dominio/src/<verbo>.rs`, el caso de uso `<verbo>_<entidad>` y, salvo interno, la ruta `POST /<plural>/:id/<verbo>` |
 | `internos` | string[] | `--interno` en `caso-de-uso` y `transicion` | Casos de uso sin ruta: los llama el worker. Sin `actor`, sin campo en `Api<Entidad>`; `cableado` los construye igual |
 | `propietario` | string | `scaffold --propietario` | Proyectos con auth: el campo `Uuid` de quien es cada fila. Lo pone `crear`; `obtener`, `actualizar`, `borrar` y sus transiciones dejan pasar a su propietario o a quien tiene los roles de la ruta; añade `GET /mis_<plural>` |
@@ -201,8 +201,9 @@ bootstrap`. Cada worker nace con `limpiar_registros`. Mira
   `publicos` y `roles`; cada `referencia` nombra otra entidad CRUD declarada (o la propia si es
   opcional, o `Usuario` con auth), es un `Uuid`, `Option<Uuid>` o `Vec<Uuid>`, y no cierra un ciclo
   entre contextos; los nombres de la tabla intermedia de un conjunto caben en los 63 bytes de
-  Postgres; cada grupo de `unicos` y cada clave de
-  `orden` nombran campos simples y obligatorios de la entidad; `privado` solo en campos de texto
+  Postgres; cada grupo de `unicos` nombra campos
+  simples y obligatorios de la entidad, y cada clave de `orden`, campos de un solo valor, también
+  opcionales; `privado` solo en campos de texto
   de un proyecto con auth; `por_defecto` es una variante o un valor de su tipo, y `generado` va en
   un `String` único o en un campo con `por_defecto` que no sea único; `propietario` es un campo `Uuid` de un proyecto con auth; cada `ejemplo` se
   lee como su tipo; `textos` solo nombra variantes del enum.
