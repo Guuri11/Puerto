@@ -764,7 +764,7 @@ pub(crate) fn write_worker(base: &Path) -> Result<(), Box<dyn std::error::Error>
         fs::write(&path, content)?;
     }
     if kafka {
-        add_redpanda_to_compose(base, &config.project.name)?;
+        add_redpanda_to_compose(base)?;
         crate::generators::project::add_devenv_packages(
             base,
             "--eventos kafka: librdkafka se compila con cmake y las cabeceras de curl",
@@ -831,11 +831,8 @@ pub(crate) fn ensure_scheduled_tasks(base: &Path) -> Result<(), Box<dyn std::err
 }
 
 /// The Redpanda service the `kafka` transport runs against in development, next to Postgres.
-fn redpanda_service(project_name: &str) -> String {
-    format!(
-        r#"  redpanda:
+const REDPANDA_SERVICE: &str = r#"  redpanda:
     image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
-    container_name: {project_name}-redpanda
     command:
       - redpanda
       - start
@@ -846,9 +843,9 @@ fn redpanda_service(project_name: &str) -> String {
       - --kafka-addr
       - PLAINTEXT://0.0.0.0:9092
       - --advertise-kafka-addr
-      - PLAINTEXT://localhost:${{KAFKA_HOST_PORT:-9092}}
+      - PLAINTEXT://localhost:${KAFKA_HOST_PORT:-9092}
     ports:
-      - "${{KAFKA_HOST_PORT:-9092}}:9092"
+      - "${KAFKA_HOST_PORT:-9092}:9092"
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     restart: unless-stopped
@@ -857,16 +854,11 @@ fn redpanda_service(project_name: &str) -> String {
       interval: 5s
       timeout: 5s
       retries: 10
-"#
-    )
-}
+"#;
 
 /// Adds Redpanda to the `docker-compose.yml` `puerto nuevo --db` wrote: its service after the
 /// others, its volume after theirs.
-fn add_redpanda_to_compose(
-    base: &Path,
-    project_name: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn add_redpanda_to_compose(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = base.join("docker-compose.yml");
     let src = fs::read_to_string(&path)?;
     if src.contains("redpanda:") {
@@ -882,7 +874,7 @@ fn add_redpanda_to_compose(
     let out = format!(
         "{}{}{}  redpanda-data:\n",
         &src[..=at],
-        redpanda_service(project_name),
+        REDPANDA_SERVICE,
         &src[at..]
     );
     fs::write(&path, out)?;

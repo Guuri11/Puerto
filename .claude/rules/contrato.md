@@ -71,7 +71,7 @@ paths:
   `generar:migracion`. Los generadores añaden las suyas al final de `tasks:`
   (`project::add_tasks`); un requisito de otra tarea es su `deps: [docker-compose:up]`
   (`project::add_compose_dependency`). Los bloques solo de web van entre `# <!-- web -->`
-- `.github/workflows/comprobar.yml` (48.4, ADR-0040), del usuario y el mismo en todos: `task comprobar`
+- `.github/workflows/comprobar.yml` (48.4, ADR-0040), del usuario y el mismo en todos, en cada push a `main` o `master` y en cada PR: `task comprobar`
   dentro de `devenv shell`, con la CLI de la minor de `puerto-nucleo` en el `Cargo.toml` raíz
 - `presentacion/api/tests/recorridos.rs` (48.5), del usuario, escrito por `puerto nuevo`: `api(…)`, la API
   entera sobre `construir_app_con_pool` y un `#[sqlx::test]` (o en memoria sin `--db`), y un ejemplo según

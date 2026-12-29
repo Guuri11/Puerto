@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+### Fixed
+
+- **La CI de un proyecto nuevo no se ejecutaba** (PLAN Fase 52.1) si git crea los repositorios en `master`, que es lo que
+  hace sin configurar: `.github/workflows/comprobar.yml` solo miraba `main`. Ahora, las dos. Si tu rama es `master`, cambia
+  `branches: [main]` en el tuyo.
+- Esa CI instalaba el devenv de la última versión de nixpkgs, que no siempre está compilada y puede no compilar. Ahora, la de
+  `nixpkgs/nixos-26.05`.
+- `docker-compose.yml` ya no fija el nombre de los contenedores: en una segunda copia del repositorio, `task
+  docker-compose:up` fallaba. En un proyecto que ya existe, borra las líneas `container_name`; los puertos de cada copia
+  van en su `.env`.
+
 ## [0.37.0] - 2026-12-28
 
 Lo que se perdía o se pisaba sin avisar (PLAN Fase 50, ADR-0042), y varias entidades en un contexto (PLAN Fase 51,

@@ -24285,7 +24285,6 @@ mod tests {
 services:
   postgres:
     image: postgres:16
-    container_name: snapshot-postgres
     ports:
       - "${DB_HOST_PORT:-5432}:5432"
     environment:
@@ -24303,7 +24302,6 @@ services:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0
-    container_name: snapshot-keycloak
     # Importa keycloak/realm.json en el primer arranque: el cliente `web`, el
     # rol `admin` y un usuario que lo tiene (`task auth:ui`).
     command: start-dev --import-realm
@@ -24325,7 +24323,6 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.31.1
-    container_name: snapshot-mailpit
     ports:
       - "${SMTP_HOST_PORT:-1025}:1025"
       - "${MAILPIT_UI_PORT:-8025}:8025"

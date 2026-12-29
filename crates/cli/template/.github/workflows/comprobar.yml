@@ -1,12 +1,12 @@
 # `task comprobar`, el mismo comando y las mismas herramientas (devenv.nix) que en tu máquina, en cada
-# push a main y en cada PR. Es tuyo. Fuera de GitHub no hace nada.
+# push a la rama principal y en cada PR. Es tuyo. Fuera de GitHub no hace nada.
 #
 # Sin secretos: usa `.env.example`. Si tus tests piden alguno, dáselo en `env:`.
 name: Comprobar
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
 
 permissions:
@@ -35,8 +35,9 @@ jobs:
       - uses: cachix/cachix-action@v18
         with:
           name: devenv
+      # De una versión estable de nixpkgs: la última de todas no siempre está compilada, y puede no compilar.
       - name: Instala devenv
-        run: nix profile add nixpkgs#devenv
+        run: nix profile add nixpkgs/nixos-26.05#devenv
 
       # La de la misma minor que los crates `puerto-*`: al subirlos, sube sola.
       - name: Instala la CLI puerto

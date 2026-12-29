@@ -18384,7 +18384,6 @@ mod tests {
 services:
   postgres:
     image: postgres:16
-    container_name: snapshot-postgres
     ports:
       - "${DB_HOST_PORT:-5432}:5432"
     environment:

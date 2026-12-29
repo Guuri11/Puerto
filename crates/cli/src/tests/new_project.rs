@@ -221,6 +221,16 @@ fn new_project_is_a_git_repository_without_commits() {
         .output()
         .unwrap();
     assert!(!log.status.success(), "puerto nuevo must not commit");
+
+    // 52.1: the CI only ran on `main`, and git's default here may be `master`: no push was checked.
+    let head = fs::read_to_string(output.join(".git/HEAD")).unwrap();
+    let branch = head.trim().trim_start_matches("ref: refs/heads/");
+    assert!(["main", "master"].contains(&branch), "{branch}");
+    let workflow = fs::read_to_string(output.join(".github/workflows/comprobar.yml")).unwrap();
+    assert!(
+        workflow.contains("branches: [main, master]"),
+        "a push to {branch} is not checked"
+    );
     cleanup(&dir);
 }
 
@@ -285,14 +295,15 @@ fn db_project_has_env_file_with_project_db_name() {
 }
 
 #[test]
-fn db_project_has_docker_compose_with_project_name() {
+fn db_project_has_docker_compose_with_its_database() {
     let dir = temp_dir("db_docker_compose");
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
     let output = generate_db_project("my-api", &dir).unwrap();
     let content = fs::read_to_string(output.join("docker-compose.yml")).unwrap();
     assert!(content.contains("postgres:16"));
-    assert!(content.contains("my-api-postgres"));
+    // 52.1: a fixed name is taken by the first of two copies of the repository.
+    assert!(!content.contains("container_name"));
     assert!(content.contains("my_api"));
     assert!(content.contains("5432"));
     cleanup(&dir);

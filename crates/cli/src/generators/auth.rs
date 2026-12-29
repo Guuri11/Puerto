@@ -427,11 +427,10 @@ fn insert_after_line(manifest: &str, after: &str, line: &str) -> Option<String> 
     Some(format!("{}{line}\n{}", &manifest[..at], &manifest[at..]))
 }
 
-fn keycloak_service(project: &str) -> String {
+fn keycloak_service() -> String {
     format!(
         r#"  keycloak:
     image: {KEYCLOAK_IMAGE}
-    container_name: {project}-keycloak
     # Importa keycloak/realm.json en el primer arranque: el cliente `web`, el
     # rol `admin` y un usuario que lo tiene (`task auth:ui`).
     command: start-dev --import-realm
@@ -464,7 +463,7 @@ fn write_keycloak(base: &Path, project: &str) -> Result<(), Box<dyn std::error::
         &base.join(layout::KEYCLOAK_REALM),
         &render("auth/realm.json.tera", &ctx)?,
     )?;
-    add_compose_service(base, "keycloak", &keycloak_service(project))
+    add_compose_service(base, "keycloak", &keycloak_service())
 }
 
 fn add_env(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Error>> {

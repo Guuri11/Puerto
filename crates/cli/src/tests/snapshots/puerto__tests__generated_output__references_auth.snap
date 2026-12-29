@@ -31626,7 +31626,6 @@ mod tests {
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.0
-    container_name: snapshot-keycloak
     # Importa keycloak/realm.json en el primer arranque: el cliente `web`, el
     # rol `admin` y un usuario que lo tiene (`task auth:ui`).
     command: start-dev --import-realm

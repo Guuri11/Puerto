@@ -199,11 +199,10 @@ fn write_mail_crates(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn mailpit_service(project: &str) -> String {
+fn mailpit_service() -> String {
     format!(
         r#"  mailpit:
     image: {MAILPIT_IMAGE}
-    container_name: {project}-mailpit
     ports:
       - "${{SMTP_HOST_PORT:-1025}}:1025"
       - "${{MAILPIT_UI_PORT:-8025}}:8025"
@@ -213,8 +212,8 @@ fn mailpit_service(project: &str) -> String {
 }
 
 /// Mailpit in `docker-compose.yml`: next to Postgres in a `--db` project, alone otherwise.
-fn add_mailpit_to_compose(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Error>> {
-    crate::generators::project::add_compose_service(base, "mailpit", &mailpit_service(project))
+fn add_mailpit_to_compose(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    crate::generators::project::add_compose_service(base, "mailpit", &mailpit_service())
 }
 
 fn add_mail_env(base: &Path, project: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -289,7 +288,7 @@ desde un caso de uso.
 fn set_up_mail(base: &Path, config: &PuertoConfig) -> Result<(), Box<dyn std::error::Error>> {
     let project = &config.project.name;
     add_workspace_dependency(base, "puerto-correo")?;
-    add_mailpit_to_compose(base, project)?;
+    add_mailpit_to_compose(base)?;
     add_mail_env(base, project)?;
     add_mail_tasks(base)?;
     crate::generators::project::write_agents_md(

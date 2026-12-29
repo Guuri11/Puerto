@@ -150,9 +150,11 @@ pub(crate) fn add_compose_dependency(
     Ok(())
 }
 
-fn docker_compose_content(project_name: &str, db_name: &str) -> String {
+/// Without `container_name` (52.1): Docker takes one name per machine, and the second copy of a
+/// repository could not start. Compose names them after their directory.
+fn docker_compose_content(db_name: &str) -> String {
     format!(
-        "services:\n  postgres:\n    image: postgres:16\n    container_name: {project_name}-postgres\n    ports:\n      - \"${{DB_HOST_PORT:-5432}}:5432\"\n    environment:\n      POSTGRES_USER: devuser\n      POSTGRES_PASSWORD: password\n      POSTGRES_DB: {db_name}\n    volumes:\n      - postgres-data:/var/lib/postgresql/data\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U devuser -d {db_name}\"]\n      interval: 5s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  postgres-data:\n"
+        "services:\n  postgres:\n    image: postgres:16\n    ports:\n      - \"${{DB_HOST_PORT:-5432}}:5432\"\n    environment:\n      POSTGRES_USER: devuser\n      POSTGRES_PASSWORD: password\n      POSTGRES_DB: {db_name}\n    volumes:\n      - postgres-data:/var/lib/postgresql/data\n    restart: unless-stopped\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U devuser -d {db_name}\"]\n      interval: 5s\n      timeout: 5s\n      retries: 5\n\nvolumes:\n  postgres-data:\n"
     )
 }
 
@@ -450,7 +452,7 @@ pub fn apply_db_to_new_project(base: &Path) -> Result<(), Box<dyn std::error::Er
     // docker-compose.yml
     write_file(
         &base.join("docker-compose.yml"),
-        &docker_compose_content(project_name, &db_name),
+        &docker_compose_content(&db_name),
     )?;
 
     // Append DB vars to .env and .env.example (apply_base_env already created them)
