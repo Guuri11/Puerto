@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-29
+
+Lo que encontró Comiditas, una app hecha con la 0.37 y desplegada (PLAN Fase 52): las entidades que no son un CRUD entero
+dejan de ser de segunda, y la API sirve la web. Un proyecto de la 0.37 compila con los crates de la 0.38 sin tocar nada.
+
 ### Added
 
 - **`puerto generar campo` en cualquier entidad con código** (PLAN Fase 52.2), también en la que ya no tiene `obtener` o
@@ -28,6 +33,31 @@
   van en su `.env`.
 - `puerto generar campo … -- foto:fichero` en una entidad sin `actualizar` escribía el campo y dejaba `puerto validar` en
   rojo. Ahora se rechaza antes de escribir, como en `scaffold`.
+
+### Breaking
+
+- Un proyecto con `web/src/api/cliente.ts` y ninguna entidad con `obtener` y `listar` recupera `api` en las `Dependencias` de
+  `web/src/generado/dependencias.ts`: un test tuyo que las construya a mano tiene que dársela.
+
+### Migration Guide
+
+Un proyecto de la 0.37:
+
+1. Sube los crates del runtime a la 0.38 en el `[workspace.dependencies]` del `Cargo.toml` raíz y ejecuta `puerto generar
+   bootstrap`.
+2. **La CI.** En `.github/workflows/comprobar.yml`, si tu rama es `master`: `branches: [main, master]`; con `[main]` no se
+   ejecuta nunca. Y `nixpkgs/nixos-26.05#devenv` en vez de `nixpkgs#devenv`.
+3. **Los contenedores.** Borra las líneas `container_name` de `docker-compose.yml`: así arrancan dos copias del repositorio a
+   la vez. `task docker-compose:up` los recrea con su nombre nuevo, y los datos siguen en sus volúmenes.
+4. **Si tu API ya servía la web**, con código tuyo en `presentacion/api/src/app.rs`: `WEB_DIR` lo hace ahora el runtime, y el
+   tuyo sobra. `CORS_ALLOWED_ORIGINS`, vacía o con el origen de la web.
+5. **Las instrucciones del agente.** De un proyecto nuevo generado al lado, `.claude/skills/generar-con-puerto/` y
+   `presentacion/AGENTS.md`.
+6. `task comprobar`.
+
+### Release
+
+- Cambia `puerto-web`. Mismo orden que la 0.37.0.
 
 ## [0.37.0] - 2026-12-28
 

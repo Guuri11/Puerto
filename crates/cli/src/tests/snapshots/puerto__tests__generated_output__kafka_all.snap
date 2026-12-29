@@ -424,12 +424,12 @@ sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "macro
 
 # El runtime de Puerto (ADR-0017 de Puerto): lo que comparten todos los proyectos de Puerto vive
 # en estos crates, en la misma versión minor que la CLI `puerto` que generó este proyecto.
-puerto-nucleo = "0.37"
-puerto-web = "0.37"
-puerto-sqlx = "0.37"
-puerto-eventos = "0.37"
-puerto-kafka = "0.37"
-puerto-correo = "0.37"
+puerto-nucleo = "0.38"
+puerto-web = "0.38"
+puerto-sqlx = "0.38"
+puerto-eventos = "0.38"
+puerto-kafka = "0.38"
+puerto-correo = "0.38"
 
 # Los crates de este proyecto: cada `Cargo.toml` los nombra con `{ workspace = true }`.
 nucleo = { path = "nucleo" }

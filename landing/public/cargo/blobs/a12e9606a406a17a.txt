@@ -1,0 +1,49 @@
+# `task comprobar`, el mismo comando y las mismas herramientas (devenv.nix) que en tu máquina, en cada
+# push a la rama principal y en cada PR. Es tuyo. Fuera de GitHub no hace nada.
+#
+# Sin secretos: usa `.env.example`. Si tus tests piden alguno, dáselo en `env:`.
+name: Comprobar
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Un push nuevo a la misma rama deja sin sentido la comprobación del anterior.
+concurrency:
+  group: comprobar-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # Lo compilado, y la CLI `puerto` de más abajo.
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v18
+        with:
+          name: devenv
+      # De una versión estable de nixpkgs: la última de todas no siempre está compilada, y puede no compilar.
+      - name: Instala devenv
+        run: nix profile add nixpkgs/nixos-26.05#devenv
+
+      # La de la misma minor que los crates `puerto-*`: al subirlos, sube sola.
+      - name: Instala la CLI puerto
+        run: |
+          minor=$(sed -n 's/^puerto-nucleo = "\(.*\)"$/\1/p' Cargo.toml)
+          cargo install puerto --locked --version "~$minor"
+
+      - run: cp .env.example .env
+      - run: devenv shell -- task comprobar
