@@ -330,6 +330,52 @@ async fn postgres_use_is_open_until_it_ends_and_outlives_its_key() {
     assert_eq!(listed(&uses, ana).await, vec![], "another person's");
 }
 
+/// A project with `--auth local` may have no worker, and so no `limpiar_registros`.
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_recording_a_use_deletes_the_ones_past_their_retention_whosever_they_are() {
+    let Some(pool) = with_tools().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = account(&pool, "ada@example.com", &[]).await;
+    let bob = account(&pool, "bob@example.com", &[]).await;
+    let (key, _) = ClavesPersonalesPostgres::new(pool.clone())
+        .crear(ada, "Portátil", true, THIRTY_DAYS)
+        .await
+        .unwrap();
+    let uses = UsosHerramientasPostgres::new(pool.clone());
+    for (owner, tool, days) in [
+        (ada, "vieja", 31),
+        (bob, "vieja", 31),
+        (bob, "reciente", 29),
+    ] {
+        let id = uses
+            .apuntar(&use_of(owner, &key, tool, json!({})), None)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE usos_herramientas SET empezado_en = now() - make_interval(days => $2) \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(days)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    uses.apuntar(&use_of(ada, &key, "nueva", json!({})), None)
+        .await
+        .unwrap();
+
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT herramienta FROM usos_herramientas ORDER BY herramienta")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, ["nueva", "reciente"]);
+}
+
 #[tokio::test]
 #[ignore = "needs Postgres: make test/db"]
 async fn postgres_uses_are_paged_the_most_recent_first() {

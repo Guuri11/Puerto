@@ -190,8 +190,10 @@ impl UsosHerramientas for UsosHerramientasPostgres {
         resultado: Option<ResultadoUso>,
     ) -> Result<Uuid, ErrorRepositorio> {
         let id = Uuid::now_v7();
+        // A project without a worker has no `limpiar_registros`: the arguments still go in time.
         sqlx::query(
-            "INSERT INTO usos_herramientas \
+            "WITH antiguos AS (DELETE FROM usos_herramientas WHERE empezado_en < now() - interval '30 days') \
+             INSERT INTO usos_herramientas \
              (id, id_usuario, id_clave, nombre_clave, herramienta, argumentos, resultado, terminado_en) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 THEN now() END)",
         )

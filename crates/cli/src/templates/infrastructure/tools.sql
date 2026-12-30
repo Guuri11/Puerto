@@ -1,6 +1,7 @@
 -- Las claves personales y lo que se hizo con ellas (ADR-0044): lo escribe puerto con la primera
 -- herramienta. Una clave guarda el SHA-256 de su token, nunca el token, y solo abre `/api/mcp`.
--- `limpiar_registros` borra las claves caducadas y los usos antiguos.
+-- Un uso se borra a los 30 días, al apuntar otro o con `limpiar_registros`, que quita además las claves
+-- caducadas.
 
 CREATE TABLE claves_personales (
     id            UUID        PRIMARY KEY,
@@ -27,3 +28,4 @@ CREATE TABLE usos_herramientas (
     resultado    TEXT        -- pendiente | hecho | error | denegado | rechazado; sin él, se cortó a medias
 );
 CREATE INDEX usos_herramientas_de_usuario ON usos_herramientas (id_usuario, empezado_en DESC);
+CREATE INDEX usos_herramientas_por_fecha ON usos_herramientas (empezado_en);
