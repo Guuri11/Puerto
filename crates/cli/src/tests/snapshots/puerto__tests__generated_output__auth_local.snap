@@ -16123,6 +16123,9 @@ hueco (el mismo export, las mismas props, los textos que buscan sus tests).
 - **La bandeja** (`puerto generar notificaciones`): `src/notificaciones/` (la campana de la cabecera,
   que el marco recibe en `acciones`, y la página `/notificaciones`) y `src/pruebas/api-notificaciones.ts`,
   tuyos una vez escritos.
+- **Las claves personales** (la primera `puerto generar herramienta`): `src/claves/`, la página
+  `/perfil/claves`, y `src/pruebas/api-claves.ts`, tuyos una vez escritos. El token de una clave solo
+  llega al crearla: nunca lo guardes en el navegador.
 
 ## Auth
 
@@ -17220,6 +17223,368 @@ export class ErrorAuth extends Error {
     this.name = "ErrorAuth";
     this.codigo = codigo;
   }
+}
+
+=== web/src/claves/pagina-claves.test.tsx ===
+import { describe, expect, test } from "bun:test";
+import { fireEvent, screen, waitForElementToBeRemoved } from "@testing-library/react";
+import { apiClaves, clave, TOKEN_CLAVE, uso } from "../pruebas/api-claves";
+import { renderizarPantalla } from "../pruebas/renderizar";
+import { PaginaClaves } from "./pagina-claves";
+
+const RUTA = "/perfil/claves";
+
+describe("PaginaClaves", () => {
+  test("debería enseñar el token al crear la clave, y no al volver", async () => {
+    // Preparar
+    const { api, peticiones } = apiClaves();
+    const { unmount } = renderizarPantalla(<PaginaClaves />, { api }, RUTA);
+
+    // Actuar
+    fireEvent.change(await screen.findByLabelText("Nombre"), { target: { value: "Portátil" } });
+    fireEvent.click(screen.getByText("Crear clave", { selector: "button" }));
+
+    // Comprobar
+    const orden = await screen.findByLabelText<HTMLTextAreaElement>("Para usarla en Claude Code");
+    expect(orden.value).toContain(`/api/mcp --header "Authorization: Bearer ${TOKEN_CLAVE}"`);
+    expect(peticiones).toContain(
+      'POST /claves {"nombre":"Portátil","puedeCambiar":false,"dias":90}',
+    );
+    unmount();
+    renderizarPantalla(<PaginaClaves />, { api }, RUTA);
+    expect(await screen.findByText("Portátil")).toBeTruthy();
+    expect(screen.queryByDisplayValue(new RegExp(TOKEN_CLAVE))).toBeNull();
+  });
+
+  test("debería dejar hacer cambios solo si se marca", async () => {
+    // Preparar
+    const { api, peticiones } = apiClaves();
+    renderizarPantalla(<PaginaClaves />, { api }, RUTA);
+    const casilla = await screen.findByLabelText<HTMLInputElement>("Puede hacer cambios");
+    expect(casilla.checked).toBe(false);
+
+    // Actuar
+    fireEvent.click(casilla);
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Móvil" } });
+    fireEvent.change(screen.getByLabelText("Caduca en"), { target: { value: "365" } });
+    fireEvent.click(screen.getByText("Crear clave", { selector: "button" }));
+
+    // Comprobar
+    await screen.findByLabelText("Para usarla en Claude Code");
+    expect(peticiones).toContain('POST /claves {"nombre":"Móvil","puedeCambiar":true,"dias":365}');
+  });
+
+  test("debería revocar una clave solo tras confirmarlo", async () => {
+    // Preparar
+    const portatil = clave({ nombre: "Portátil" });
+    const { api, peticiones } = apiClaves({ claves: [portatil, clave({ nombre: "Móvil" })] });
+    renderizarPantalla(<PaginaClaves />, { api }, RUTA);
+
+    // Actuar
+    fireEvent.click(await screen.findByLabelText("Revocar «Portátil»"));
+    expect(peticiones.some((p) => p.startsWith("DELETE"))).toBe(false);
+    fireEvent.click(screen.getByText("Revocar", { selector: ".modal-action button" }));
+
+    // Comprobar
+    await waitForElementToBeRemoved(() => screen.queryByText("Portátil"));
+    expect(screen.getByText("Móvil")).toBeTruthy();
+    expect(peticiones).toContain(`DELETE /claves/${portatil.id}`);
+  });
+
+  test("debería contar lo que han hecho, con sus argumentos y cómo acabó", async () => {
+    // Preparar
+    const { api } = apiClaves({
+      usos: [
+        uso({ herramienta: "completar_tarea", argumentos: { titulo: "Comprar pan" } }),
+        uso({ herramienta: "borrar_lista", resultado: "rechazado" }),
+        uso({ herramienta: "mover_tarea", resultado: undefined, terminadoEn: undefined }),
+      ],
+    });
+
+    // Actuar
+    renderizarPantalla(<PaginaClaves />, { api }, RUTA);
+
+    // Comprobar
+    const fila = (await screen.findByText("completar_tarea")).closest("li");
+    expect(fila?.textContent).toContain('{"titulo":"Comprar pan"}');
+    expect(fila?.textContent).toContain("Hecho");
+    expect(screen.getByText("borrar_lista").closest("li")?.textContent).toContain("Dijiste que no");
+    expect(screen.getByText("mover_tarea").closest("li")?.textContent).toContain("Sin terminar");
+  });
+
+  test("debería decirlo cuando no hay claves ni usos", async () => {
+    // Preparar
+    const { api } = apiClaves();
+
+    // Actuar
+    renderizarPantalla(<PaginaClaves />, { api }, RUTA);
+
+    // Comprobar
+    expect(await screen.findByText("No tienes claves.")).toBeTruthy();
+    expect(await screen.findByText("Nada todavía.")).toBeTruthy();
+  });
+});
+
+=== web/src/claves/pagina-claves.tsx ===
+import { useState } from "react";
+import { useLocation, useSearch } from "wouter";
+import type { Esquemas } from "../api/cliente";
+import { desenvolver, TAMANO_PAGINA } from "../api/http";
+import { formatearFechaHora } from "../compartido/formularios";
+import { AlertaError } from "../compartido/ui/alerta-error";
+import { DialogoConfirmar } from "../compartido/ui/dialogo-confirmar";
+import { busquedaPagina, desplazamientoDeUrl, Paginacion } from "../compartido/ui/paginacion";
+import { SinElementos } from "../compartido/ui/sin-elementos";
+import { useCarga } from "../compartido/use-carga";
+import { useDependencias } from "../dependencias";
+
+type Clave = Esquemas["DtoClave"];
+
+/** Cómo acabó lo que hizo un asistente; sin resultado, está en marcha o se cortó a medias. */
+const RESULTADOS: Record<string, string> = {
+  pendiente: "Espera tu respuesta",
+  hecho: "Hecho",
+  error: "Falló",
+  denegado: "Sin permiso",
+  rechazado: "Dijiste que no",
+};
+
+/** Lo que se pega en una terminal para que Claude Code use la app con esa clave. */
+function ordenConectar(token: string): string {
+  return `claude mcp add --transport http snapshot ${window.location.origin}/api/mcp --header "Authorization: Bearer ${token}"`;
+}
+
+/**
+ * Las claves personales (ADR-0044 de Puerto): con una, un asistente usa la app en nombre de quien la
+ * creó. Su token solo se ve al crearla.
+ */
+export function PaginaClaves() {
+  const { api } = useDependencias();
+  const claves = useCarga(() => desenvolver(api.GET("/claves")), [api]);
+  const [token, setToken] = useState<string | null>(null);
+  const [revocando, setRevocando] = useState<Clave | null>(null);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  async function revocar({ id }: Clave) {
+    setRevocando(null);
+    setFallo(null);
+    try {
+      await desenvolver(api.DELETE("/claves/{id}", { params: { path: { id } } }));
+      claves.refrescar();
+    } catch (error) {
+      setFallo(error);
+    }
+  }
+
+  return (
+    <section className="mx-auto max-w-3xl space-y-6">
+      <div className="space-y-2">
+        <h1 className="text-3xl font-bold">Claves personales</h1>
+        <p>Con una clave, un asistente como Claude Code usa la app en tu nombre.</p>
+      </div>
+      <FormularioClave
+        alCrear={(nuevo) => {
+          setToken(nuevo);
+          claves.refrescar();
+        }}
+      />
+      {token !== null && <ClaveCreada token={token} />}
+      {fallo !== null && <AlertaError error={fallo} />}
+      {claves.estado === "cargando" && <span className="loading loading-spinner" />}
+      {claves.estado === "error" && <AlertaError error={claves.error} />}
+      {claves.estado === "listo" && claves.datos.length === 0 && (
+        <SinElementos mensaje="No tienes claves." />
+      )}
+      {claves.estado === "listo" && claves.datos.length > 0 && (
+        <ul className="list rounded-box bg-base-100">
+          {claves.datos.map((clave) => (
+            <li key={clave.id} className="list-row">
+              <div className="list-col-grow">
+                <span className="font-semibold">{clave.nombre}</span>
+                <div className="text-xs opacity-60">
+                  {clave.puedeCambiar ? "Lee y hace cambios" : "Solo lee"} · {caducidad(clave)} ·{" "}
+                  {clave.usadaEn ? `Usada el ${formatearFechaHora(clave.usadaEn)}` : "Sin usar"}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label={`Revocar «${clave.nombre}»`}
+                onClick={() => setRevocando(clave)}
+              >
+                Revocar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <LoQueHanHecho />
+      <DialogoConfirmar
+        abierto={revocando !== null}
+        mensaje={`¿Revocar «${revocando?.nombre ?? ""}»? Quien la use dejará de poder entrar.`}
+        textoConfirmar="Revocar"
+        alConfirmar={() => {
+          if (revocando !== null) void revocar(revocando);
+        }}
+        alCancelar={() => setRevocando(null)}
+      />
+    </section>
+  );
+}
+
+function caducidad({ expiraEn }: Clave): string {
+  const caducada = new Date(expiraEn) < new Date();
+  return `${caducada ? "Caducó" : "Caduca"} el ${formatearFechaHora(expiraEn)}`;
+}
+
+function FormularioClave({ alCrear }: { alCrear: (token: string) => void }) {
+  const { api } = useDependencias();
+  const [nombre, setNombre] = useState("");
+  const [puedeCambiar, setPuedeCambiar] = useState(false);
+  const [dias, setDias] = useState("90");
+  const [enviando, setEnviando] = useState(false);
+  const [fallo, setFallo] = useState<unknown>(null);
+
+  async function crear() {
+    setEnviando(true);
+    setFallo(null);
+    try {
+      const body = { nombre, puedeCambiar, dias: Number(dias) };
+      const creada = await desenvolver(api.POST("/claves", { body }));
+      setNombre("");
+      setPuedeCambiar(false);
+      alCrear(creada.token);
+    } catch (error) {
+      setFallo(error);
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <form
+      className="card bg-base-100 shadow-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void crear();
+      }}
+    >
+      <div className="card-body gap-2">
+        <h2 className="card-title">Nueva clave</h2>
+        {fallo !== null && <AlertaError error={fallo} />}
+        <label className="fieldset">
+          <span className="fieldset-legend">Nombre</span>
+          <input
+            className="input w-full"
+            type="text"
+            placeholder="Claude Code en el portátil"
+            required
+            value={nombre}
+            onChange={(event) => setNombre(event.target.value)}
+          />
+        </label>
+        <label className="fieldset">
+          <span className="fieldset-legend">Caduca en</span>
+          <select
+            className="select w-full"
+            value={dias}
+            onChange={(event) => setDias(event.target.value)}
+          >
+            <option value="30">30 días</option>
+            <option value="90">90 días</option>
+            <option value="365">365 días</option>
+          </select>
+        </label>
+        <label className="label">
+          <input
+            className="checkbox"
+            type="checkbox"
+            checked={puedeCambiar}
+            onChange={(event) => setPuedeCambiar(event.target.checked)}
+          />
+          Puede hacer cambios
+        </label>
+        <div className="card-actions justify-end">
+          <button type="submit" className="btn btn-primary" disabled={enviando}>
+            Crear clave
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/** El token recién creado: al salir de la página no se vuelve a ver. */
+function ClaveCreada({ token }: { token: string }) {
+  return (
+    <div role="status" className="alert alert-success block space-y-2">
+      <p className="font-semibold">Clave creada. Cópiala ahora: no se vuelve a enseñar.</p>
+      <label className="fieldset">
+        <span className="fieldset-legend">Para usarla en Claude Code</span>
+        <textarea
+          className="textarea w-full font-mono text-xs"
+          rows={3}
+          readOnly
+          value={ordenConectar(token)}
+          onFocus={(event) => event.target.select()}
+        />
+      </label>
+    </div>
+  );
+}
+
+/** Lo que se ha hecho con sus claves, lo más reciente primero: solo lo que cambia algo. */
+function LoQueHanHecho() {
+  const { api } = useDependencias();
+  const [ubicacion, navegar] = useLocation();
+  const desplazamiento = desplazamientoDeUrl(useSearch(), TAMANO_PAGINA);
+  const consulta = { limite: TAMANO_PAGINA, desplazamiento };
+  const usos = useCarga(
+    () => desenvolver(api.GET("/claves/usos", { params: { query: consulta } })),
+    [api, desplazamiento],
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-xl font-semibold">Lo que han hecho</h2>
+        <p className="text-sm opacity-60">Los cambios de los últimos 30 días.</p>
+      </div>
+      {usos.estado === "cargando" && <span className="loading loading-spinner" />}
+      {usos.estado === "error" && <AlertaError error={usos.error} />}
+      {usos.estado === "listo" && usos.datos.elementos.length === 0 && (
+        <SinElementos mensaje="Nada todavía." />
+      )}
+      {usos.estado === "listo" && usos.datos.elementos.length > 0 && (
+        <ul className="list rounded-box bg-base-100">
+          {usos.datos.elementos.map((uso) => (
+            <li key={uso.id} className="list-row">
+              <div className="list-col-grow">
+                <span className="font-semibold">{uso.herramienta}</span>
+                <code className="block break-all text-xs">{JSON.stringify(uso.argumentos)}</code>
+                <div className="text-xs opacity-60">
+                  {uso.nombreClave} · {formatearFechaHora(uso.empezadoEn)}
+                </div>
+              </div>
+              <span className="badge badge-sm">
+                {RESULTADOS[uso.resultado ?? ""] ?? "Sin terminar"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {usos.estado === "listo" && (
+        <Paginacion
+          total={usos.datos.total}
+          limite={TAMANO_PAGINA}
+          desplazamiento={desplazamiento}
+          alCambiarDesplazamiento={(siguiente) =>
+            navegar(ubicacion + busquedaPagina(siguiente, TAMANO_PAGINA))
+          }
+        />
+      )}
+    </div>
+  );
 }
 
 === web/src/compartido/ui/avatar.test.tsx ===
@@ -20091,6 +20456,7 @@ import type { ReactNode } from "react";
 import { Route, Switch } from "wouter";
 import { contarTotal, PAGINA_DE_UNO } from "../api/http";
 import { RequiereAuth, useAuth } from "../auth/auth";
+import { PaginaClaves } from "../claves/pagina-claves";
 import { type EntradaMenu, Marco } from "../compartido/ui/marco";
 import { ContenedorDetallePedido } from "../contextos/pedido/contenedores/detalle-pedido";
 import { ContenedorFormularioPedido } from "../contextos/pedido/contenedores/formulario-pedido";
@@ -20161,6 +20527,11 @@ export function RutasApp() {
       <Route path="/perfil">
         <RequiereAuth>
           <PaginaPerfil />
+        </RequiereAuth>
+      </Route>
+      <Route path="/perfil/claves">
+        <RequiereAuth>
+          <PaginaClaves />
         </RequiereAuth>
       </Route>
       {rutasPropias}
@@ -21146,6 +21517,80 @@ export function PaginaVerificar() {
       </Link>
     </section>
   );
+}
+
+=== web/src/pruebas/api-claves.ts ===
+import createClient from "openapi-fetch";
+import type { Esquemas } from "../api/cliente";
+import type { paths } from "../api/esquema";
+
+type Clave = Esquemas["DtoClave"];
+type Uso = Esquemas["DtoUso"];
+
+/** El token de cualquier clave que crea {@link apiClaves}. */
+export const TOKEN_CLAVE = "un-token-que-solo-se-ve-una-vez";
+
+/** Una clave vigente que solo lee; en `cambios`, lo que importa al test. */
+export function clave(cambios: Partial<Clave> = {}): Clave {
+  return {
+    id: crypto.randomUUID(),
+    nombre: "Portátil",
+    puedeCambiar: false,
+    creadaEn: "2026-12-01T10:00:00Z",
+    expiraEn: "2999-12-31T10:00:00Z",
+    ...cambios,
+  };
+}
+
+/** Un uso que salió bien; en `cambios`, lo que importa al test. */
+export function uso(cambios: Partial<Uso> = {}): Uso {
+  return {
+    id: crypto.randomUUID(),
+    nombreClave: "Portátil",
+    herramienta: "completar_tarea",
+    argumentos: { titulo: "Comprar pan" },
+    empezadoEn: "2026-12-01T10:00:00Z",
+    terminadoEn: "2026-12-01T10:00:01Z",
+    resultado: "hecho",
+    ...cambios,
+  };
+}
+
+/**
+ * Una API con esas claves y esos usos en memoria, que responde `/claves` como la de verdad y apunta
+ * cada petición en `peticiones`: `POST /claves {"nombre":"…"}`.
+ */
+export function apiClaves({ claves = [], usos = [] }: { claves?: Clave[]; usos?: Uso[] } = {}) {
+  let guardadas = [...claves];
+  const peticiones: string[] = [];
+  const api = createClient<paths>({
+    baseUrl: "http://localhost/api",
+    fetch: async (peticion: Request) => {
+      const ruta = new URL(peticion.url).pathname.replace(/^\/api/, "");
+      const cuerpo = await peticion.text();
+      peticiones.push(`${peticion.method} ${ruta}${cuerpo === "" ? "" : ` ${cuerpo}`}`);
+      if (ruta === "/claves/usos") {
+        return Response.json({
+          elementos: usos,
+          total: usos.length,
+          limite: 20,
+          desplazamiento: 0,
+        });
+      }
+      if (peticion.method === "POST") {
+        const { nombre, puedeCambiar } = JSON.parse(cuerpo);
+        const creada = clave({ nombre, puedeCambiar });
+        guardadas = [creada, ...guardadas];
+        return Response.json({ clave: creada, token: TOKEN_CLAVE }, { status: 201 });
+      }
+      if (peticion.method === "DELETE") {
+        guardadas = guardadas.filter((c) => ruta !== `/claves/${c.id}`);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(guardadas);
+    },
+  });
+  return { api, peticiones };
 }
 
 === web/src/pruebas/api-falsa.test.ts ===

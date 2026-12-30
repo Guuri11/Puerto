@@ -15121,6 +15121,9 @@ hueco (el mismo export, las mismas props, los textos que buscan sus tests).
 - **La bandeja** (`puerto generar notificaciones`): `src/notificaciones/` (la campana de la cabecera,
   que el marco recibe en `acciones`, y la página `/notificaciones`) y `src/pruebas/api-notificaciones.ts`,
   tuyos una vez escritos.
+- **Las claves personales** (la primera `puerto generar herramienta`): `src/claves/`, la página
+  `/perfil/claves`, y `src/pruebas/api-claves.ts`, tuyos una vez escritos. El token de una clave solo
+  llega al crearla: nunca lo guardes en el navegador.
 
 ## Auth
 

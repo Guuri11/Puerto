@@ -235,10 +235,25 @@ pub fn run_generate_tool(
     );
     if first {
         println!("  Aplica la migración: task sqlx:migrate");
+        let page = base.join(crate::generators::web::KEYS_PAGE).exists();
+        if page {
+            println!(
+                "\n  Cada uno crea sus claves en /perfil/claves ({}, tuyo). Enlázala desde tu perfil, \
+                 web/src/paginas/perfil.tsx:\n    \
+                 import {{ Link }} from \"wouter\";\n    \
+                 <Link href=\"/perfil/claves\" className=\"link\">Claves personales</Link>",
+                crate::generators::web::KEYS_PAGE
+            );
+        }
         println!(
-            "\n  Para usarla desde Claude Code, crea una clave personal con tu sesión (POST /api/claves) y:\n    \
+            "\n  Para usarla desde Claude Code, crea una clave personal con tu sesión ({}) y:\n    \
              claude mcp add --transport http {} http://localhost:8080/api/mcp \\\n      \
              --header \"Authorization: Bearer <clave>\"",
+            if page {
+                "/perfil/claves"
+            } else {
+                "POST /api/claves"
+            },
             config.project.name
         );
         println!("{}", api_changed(base));

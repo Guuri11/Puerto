@@ -17,6 +17,10 @@ fn strings(names: &[&str]) -> Vec<String> {
 }
 
 fn project(name: &str, auth: Option<&str>) -> (PathBuf, PathBuf) {
+    project_with(name, auth, false)
+}
+
+fn project_with(name: &str, auth: Option<&str>, web: bool) -> (PathBuf, PathBuf) {
     let dir = temp_dir(name);
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -24,7 +28,7 @@ fn project(name: &str, auth: Option<&str>) -> (PathBuf, PathBuf) {
         Some(name.replace('_', "-")),
         NewOptions {
             db: true,
-            no_web: true,
+            no_web: !web,
             auth: auth.map(str::to_string),
             ..Default::default()
         },
@@ -258,5 +262,25 @@ fn list_shows_the_tools() {
             .contains("\nHerramientas:\n  completar (cambiar) ← listar_tareas, actualizar_tarea\n"),
         "{report}"
     );
+    cleanup(&dir);
+}
+
+/// 53.4: `/perfil/claves` imports the typed client, which a project has from its first screens on: a
+/// tool from before must not leave `rutas.tsx` importing what does not compile.
+#[test]
+fn the_keys_page_comes_with_the_typed_client_and_is_written_once() {
+    let (dir, output) = project_with("herr_web", Some("local"), true);
+    let page = "web/src/claves/pagina-claves.tsx";
+    let routed = || read(&output, "web/src/generado/rutas.tsx").contains("/perfil/claves");
+
+    tool(&output, "saludar", &["obtener_saludo"], None).unwrap();
+    assert!(!routed() && !output.join(page).exists());
+
+    with_tarea(&output, "admin", OverwritePolicy::Ask);
+    assert!(routed() && read(&output, page).contains("--transport http herr-web "));
+
+    fs::write(output.join(page), "// mía").unwrap();
+    tool(&output, "leer", &["listar_tareas"], None).unwrap();
+    assert_eq!(read(&output, page), "// mía");
     cleanup(&dir);
 }

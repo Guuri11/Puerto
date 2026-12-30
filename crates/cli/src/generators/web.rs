@@ -111,6 +111,19 @@ const FILE_ONCE_FILES: [(&str, &str); 5] = [
     ),
 ];
 
+pub(crate) const KEYS_PAGE: &str = "web/src/claves/pagina-claves.tsx";
+
+/// Fase 53: the personal keys of whoever has a session. The user's once written; `rutas.tsx` imports
+/// the page.
+const KEYS_ONCE_FILES: [(&str, &str); 3] = [
+    (KEYS_PAGE, "web/claves/pagina-claves.tsx"),
+    (
+        "web/src/claves/pagina-claves.test.tsx",
+        "web/claves/pagina-claves.test.tsx",
+    ),
+    ("web/src/pruebas/api-claves.ts", "web/claves/api-claves.ts"),
+];
+
 /// Written with the first entity of a project with events (Fase 41), never overwritten: the one
 /// live connection of the app, the hook the screens reload with and the notices with a message.
 const EN_VIVO_ONCE_FILES: [(&str, &str); 6] = [
@@ -2230,6 +2243,11 @@ fn has_client(base: &Path, config: &PuertoConfig) -> bool {
     config.entity.iter().any(has_web_slice) || base.join(CLIENT_FILE).exists()
 }
 
+/// Fase 53: `/perfil/claves`, once there is a tool to use a personal key with.
+fn has_keys_page(base: &Path, config: &PuertoConfig) -> bool {
+    !config.tool.is_empty() && has_client(base, config)
+}
+
 fn generated_ctx(base: &Path, config: &PuertoConfig) -> tera::Context {
     let mut sliced: Vec<RoutedEntityCtx> = config
         .entity
@@ -2310,6 +2328,7 @@ fn generated_ctx(base: &Path, config: &PuertoConfig) -> tera::Context {
     // Fase 41: the live connection, built here with the client it goes through.
     ctx.insert("en_vivo", &(config.project.has_events() && client));
     ctx.insert("notificaciones", &config.project.notificaciones);
+    ctx.insert("claves", &has_keys_page(base, config));
     ctx.insert("entities", &sliced);
     ctx.insert("roles", &roles);
     ctx.insert("ruta_app", config.project.app_path());
@@ -2400,6 +2419,16 @@ pub fn regenerate_web(
             let path = base.join(path);
             if !path.exists() {
                 write_file(&path, &render_ts(template, &tera::Context::new())?)?;
+            }
+        }
+    }
+    if has_keys_page(base, &routable) {
+        let mut ctx = tera::Context::new();
+        ctx.insert("proyecto", &config.project.name);
+        for (path, template) in KEYS_ONCE_FILES {
+            let path = base.join(path);
+            if !path.exists() {
+                write_file(&path, &render_ts(template, &ctx)?)?;
             }
         }
     }

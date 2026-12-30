@@ -10,6 +10,9 @@ import { contarTotal, PAGINA_DE_UNO } from "../api/http";
 {% if guarded or auth -%}
 import { RequiereAuth{% if auth %}, useAuth{% endif %} } from "../auth/auth";
 {% endif -%}
+{% if claves -%}
+import { PaginaClaves } from "../claves/pagina-claves";
+{% endif -%}
 {% if en_vivo -%}
 import { Avisos } from "../compartido/ui/avisos";
 {% endif -%}
@@ -142,6 +145,13 @@ export function RutasApp() {
       <Route path="/perfil">
         <RequiereAuth>
           <PaginaPerfil />
+        </RequiereAuth>
+      </Route>
+{%- endif %}
+{%- if claves %}
+      <Route path="/perfil/claves">
+        <RequiereAuth>
+          <PaginaClaves />
         </RequiereAuth>
       </Route>
 {%- endif %}

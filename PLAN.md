@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** en curso; 53.0–53.3 hechas. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
+**Estado:** en curso; 53.0–53.4 hechas. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
@@ -7053,7 +7053,7 @@ Escenarios (estructurales): el bloque, el fichero, el `pub mod`; el efecto por d
 Compile matrix: en `auth_local`, una herramienta de cada efecto, una con dos casos de uso y otra con rol. `make test/db`, en el e2e de auth local: registro →
 login → crear una clave → `tools/list` → `tools/call` → el uso aparece → revocarla → 401.
 
-### 53.4 — La web: «Claves personales»
+### ✅ 53.4 — La web: «Claves personales»
 
 - `claves/pagina-claves.tsx` (`PaginaClaves`), escrita una vez, y su ruta `/perfil/claves` en lo regenerado, como la bandeja. `paginas/perfil.tsx` es del
   usuario: el comando imprime el enlace que hay que ponerle.
