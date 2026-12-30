@@ -573,7 +573,7 @@ se decidieron por el camino y los confirmó Sergio ese día, antes de publicar l
 
 ## Pendiente
 
-Nada por ahora. Una palabra nueva se pregunta antes de usarla.
+Los nombres de la Fase 53, menos «herramienta» y «clave personal». Una palabra nueva se pregunta antes de usarla.
 
 ## Fase 48 — las comprobaciones las pasa una herramienta
 
@@ -622,3 +622,20 @@ Decidido el 2026-12-28 con Sergio.
 | Dónde | Nombre |
 |---|---|
 | configuración | `WEB_DIR` (la carpeta de la web compilada), como ya la llamaba Comiditas |
+
+## Fase 53 — las herramientas (MCP)
+
+**Herramienta** y **clave personal**, decididas el 2026-12-30 con Sergio. El resto de la tabla viene de la especificación: se
+confirma antes de escribir código.
+
+| Dónde | Nombre |
+|---|---|
+| la CLI | `puerto generar herramienta <nombre> --usa <caso>,… [--efecto leer\|cambiar\|confirmar]` |
+| puerto.toml | `[[herramienta]] nombre efecto usa` |
+| la API | `src/herramientas.rs`, `src/herramientas/<nombre>.rs`; la ruta `/api/mcp` |
+| el crate del runtime | `puerto-mcp`: `Herramienta` (`DESCRIPCION`, `Argumentos`, `ejecutar`, `pregunta`), `Efecto::{Leer, Cambiar, Confirmar}`, `Herramientas`, `servicio` |
+| nucleo | `claves`: `ClavePersonal { id, nombre, puede_cambiar, creada_en, expira_en, usada_en }`, los puertos `ClavesPersonales` (`crear`, `listar`, `revocar`, `autenticar`) y `UsosHerramientas` |
+| sqlx | `ClavesPersonalesPostgres`, `UsosHerramientasPostgres`, `MIGRACION_HERRAMIENTAS`; las tablas `claves_personales` y `usos_herramientas` (`resultado`: `pendiente`, `hecho`, `error`, `denegado`, `rechazado`); la migración `herramientas` |
+| REST | `ApiClaves`: `GET /claves`, `POST /claves`, `DELETE /claves/{id}`, `GET /claves/usos`; `clave.no_encontrada`, `clave.validacion.nombre_vacio`, `clave.validacion.dias_invalidos` |
+| web | `claves/pagina-claves.tsx` (`PaginaClaves`), la ruta `/perfil/claves` |
+| textos | «Claves personales», «Puede hacer cambios», «Lo que han hecho» |

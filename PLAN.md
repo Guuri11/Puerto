@@ -6905,3 +6905,182 @@ carpeta sin `index.html` es un error de arranque.
 Referencias a una entidad sin `obtener`: el caso de Comiditas (`usa`) es una lista de `{unidad, nombre, agota}`, que no es una referencia; un
 campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile y el despliegue, hasta que haya una segunda app desplegada;
 `generar transicion` en una entidad sin `obtener`.
+
+## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
+
+**Estado:** pendiente, sin código. Sergio aprobó el diseño el 2026-12-30; lo que se decidió al escribir esto está en «Por confirmar».
+
+Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
+proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
+y una skill. Puerto da un servidor MCP y `puerto generar herramienta`: se elige qué casos de uso se ofrecen, como con un consumidor. El modelo
+lo paga quien lo usa, no la app.
+
+Decidido con Sergio:
+
+- **Una herramienta no es un caso de uso.** Es un fichero tuyo que usa uno o varios (`completar_tarea` = `listar_mis_tareas` +
+  `actualizar_tarea`). Puerto no publica ninguna por su cuenta.
+- **Cada una declara su efecto:** `leer`, `cambiar` o `confirmar` (borrar, pagar, enviar: se pregunta antes). Lo hace cumplir `puerto-mcp`, no el
+  modelo ni el fichero de la herramienta.
+- **Se entra con una clave personal:** de solo lectura salvo que se diga lo contrario, con caducidad, anulable al momento, y que **solo abre el
+  servidor MCP**. Si la aceptara la API REST, se saltaría los efectos.
+- **Todo cambio queda apuntado antes de hacerse,** también lo denegado: quién, con qué clave, qué y cuándo. La persona lo ve.
+- **`rmcp`, no `poem-mcpserver`** (con sesiones, sin OAuth, parado desde la 0.3.1 de 2025-10). Va dentro de `puerto-mcp`; un proyecto no lo ve.
+
+**Por confirmar con Sergio antes de escribir código:**
+
+1. Los nombres del glosario (§ Fase 53) que no son «herramienta» ni «clave personal».
+2. La ruta es `/api/mcp`, no `/mcp`: un despliegue que ya manda `/api/*` a la API (el Caddy de Radagast, el proxy de Vite) no cambia.
+3. Cambiar o restablecer la contraseña anula también las claves: quien entró en la cuenta pudo crear una.
+4. Lo apuntado incluye los argumentos (sin ellos, «Claude borró una tarea» no dice cuál) y se borra a los 30 días.
+
+Una pieza y un commit cada una. Un proyecto sin herramientas se genera igual que hoy.
+
+### 53.0 — Probarlo con Claude Code antes de escribir nada
+
+Hecho el 2026-12-30, en un spike de 50 líneas y con `curl`: `rmcp` 3.17.1 dentro de Poem 3; sin clave, 401; cada persona ve las herramientas de
+su rol; un cliente antiguo (`initialize`, 2025-06-18) también entra; `/api/mcp` convive con `/api/*` y la web en `/`. Falta un cliente de verdad.
+
+- Receta: `poem` con `tower-compat`; `rmcp` sin sus features por defecto, con `server` y `transport-streamable-http-server`;
+  `StreamableHttpService::new(|| Ok(Servidor), Arc::new(LocalSessionManager::default()), config).compat()` en `.at("/api/mcp", …)`, después de
+  los `nest`; `config.legacy_session_mode = false` y `json_response = true`. Un `.around` deja a quien llama en `req.extensions_mut()`, y el
+  `ServerHandler` lo lee en `ctx.extensions.get::<http::request::Parts>()`. `call_tool` devuelve `CallToolResponse`.
+- Qué mirar: `claude mcp add --transport http <nombre> <url> --header "Authorization: Bearer …"` conecta, lista y llama; qué versión del protocolo
+  negocia; y si una respuesta `InputRequired` con una pregunta le llega a la persona y vuelve con su sí o su no. `rmcp` la rechaza si la versión
+  negociada es anterior a la 2026-07-28.
+- **Si Claude Code no enseña la pregunta,** `confirmar` se queda fuera de esta fase: `generar herramienta` lo rechaza, y rechaza los casos de uso que
+  borran, hasta que se pueda.
+
+### 53.1 — El runtime: las claves personales
+
+- `puerto_nucleo::claves`: `ClavePersonal { id, nombre, puede_cambiar, creada_en, expira_en, usada_en }` y el puerto `ClavesPersonales`:
+  `crear(id_usuario, nombre, puede_cambiar, vigencia) -> (ClavePersonal, String)` (el token, solo esta vez), `listar(id_usuario)`,
+  `revocar(id_usuario, id) -> bool`, `autenticar(token) -> Result<(Principal, ClavePersonal), ErrorAuth>`. Su doble, tras `pruebas`.
+- `puerto_sqlx::claves::ClavesPersonalesPostgres`: el token se genera y se guarda como el de una sesión (`generar_token`, `hash_token`: solo su
+  hash). Los roles son los que tiene la persona en ese momento. `usada_en` se escribe como mucho una vez por minuto.
+- La migración `crates/sqlx/migrations/tools.sql` (`MIGRACION_HERRAMIENTAS`) y su copia en `templates/infrastructure/`, iguales byte a byte:
+  - `claves_personales (id UUID PRIMARY KEY, id_usuario UUID NOT NULL REFERENCES usuarios ON DELETE CASCADE, nombre TEXT NOT NULL, hash_token
+    BYTEA NOT NULL UNIQUE, puede_cambiar BOOLEAN NOT NULL DEFAULT false, creada_en, expira_en TIMESTAMPTZ NOT NULL, usada_en TIMESTAMPTZ)`;
+  - `usos_herramientas` (53.2).
+- `puerto_web::claves::ApiClaves`, siempre con `BearerAuth` y sobre lo de quien llama: `GET /claves`, `POST /claves { nombre, puede_cambiar, dias }`
+  (201 con el token), `DELETE /claves/{id}`, `GET /claves/usos` (paginada). `clave.no_encontrada`, `clave.validacion.nombre_vacio`,
+  `clave.validacion.dias_invalidos` (de 1 a 365: no hay claves sin caducidad).
+- `SesionesPostgres::revocar_todas` borra también las claves de esa persona, si existe la tabla. Lo gana todo proyecto al subir los crates, sin tocar
+  sus casos de uso.
+- `limpiar_registros`: las claves caducadas y los usos anteriores a `antes_de`.
+
+Escenarios (contra Postgres, `make test/db`): una clave vale con su token y da a su dueño con sus roles de ahora; caducada, revocada o inventada,
+no; quitar un rol a la persona se lo quita a la clave; revocar la de otro no hace nada; `revocar_todas` se lleva sesiones y claves, y sin la tabla
+no falla; en la tabla no está el token. Y por HTTP, **una clave personal en una ruta REST es un 401.**
+
+### 53.2 — El runtime: `puerto-mcp`
+
+```rust
+#[async_trait]
+pub trait Herramienta: Send + Sync + 'static {
+    /// Lo que lee el modelo para decidir si la usa.
+    const DESCRIPCION: &'static str;
+    /// Su esquema sale de aquí (`schemars`): el comentario de cada campo es su descripción.
+    type Argumentos: DeserializeOwned + JsonSchema + Send;
+    /// Lo que se responde al modelo; un `Err` le dice qué hacer.
+    async fn ejecutar(&self, actor: &Principal, argumentos: Self::Argumentos) -> Result<String, String>;
+    /// Lo que se le pregunta a la persona antes de ejecutar una de efecto `confirmar`.
+    async fn pregunta(&self, actor: &Principal, argumentos: &Self::Argumentos) -> Result<String, String>;
+}
+```
+
+`pregunta` tiene un cuerpo por defecto: el nombre y los argumentos. `Herramientas::new().herramienta("<nombre>", Efecto::Cambiar, &["admin"], <h>)`
+las reúne y `puerto_mcp::servicio(herramientas, claves, usos)` es el endpoint. `puerto_mcp` reexporta `schemars`.
+
+El orden, el mismo para todas y en un solo sitio:
+
+1. **La clave.** Sin ella, o si no vale, 401 con `WWW-Authenticate`; si no se puede comprobar, 503.
+2. **La lista:** las que alcanzan sus roles y, con una clave de solo lectura, solo las de `leer`. Siempre en orden alfabético (la caché del
+   cliente). Cada una con `readOnlyHint` y `destructiveHint` según su efecto; el cliente los toma como pistas, así que no deciden nada.
+3. **La llamada:** una que no existe y una que no alcanza responden lo mismo. La segunda se apunta como `denegado`.
+4. **Los argumentos:** lo que no encaja vuelve al modelo con lo que falta, sin ejecutar.
+5. **`leer`** se ejecuta sin apuntar. **`cambiar`** se apunta, se ejecuta y se cierra con su resultado. Si no se puede apuntar, no se ejecuta.
+6. **`confirmar`** apunta el uso como pendiente y responde `InputRequired` con la `pregunta` y el id del uso como `requestState`. La segunda
+   llamada solo ejecuta si ese uso es de la misma clave, la misma herramienta y los mismos argumentos, tiene menos de 10 minutos y nadie lo ha
+   gastado (`UPDATE … WHERE … RETURNING`): vale una vez, en cualquier réplica y sin otro secreto. Un cliente que no sabe preguntar recibe «Esto
+   pide confirmación y tu cliente no puede preguntarla: hazlo en la web».
+
+- El puerto `UsosHerramientas` (`puerto_nucleo::claves`) y `UsosHerramientasPostgres`: `usos_herramientas (id UUID PRIMARY KEY, id_usuario UUID NOT NULL
+  REFERENCES usuarios ON DELETE CASCADE, id_clave UUID REFERENCES claves_personales ON DELETE SET NULL, nombre_clave TEXT NOT NULL, herramienta
+  TEXT NOT NULL, argumentos JSONB NOT NULL, empezado_en TIMESTAMPTZ NOT NULL DEFAULT now(), terminado_en TIMESTAMPTZ, resultado TEXT)`. `resultado`:
+  `pendiente`, `hecho`, `error`, `denegado`, `rechazado`; sin él, se cortó a medias.
+- Traza: el nombre, la clave (su id), la duración y el resultado. Nunca los argumentos.
+- La comprobación de `Host` de `rmcp` se quita: protege a servidores locales sin credenciales, y aquí toda petición trae su clave.
+- Repetir una llamada: un modelo puede reintentar con argumentos nuevos, así que una clave de idempotencia no lo evita. El fichero generado lo dice:
+  mejor «dar por hecha» que «cambiar el estado».
+
+Escenarios (con dobles, por HTTP): cada paso de arriba; el token de una sesión es un 401; una clave de solo lectura no ve ni ejecuta una de `cambiar`, aunque diga su nombre; sin
+el rol, tampoco; si apuntar falla, `ejecutar` no se llama; una confirmación con otros argumentos, de otra clave, caducada o ya usada no ejecuta;
+un «no» queda `rechazado`; un cliente 2025-06-18 lista y llama, y en una de `confirmar` recibe el texto. Contra Postgres: dos confirmaciones a la vez
+del mismo uso ejecutan una.
+
+### 53.3 — Lo generado: `puerto generar herramienta`
+
+`puerto generar herramienta <nombre> --usa <caso_de_uso>,… [--efecto leer|cambiar|confirmar]`:
+
+```toml
+[[herramienta]]                    # proyectos con --auth local (Fase 53)
+nombre = "completar_tarea"         # snake_case, único
+efecto = "cambiar"
+usa = ["listar_mis_tareas", "actualizar_tarea"]
+```
+
+- `usa` se guarda, al revés que en un consumidor: los roles de la herramienta salen de ahí cada vez que se regenera `bootstrap.rs`. Son los de las
+  rutas de sus casos de uso (`Access::route_roles`), todos. Hoy el rol está en la ruta REST, y una herramienta llama al caso de uso sin
+  pasar por ella: sin esto, se lo saltaría. Lo que comprueba el propio caso de uso (el propietario) ya vale igual.
+- **El efecto, si no se dice:** `leer` si todos son `obtener_*` o `listar_*`; `confirmar` si alguno es `borrar_*`; si no, `cambiar`. El comando dice cuál ha
+  puesto. `--efecto leer` con un caso de uso que escribe (CRUD o transición) se rechaza.
+- Escribe `presentacion/api/src/herramientas/<nombre>.rs` (tuyo desde entonces) y su `pub mod` en `herramientas.rs`, y regenera `bootstrap.rs`. El
+  fichero, como un consumidor: `<Nombre>` con un `Arc<dyn …>` por caso de uso, `construir(pool)` desde `cableado`, `Argumentos`, `ejecutar` y, con
+  `confirmar`, `pregunta`; y su test con dobles. `ejecutar` responde que aún no está escrita. Sus comentarios dicen lo que hace buena una herramienta:
+  una tarea entera, respuestas cortas y sin UUID, errores que digan qué hacer, nada de contraseñas en los argumentos (quedan apuntados).
+- La primera escribe además la migración `herramientas`, `pub mod herramientas` en el `lib.rs` de `api` y sus dependencias, `ApiClaves` en
+  `bootstrap.rs` y, con web, la 53.4. Al terminar dice cómo conectar: crear una clave y `claude mcp add …`.
+- Rechaza, con su ayuda: un proyecto sin auth o con `--auth oidc`; un nombre que no es snake_case o que ya existe; un caso de uso que no existe, o
+  que está en `internos` (sus params no llevan `actor`: no mira quién llama).
+- `puerto validar`: el fichero de cada `[[herramienta]]`, sus casos de uso (existen, no son internos) y que su efecto les vale. `puerto listar`:
+  la sección «Herramientas» (`nombre`, `efecto`, `usa`). La skill `generar-con-puerto`: su fila.
+
+Escenarios (estructurales): el bloque, el fichero, el `pub mod`; el efecto por defecto de cada caso; los rechazos; un re-scaffold que cambia
+`--rol` cambia los roles de la herramienta al regenerar; `validar` señala un caso de uso que se quitó, uno que pasó a interno y un fichero que falta.
+Compile matrix: en `auth_local`, una herramienta de cada efecto, una con dos casos de uso y otra con rol. `make test/db`, en el e2e de auth local: registro →
+login → crear una clave → `tools/list` → `tools/call` → el uso aparece → revocarla → 401.
+
+### 53.4 — La web: «Claves personales»
+
+- `claves/pagina-claves.tsx` (`PaginaClaves`), escrita una vez, y su ruta `/perfil/claves` en lo regenerado, como la bandeja. `paginas/perfil.tsx` es del
+  usuario: el comando imprime el enlace que hay que ponerle.
+- Las claves, con lo que pueden, cuándo caducan y cuándo se usaron; crear (nombre, «Puede hacer cambios» sin marcar, 30, 90 o 365 días); el token
+  una sola vez, con el `claude mcp add …` para copiar; revocar, con confirmación. Debajo, «Lo que han hecho»: herramienta, clave, argumentos, resultado y
+  hora.
+
+Escenarios: el token se ve al crearla y no al volver; «Puede hacer cambios» nace sin marcar; revocar pide confirmación; sin claves y sin usos, lo dice.
+
+### 53.5 — La prueba: las ideas y las tareas de Radagast
+
+Sobre una copia (`~/dev/puerto-qa/radagast-copia.sh`; está en la 0.37): `leer_ideas` (`listar_mis_ideas`), `apuntar_idea` (`crear_idea`), `descartar_idea`
+(`listar_mis_ideas`, `borrar_idea`; `confirmar`) y `completar_tarea`. Es lo que hoy hacen `task ideas` y su skill, y lo que la ficha 0017 tiene
+pendiente: borrar una idea al desarrollarla.
+
+- Unas 20 frases reales con la herramienta que tocaría, cinco de ellas sin ninguna. Se mira si Claude Code acierta y qué queda; cada fallo se arregla en
+  la descripción o en los errores, y lo aprendido va a los comentarios del fichero generado.
+- Si Radagast se queda con ellas o no, lo decide Sergio.
+
+### 53.6 — Docs y release
+
+La ADR-0044 (una herramienta no es un caso de uso, los tres efectos, la clave que solo abre MCP, por qué `rmcp`), `contrato.md`, `puerto-toml.md`, una línea
+en `AGENTS.md`, el `AGENTS.md` de `presentacion`, los snapshots y el CHANGELOG. `puerto-mcp` es un crate nuevo: el token de la release no puede
+publicarlo; la primera vez va a mano, después de los crates que usa y antes que `puerto`.
+
+### Fuera de alcance (Fase 53)
+
+- **Para después, en este orden:** la IA dentro de un caso de uso, con un puerto por tarea en el dominio (el `Cocinero` de Comiditas), no uno genérico
+  para el modelo; y un asistente dentro de la app, sobre estas mismas herramientas.
+- `--auth oidc` y conectar claude.ai o ChatGPT, que piden OAuth y un servidor público (Keycloak lo tiene en experimental); proyectos sin auth.
+- Un límite de usos por clave: obligatorio cuando el modelo lo pague la app.
+- Elegir herramientas clave a clave; guardar propuestas para aprobarlas más tarde (`leido_en` no ve lo que cambió entre medias); escribir el cuerpo de
+  una herramienta de un solo caso de uso; recursos y prompts de MCP, MCP Apps, WebMCP y RAG.
