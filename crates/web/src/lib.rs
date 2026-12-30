@@ -19,6 +19,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod claves;
 pub mod config;
 pub mod en_vivo;
 pub mod ficheros;

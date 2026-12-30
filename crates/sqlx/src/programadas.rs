@@ -18,6 +18,14 @@ const LIMPIEZAS: &[(&str, &str)] = &[
     ("sesiones", "DELETE FROM sesiones WHERE expira_en < now()"),
     ("tokens", "DELETE FROM tokens WHERE expira_en < now()"),
     (
+        "claves_personales",
+        "DELETE FROM claves_personales WHERE expira_en < now()",
+    ),
+    (
+        "usos_herramientas",
+        "DELETE FROM usos_herramientas WHERE empezado_en < $1",
+    ),
+    (
         "intentos_login",
         "DELETE FROM intentos_login WHERE empezado_en < $1",
     ),
@@ -52,16 +60,16 @@ const LIMPIEZAS: &[(&str, &str)] = &[
 /// deliveries.
 const LIMPIEZA_OUTBOX_KAFKA: &str = "DELETE FROM outbox WHERE publicado_en < $1";
 
-async fn existe(pool: &PgPool, tabla: &str) -> Result<bool, sqlx::Error> {
+pub(crate) async fn existe(pool: &PgPool, tabla: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
         .bind(tabla)
         .fetch_one(pool)
         .await
 }
 
-/// Deletes what no longer serves from the tables Puerto fills on its own: the expired `sesiones`
-/// and `tokens`, and from before `antes_de` the `intentos_login`, the `ejecuciones_programadas`, the
-/// `eventos_procesados`, the `correos_enviados` and the delivered `outbox`. `descartados` stays: it is for people. Each
+/// Deletes what no longer serves from the tables Puerto fills on its own: the expired `sesiones`,
+/// `tokens` and `claves_personales`, and from before `antes_de` the `usos_herramientas`, the
+/// `intentos_login`, the `ejecuciones_programadas`, the `eventos_procesados`, the `correos_enviados` and the delivered `outbox`. `descartados` stays: it is for people. Each
 /// table in a statement of its own, one `info` each; the ones the project does not have are
 /// skipped. Returns how many rows it deleted.
 pub async fn limpiar_registros(pool: &PgPool, antes_de: DateTime<Utc>) -> Result<u64, sqlx::Error> {

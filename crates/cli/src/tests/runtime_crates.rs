@@ -554,6 +554,18 @@ fn notifications_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_wit
     assert!(runtime_lib.contains(r#"include_str!("../migrations/notifications.sql")"#));
 }
 
+// Fase 53.1 (ADR-0044): the keys and uses migration `generar herramienta` writes is the one
+// `puerto-sqlx`'s own tests run against (`MIGRACION_HERRAMIENTAS` embeds that file).
+#[test]
+fn tools_migration_template_is_exactly_the_one_puerto_sqlx_is_tested_with() {
+    let template = include_str!("../templates/infrastructure/tools.sql");
+    let runtime = include_str!("../../../sqlx/migrations/tools.sql");
+    let runtime_lib = include_str!("../../../sqlx/src/lib.rs");
+
+    assert_eq!(template, runtime);
+    assert!(runtime_lib.contains(r#"include_str!("../migrations/tools.sql")"#));
+}
+
 /// Fase 44.8: every `generar` rewrote the wiring's manifest whole, so what the user's `casos.rs`
 /// needs was gone and `cableado` no longer compiled.
 #[test]

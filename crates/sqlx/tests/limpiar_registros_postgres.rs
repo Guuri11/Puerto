@@ -4,7 +4,8 @@
 use chrono::{DateTime, Duration, Utc};
 use puerto_sqlx::{
     MIGRACION_AUTH, MIGRACION_CORREOS_ENVIADOS, MIGRACION_EJECUCIONES_PROGRAMADAS,
-    MIGRACION_EVENTOS_PROCESADOS, MIGRACION_OUTBOX, MIGRACION_USUARIOS, limpiar_registros,
+    MIGRACION_EVENTOS_PROCESADOS, MIGRACION_HERRAMIENTAS, MIGRACION_OUTBOX, MIGRACION_USUARIOS,
+    limpiar_registros,
 };
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -122,6 +123,61 @@ async fn postgres_cleanup_deletes_old_login_attempts_and_keeps_recent_ones() {
         .await
         .unwrap();
     assert_eq!(left, [b"ana"]);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_cleanup_deletes_expired_keys_and_old_tool_uses_and_keeps_the_rest() {
+    let Some(pool) = database(&[MIGRACION_USUARIOS, MIGRACION_HERRAMIENTAS]).await else {
+        return eprintln!("{SKIP}");
+    };
+    let ana = user(&pool).await;
+    for (nombre, expira_en) in [
+        ("caducada", days_ago(1)),
+        ("viva", Utc::now() + Duration::days(1)),
+    ] {
+        sqlx::query(
+            "INSERT INTO claves_personales (id, id_usuario, nombre, hash_token, expira_en) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(ana)
+        .bind(nombre)
+        .bind(nombre.as_bytes())
+        .bind(expira_en)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (herramienta, empezado_en) in [("vieja", days_ago(31)), ("reciente", days_ago(29))] {
+        sqlx::query(
+            "INSERT INTO usos_herramientas \
+             (id, id_usuario, id_clave, nombre_clave, herramienta, argumentos, empezado_en) \
+             SELECT $1, $2, id, nombre, $3, '{}', $4 FROM claves_personales WHERE nombre = 'caducada'",
+        )
+        .bind(Uuid::now_v7())
+        .bind(ana)
+        .bind(herramienta)
+        .bind(empezado_en)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    limpiar_registros(&pool, days_ago(30)).await.unwrap();
+
+    let keys: Vec<String> = sqlx::query_scalar("SELECT nombre FROM claves_personales")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(keys, ["viva"]);
+    // A use outlives its key: it still says which one did it.
+    let uses: Vec<(String, String, Option<Uuid>)> =
+        sqlx::query_as("SELECT herramienta, nombre_clave, id_clave FROM usos_herramientas")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(uses, [("reciente".into(), "caducada".into(), None)]);
 }
 
 async fn event(pool: &PgPool, published: Option<DateTime<Utc>>) -> Uuid {

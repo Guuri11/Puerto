@@ -25,10 +25,14 @@
 //! [`auth::CredencialesPostgres`] and [`auth::SesionesPostgres`], and counts its login attempts in
 //! [`auth::IntentosPostgres`], over [`MIGRACION_USUARIOS`] and [`MIGRACION_AUTH`].
 //!
+//! One with tools (ADR-0044) keeps its personal keys in [`claves::ClavesPersonalesPostgres`], over
+//! [`MIGRACION_HERRAMIENTAS`].
+//!
 //! A worker with scheduled tasks (ADR-0036) claims each run in
 //! [`programadas::EjecucionesProgramadasPostgres`], over [`MIGRACION_EJECUCIONES_PROGRAMADAS`].
 
 pub mod auth;
+pub mod claves;
 pub mod correo;
 pub mod en_vivo;
 pub mod eventos;
@@ -75,6 +79,11 @@ pub const MIGRACION_EJECUCIONES_PROGRAMADAS: &str = include_str!("../migrations/
 /// [`notificaciones::NotificacionesPostgres`]. Puerto's CLI ships a byte-for-byte copy of it as a
 /// project migration.
 pub const MIGRACION_NOTIFICACIONES: &str = include_str!("../migrations/notifications.sql");
+
+/// The personal keys and what was done with them (`migrations/tools.sql`, ADR-0044), after
+/// [`MIGRACION_AUTH`], read by [`claves::ClavesPersonalesPostgres`]. Puerto's CLI ships a
+/// byte-for-byte copy of it as a project migration.
+pub const MIGRACION_HERRAMIENTAS: &str = include_str!("../migrations/tools.sql");
 
 /// Why the database could not be used at startup — read by the person starting the process, so
 /// it says where and why, never the password.

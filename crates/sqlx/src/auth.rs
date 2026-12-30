@@ -18,10 +18,12 @@ use puerto_nucleo::auth::{
     Principal, Sesion,
 };
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::postgres::PgRow;
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::mapear_error_sqlx;
+use crate::programadas::existe;
 
 /// How long a session lasts when `AUTH_SESSION_TTL` is not set.
 pub const TTL_SESION_POR_DEFECTO: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -83,20 +85,26 @@ impl SesionesPostgres {
     }
 }
 
-/// A session's user: id, subject, email, name, roles, whether the email is verified, and the
-/// session's expiry.
-type SessionUser = (
-    Uuid,
-    String,
-    Option<String>,
-    Option<String>,
-    Vec<String>,
-    bool,
-    DateTime<Utc>,
-);
+/// What [`principal_de_fila`] reads: `usuarios` as `u` and, joined with a `LEFT JOIN`, `credenciales`
+/// as `c`.
+pub(crate) const COLUMNAS_PRINCIPAL: &str = "u.id AS id_usuario, u.sujeto, u.email, u.nombre, u.roles, \
+     c.email_verificado_en IS NOT NULL AS email_verificado";
+
+/// Who a session or a personal key belongs to.
+pub(crate) fn principal_de_fila(fila: &PgRow) -> Result<Principal, sqlx::Error> {
+    let mut principal = Principal::new(
+        fila.try_get("id_usuario")?,
+        fila.try_get::<String, _>("sujeto")?,
+    )
+    .con_roles(fila.try_get::<Vec<String>, _>("roles")?)
+    .con_email_verificado(fila.try_get("email_verificado")?);
+    principal.email = fila.try_get("email")?;
+    principal.nombre = fila.try_get("nombre")?;
+    Ok(principal)
+}
 
 /// A new random token, or `NoDisponible` (logged) when the system has no randomness to give.
-fn token_nuevo(tabla: &str) -> Result<String, ErrorRepositorio> {
+pub(crate) fn token_nuevo(tabla: &str) -> Result<String, ErrorRepositorio> {
     generar_token().map_err(|err| {
         tracing::error!(error = %err, "{tabla}: no hay aleatoriedad para un token");
         ErrorRepositorio::NoDisponible
@@ -134,49 +142,54 @@ impl AlmacenSesiones for SesionesPostgres {
     }
 
     async fn revocar_todas(&self, user_id: Uuid) -> Result<(), ErrorRepositorio> {
-        sqlx::query("DELETE FROM sesiones WHERE id_usuario = $1")
+        let failed = |err: sqlx::Error| {
+            tracing::error!(error = %err, %user_id, "sesiones: no se pudieron revocar todas");
+            mapear_error_sqlx(&err)
+        };
+        // One statement: whoever got into the account keeps neither a session nor a key.
+        let sql = if existe(&self.pool, "claves_personales")
+            .await
+            .map_err(failed)?
+        {
+            "WITH claves AS (DELETE FROM claves_personales WHERE id_usuario = $1) \
+             DELETE FROM sesiones WHERE id_usuario = $1"
+        } else {
+            "DELETE FROM sesiones WHERE id_usuario = $1"
+        };
+        sqlx::query(sql)
             .bind(user_id)
             .execute(&self.pool)
             .await
             .map(|_| ())
-            .map_err(|err| {
-                tracing::error!(error = %err, %user_id, "sesiones: no se pudieron revocar todas");
-                mapear_error_sqlx(&err)
-            })
+            .map_err(failed)
     }
 }
 
 #[async_trait]
 impl Autenticador for SesionesPostgres {
     async fn autenticar(&self, token: &str) -> Result<Principal, ErrorAuth> {
-        let row = sqlx::query_as::<_, SessionUser>(
-            "SELECT u.id, u.sujeto, u.email, u.nombre, u.roles, \
-             c.email_verificado_en IS NOT NULL, s.expira_en \
+        let failed = |err: sqlx::Error| {
+            tracing::error!(error = %err, "sesiones: falló la búsqueda");
+            ErrorAuth::NoDisponible
+        };
+        let row = sqlx::query(&format!(
+            "SELECT {COLUMNAS_PRINCIPAL}, s.expira_en \
              FROM sesiones s JOIN usuarios u ON u.id = s.id_usuario \
-             LEFT JOIN credenciales c ON c.id_usuario = u.id WHERE s.hash_token = $1",
-        )
+             LEFT JOIN credenciales c ON c.id_usuario = u.id WHERE s.hash_token = $1"
+        ))
         .bind(&hash_token(token)[..])
         .fetch_optional(&self.pool)
         .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "sesiones: falló la búsqueda");
-            ErrorAuth::NoDisponible
-        })?
+        .map_err(failed)?
         .ok_or(ErrorAuth::Invalido)?;
-        let (id, subject, email, name, roles, verified, expires_at) = row;
-        if expires_at <= Utc::now() {
+        if row
+            .try_get::<DateTime<Utc>, _>("expira_en")
+            .map_err(failed)?
+            <= Utc::now()
+        {
             return Err(ErrorAuth::Expirado);
         }
-        let mut principal = Principal::new(id, subject)
-            .con_roles(roles)
-            .con_email_verificado(verified);
-        if let Some(email) = email {
-            principal = principal.con_email(email);
-        }
-        if let Some(name) = name {
-            principal = principal.con_nombre(name);
-        }
-        Ok(principal)
+        principal_de_fila(&row).map_err(failed)
     }
 }
 

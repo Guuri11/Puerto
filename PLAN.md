@@ -6953,7 +6953,7 @@ su rol; un cliente antiguo (`initialize`, 2025-06-18) también entra; `/api/mcp`
   modelo no entendía de dónde salía el no: `decline` y `cancel` responden textos distintos, y ninguno ejecuta.
 - Un cliente «sabe preguntar» si negocia la 2026-07-28 o posterior **y** declara `elicitation.form`; con uno de los dos no basta.
 
-### 53.1 — El runtime: las claves personales
+### ✅ 53.1 — El runtime: las claves personales
 
 - `puerto_nucleo::claves`: `ClavePersonal { id, nombre, puede_cambiar, creada_en, expira_en, usada_en }` y el puerto `ClavesPersonales`:
   `crear(id_usuario, nombre, puede_cambiar, vigencia) -> (ClavePersonal, String)` (el token, solo esta vez), `listar(id_usuario)`,
@@ -6965,7 +6965,7 @@ su rol; un cliente antiguo (`initialize`, 2025-06-18) también entra; `/api/mcp`
     BYTEA NOT NULL UNIQUE, puede_cambiar BOOLEAN NOT NULL DEFAULT false, creada_en, expira_en TIMESTAMPTZ NOT NULL, usada_en TIMESTAMPTZ)`;
   - `usos_herramientas` (53.2).
 - `puerto_web::claves::ApiClaves`, siempre con `BearerAuth` y sobre lo de quien llama: `GET /claves`, `POST /claves { nombre, puede_cambiar, dias }`
-  (201 con el token), `DELETE /claves/{id}`, `GET /claves/usos` (paginada). `clave.no_encontrada`, `clave.validacion.nombre_vacio`,
+  (201 con `clave` y `token`), `DELETE /claves/{id}`, `GET /claves/usos` (paginada; se hace en la 53.2, con su puerto). `clave.no_encontrada`, `clave.validacion.nombre_vacio`,
   `clave.validacion.dias_invalidos` (de 1 a 365: no hay claves sin caducidad).
 - `SesionesPostgres::revocar_todas` borra también las claves de esa persona, si existe la tabla. Lo gana todo proyecto al subir los crates, sin tocar
   sus casos de uso.

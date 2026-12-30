@@ -170,7 +170,8 @@ pub trait AlmacenSesiones: Send + Sync {
     async fn abrir(&self, id_usuario: Uuid) -> Result<Sesion, ErrorRepositorio>;
     /// Revokes the session `token` opened; an unknown token is already revoked.
     async fn revocar(&self, token: &str) -> Result<(), ErrorRepositorio>;
-    /// Revokes every session of the user: what changing or resetting a password does (ADR-0035 § 5).
+    /// Revokes every session of the user, and their personal keys if the project has them
+    /// ([`crate::claves`]): what changing or resetting a password does (ADR-0035 § 5, ADR-0044).
     async fn revocar_todas(&self, id_usuario: Uuid) -> Result<(), ErrorRepositorio>;
 }
 
