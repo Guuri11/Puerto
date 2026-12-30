@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** en curso; 53.0 hecha. Sergio aprobó el diseño el 2026-12-30; lo que se decidió al escribir esto está en «Por confirmar».
+**Estado:** en curso; 53.0 hecha. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
@@ -6926,9 +6926,9 @@ Decidido con Sergio:
 - **Todo cambio queda apuntado antes de hacerse,** también lo denegado: quién, con qué clave, qué y cuándo. La persona lo ve.
 - **`rmcp`, no `poem-mcpserver`** (con sesiones, sin OAuth, parado desde la 0.3.1 de 2025-10). Va dentro de `puerto-mcp`; un proyecto no lo ve.
 
-**Por confirmar con Sergio antes de escribir código:**
+**Confirmado con Sergio el 2026-12-30, antes de escribir código:**
 
-1. Los nombres del glosario (§ Fase 53) que no son «herramienta» ni «clave personal».
+1. Los nombres del glosario (§ Fase 53), todos.
 2. La ruta es `/api/mcp`, no `/mcp`: un despliegue que ya manda `/api/*` a la API (el Caddy de Radagast, el proxy de Vite) no cambia.
 3. Cambiar o restablecer la contraseña anula también las claves: quien entró en la cuenta pudo crear una.
 4. Lo apuntado incluye los argumentos (sin ellos, «Claude borró una tarea» no dice cuál) y se borra a los 30 días.

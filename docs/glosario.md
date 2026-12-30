@@ -573,7 +573,7 @@ se decidieron por el camino y los confirmó Sergio ese día, antes de publicar l
 
 ## Pendiente
 
-Los nombres de la Fase 53, menos «herramienta» y «clave personal». Una palabra nueva se pregunta antes de usarla.
+Nada. Una palabra nueva se pregunta antes de usarla.
 
 ## Fase 48 — las comprobaciones las pasa una herramienta
 
@@ -625,8 +625,7 @@ Decidido el 2026-12-28 con Sergio.
 
 ## Fase 53 — las herramientas (MCP)
 
-**Herramienta** y **clave personal**, decididas el 2026-12-30 con Sergio. El resto de la tabla viene de la especificación: se
-confirma antes de escribir código.
+Decidido el 2026-12-30 con Sergio.
 
 | Dónde | Nombre |
 |---|---|
