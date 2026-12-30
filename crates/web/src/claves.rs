@@ -1,17 +1,17 @@
-//! The personal keys over HTTP (ADR-0044): `/claves`, every route for a caller with a session and
-//! on their own keys. The `bootstrap.rs` of a project with tools mounts [`ApiClaves`] over
-//! `puerto_sqlx::claves::ClavesPersonalesPostgres`.
+//! The personal keys over HTTP (ADR-0044): `/claves` and what was done with them, every route for a
+//! caller with a session and on their own keys. The `bootstrap.rs` of a project with tools mounts
+//! [`ApiClaves`] over `puerto_sqlx::claves`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use poem::http::StatusCode;
-use poem_openapi::param::Path;
+use poem_openapi::param::{Path, Query};
 use poem_openapi::payload::Json;
 use poem_openapi::{Object, OpenApi, Tags};
-use puerto_nucleo::ErrorRepositorio;
-use puerto_nucleo::claves::{ClavePersonal, ClavesPersonales};
+use puerto_nucleo::claves::{ClavePersonal, ClavesPersonales, UsoHerramienta, UsosHerramientas};
+use puerto_nucleo::{ErrorRepositorio, PeticionPagina};
 use uuid::Uuid;
 
 use crate::RespuestaError;
@@ -77,8 +77,47 @@ pub struct PeticionClave {
     pub dias: u32,
 }
 
+/// One thing done, or attempted, with one of the caller's keys.
+#[derive(Debug, Object)]
+#[oai(rename_all = "camelCase")]
+pub struct DtoUso {
+    pub id: Uuid,
+    pub nombre_clave: String,
+    pub herramienta: String,
+    /// What the assistant called it with.
+    pub argumentos: serde_json::Value,
+    pub empezado_en: DateTime<Utc>,
+    pub terminado_en: Option<DateTime<Utc>>,
+    /// `pendiente`, `hecho`, `error`, `denegado` or `rechazado`; without it, it is running or was cut
+    /// halfway.
+    pub resultado: Option<String>,
+}
+
+impl From<UsoHerramienta> for DtoUso {
+    fn from(uso: UsoHerramienta) -> Self {
+        Self {
+            id: uso.id,
+            nombre_clave: uso.nombre_clave,
+            herramienta: uso.herramienta,
+            argumentos: uso.argumentos,
+            empezado_en: uso.empezado_en,
+            terminado_en: uso.terminado_en,
+            resultado: uso.resultado.map(|r| r.as_str().to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Object)]
+pub struct DtoPaginaUso {
+    pub elementos: Vec<DtoUso>,
+    pub total: u64,
+    pub limite: u32,
+    pub desplazamiento: u32,
+}
+
 pub struct ApiClaves {
     pub claves: Arc<dyn ClavesPersonales>,
+    pub usos: Arc<dyn UsosHerramientas>,
 }
 
 #[OpenApi(tag = "Etiquetas::Claves")]
@@ -125,6 +164,30 @@ impl ApiClaves {
         })))
     }
 
+    /// Lo que se ha hecho con las claves de quien llama, lo más reciente primero.
+    #[oai(path = "/claves/usos", method = "get")]
+    async fn usos(
+        &self,
+        auth: BearerAuth,
+        limite: Query<Option<u32>>,
+        desplazamiento: Query<Option<u32>>,
+    ) -> Result<Json<DtoPaginaUso>, ErrorListar> {
+        let pagina = self
+            .usos
+            .listar(
+                auth.0.id_usuario,
+                PeticionPagina::new(limite.0, desplazamiento.0),
+            )
+            .await
+            .map_err(error_interno)?;
+        Ok(Json(DtoPaginaUso {
+            elementos: pagina.elementos.into_iter().map(Into::into).collect(),
+            total: pagina.total,
+            limite: pagina.limite,
+            desplazamiento: pagina.desplazamiento,
+        }))
+    }
+
     /// Revoca una de sus claves: deja de valer al momento.
     #[oai(path = "/claves/:id", method = "delete")]
     async fn revocar(&self, auth: BearerAuth, id: Path<Uuid>) -> Result<SinContenido, ErrorBorrar> {
@@ -152,12 +215,21 @@ mod tests {
     use poem::test::{TestClient, TestResponse};
     use poem_openapi::OpenApiService;
     use puerto_nucleo::auth::dobles::{MadrePrincipal, MockAutenticador};
-    use puerto_nucleo::claves::dobles::MockClavesPersonales;
-    use puerto_nucleo::{Autenticador, Principal};
+    use puerto_nucleo::claves::ResultadoUso;
+    use puerto_nucleo::claves::dobles::{MockClavesPersonales, MockUsosHerramientas};
+    use puerto_nucleo::{Autenticador, Pagina, Principal};
     use serde_json::{Value, json};
 
     /// The routes over `claves`, where every token is `ana`'s.
     fn cliente(claves: MockClavesPersonales, ana: &Principal) -> TestClient<impl poem::Endpoint> {
+        cliente_con_usos(claves, MockUsosHerramientas::new(), ana)
+    }
+
+    fn cliente_con_usos(
+        claves: MockClavesPersonales,
+        usos: MockUsosHerramientas,
+        ana: &Principal,
+    ) -> TestClient<impl poem::Endpoint> {
         let ana = ana.clone();
         let mut autenticador = MockAutenticador::new();
         autenticador
@@ -166,6 +238,7 @@ mod tests {
         let autenticador: Arc<dyn Autenticador> = Arc::new(autenticador);
         let api = ApiClaves {
             claves: Arc::new(claves),
+            usos: Arc::new(usos),
         };
         TestClient::new(
             poem::Route::new()
@@ -330,6 +403,59 @@ mod tests {
         de_otro.assert_status(StatusCode::NOT_FOUND);
         de_otro
             .assert_json(json!({ "codigo": NO_ENCONTRADA, "mensaje": NO_ENCONTRADA }))
+            .await;
+    }
+
+    #[tokio::test]
+    async fn should_list_what_was_done_with_the_callers_keys_a_page_at_a_time() {
+        // Arrange
+        let ana = MadrePrincipal::aleatorio();
+        let id_ana = ana.id_usuario;
+        let id = Uuid::now_v7();
+        let mut usos = MockUsosHerramientas::new();
+        usos.expect_listar()
+            .withf(move |usuario, pagina| {
+                *usuario == id_ana && pagina.limite() == 2 && pagina.desplazamiento() == 4
+            })
+            .returning(move |_, pagina| {
+                let uso = UsoHerramienta {
+                    id,
+                    nombre_clave: "Portátil".into(),
+                    herramienta: "borrar_tarea".into(),
+                    argumentos: json!({ "titulo": "Comprar pan" }),
+                    empezado_en: "2026-12-30T10:00:00Z".parse().unwrap(),
+                    terminado_en: Some("2026-12-30T10:00:01Z".parse().unwrap()),
+                    resultado: Some(ResultadoUso::Rechazado),
+                };
+                Ok(Pagina::new(vec![uso], 5, pagina))
+            });
+
+        // Act
+        let respuesta = cliente_con_usos(MockClavesPersonales::new(), usos, &ana)
+            .get("/claves/usos")
+            .query("limite", &2)
+            .query("desplazamiento", &4)
+            .header("Authorization", TOKEN)
+            .send()
+            .await;
+
+        // Assert
+        respuesta.assert_status_is_ok();
+        respuesta
+            .assert_json(json!({
+                "elementos": [{
+                    "id": id,
+                    "nombreClave": "Portátil",
+                    "herramienta": "borrar_tarea",
+                    "argumentos": { "titulo": "Comprar pan" },
+                    "empezadoEn": "2026-12-30T10:00:00+00:00",
+                    "terminadoEn": "2026-12-30T10:00:01+00:00",
+                    "resultado": "rechazado",
+                }],
+                "total": 5,
+                "limite": 2,
+                "desplazamiento": 4,
+            }))
             .await;
     }
 

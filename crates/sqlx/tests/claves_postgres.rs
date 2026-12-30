@@ -1,12 +1,17 @@
-//! Personal keys against a real server — `make test/db`. Every test runs in a schema of its own.
+//! Personal keys and what is done with them, against a real server — `make test/db`. Every test runs
+//! in a schema of its own.
 
 use std::time::Duration;
 
+use puerto_nucleo::PeticionPagina;
 use puerto_nucleo::auth::{AlmacenSesiones, Autenticador, ErrorAuth};
-use puerto_nucleo::claves::ClavesPersonales;
+use puerto_nucleo::claves::{
+    ClavePersonal, ClavesPersonales, ResultadoUso, UsoHerramienta, UsoNuevo, UsosHerramientas,
+};
 use puerto_sqlx::auth::{SesionesPostgres, hash_token};
-use puerto_sqlx::claves::ClavesPersonalesPostgres;
+use puerto_sqlx::claves::{ClavesPersonalesPostgres, UsosHerramientasPostgres};
 use puerto_sqlx::{MIGRACION_AUTH, MIGRACION_HERRAMIENTAS, MIGRACION_USUARIOS};
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
@@ -266,5 +271,232 @@ async fn postgres_revoking_every_session_works_in_a_project_without_tools() {
     assert_eq!(
         sessions.autenticar(&session.token).await,
         Err(ErrorAuth::Invalido)
+    );
+}
+
+// ── What is done with a key ──────────────────────────────────────────────
+
+const TEN_MINUTES: Duration = Duration::from_secs(600);
+
+fn use_of(owner: Uuid, key: &ClavePersonal, tool: &str, arguments: Value) -> UsoNuevo {
+    UsoNuevo {
+        usuario: owner,
+        id_clave: key.id,
+        nombre_clave: key.nombre.clone(),
+        herramienta: tool.into(),
+        argumentos: arguments,
+    }
+}
+
+async fn listed(uses: &UsosHerramientasPostgres, owner: Uuid) -> Vec<UsoHerramienta> {
+    let page = PeticionPagina::new(None, None);
+    uses.listar(owner, page).await.unwrap().elementos
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_use_is_open_until_it_ends_and_outlives_its_key() {
+    let Some(pool) = with_tools().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = account(&pool, "ada@example.com", &[]).await;
+    let ana = account(&pool, "ana@example.com", &[]).await;
+    let keys = ClavesPersonalesPostgres::new(pool.clone());
+    let uses = UsosHerramientasPostgres::new(pool);
+    let (key, _) = keys
+        .crear(ada, "Portátil", true, THIRTY_DAYS)
+        .await
+        .unwrap();
+    let buy = use_of(
+        ada,
+        &key,
+        "apuntar_tarea",
+        json!({ "titulo": "Comprar pan" }),
+    );
+
+    let id = uses.apuntar(&buy, None).await.unwrap();
+    let open = listed(&uses, ada).await;
+    uses.terminar(id, ResultadoUso::Hecho).await.unwrap();
+    keys.revocar(ada, key.id).await.unwrap();
+    let done = listed(&uses, ada).await;
+
+    assert_eq!((open[0].resultado, open[0].terminado_en), (None, None));
+    assert_eq!(done[0].id, id);
+    assert_eq!(done[0].nombre_clave, "Portátil");
+    assert_eq!(done[0].herramienta, "apuntar_tarea");
+    assert_eq!(done[0].argumentos, json!({ "titulo": "Comprar pan" }));
+    assert_eq!(done[0].resultado, Some(ResultadoUso::Hecho));
+    assert!(done[0].terminado_en.is_some());
+    assert_eq!(listed(&uses, ana).await, vec![], "another person's");
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_uses_are_paged_the_most_recent_first() {
+    let Some(pool) = with_tools().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = account(&pool, "ada@example.com", &[]).await;
+    let (key, _) = ClavesPersonalesPostgres::new(pool.clone())
+        .crear(ada, "Portátil", true, THIRTY_DAYS)
+        .await
+        .unwrap();
+    let uses = UsosHerramientasPostgres::new(pool);
+    for tool in ["primera", "segunda", "tercera"] {
+        let refused = use_of(ada, &key, tool, json!({}));
+        uses.apuntar(&refused, Some(ResultadoUso::Denegado))
+            .await
+            .unwrap();
+    }
+
+    let page = uses
+        .listar(ada, PeticionPagina::new(Some(2), Some(1)))
+        .await
+        .unwrap();
+
+    let tools: Vec<_> = page
+        .elementos
+        .iter()
+        .map(|u| u.herramienta.as_str())
+        .collect();
+    assert_eq!(tools, ["segunda", "primera"]);
+    assert_eq!(page.total, 3);
+    assert_eq!(page.elementos[0].resultado, Some(ResultadoUso::Denegado));
+    assert!(page.elementos[0].terminado_en.is_some(), "it ended there");
+}
+
+/// The yes is for what was asked and no more: the assistant cannot change it afterwards.
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_confirmation_is_worth_only_for_the_same_key_tool_and_arguments() {
+    let Some(pool) = with_tools().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = account(&pool, "ada@example.com", &[]).await;
+    let keys = ClavesPersonalesPostgres::new(pool.clone());
+    let uses = UsosHerramientasPostgres::new(pool.clone());
+    let (key, _) = keys
+        .crear(ada, "Portátil", true, THIRTY_DAYS)
+        .await
+        .unwrap();
+    let (other_key, _) = keys.crear(ada, "Móvil", true, THIRTY_DAYS).await.unwrap();
+    let bread = json!({ "titulo": "Comprar pan", "veces": 1 });
+    let asked = use_of(ada, &key, "borrar_tarea", bread.clone());
+    let id = uses
+        .apuntar(&asked, Some(ResultadoUso::Pendiente))
+        .await
+        .unwrap();
+
+    for other in [
+        use_of(ada, &other_key, "borrar_tarea", bread.clone()),
+        use_of(ada, &key, "borrar_proyecto", bread.clone()),
+        use_of(
+            ada,
+            &key,
+            "borrar_tarea",
+            json!({ "titulo": "Todo", "veces": 1 }),
+        ),
+    ] {
+        for accepted in [true, false] {
+            assert_eq!(
+                uses.responder(id, &other, accepted, TEN_MINUTES).await,
+                Ok(false),
+                "{other:?}"
+            );
+        }
+    }
+    assert_eq!(
+        uses.responder(Uuid::now_v7(), &asked, true, TEN_MINUTES)
+            .await,
+        Ok(false)
+    );
+    // The order of the arguments is not a different question.
+    let reordered = use_of(
+        ada,
+        &key,
+        "borrar_tarea",
+        serde_json::from_str(r#"{ "veces": 1, "titulo": "Comprar pan" }"#).unwrap(),
+    );
+    assert_eq!(
+        uses.responder(id, &reordered, true, TEN_MINUTES).await,
+        Ok(true)
+    );
+    assert_eq!(listed(&uses, ada).await[0].resultado, None, "it is running");
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_confirmation_is_spent_once_even_by_two_answers_at_the_same_time() {
+    let Some(pool) = with_tools().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = account(&pool, "ada@example.com", &[]).await;
+    let (key, _) = ClavesPersonalesPostgres::new(pool.clone())
+        .crear(ada, "Portátil", true, THIRTY_DAYS)
+        .await
+        .unwrap();
+    let uses = UsosHerramientasPostgres::new(pool);
+    let asked = use_of(
+        ada,
+        &key,
+        "borrar_tarea",
+        json!({ "titulo": "Comprar pan" }),
+    );
+    let id = uses
+        .apuntar(&asked, Some(ResultadoUso::Pendiente))
+        .await
+        .unwrap();
+
+    let (first, second) = tokio::join!(
+        uses.responder(id, &asked, true, TEN_MINUTES),
+        uses.responder(id, &asked, true, TEN_MINUTES)
+    );
+    let later = uses.responder(id, &asked, true, TEN_MINUTES).await;
+
+    assert_ne!(first.unwrap(), second.unwrap());
+    assert_eq!(later, Ok(false));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test/db"]
+async fn postgres_confirmation_is_worthless_when_refused_or_late() {
+    let Some(pool) = with_tools().await else {
+        return eprintln!("{SKIP}");
+    };
+    let ada = account(&pool, "ada@example.com", &[]).await;
+    let (key, _) = ClavesPersonalesPostgres::new(pool.clone())
+        .crear(ada, "Portátil", true, THIRTY_DAYS)
+        .await
+        .unwrap();
+    let uses = UsosHerramientasPostgres::new(pool.clone());
+    let asked = use_of(
+        ada,
+        &key,
+        "borrar_tarea",
+        json!({ "titulo": "Comprar pan" }),
+    );
+    let ask = || uses.apuntar(&asked, Some(ResultadoUso::Pendiente));
+
+    let refused = ask().await.unwrap();
+    assert_eq!(
+        uses.responder(refused, &asked, false, TEN_MINUTES).await,
+        Ok(true)
+    );
+    let refusal = &listed(&uses, ada).await[0];
+    assert_eq!(refusal.resultado, Some(ResultadoUso::Rechazado));
+    assert!(refusal.terminado_en.is_some());
+    assert_eq!(
+        uses.responder(refused, &asked, true, TEN_MINUTES).await,
+        Ok(false)
+    );
+
+    let late = ask().await.unwrap();
+    sqlx::query("UPDATE usos_herramientas SET empezado_en = now() - interval '11 minutes'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        uses.responder(late, &asked, true, TEN_MINUTES).await,
+        Ok(false)
     );
 }
