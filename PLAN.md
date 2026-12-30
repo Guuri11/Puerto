@@ -6975,7 +6975,7 @@ Escenarios (contra Postgres, `make test/db`): una clave vale con su token y da a
 no; quitar un rol a la persona se lo quita a la clave; revocar la de otro no hace nada; `revocar_todas` se lleva sesiones y claves, y sin la tabla
 no falla; en la tabla no está el token. Y por HTTP, **una clave personal en una ruta REST es un 401.**
 
-### 53.2 — El runtime: `puerto-mcp`
+### ✅ 53.2 — El runtime: `puerto-mcp`
 
 ```rust
 #[async_trait]
@@ -6991,7 +6991,7 @@ pub trait Herramienta: Send + Sync + 'static {
 }
 ```
 
-`pregunta` tiene un cuerpo por defecto: el nombre y los argumentos. `Herramientas::new().herramienta("<nombre>", Efecto::Cambiar, &["admin"], <h>)`
+`pregunta` tiene un cuerpo por defecto, vacío, y con una pregunta vacía se pregunta con el nombre y los argumentos. `Herramientas::new().herramienta("<nombre>", Efecto::Cambiar, &["admin"], <h>)`
 las reúne y `puerto_mcp::servicio(herramientas, claves, usos)` es el endpoint. `puerto_mcp` reexporta `schemars`.
 
 El orden, el mismo para todas y en un solo sitio:
@@ -7004,7 +7004,7 @@ El orden, el mismo para todas y en un solo sitio:
 5. **`leer`** se ejecuta sin apuntar. **`cambiar`** se apunta, se ejecuta y se cierra con su resultado. Si no se puede apuntar, no se ejecuta.
 6. **`confirmar`** apunta el uso como pendiente y responde `InputRequired` con la `pregunta` y el id del uso como `requestState`. La segunda
    llamada solo ejecuta si ese uso es de la misma clave, la misma herramienta y los mismos argumentos, tiene menos de 10 minutos y nadie lo ha
-   gastado (`UPDATE … WHERE … RETURNING`): vale una vez, en cualquier réplica y sin otro secreto. Un cliente que no sabe preguntar recibe «Esto
+   gastado (`UPDATE … WHERE …`): vale una vez, en cualquier réplica y sin otro secreto. Un `decline` y un `cancel` lo dejan `rechazado`. Un cliente que no sabe preguntar recibe «Esto
    pide confirmación y tu cliente no puede preguntarla: hazlo en la web».
 
 - El puerto `UsosHerramientas` (`puerto_nucleo::claves`) y `UsosHerramientasPostgres`: `usos_herramientas (id UUID PRIMARY KEY, id_usuario UUID NOT NULL

@@ -1,0 +1,33 @@
+[package]
+name = "puerto-mcp"
+version.workspace = true
+edition.workspace = true
+# `rmcp` needs it; the other runtime crates stay on the workspace's.
+rust-version = "1.88"
+description = "Runtime de Puerto: las herramientas de los proyectos Puerto, servidas por MCP: un asistente las usa con la clave personal de alguien, y cada una hace solo lo que declara (leer, cambiar o pedir confirmación)."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["ddd", "puerto", "mcp", "tools", "poem"]
+categories = ["web-programming::http-server"]
+
+[dependencies]
+puerto-nucleo = { workspace = true }
+# The bearer token of a request and the answer to a bad one.
+puerto-web = { workspace = true }
+async-trait = "0.1"
+http = "1"
+poem = { version = "3", features = ["tower-compat"] }
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
+schemars = "1"
+serde = "1"
+serde_json = "1"
+tracing = "0.1"
+uuid = "1"
+
+[dev-dependencies]
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+poem = { version = "3", features = ["test"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

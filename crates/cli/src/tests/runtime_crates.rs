@@ -351,7 +351,8 @@ fn every_runtime_crate_is_patched_in_the_compile_matrix() {
             "puerto-kafka",
             "puerto-correo",
             "puerto-auth",
-            "puerto-ficheros"
+            "puerto-ficheros",
+            "puerto-mcp"
         ]
     );
 }

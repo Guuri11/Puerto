@@ -104,7 +104,7 @@ ADR-0017), ejecuta `make test/full` y luego `cargo publish --locked`, primero lo
 runtime, en orden de dependencias, y después `puerto`:
 
 ```
-puerto-nucleo → puerto-macros → puerto-web → puerto-sqlx → puerto-eventos → puerto-kafka → puerto-correo → puerto-auth → puerto-ficheros → puerto
+puerto-nucleo → puerto-macros → puerto-web → puerto-sqlx → puerto-eventos → puerto-kafka → puerto-correo → puerto-auth → puerto-ficheros → puerto-mcp → puerto
 ```
 
 Un crate cuya versión ya está en crates.io se salta, así que publicar antes a mano no pone la
@@ -142,6 +142,7 @@ cargo publish --dry-run -p puerto-kafka
 cargo publish --dry-run -p puerto-correo
 cargo publish --dry-run -p puerto-auth
 cargo publish --dry-run -p puerto-ficheros
+cargo publish --dry-run -p puerto-mcp
 cargo publish --dry-run -p puerto
 
 # 4. Commit, push, etiqueta — la etiqueta publica
@@ -155,7 +156,7 @@ git tag -a v0.x.y -m "v0.x.y" && git push origin v0.x.y
 #     && cargo publish -p puerto-sqlx --locked && cargo publish -p puerto-eventos --locked \
 #     && cargo publish -p puerto-kafka --locked && cargo publish -p puerto-correo --locked \
 #     && cargo publish -p puerto-auth --locked && cargo publish -p puerto-ficheros --locked \
-#     && cargo publish -p puerto --locked
+#     && cargo publish -p puerto-mcp --locked && cargo publish -p puerto --locked
 ```
 
 La web (`landing/`) la despliega Vercel en cada push a `main` — actualiza sus docs en el push del

@@ -633,8 +633,8 @@ Decidido el 2026-12-30 con Sergio.
 | puerto.toml | `[[herramienta]] nombre efecto usa` |
 | la API | `src/herramientas.rs`, `src/herramientas/<nombre>.rs`; la ruta `/api/mcp` |
 | el crate del runtime | `puerto-mcp`: `Herramienta` (`DESCRIPCION`, `Argumentos`, `ejecutar`, `pregunta`), `Efecto::{Leer, Cambiar, Confirmar}`, `Herramientas`, `servicio` |
-| nucleo | `claves`: `ClavePersonal { id, nombre, puede_cambiar, creada_en, expira_en, usada_en }`, los puertos `ClavesPersonales` (`crear`, `listar`, `revocar`, `autenticar`) y `UsosHerramientas` |
+| nucleo | `claves`: `ClavePersonal { id, nombre, puede_cambiar, creada_en, expira_en, usada_en }`, los puertos `ClavesPersonales` (`crear`, `listar`, `revocar`, `autenticar`) y `UsosHerramientas` (`apuntar`, `terminar`, `responder`, `listar`), con `UsoNuevo`, `UsoHerramienta` y `ResultadoUso` |
 | sqlx | `ClavesPersonalesPostgres`, `UsosHerramientasPostgres`, `MIGRACION_HERRAMIENTAS`; las tablas `claves_personales` y `usos_herramientas` (`resultado`: `pendiente`, `hecho`, `error`, `denegado`, `rechazado`); la migración `herramientas` |
-| REST | `ApiClaves`: `GET /claves`, `POST /claves`, `DELETE /claves/{id}`, `GET /claves/usos`; `clave.no_encontrada`, `clave.validacion.nombre_vacio`, `clave.validacion.dias_invalidos` |
+| REST | `ApiClaves`: `GET /claves`, `POST /claves`, `DELETE /claves/{id}`, `GET /claves/usos`; `clave.no_encontrada`, `clave.repositorio`, `clave.validacion.nombre_vacio`, `clave.validacion.dias_invalidos` |
 | web | `claves/pagina-claves.tsx` (`PaginaClaves`), la ruta `/perfil/claves` |
 | textos | «Claves personales», «Puede hacer cambios», «Lo que han hecho» |

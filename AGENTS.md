@@ -16,19 +16,20 @@ código fuente de Puerto sigue en inglés.
 crates/
   nucleo/    puerto-nucleo, el runtime que importa el dominio (ADR-0017): ErrorRepositorio, Pagina,
              PeticionPagina y los puertos de eventos (ADR-0018), correo (ADR-0020), auth
-             (ADR-0021), ficheros (ADR-0034), en vivo y notificaciones (ADR-0037); sus dobles, tras
-             la feature `pruebas`
+             (ADR-0021), ficheros (ADR-0034), en vivo y notificaciones (ADR-0037), claves personales
+             (ADR-0044); sus dobles, tras la feature `pruebas`
   macros/    puerto-macros: #[requiere_rol("<rol>")] (ADR-0021 § 4), usado como puerto_web::requiere_rol
   web/       puerto-web: App (tracing, CORS, apagado ordenado), Config::from_env, las sondas de salud,
-             RespuestaError, BearerAuth / BearerAuthOpcional, GET /en-vivo y la bandeja
+             RespuestaError, BearerAuth / BearerAuthOpcional, GET /en-vivo, la bandeja y /claves
   sqlx/      puerto-sqlx (--db): el pool, las migraciones, mapear_error_sqlx; el outbox, los correos
-             enviados, las sesiones, los avisos en vivo (LISTEN/NOTIFY) y la bandeja en Postgres
+             enviados, las sesiones, los avisos en vivo (LISTEN/NOTIFY), la bandeja y las claves en Postgres
   eventos/   puerto-eventos (el worker): Relay, Consumidor, Worker, procesar_una_vez, Programacion
              y el bucle de cada tarea programada (ADR-0036)
   kafka/     puerto-kafka (--eventos kafka); compilarlo pide cmake y las cabeceras de libcurl
   correo/    puerto-correo: el envío SMTP (lettre), Plantillas (minijinja), enviar_una_vez
   auth/      puerto-auth: features `oidc` (AutenticadorOidc) y `local` (HasherArgon2)
   ficheros/  puerto-ficheros: AlmacenFicherosObjectStore (disco, memoria; S3 con la feature `s3`), FICHEROS_URL
+  mcp/       puerto-mcp: Herramienta, Efecto, Herramientas y el endpoint `servicio` (sobre rmcp; ADR-0044)
   cli/       el binario `puerto`
     src/main.rs         la definición de la CLI (clap) y el despacho
     src/commands/       nuevo, listar, validar

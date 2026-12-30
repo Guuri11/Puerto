@@ -50,6 +50,10 @@ exclude_re = [
     "for DescartadosPostgres>::",
     # The sent-mail log: `crates/sqlx/tests/mail_postgres.rs` under `make test/db`.
     "for CorreosEnviadosPostgres>::",
+    # The personal keys and their uses: `crates/sqlx/tests/claves_postgres.rs` under `make test/db`.
+    "ClavesPersonalesPostgres",
+    "for UsosHerramientasPostgres>::",
+    "replace terminado ",
     "for EntregasPostgres>::publicar",
     "for SuscripcionPostgres>::(siguiente_lote|resolver)",
     # `puerto-kafka` against a live broker: `make test/kafka` (`kafka_*` in crates/kafka). The

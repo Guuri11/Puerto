@@ -322,7 +322,8 @@ puerto/
     ├── kafka/              # puerto-kafka, runtime: el transporte Kafka de eventos
     ├── correo/             # puerto-correo, runtime: envío SMTP, plantillas, enviar una vez
     ├── auth/               # puerto-auth, runtime: el autenticador OIDC, el hash de contraseñas argon2
-    └── ficheros/           # puerto-ficheros, runtime: el almacén de ficheros (disco, memoria, S3)
+    ├── ficheros/           # puerto-ficheros, runtime: el almacén de ficheros (disco, memoria, S3)
+    └── mcp/                # puerto-mcp, runtime: las herramientas de la app, servidas por MCP
 ```
 
 Lo que comparten todos los proyectos generados no se copia en ellos: dependen de los crates del
