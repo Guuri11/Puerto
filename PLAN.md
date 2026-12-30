@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** pendiente, sin código. Sergio aprobó el diseño el 2026-12-30; lo que se decidió al escribir esto está en «Por confirmar».
+**Estado:** en curso; 53.0 hecha. Sergio aprobó el diseño el 2026-12-30; lo que se decidió al escribir esto está en «Por confirmar».
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
@@ -6935,7 +6935,7 @@ Decidido con Sergio:
 
 Una pieza y un commit cada una. Un proyecto sin herramientas se genera igual que hoy.
 
-### 53.0 — Probarlo con Claude Code antes de escribir nada
+### ✅ 53.0 — Probarlo con Claude Code antes de escribir nada
 
 Hecho el 2026-12-30, en un spike de 50 líneas y con `curl`: `rmcp` 3.17.1 dentro de Poem 3; sin clave, 401; cada persona ve las herramientas de
 su rol; un cliente antiguo (`initialize`, 2025-06-18) también entra; `/api/mcp` convive con `/api/*` y la web en `/`. Falta un cliente de verdad.
@@ -6944,11 +6944,14 @@ su rol; un cliente antiguo (`initialize`, 2025-06-18) también entra; `/api/mcp`
   `StreamableHttpService::new(|| Ok(Servidor), Arc::new(LocalSessionManager::default()), config).compat()` en `.at("/api/mcp", …)`, después de
   los `nest`; `config.legacy_session_mode = false` y `json_response = true`. Un `.around` deja a quien llama en `req.extensions_mut()`, y el
   `ServerHandler` lo lee en `ctx.extensions.get::<http::request::Parts>()`. `call_tool` devuelve `CallToolResponse`.
-- Qué mirar: `claude mcp add --transport http <nombre> <url> --header "Authorization: Bearer …"` conecta, lista y llama; qué versión del protocolo
-  negocia; y si una respuesta `InputRequired` con una pregunta le llega a la persona y vuelve con su sí o su no. `rmcp` la rechaza si la versión
-  negociada es anterior a la 2026-07-28.
-- **Si Claude Code no enseña la pregunta,** `confirmar` se queda fuera de esta fase: `generar herramienta` lo rechaza, y rechaza los casos de uso que
-  borran, hasta que se pueda.
+- **Con Claude Code 2.1.337 (2026-12-30), funciona, así que `confirmar` se queda.** `claude mcp add --transport http … --header "Authorization: Bearer …"`
+  conecta, lista y llama. No manda `initialize`: pregunta con `server/discover`, negocia la 2026-07-28 y repite en el `_meta` de cada petición su versión
+  y lo que sabe hacer (`clientCapabilities.elicitation.form`). Con una clave que no vale, dice que se ha rechazado la cabecera (401).
+- La pregunta le sale a la persona («Accept» / «Decline») aunque la herramienta esté permitida y la sesión en modo automático. Basta un esquema sin
+  campos: aceptar ya es el sí. Vuelve `accept`, `decline` o `cancel`, con los mismos argumentos y el mismo `requestState`.
+- **`cancel` no es un «no» de la persona:** es Esc y es también `claude -p`, donde no hay nadie. Con un solo texto («la persona ha dicho que no»), el
+  modelo no entendía de dónde salía el no: `decline` y `cancel` responden textos distintos, y ninguno ejecuta.
+- Un cliente «sabe preguntar» si negocia la 2026-07-28 o posterior **y** declara `elicitation.form`; con uno de los dos no basta.
 
 ### 53.1 — El runtime: las claves personales
 
