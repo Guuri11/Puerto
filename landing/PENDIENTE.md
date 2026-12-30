@@ -24,6 +24,8 @@ Nada. Desplegado por la integración de Git de Vercel (push a `main`), y el buil
 
 ## 🔵 Técnico
 
+- [ ] **Al publicar la 0.39:** quitar «Llega en la 0.39» de la home (`src/pages/index.astro`), de la guía
+      `guides/tools.mdx` y de `public/llms.txt`. La referencia de la CLI la trae `make site/data`.
 - [x] Marca del README rehecha (2026-10-13): `pnpm brand:repo` genera `../assets/brand/`.
 - [ ] **Subir `assets/brand/github-social.png`** en GitHub → *Settings → Social preview* (otra vez:
       el lema cambió a «Genera. Ordena. Zarpa.» el 2026-11-18). Es manual:

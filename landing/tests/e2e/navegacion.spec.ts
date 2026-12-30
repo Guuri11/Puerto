@@ -27,6 +27,7 @@ const PAGINAS = [
   { ruta: '/docs/guides/scheduled-tasks/', h1: 'Tareas programadas' },
   { ruta: '/docs/guides/auth/', h1: 'Autenticación' },
   { ruta: '/docs/guides/live/', h1: 'En vivo y notificaciones' },
+  { ruta: '/docs/guides/tools/', h1: 'Herramientas para un asistente' },
   { ruta: '/docs/guides/web/', h1: 'El frontend web' },
   { ruta: '/docs/guides/layer-by-layer/', h1: 'Capa a capa' },
   { ruta: '/docs/guides/testing/', h1: 'Tests' },
