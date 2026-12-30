@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** en curso; 53.0–53.5 hechas. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
+**Estado:** en curso; hecha salvo publicarla (la release de la 53.6). Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
@@ -7083,7 +7083,7 @@ Hecho el 2026-12-30, con Claude Code 2.1.337 y Sonnet 5.5, contra la API de la c
   `claude -p` no hay nadie, y queda también `rechazado`: la página dice «Sin confirmar», no «Dijiste que no».
 - Tres de las cuatro nombran la entidad que buscan: `generar herramienta` añade también `dominio_<c>` al `Cargo.toml` de `api`.
 
-### 53.6 — Docs y release
+### 53.6 — Docs (✅) y release
 
 La ADR-0044 (una herramienta no es un caso de uso, los tres efectos, la clave que solo abre MCP, por qué `rmcp`), `contrato.md`, `puerto-toml.md`, una línea
 en `AGENTS.md`, el `AGENTS.md` de `presentacion`, los snapshots y el CHANGELOG. `puerto-mcp` es un crate nuevo: el token de la release no puede

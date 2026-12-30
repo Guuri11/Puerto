@@ -160,6 +160,19 @@ paths:
   `puerto_sqlx::limpiar_registros(&pool, programada_para - RETENCION)` (30 días) y su test
   `#[sqlx::test]` lo ejecuta contra las migraciones del proyecto; `generar tarea-programada
   limpiar_registros` escribe ese cuerpo
+- Las herramientas de un asistente (Fase 53, ADR-0044; proyectos `--auth local`): `puerto generar
+  herramienta <nombre> --usa <caso>,… [--efecto leer|cambiar|confirmar]` declara `[[herramienta]]`
+  (`usa` se guarda), escribe `presentacion/api/src/herramientas/<nombre>.rs` (del usuario: `construir(pool)`
+  desde `cableado`, `Argumentos`, `DESCRIPCION`, `ejecutar` y, con `confirmar`, `pregunta`; responde que
+  está por escribir) y su `pub mod` en `herramientas.rs`, y `bootstrap.rs` las monta en `/api/mcp`
+  (`puerto_mcp::servicio`) con su `Efecto` y los roles de las rutas de sus casos de uso
+  (`Access::route_roles`), recalculados en cada regeneración. Sin `--efecto`: `leer` si todos son
+  `obtener_*` / `listar_*`, `confirmar` si alguno es `borrar_*`, si no `cambiar`. La que tiene un problema
+  (`tools::problems`) no se sirve, `generar bootstrap` se niega y `validar` falla. La primera añade a `api`
+  `puerto-mcp`, la migración `herramientas` (`claves_personales`, `usos_herramientas`), `ApiClaves`
+  (`/api/claves`, `/api/claves/usos`) y, con pantallas, `web/src/claves/` (`PaginaClaves`, en
+  `/perfil/claves`; con la primera pantalla si la herramienta llegó antes) y `pruebas/api-claves.ts`,
+  escritos una vez. Una clave personal solo abre `/api/mcp`, y una sesión no lo abre
 - En vivo (Fase 41, ADR-0037; proyectos con eventos): `TransaccionPostgres::registrar_sobre`
   notifica en la misma sentencia que el outbox (`pg_notify(CANAL_EN_VIVO, …)`, entregado con el
   commit) un `AvisoEnVivo { tipo, agregado, id }`; `bootstrap.rs` lo escucha

@@ -87,6 +87,7 @@ export default defineConfig({
             { label: 'Tareas programadas', slug: 'docs/guides/scheduled-tasks' },
             { label: 'Autenticación', slug: 'docs/guides/auth' },
             { label: 'En vivo y notificaciones', slug: 'docs/guides/live' },
+            { label: 'Herramientas para un asistente', slug: 'docs/guides/tools' },
             { label: 'El frontend web', slug: 'docs/guides/web' },
             { label: 'Capa a capa', slug: 'docs/guides/layer-by-layer' },
             { label: 'Tests', slug: 'docs/guides/testing' },

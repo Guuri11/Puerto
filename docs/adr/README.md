@@ -52,3 +52,4 @@ ADR; supersede it with a new one and link both ways.
 | [0041](0041-las-instrucciones-del-agente.md) | Las instrucciones del agente: un raíz corto y el resto donde se usa | Aceptada |
 | [0042](0042-el-bloqueo-optimista.md) | El bloqueo optimista: `guardar` no escribe sobre una fila que cambió | Aceptada |
 | [0043](0043-varias-entidades-en-un-contexto.md) | Varias entidades en un contexto: un módulo cada una | Aceptada |
+| [0044](0044-las-herramientas-de-un-asistente.md) | Las herramientas de un asistente: un fichero tuyo, un efecto y una clave personal | Aceptada |

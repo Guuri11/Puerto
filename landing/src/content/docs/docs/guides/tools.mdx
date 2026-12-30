@@ -1,0 +1,88 @@
+---
+title: Herramientas para un asistente
+description: Deja que Claude Code, o cualquier cliente de MCP, haga cosas en tu app en nombre de cada persona, con una clave personal y una confirmación para lo que no se deshace.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+«¿Qué ideas tengo apuntadas?», «da por hecha la de llamar a Ana». Con una herramienta, quien usa Claude
+Code se lo pide a él y él lo hace en tu app. El modelo lo paga quien lo usa, no la app
+([ADR-0044](/docs/decisions/adr/0044-las-herramientas-de-un-asistente/)).
+
+Hace falta un proyecto con `--auth local`: se entra con una clave personal, que es de una cuenta suya.
+
+```bash
+puerto generar herramienta completar_tarea --usa listar_mis_tareas,actualizar_tarea
+```
+
+Declara un `[[herramienta]]` en `puerto.toml`, escribe
+`presentacion/api/src/herramientas/completar_tarea.rs` y la sirve en `/api/mcp`. El fichero es tuyo:
+`construir(pool)` saca sus casos de uso de `cableado`, y en `ejecutar` escribes lo que hace. Puerto no
+publica ninguna por su cuenta.
+
+```rust
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    /// Unas palabras del título de la tarea, como las diría la persona.
+    pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for CompletarTarea {
+    const DESCRIPCION: &'static str = "Da por hecha una tarea pendiente de la persona.";
+    type Argumentos = Argumentos;
+
+    async fn ejecutar(&self, actor: &Principal, argumentos: Argumentos) -> Result<String, String> {
+        // Busca la que dice `argumentos.texto` entre las de `actor`, y la completa.
+    }
+}
+```
+
+La descripción y el comentario de cada argumento son lo que lee el modelo para decidir.
+
+## El efecto
+
+| `--efecto` | Para qué | Qué pide |
+|---|---|---|
+| `leer` | solo lee | cualquier clave |
+| `cambiar` | cambia algo que se puede deshacer | una clave que pueda hacer cambios, y queda apuntado |
+| `confirmar` | borra, paga o envía | además, que la persona diga que sí a `pregunta`, cada vez |
+
+Lo hace cumplir el servidor, no el modelo. Sin `--efecto`, Puerto elige por los nombres de sus casos de
+uso: `leer` si todos son `obtener_*` o `listar_*`, `confirmar` si alguno es `borrar_*` y, si no,
+`cambiar`. Lo dice al terminar; para cambiarlo, edita su bloque y ejecuta `puerto generar bootstrap`.
+
+Una herramienta pide además los roles de las rutas de los casos de uso que declara en `usa`. Quien no los
+tiene no la ve. Si llamas a otro caso de uso, añádelo a `usa`.
+
+## Las claves personales
+
+Cada persona crea las suyas en `/perfil/claves`, o con `POST /api/claves` y su sesión: un nombre, si
+puede hacer cambios y cuándo caduca, 365 días como mucho. El token se ve una sola vez.
+
+```bash
+claude mcp add --transport http mi-app https://mi-app.es/api/mcp \
+  --header "Authorization: Bearer <clave>"
+```
+
+Una clave solo abre `/api/mcp`: en cualquier otra ruta es un 401, y el token de una sesión no abre esta.
+Se revoca al momento, y cambiar la contraseña las revoca todas. «Lo que han hecho» enseña cada cambio de
+los últimos 30 días, con sus argumentos.
+
+<Aside type="caution">
+Los argumentos de un cambio quedan apuntados: nunca pidas una contraseña en ellos.
+</Aside>
+
+## Una buena herramienta
+
+- **Es una tarea entera**, de las que se piden con una frase. Un caso de uso suelto pide un id que la
+  persona no sabe.
+- **Si no encuentra algo, enumera lo que hay.** El modelo rara vez acierta las palabras: dice «comprar el
+  pan» por «Comprar pan». Con la lista delante, repite con el título.
+- **Contesta corto y sin UUID.**
+- **Mejor «dar por hecha» que «cambiar el estado».** El modelo puede repetir una llamada, y repetir la
+  primera no hace daño.
+
+`puerto validar` comprueba que cada herramienta tiene su fichero y que sus casos de uso existen, y
+`puerto listar` las enseña con su efecto.

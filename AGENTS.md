@@ -65,7 +65,7 @@ docs/glosario.md     los nombres de lo generado; una palabra nueva se pregunta y
 
 Cada proyecto generado tiene un `puerto.toml` en la raíz: `[proyecto]`, un `[[entidad]]` por
 entidad (`nombre` en PascalCase, `casos_de_uso` en snake_case, `[[entidad.campos]]` con `nombre` y
-`tipo`), y `[[objeto_valor]]`, `[[consumidor]]`, `[[correo]]`, `[[tarea_programada]]`. El esquema, el registro de tipos y la
+`tipo`), y `[[objeto_valor]]`, `[[consumidor]]`, `[[correo]]`, `[[tarea_programada]]`, `[[herramienta]]`. El esquema, el registro de tipos y la
 derivación de identificadores, en `.claude/rules/puerto-toml.md`.
 
 - `generar scaffold` añade el bloque `[[entidad]]`. Sobre una entidad que ya tiene ficheros se
@@ -159,6 +159,7 @@ puerto generar objeto-valor <Nombre> <tipo|email|dinero> [--ejemplo <valor>]   #
 puerto generar evento <Entidad> <nombre>                                        # con eventos
 puerto generar consumidor <nombre> --tras <evento>,… [--usa <caso_de_uso>,…]    # con eventos
 puerto generar tarea-programada <nombre> --cron "<expr>" [--zona <IANA>] [--usa <caso_de_uso>,…]  # con --db
+puerto generar herramienta <nombre> --usa <caso_de_uso>,… [--efecto leer|cambiar|confirmar]   # MCP, con --auth local
 puerto generar notificaciones             # la bandeja de cada usuario (auth y eventos)
 puerto generar notificacion <nombre> --tras <evento>,… --para <campo>   # a la bandeja, tras unos eventos
 puerto generar correo <nombre> [--tras <evento>,… --para <campo>] [-- <campos>]

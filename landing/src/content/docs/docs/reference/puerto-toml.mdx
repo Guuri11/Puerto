@@ -187,6 +187,13 @@ nombre IANA; sin ella, UTC). Para cambiar la hora, edita el bloque y ejecuta `pu
 bootstrap`. Cada worker nace con `limpiar_registros`. Mira
 [Tareas programadas](/docs/guides/scheduled-tasks/).
 
+## `[[herramienta]]`
+
+Proyectos con `auth = "local"`. Lo escribe `generar herramienta`: `nombre` (en snake_case, el fichero de
+`presentacion/api/src/herramientas/`), `efecto` (`leer`, `cambiar` o `confirmar`) y `usa`, los casos de
+uso a los que llama. De sus rutas salen los roles que pide: si añades uno, ejecuta `puerto generar
+bootstrap`. Mira [Herramientas para un asistente](/docs/guides/tools/).
+
 ## Lo que comprueba `puerto validar`
 
 - Los nombres: entidades en PascalCase, campos y casos de uso en snake_case, ninguna palabra clave

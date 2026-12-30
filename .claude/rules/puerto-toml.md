@@ -78,6 +78,12 @@ nombre = "recordar_pedidos"      # snake_case, único (ni un consumidor) → pre
 cron = "0 9 * * 1-5"             # 5 campos: minuto hora día mes día-de-la-semana
 zona = "Europe/Madrid"           # opcional: la zona IANA en la que se lee el cron; sin ella, UTC
 
+[[herramienta]]                  # proyectos con auth = "local": lo que un asistente puede hacer (ADR-0044)
+nombre = "completar_tarea"       # snake_case, único → presentacion/api/src/herramientas/completar_tarea.rs
+efecto = "cambiar"               # "leer" | "cambiar" | "confirmar"; "leer" no vale con un caso de uso que escribe
+usa = ["listar_mis_tareas", "actualizar_tarea"]   # declarados por una sola entidad y no internos: de sus
+                                 # rutas salen los roles que pide, en cada `generar bootstrap`
+
 [[entidad.campos]]
 nombre = "nombre"        # nombre del campo en snake_case
 tipo = "String"          # tipo Rust del registro de tipos
@@ -350,6 +356,7 @@ Lo que rechaza cada uno está en su `--help`, en su generador y en sus tests; lo
 | `generar consumidor` | Un `[[consumidor]]` (`nombre`, `eventos`; `--usa` no se guarda) |
 | `generar correo` | Un `[[correo]]` (`nombre`, `tras`) |
 | `generar tarea-programada` | Un `[[tarea_programada]]` (`nombre`, `cron`, `zona`; `--usa` no se guarda); sin worker, también `limpiar_registros` |
+| `generar herramienta` | Un `[[herramienta]]` (`nombre`, `efecto`, `usa`) |
 | `nuevo --eventos` | Además, el `[[tarea_programada]]` `limpiar_registros` (`0 3 * * *`) |
 | `generar notificaciones` | `[proyecto] notificaciones = true` |
 | `generar notificacion` | Un `[[consumidor]]` `notificar_<nombre>` (sus `eventos`; `--para` no se guarda); sin la bandeja, también `[proyecto] notificaciones = true` |

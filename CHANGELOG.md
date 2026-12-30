@@ -1,5 +1,40 @@
 ## [Unreleased]
 
+La app, también desde un asistente (PLAN Fase 53, ADR-0044): Claude Code, o cualquier cliente de MCP, usa lo que tú le
+ofrezcas, en nombre de cada persona. Un proyecto sin herramientas se genera igual que con la 0.38.
+
+### Added
+
+- **`puerto generar herramienta <nombre> --usa <caso_de_uso>,…`** (PLAN Fase 53.3), en proyectos con `--auth local`: escribe
+  `presentacion/api/src/herramientas/<nombre>.rs`, tuyo, y la sirve en `/api/mcp`. Una herramienta es una tarea entera
+  («da por hecha la de Ana»), no un caso de uso suelto. Pide los roles de las rutas de sus casos de uso.
+- **Tres efectos** (`--efecto`): `leer`; `cambiar`, que pide una clave que pueda hacer cambios y queda apuntado; y
+  `confirmar`, en el que además la persona dice que sí cada vez. Los hace cumplir el servidor, no el modelo.
+- **Las claves personales** (PLAN Fase 53.1): `GET`, `POST` y `DELETE /api/claves`, con caducidad y de solo lectura salvo que se
+  diga. Solo abren `/api/mcp`. `GET /api/claves/usos` dice qué se ha hecho con ellas en los últimos 30 días.
+- **La página `/perfil/claves`** (PLAN Fase 53.4), en proyectos con web: crear una clave con el `claude mcp add` listo para
+  copiar, revocarla y ver lo que se ha hecho.
+- **`puerto-mcp`**, un crate nuevo del runtime (PLAN Fase 53.2), sobre `rmcp`. Lo usan solo los proyectos con herramientas.
+- `[[herramienta]]` en `puerto.toml`, que comprueban `puerto validar` y `generar bootstrap` y enseña `puerto listar`.
+
+### Changed
+
+- Cambiar o restablecer la contraseña de una cuenta local anula también sus claves personales, si el proyecto las tiene.
+
+### Migration Guide
+
+Un proyecto de la 0.38 no tiene que cambiar nada:
+
+1. Sube los crates del runtime a la 0.39 en el `[workspace.dependencies]` del `Cargo.toml` raíz y ejecuta `puerto generar
+   bootstrap`.
+2. **Las instrucciones del agente.** De un proyecto nuevo generado al lado, `.claude/skills/generar-con-puerto/`.
+3. `task comprobar`.
+
+### Release
+
+- `puerto-mcp` es un crate nuevo: el token de la release no puede publicarlo. La primera vez, a mano, después de
+  `puerto-ficheros` y antes que `puerto`.
+
 ## [0.38.0] - 2026-12-29
 
 Lo que encontró Comiditas, una app hecha con la 0.37 y desplegada (PLAN Fase 52): las entidades que no son un CRUD entero
