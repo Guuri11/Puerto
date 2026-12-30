@@ -14383,7 +14383,8 @@ puede hacer en la app en nombre de alguien. Las añade `puerto generar herramien
 uno con su sesión (`/api/claves`): no abre ninguna otra ruta, ni una sesión abre esta.
 
 - **Una herramienta es una tarea entera** de las que se piden con una frase, no un caso de uso suelto:
-  busca por lo que diría la persona, no por un id; contesta corto y sin UUID; un error dice qué hacer.
+  busca por lo que diría la persona, no por un id, y si no da con una enumera las que hay para que el
+  modelo repita; contesta corto y sin UUID.
 - Llama a casos de uso, con `actor` (la persona de la clave) en sus `Params`: nunca a un repositorio.
 - **`[[herramienta]] efecto`** en `puerto.toml`, no en el código: `leer`, con cualquier clave;
   `cambiar`, con una que puede hacer cambios, y queda apuntado; `confirmar` (borrar, pagar, enviar),
@@ -14451,7 +14452,9 @@ async-trait = { workspace = true }
 puerto-mcp = { workspace = true }
 serde = { workspace = true }
 aplicacion_producto = { workspace = true }
+dominio_producto = { workspace = true }
 aplicacion_pedido = { workspace = true }
+dominio_pedido = { workspace = true }
 
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
@@ -14873,8 +14876,9 @@ pub mod ver_catalogo;
 //! que sí a `pregunta` cada vez, y queda apuntado con sus argumentos.
 //!
 //! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
-//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
-//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. El modelo rara vez
+//! acierta las palabras («comprar el pan» por «Comprar pan»): si no das con una, o hay varias, el error
+//! las enumera y dice que repita. Contesta corto y sin UUID. En los argumentos, nunca una contraseña.
 
 use std::sync::Arc;
 
@@ -14980,8 +14984,9 @@ mod tests {
 //! apuntado quién lo pidió, con qué argumentos y cómo acabó.
 //!
 //! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
-//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
-//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. El modelo rara vez
+//! acierta las palabras («comprar el pan» por «Comprar pan»): si no das con una, o hay varias, el error
+//! las enumera y dice que repita. Contesta corto y sin UUID. En los argumentos, nunca una contraseña.
 
 use std::sync::Arc;
 
@@ -15085,8 +15090,9 @@ mod tests {
 //! apuntado quién lo pidió, con qué argumentos y cómo acabó.
 //!
 //! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
-//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
-//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. El modelo rara vez
+//! acierta las palabras («comprar el pan» por «Comprar pan»): si no das con una, o hay varias, el error
+//! las enumera y dice que repita. Contesta corto y sin UUID. En los argumentos, nunca una contraseña.
 
 use std::sync::Arc;
 
@@ -15178,8 +15184,9 @@ mod tests {
 //! que sí a `pregunta` cada vez, y queda apuntado con sus argumentos.
 //!
 //! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
-//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
-//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. El modelo rara vez
+//! acierta las palabras («comprar el pan» por «Comprar pan»): si no das con una, o hay varias, el error
+//! las enumera y dice que repita. Contesta corto y sin UUID. En los argumentos, nunca una contraseña.
 
 use std::sync::Arc;
 
@@ -15280,8 +15287,9 @@ mod tests {
 //! Solo lee (`leer`): la llama cualquier clave, y no queda apuntado.
 //!
 //! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
-//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
-//! UUID, y un error dice qué hacer a continuación.
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. El modelo rara vez
+//! acierta las palabras («comprar el pan» por «Comprar pan»): si no das con una, o hay varias, el error
+//! las enumera y dice que repita. Contesta corto y sin UUID.
 
 use std::sync::Arc;
 
@@ -17308,7 +17316,7 @@ describe("PaginaClaves", () => {
     const fila = (await screen.findByText("completar_tarea")).closest("li");
     expect(fila?.textContent).toContain('{"titulo":"Comprar pan"}');
     expect(fila?.textContent).toContain("Hecho");
-    expect(screen.getByText("borrar_lista").closest("li")?.textContent).toContain("Dijiste que no");
+    expect(screen.getByText("borrar_lista").closest("li")?.textContent).toContain("Sin confirmar");
     expect(screen.getByText("mover_tarea").closest("li")?.textContent).toContain("Sin terminar");
   });
 
@@ -17346,7 +17354,7 @@ const RESULTADOS: Record<string, string> = {
   hecho: "Hecho",
   error: "Falló",
   denegado: "Sin permiso",
-  rechazado: "Dijiste que no",
+  rechazado: "Sin confirmar",
 };
 
 /** Lo que se pega en una terminal para que Claude Code use la app con esa clave. */

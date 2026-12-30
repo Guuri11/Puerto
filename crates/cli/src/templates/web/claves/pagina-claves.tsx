@@ -18,7 +18,7 @@ const RESULTADOS: Record<string, string> = {
   hecho: "Hecho",
   error: "Falló",
   denegado: "Sin permiso",
-  rechazado: "Dijiste que no",
+  rechazado: "Sin confirmar",
 };
 
 /** Lo que se pega en una terminal para que Claude Code use la app con esa clave. */

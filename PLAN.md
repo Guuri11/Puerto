@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** en curso; 53.0–53.4 hechas. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
+**Estado:** en curso; 53.0–53.5 hechas. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
@@ -7063,7 +7063,7 @@ login → crear una clave → `tools/list` → `tools/call` → el uso aparece �
 
 Escenarios: el token se ve al crearla y no al volver; «Puede hacer cambios» nace sin marcar; revocar pide confirmación; sin claves y sin usos, lo dice.
 
-### 53.5 — La prueba: las ideas y las tareas de Radagast
+### ✅ 53.5 — La prueba: las ideas y las tareas de Radagast
 
 Sobre una copia (`~/dev/puerto-qa/radagast-copia.sh`; está en la 0.37): `leer_ideas` (`listar_mis_ideas`), `apuntar_idea` (`crear_idea`), `descartar_idea`
 (`listar_mis_ideas`, `borrar_idea`; `confirmar`) y `completar_tarea`. Es lo que hoy hacen `task ideas` y su skill, y lo que la ficha 0017 tiene
@@ -7072,6 +7072,16 @@ pendiente: borrar una idea al desarrollarla.
 - Unas 20 frases reales con la herramienta que tocaría, cinco de ellas sin ninguna. Se mira si Claude Code acierta y qué queda; cada fallo se arregla en
   la descripción o en los errores, y lo aprendido va a los comentarios del fichero generado.
 - Si Radagast se queda con ellas o no, lo decide Sergio.
+
+Hecho el 2026-12-30, con Claude Code 2.1.337 y Sonnet 5.5, contra la API de la copia y una base de datos de usar y tirar:
+
+- **Elige bien en las 20:** la herramienta que toca en 15 y ninguna en las otras cinco, tampoco en «Recuérdame mañana…» ni en «Dame una idea para cenar».
+- **Lo que falla es buscar.** El modelo no dice las palabras exactas: «comprar el pan» por «Comprar pan», «ITV coche» por «Llevar el coche a la ITV». Con un
+  error que solo decía que no la encontraba, se rendía; con uno que enumera las que hay, repite con el título y acierta. Queda en el comentario del
+  fichero generado y en `presentacion/AGENTS.md`.
+- **`confirmar`, con alguien delante:** la pregunta sale con el nombre de la idea; «Accept» la borra y «Decline» la deja, y el modelo no insiste. Con
+  `claude -p` no hay nadie, y queda también `rechazado`: la página dice «Sin confirmar», no «Dijiste que no».
+- Tres de las cuatro nombran la entidad que buscan: `generar herramienta` añade también `dominio_<c>` al `Cargo.toml` de `api`.
 
 ### 53.6 — Docs y release
 

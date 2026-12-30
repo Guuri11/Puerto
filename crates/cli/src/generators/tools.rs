@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::generators::auth::Access;
 use crate::generators::bootstrap::{add_crate_dependency, api_changed, regenerate_bootstrap};
-use crate::generators::layout;
+use crate::generators::layout::{self, Layer};
 use crate::generators::naming::{crud_use_case, to_pascal_case, transition_use_case, write_file};
 use crate::generators::render::render;
 use crate::generators::worker::{
@@ -216,6 +216,16 @@ pub fn run_generate_tool(
     let modules = base.join(layout::TOOLS_RS);
     fs::write(&modules, with_module(&fs::read_to_string(&modules)?, name))?;
     add_used_dependencies(base, layout::API_MANIFEST, &used)?;
+    // The entity a tool looks for by its words before acting on it.
+    for u in &used {
+        add_crate_dependency(
+            base,
+            layout::API_MANIFEST,
+            "dependencies",
+            &layout::crate_name(&u.entity_snake, Layer::Domain),
+            "{ workspace = true }",
+        )?;
+    }
     regenerate_bootstrap(base)?;
 
     let meaning = effect
@@ -270,7 +280,8 @@ puede hacer en la app en nombre de alguien. Las añade `puerto generar herramien
 uno con su sesión (`/api/claves`): no abre ninguna otra ruta, ni una sesión abre esta.
 
 - **Una herramienta es una tarea entera** de las que se piden con una frase, no un caso de uso suelto:
-  busca por lo que diría la persona, no por un id; contesta corto y sin UUID; un error dice qué hacer.
+  busca por lo que diría la persona, no por un id, y si no da con una enumera las que hay para que el
+  modelo repita; contesta corto y sin UUID.
 - Llama a casos de uso, con `actor` (la persona de la clave) en sus `Params`: nunca a un repositorio.
 - **`[[herramienta]] efecto`** en `puerto.toml`, no en el código: `leer`, con cualquier clave;
   `cambiar`, con una que puede hacer cambios, y queda apuntado; `confirmar` (borrar, pagar, enviar),

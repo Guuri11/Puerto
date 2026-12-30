@@ -15,8 +15,9 @@
 {% endif -%}
 //!
 //! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
-//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
-//! UUID, y un error dice qué hacer a continuación.{% if effect != "leer" %} En los argumentos, nunca una contraseña.{% endif %}
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. El modelo rara vez
+//! acierta las palabras («comprar el pan» por «Comprar pan»): si no das con una, o hay varias, el error
+//! las enumera y dice que repita. Contesta corto y sin UUID.{% if effect != "leer" %} En los argumentos, nunca una contraseña.{% endif %}
 
 use std::sync::Arc;
 

@@ -80,7 +80,7 @@ describe("PaginaClaves", () => {
     const fila = (await screen.findByText("completar_tarea")).closest("li");
     expect(fila?.textContent).toContain('{"titulo":"Comprar pan"}');
     expect(fila?.textContent).toContain("Hecho");
-    expect(screen.getByText("borrar_lista").closest("li")?.textContent).toContain("Dijiste que no");
+    expect(screen.getByText("borrar_lista").closest("li")?.textContent).toContain("Sin confirmar");
     expect(screen.getByText("mover_tarea").closest("li")?.textContent).toContain("Sin terminar");
   });
 
