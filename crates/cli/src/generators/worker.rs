@@ -16,7 +16,7 @@ use crate::generators::naming::{
     write_generated,
 };
 use crate::generators::render::render;
-use crate::puerto_toml::{Consumer, PuertoConfig};
+use crate::puerto_toml::{Consumer, Entity, PuertoConfig};
 
 /// The transport that needs a broker: its registry wires `puerto-kafka`, its outbox migration has
 /// no `entregas_eventos` and its `docker-compose.yml` runs Redpanda.
@@ -58,26 +58,44 @@ pub struct UsedUseCase {
     pub list: bool,
 }
 
+/// The entities that declare the use case `name`: two contexts can call theirs the same.
+pub(crate) fn declaring<'a>(config: &'a PuertoConfig, name: &str) -> Vec<&'a Entity> {
+    config
+        .entity
+        .iter()
+        .filter(|e| e.use_cases.iter().any(|uc| uc == name))
+        .collect()
+}
+
+/// `name`, a use case of `entity`, as the file that calls it needs it.
+pub(crate) fn used_use_case(config: &PuertoConfig, entity: &Entity, name: &str) -> UsedUseCase {
+    let snake = config.place(&entity.name);
+    UsedUseCase {
+        uc: name.to_string(),
+        uc_pascal: to_pascal_case(name),
+        db: entity.db,
+        actor: config.project.has_auth() && !entity.internal.iter().any(|uc| uc == name),
+        list: name == crate::generators::naming::crud_use_case("list", &snake),
+        aplicacion: snake.path(Layer::Application),
+        entity_snake: snake,
+    }
+}
+
 /// The use cases `names` name, each with the entity that declares it; an unknown one is an error.
 pub(crate) fn used_use_cases(
     config: &PuertoConfig,
     names: &[String],
 ) -> Result<Vec<UsedUseCase>, String> {
-    let mut used = vec![];
+    let mut used: Vec<UsedUseCase> = vec![];
     for name in names {
-        let declaring: Vec<_> = config
-            .entity
-            .iter()
-            .filter(|e| e.use_cases.contains(name))
-            .collect();
-        let entity = match declaring[..] {
+        let entity = match declaring(config, name)[..] {
             [entity] => entity,
             [] => {
                 return Err(format!(
                     "--usa: ningún [[entidad]] de puerto.toml declara el caso de uso '{name}'"
                 ));
             }
-            _ => {
+            ref declaring => {
                 let builders: Vec<String> = declaring
                     .iter()
                     .map(|e| format!("`cableado::{}::construir`", pascal_to_snake(&e.name)))
@@ -89,13 +107,12 @@ pub(crate) fn used_use_cases(
                 ));
             }
         };
-        let snake = config.place(&entity.name);
-        if used.iter().any(|u: &UsedUseCase| &u.uc == name) {
+        if used.iter().any(|u| &u.uc == name) {
             continue;
         }
-        let list = *name == crate::generators::naming::crud_use_case("list", &snake);
+        let use_case = used_use_case(config, entity, name);
         // 36.2: an owned list gives each caller their rows, and the system owns none.
-        if list
+        if use_case.list
             && crate::generators::auth::Access::in_config(config, &entity.name).checks_owner(name)
         {
             return Err(format!(
@@ -105,17 +122,21 @@ pub(crate) fn used_use_cases(
                 entity.name
             ));
         }
-        used.push(UsedUseCase {
-            uc: name.clone(),
-            uc_pascal: to_pascal_case(name),
-            db: entity.db,
-            actor: config.project.has_auth() && !entity.internal.contains(name),
-            list,
-            aplicacion: snake.path(Layer::Application),
-            entity_snake: snake,
-        });
+        used.push(use_case);
     }
     Ok(used)
+}
+
+/// The contexts of `uses`, in the order the use cases name them, and whether each is built from the
+/// pool: `cableado::<c>::construir` once per context.
+pub(crate) fn used_contexts(uses: &[UsedUseCase]) -> Vec<(&str, bool)> {
+    let mut contexts: Vec<(&str, bool)> = vec![];
+    for u in uses {
+        if !contexts.iter().any(|(c, _)| *c == &*u.entity_snake) {
+            contexts.push((&u.entity_snake, u.db));
+        }
+    }
+    contexts
 }
 
 /// An event type some entity declares, and where its constant lives.
@@ -438,14 +459,7 @@ pub fn generate_consumer(
     ctx.insert("first", first);
     ctx.insert("imports", &imports);
     ctx.insert("uses", uses);
-    // `cableado::<c>::construir` once per context, in the order the use cases name them.
-    let mut contexts: Vec<(&str, bool)> = vec![];
-    for u in uses {
-        if !contexts.iter().any(|(c, _)| *c == &*u.entity_snake) {
-            contexts.push((&u.entity_snake, u.db));
-        }
-    }
-    ctx.insert("contexts", &contexts);
+    ctx.insert("contexts", &used_contexts(uses));
     ctx.insert("actor", &uses.iter().any(|u| u.actor));
     ctx.insert("list", &uses.iter().find(|u| u.list));
     Ok(render("worker/consumer.tera", &ctx)?)
@@ -552,16 +566,28 @@ fn add_worker_dependencies(
 pub(crate) fn write_processed_events_migration(
     base: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    write_migration_once(
+        base,
+        "eventos_procesados",
+        "infrastructure/processed_events.sql",
+    )
+}
+
+/// The migration `<version>_<name>.sql` from `template`, unless the project has one of that name.
+pub(crate) fn write_migration_once(
+    base: &Path,
+    name: &str,
+    template: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let suffix = format!("_{name}.sql");
     let written = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
-        entries.flatten().any(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .ends_with("_eventos_procesados.sql")
-        })
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(&suffix))
     });
     if !written {
-        let sql = render("infrastructure/processed_events.sql", &tera::Context::new())?;
-        crate::generators::migration::run_migration("eventos_procesados", base, Some(&sql))?;
+        let sql = render(template, &tera::Context::new())?;
+        crate::generators::migration::run_migration(name, base, Some(&sql))?;
     }
     Ok(())
 }
@@ -581,17 +607,17 @@ fn write_shared_module(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// What a consumer that holds use cases names: `cableado`, and the application crate of each (its
-/// doubles in the tests). Added to `presentacion/worker/Cargo.toml`, never removed.
+/// What a file that holds use cases names: `cableado`, and the application crate of each (its
+/// doubles in the tests). Added to `manifest`, the worker's or the API's, never removed.
 pub(crate) fn add_used_dependencies(
     base: &Path,
+    manifest: &str,
     uses: &[UsedUseCase],
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::generators::bootstrap::add_crate_dependency;
     if uses.is_empty() {
         return Ok(());
     }
-    let manifest = layout::WORKER_MANIFEST;
     add_crate_dependency(
         base,
         manifest,
@@ -599,7 +625,7 @@ pub(crate) fn add_used_dependencies(
         "cableado",
         "{ workspace = true }",
     )?;
-    // 36.5: `EventosProcesadosEnMemoria`, in the consumer's tests.
+    // `EventosProcesadosEnMemoria` in a consumer's tests (36.5), `MadrePrincipal` in a tool's.
     add_crate_dependency(
         base,
         manifest,
@@ -811,17 +837,11 @@ pub(crate) fn ensure_scheduled_tasks(base: &Path) -> Result<(), Box<dyn std::err
     )?;
     crate::generators::crates::sync_workspace_dependencies(base)?;
 
-    let written = fs::read_dir(base.join(layout::MIGRATIONS_DIR)).is_ok_and(|entries| {
-        entries.flatten().any(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .ends_with("_ejecuciones_programadas.sql")
-        })
-    });
-    if !written {
-        let sql = render("infrastructure/scheduled.sql", &tera::Context::new())?;
-        crate::generators::migration::run_migration("ejecuciones_programadas", base, Some(&sql))?;
-    }
+    write_migration_once(
+        base,
+        "ejecuciones_programadas",
+        "infrastructure/scheduled.sql",
+    )?;
     let config = crate::puerto_toml::read(base)?;
     crate::generators::project::add_tasks(
         base,
@@ -908,7 +928,7 @@ pub fn run_generate_consumer_with(
     let uses = used_use_cases(&config, uses)?;
     let content = generate_consumer(name, &subscribed, &uses)?;
     write_new_consumer(base, consumer, &content)?;
-    add_used_dependencies(base, &uses)?;
+    add_used_dependencies(base, layout::WORKER_MANIFEST, &uses)?;
     if !uses.is_empty() {
         write_processed_events_migration(base)?;
     }

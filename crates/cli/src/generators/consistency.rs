@@ -282,6 +282,34 @@ pub fn missing_scheduled_task_files(base: &Path, config: &PuertoConfig) -> Vec<S
         .collect()
 }
 
+/// One line per problem of each `[[herramienta]]` (`bootstrap.rs` does not serve one that has any), and
+/// per one whose file is not on disk.
+pub fn broken_tools(base: &Path, config: &PuertoConfig) -> Vec<String> {
+    let mut lines = vec![];
+    for tool in &config.tool {
+        let name = &tool.name;
+        let mut problems = crate::generators::tools::problems(config, tool);
+        if config.tool.iter().filter(|t| t.name == *name).count() > 1 {
+            problems.push("está repetida".into());
+        }
+        let file = layout::tool(name);
+        if !base.join(&file).exists() {
+            problems.push(format!(
+                "falta {file}; quita su bloque [[herramienta]] y ejecuta `puerto generar herramienta \
+                 {name} --usa {} --efecto {}`",
+                tool.uses.join(","),
+                tool.effect
+            ));
+        }
+        lines.extend(
+            problems
+                .into_iter()
+                .map(|p| format!("herramienta '{name}': {p}")),
+        );
+    }
+    lines
+}
+
 /// One line per file of a `[[correo]]` that is not on disk: the mail does not compile without it.
 pub fn missing_mail_files(base: &Path, config: &PuertoConfig) -> Vec<String> {
     let mut lines = vec![];
@@ -661,6 +689,7 @@ mod tests {
             consumer: vec![],
             mail: vec![],
             scheduled: vec![],
+            tool: vec![],
         };
         let dir = std::env::temp_dir();
         assert!(missing_entity_files(&dir, &config).is_empty());
@@ -734,6 +763,7 @@ mod tests {
             consumer: vec![],
             mail: vec![],
             scheduled: vec![],
+            tool: vec![],
         }
     }
 

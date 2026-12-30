@@ -155,9 +155,20 @@ fn build_context(config: &PuertoConfig) -> tera::Context {
     let en_vivo = project.has_events();
     ctx.insert("en_vivo", &en_vivo);
     ctx.insert("notificaciones", &project.notificaciones);
+    // Fase 53 (ADR-0044): the personal keys come with the first tool.
+    let claves = local && !config.tool.is_empty();
+    ctx.insert("claves", &claves);
+    ctx.insert("tools", &crate::generators::tools::served_tools(config));
     ctx.insert(
         "apis",
-        &api_expression(entities, auth, local, en_vivo, project.notificaciones),
+        &api_expression(
+            entities,
+            auth,
+            local,
+            claves,
+            en_vivo,
+            project.notificaciones,
+        ),
     );
     ctx.insert("any_db", &entities.iter().any(|e| e.db));
     ctx.insert(
@@ -175,12 +186,14 @@ fn build_context(config: &PuertoConfig) -> tera::Context {
 }
 
 /// What `OpenApiService` serves: `()` with no API, the one `api_{snake}`, or a tuple of them —
-/// `(api_me, api_usuario)` last in an auth project, then `api_auth` in a local one, then
-/// `api_en_vivo` in one with events — `(api_en_vivo, api_notificaciones)` with the inbox.
+/// `(api_me, api_usuario)` last in an auth project, then `api_auth` in a local one —
+/// `(api_auth, api_claves)` with tools —, then `api_en_vivo` in one with events —
+/// `(api_en_vivo, api_notificaciones)` with the inbox.
 fn api_expression(
     entities: &[crate::puerto_toml::Entity],
     auth: bool,
     local: bool,
+    claves: bool,
     en_vivo: bool,
     notificaciones: bool,
 ) -> String {
@@ -210,7 +223,9 @@ fn api_expression(
         // One element: a tuple holds at most 16.
         apis.push("(api_me, api_usuario)".into());
     }
-    if local {
+    if claves {
+        apis.push("(api_auth, api_claves)".into());
+    } else if local {
         apis.push("api_auth".into());
     }
     if notificaciones {
@@ -286,6 +301,7 @@ pub fn run_bootstrap_command(
         lines.extend(crate::generators::consistency::missing_mail_files(
             base, &config,
         ));
+        lines.extend(crate::generators::consistency::broken_tools(base, &config));
         if !lines.is_empty() {
             return Err(format!(
                 "no se escribe un cableado generado que no compilaría:\n  {}\n\nPasa \
@@ -375,6 +391,7 @@ pub fn regenerate_bootstrap(base: &Path) -> Result<(), Box<dyn std::error::Error
         .chain(crate::generators::consistency::missing_mail_files(
             base, &config,
         ))
+        .chain(crate::generators::consistency::broken_tools(base, &config))
     {
         eprintln!("⚠ {line}");
     }

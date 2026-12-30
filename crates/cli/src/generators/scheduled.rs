@@ -11,7 +11,7 @@ use crate::generators::naming::{to_pascal_case, write_file};
 use crate::generators::render::render;
 use crate::generators::worker::{
     RESERVED_CONSUMER_TYPES, UsedUseCase, add_used_dependencies, ensure_scheduled_tasks,
-    regenerate_registry, used_use_cases, with_module, write_worker,
+    regenerate_registry, used_contexts, used_use_cases, with_module, write_worker,
 };
 use crate::puerto_toml::ScheduledTask;
 use crate::validation::{validate_cron, validate_scheduled_task_name, validate_zone};
@@ -36,14 +36,7 @@ pub fn generate_scheduled_task(
         return Ok(render("worker/limpiar_registros.tera", &ctx)?);
     }
     ctx.insert("uses", uses);
-    // `cableado::<c>::construir` once per context, in the order the use cases name them.
-    let mut contexts: Vec<(&str, bool)> = vec![];
-    for u in uses {
-        if !contexts.iter().any(|(c, _)| *c == &*u.entity_snake) {
-            contexts.push((&u.entity_snake, u.db));
-        }
-    }
-    ctx.insert("contexts", &contexts);
+    ctx.insert("contexts", &used_contexts(uses));
     ctx.insert("actor", &uses.iter().any(|u| u.actor));
     ctx.insert("list", &uses.iter().find(|u| u.list));
     Ok(render("worker/scheduled_task.tera", &ctx)?)
@@ -168,7 +161,7 @@ fn add(
     ensure_scheduled_tasks(base)?;
     let modules = base.join(layout::SCHEDULED_TASKS_RS);
     fs::write(&modules, with_module(&fs::read_to_string(&modules)?, name))?;
-    add_used_dependencies(base, &uses)?;
+    add_used_dependencies(base, layout::WORKER_MANIFEST, &uses)?;
     regenerate_registry(base, &crate::puerto_toml::read(base)?)?;
     if !had_worker {
         add_cleanup(base)?;

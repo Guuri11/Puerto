@@ -138,6 +138,17 @@ pub fn list_report(config: &crate::puerto_toml::PuertoConfig) -> String {
             ));
         }
     }
+    if !config.tool.is_empty() {
+        out.push_str("\nHerramientas:\n");
+        for tool in &config.tool {
+            out.push_str(&format!(
+                "  {} ({}) ← {}\n",
+                tool.name,
+                tool.effect,
+                tool.uses.join(", ")
+            ));
+        }
+    }
     if !config.mail.is_empty() {
         out.push_str("\nCorreos:\n");
         for mail in &config.mail {

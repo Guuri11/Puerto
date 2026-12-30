@@ -39,6 +39,8 @@ use poem_openapi::OpenApiService;
 {% if local %}use puerto_nucleo::auth::{AlmacenCredenciales, {% if cuenta %}AlmacenTokens, {% endif %}Autenticador, HasherContrasena};
 {% elif auth %}use puerto_nucleo::auth::Autenticador;
 {% endif -%}
+{% if claves %}use puerto_nucleo::claves::{ClavesPersonales, UsosHerramientas};
+{% endif -%}
 {% if local %}use rest_usuario::auth::rutas::ApiAuth;
 {% endif -%}
 {% if auth %}use rest_usuario::me::rutas::ApiMe;
@@ -244,6 +246,20 @@ pub async fn construir_app_con_proveedor(
     };
 {%- endif %}
 {% endif %}
+{%- if claves %}
+    // Lo que puede hacer un asistente, y las claves personales con las que entra (ADR-0044 de Puerto).
+    // Cada herramienta pide los roles de las rutas de sus casos de uso: los llama sin pasar por ellas.
+    let claves: Arc<dyn ClavesPersonales> = Arc::new(puerto_sqlx::claves::ClavesPersonalesPostgres::new(pool.clone()));
+    let usos: Arc<dyn UsosHerramientas> = Arc::new(puerto_sqlx::claves::UsosHerramientasPostgres::new(pool.clone()));
+    let api_claves = puerto_web::claves::ApiClaves {
+        claves: Arc::clone(&claves),
+        usos: Arc::clone(&usos),
+    };
+    let herramientas = puerto_mcp::Herramientas::new()
+{%- for t in tools %}
+        .herramienta("{{ t.name }}", puerto_mcp::Efecto::{{ t.effect }}, &[{% for rol in t.roles %}"{{ rol }}"{% if not loop.last %}, {% endif %}{% endfor %}], crate::herramientas::{{ t.name }}::{{ t.pascal }}::construir(&pool))
+{%- endfor %};
+{% endif %}
 {%- if has_db %}
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
@@ -258,7 +274,8 @@ pub async fn construir_app_con_proveedor(
         servicio_openapi({{ apis }}),
         &config,
         disponible,
-    )){% if auth %}
+    ){% if claves %}
+    .at("/api/mcp", puerto_mcp::servicio(herramientas, claves, usos)){% endif %}){% if auth %}
     // Lo que consulta cada `BearerAuth`.
     .data(autenticador){% endif %})
 }
@@ -342,6 +359,15 @@ mod tests {
                 verificar_email: Arc::new(MockVerificarEmail::new()),
                 actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
 {%- endif %}
+            }
+        };
+{%- endif %}
+{%- if claves %}
+        let api_claves = {
+            use puerto_nucleo::claves::dobles::{MockClavesPersonales, MockUsosHerramientas};
+            puerto_web::claves::ApiClaves {
+                claves: Arc::new(MockClavesPersonales::new()),
+                usos: Arc::new(MockUsosHerramientas::new()),
             }
         };
 {%- endif %}

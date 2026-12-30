@@ -39,6 +39,7 @@ detalle todo lo que sigue.
 | `puerto generar notificaciones` | la bandeja de notificaciones de cada usuario (proyectos con `auth` y `eventos`): `/api/notificaciones`, su migración y, con web, la campana de la cabecera y la página `/notificaciones`; las escribe un consumidor (`presentacion/worker/AGENTS.md`) |
 | `puerto generar notificacion <nombre> --tras <tipo_evento>[,…] --para <campo>` | una notificación en la bandeja de un usuario tras unos eventos (proyectos con `auth` y `eventos`; la primera instala la bandeja): el consumidor `notificar_<nombre>`, una vez por evento; `--para` es el propietario o un `ref:Usuario` obligatorio |
 | `puerto generar correo <nombre> [-- campos…] [--tras <tipo_evento> --para <campo>]` | un correo: su puerto, sus plantillas, su adaptador SMTP; con `--tras`, lo envía el worker |
+| `puerto generar herramienta <nombre> --usa <caso_de_uso>[,…] [--efecto leer\|cambiar\|confirmar]` | algo que un asistente (Claude Code, por MCP) puede hacer en la app en nombre de alguien (proyectos con `auth` local): `presentacion/api/src/herramientas/<nombre>.rs`, por escribir, servida en `/api/mcp` con los roles de sus casos de uso; la primera trae las claves personales (`/api/claves`) |
 | `puerto generar snippets` | snippets de editor para los patrones del proyecto (Zed, VS Code) |
 | `puerto validar [--json]` | comprueba nombres, tipos, que el manifiesto y el código están de acuerdo y que nadie editó un fichero generado; `puerto validar --json`, el informe en JSON (`valido`, `errores`, `avisos`) |
 | `puerto listar` | lo que declara `puerto.toml` (`puerto`, a secas, lo enseña en una TUI, para una persona) |
@@ -429,6 +430,7 @@ puerto-sqlx = "0.38"
 puerto-nucleo = "0.38"
 puerto-correo = "0.38"
 puerto-auth = "0.38"
+puerto-mcp = "0.38"
 
 # Los crates de este proyecto: cada `Cargo.toml` los nombra con `{ workspace = true }`.
 cableado = { path = "presentacion/cableado" }
@@ -14248,6 +14250,42 @@ CREATE TABLE intentos_login (
     empezado_en TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+=== migraciones/<version>_herramientas.sql ===
+-- Migración de Puerto: herramientas
+-- Ejecuta `task sqlx:prepare` después de editar este fichero.
+
+-- Las claves personales y lo que se hizo con ellas (ADR-0044): lo escribe puerto con la primera
+-- herramienta. Una clave guarda el SHA-256 de su token, nunca el token, y solo abre `/api/mcp`.
+-- Un uso se borra a los 30 días, al apuntar otro o con `limpiar_registros`, que quita además las claves
+-- caducadas.
+
+CREATE TABLE claves_personales (
+    id            UUID        PRIMARY KEY,
+    id_usuario    UUID        NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    nombre        TEXT        NOT NULL,
+    hash_token    BYTEA       NOT NULL UNIQUE,
+    puede_cambiar BOOLEAN     NOT NULL DEFAULT false,
+    creada_en     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expira_en     TIMESTAMPTZ NOT NULL,
+    usada_en      TIMESTAMPTZ
+);
+CREATE INDEX claves_personales_de_usuario ON claves_personales (id_usuario, creada_en DESC);
+
+-- Un uso por cada llamada que cambia algo, apuntado antes de hacerlo. Se queda cuando su clave se va.
+CREATE TABLE usos_herramientas (
+    id           UUID        PRIMARY KEY,
+    id_usuario   UUID        NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    id_clave     UUID        REFERENCES claves_personales (id) ON DELETE SET NULL,
+    nombre_clave TEXT        NOT NULL,
+    herramienta  TEXT        NOT NULL,
+    argumentos   JSONB       NOT NULL,
+    empezado_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    terminado_en TIMESTAMPTZ,
+    resultado    TEXT        -- pendiente | hecho | error | denegado | rechazado; sin él, se cortó a medias
+);
+CREATE INDEX usos_herramientas_de_usuario ON usos_herramientas (id_usuario, empezado_en DESC);
+CREATE INDEX usos_herramientas_por_fecha ON usos_herramientas (empezado_en);
+
 === migrador/Cargo.toml ===
 [package]
 name = "migrador"
@@ -14268,6 +14306,113 @@ fn main() {
 //! `#[sqlx::test(migrator = "migrador::MIGRADOR")]` (ADR-0023 § 6 de Puerto).
 
 pub static MIGRADOR: sqlx::migrate::Migrator = sqlx::migrate!("../migraciones");
+
+=== presentacion/AGENTS.md ===
+# Presentación — notas para agentes de IA
+
+Los binarios y su cableado (ADR-0023 § 7 de Puerto). Aquí no vive lógica de negocio: cada crate
+es una raíz de composición.
+
+## Estructura
+
+```
+presentacion/
+├── cableado/                 # la raíz de composición; en su `Cargo.toml`, los crates de cada contexto y los tuyos
+│   └── src/
+│       ├── lib.rs            # GENERADO: por contexto, sus `Dependencias` (repositorio, unidad de trabajo, pool) y `construir`
+│       └── <contexto>/casos.rs   # Tuyo: una función por caso de uso que construye su `Impl` con las `Dependencias`
+├── api/                      # el binario HTTP (con el nombre del proyecto)
+│   ├── src/
+│   │   ├── main.rs           # `puerto_web::Config::from_env()` + `App::new(config).intentar_servir(…)` (no cambia)
+│   │   ├── lib.rs            # `mod app; pub mod generado { pub mod bootstrap; }`
+│   │   ├── app.rs            # Tuyo: `configurar(rutas)` — middleware y rutas extra
+│   │   └── generado/bootstrap.rs   # GENERADO: la `Api<Entidad>` de cada contexto sobre `cableado` — no lo edites a mano
+│   └── tests/recorridos.rs   # Tuyo: lo que hace una persona, por la API entera
+└── worker/                   # con `eventos` o tareas programadas: el segundo proceso (con su propio AGENTS.md)
+```
+
+## Reglas críticas
+
+- **El cableado se genera**: `puerto generar bootstrap` (y cada scaffold) reescribe
+  `cableado/src/lib.rs` y `generado/bootstrap.rs` desde `puerto.toml` — nunca los edites a mano. Los
+  mismos comandos añaden los crates de un contexto nuevo al `Cargo.toml` de `cableado` y al de `api`.
+- **Cómo se construye cada caso de uso es tuyo**: `cableado/src/<contexto>/casos.rs`. Puerto lo
+  escribe una vez y después solo añade al final la función de un caso de uso nuevo. Para darle a
+  un caso de uso algo más (otro puerto, el repositorio de otro contexto con `dependencias.pool`):
+  el campo en su `Impl` (y en `fn caso_de_uso`, donde lo construyen sus tests), el adaptador en
+  `infra_<c>` y la línea en su función de `casos.rs`. El crate
+  que pida esa línea lo añades tú a `cableado/Cargo.toml`: Puerto conserva lo que hay.
+- **`cableado` no sabe de HTTP**: construye los casos de uso; `api` monta las rutas sobre ellos.
+- **`Api<Entidad>` guarda puertos** — `Arc<dyn CrearProducto>`, nunca el `CrearProductoImpl`.
+- **Contrato de errores**: todo cuerpo de error es `RespuestaError { codigo, mensaje }`, construido
+  con `RespuestaError::from_codigo(…)`. `codigo` es el código legible por máquina
+  (`producto.no_encontrado`). Validación del dominio (objetos valor inválidos incluidos) → `422`;
+  no encontrado → `404`; duplicado → `409`; repositorio / desconocido → `500`. Poem responde por su
+  cuenta `400` a un cuerpo mal formado. El mapeo lo hace `rest_<c>::errores::a_respuesta_error` de
+  cada contexto.
+- Tu middleware y tus rutas van en `api/src/app.rs`, que ningún generador toca.
+
+## Salud y apagado
+
+Los sirve el runtime de Puerto, `puerto-web`; `generado/bootstrap.rs` le pasa la comprobación de
+disponibilidad.
+
+- `GET /health` — vida: el proceso responde.
+- `GET /health/ready` — disponibilidad: `503` hasta que responde cada dependencia (la base de
+  datos, en un proyecto `--db`). Apunta aquí las comprobaciones de disponibilidad del orquestador,
+  y las de vida a `/health`.
+- Con SIGTERM / Ctrl-C el servidor deja de aceptar peticiones y termina las que tiene en curso,
+  durante como mucho `puerto_web::app::PLAZO_APAGADO` (8 s).
+
+## Configuración
+
+`puerto_web::Config::from_env()` lee el entorno, después de `.env`: `SERVICE_PORT` (por defecto
+`8080`), `CORS_ALLOWED_ORIGINS` (separados por comas; sin ninguno, vale cualquier origen),
+`JSON_TAMANO_MAXIMO` (bytes, 2 MiB por defecto: un cuerpo JSON mayor es un `413
+peticion.demasiado_grande` y no llega a tu ruta), `PUERTO_BANNER` (`false` oculta el banner) y
+`WEB_DIR` (la carpeta de la web compilada, `web/dist` tras `bun run build`: la sirve en `/` en vez de
+la Swagger UI, y toda ruta que no es un fichero es una pantalla; para desplegar con un solo proceso.
+`CORS_ALLOWED_ORIGINS`, entonces, vacía o con el origen de la propia web: sin él, sus escrituras son
+un 403). Un valor definido pero inválido detiene el servidor al arrancar.
+
+## Las herramientas de un asistente
+
+`presentacion/api/src/herramientas/<nombre>.rs` es lo que Claude Code, o cualquier cliente de MCP,
+puede hacer en la app en nombre de alguien. Las añade `puerto generar herramienta`, las sirve
+`puerto-mcp` en `/api/mcp` (`generado/bootstrap.rs`) y se llaman con una clave personal, que crea cada
+uno con su sesión (`/api/claves`): no abre ninguna otra ruta, ni una sesión abre esta.
+
+- **Una herramienta es una tarea entera** de las que se piden con una frase, no un caso de uso suelto:
+  busca por lo que diría la persona, no por un id; contesta corto y sin UUID; un error dice qué hacer.
+- Llama a casos de uso, con `actor` (la persona de la clave) en sus `Params`: nunca a un repositorio.
+- **`[[herramienta]] efecto`** en `puerto.toml`, no en el código: `leer`, con cualquier clave;
+  `cambiar`, con una que puede hacer cambios, y queda apuntado; `confirmar` (borrar, pagar, enviar),
+  además, la persona dice que sí a `pregunta` cada vez. Lo hace cumplir `puerto-mcp`, no el modelo.
+- **`usa`** son sus casos de uso, y de ahí salen los roles que pide: los de sus rutas, porque no pasa por
+  ellas. Si llama a otro, añádelo ahí y ejecuta `puerto generar bootstrap`.
+- Los argumentos de un cambio quedan apuntados 30 días (`/api/claves/usos`): nunca una contraseña.
+
+## Patrón de un handler
+
+En `contextos/<c>/rest/src/rutas.rs`:
+
+```rust
+#[oai(path = "/productos/:id", method = "get", tag = "ApiTags::Producto")]
+async fn obtener(&self, id: Path<Uuid>) -> Result<Json<DtoProducto>, ErrorObtener> {
+    let entidad = self
+        .obtener_producto
+        .ejecutar(ParamsObtenerProducto { id: IdProducto::from_uuid(id.0) })
+        .await
+        .map_err(a_respuesta_error)?;
+    Ok(Json(DtoProducto::from_dominio(&entidad)))
+}
+```
+
+`ErrorObtener` es de `puerto_web::respuestas`, que tiene uno por operación con los estados que
+documenta; para un caso de uso propio sobre una entidad, `ErrorActualizar` los tiene todos.
+
+Un caso de uso añadido con `puerto generar caso-de-uso` gana un campo en `Api<Entidad>`; exponlo
+añadiendo un endpoint a `rutas.rs`, con un test de ruta por estado.
 
 === presentacion/api/Cargo.toml ===
 [package]
@@ -14302,6 +14447,11 @@ infra_correo = { workspace = true }
 rest_producto = { workspace = true }
 rest_pedido = { workspace = true }
 rest_perfil = { workspace = true }
+async-trait = { workspace = true }
+puerto-mcp = { workspace = true }
+serde = { workspace = true }
+aplicacion_producto = { workspace = true }
+aplicacion_pedido = { workspace = true }
 
 [dev-dependencies]
 # El test que exporta la spec construye cada API con los dobles de los casos de uso.
@@ -14311,6 +14461,7 @@ serde_json = { workspace = true }
 aplicacion_producto = { workspace = true, features = ["pruebas"] }
 aplicacion_pedido = { workspace = true, features = ["pruebas"] }
 aplicacion_perfil = { workspace = true, features = ["pruebas"] }
+puerto-nucleo = { workspace = true, features = ["pruebas"] }
 
 === presentacion/api/src/generado/bootstrap.rs ===
 // GENERADO por puerto. Edita puerto.toml y después ejecuta `puerto generar bootstrap`.
@@ -14334,6 +14485,7 @@ use poem::Endpoint;
 use poem::EndpointExt;
 use poem_openapi::OpenApiService;
 use puerto_nucleo::auth::{AlmacenCredenciales, AlmacenTokens, Autenticador, HasherContrasena};
+use puerto_nucleo::claves::{ClavesPersonales, UsosHerramientas};
 use puerto_sqlx::auth::{CredencialesPostgres, IntentosPostgres, SesionesPostgres, TokensPostgres};
 use rest_pedido::pagar_pedido::ApiPagarPedido;
 use rest_pedido::reembolsar_pedido::ApiReembolsarPedido;
@@ -14485,23 +14637,70 @@ pub async fn construir_app_con_pool(
         logout: casos_perfil.logout,
     };
 
+    // Lo que puede hacer un asistente, y las claves personales con las que entra (ADR-0044 de Puerto).
+    // Cada herramienta pide los roles de las rutas de sus casos de uso: los llama sin pasar por ellas.
+    let claves: Arc<dyn ClavesPersonales> = Arc::new(
+        puerto_sqlx::claves::ClavesPersonalesPostgres::new(pool.clone()),
+    );
+    let usos: Arc<dyn UsosHerramientas> = Arc::new(
+        puerto_sqlx::claves::UsosHerramientasPostgres::new(pool.clone()),
+    );
+    let api_claves = puerto_web::claves::ApiClaves {
+        claves: Arc::clone(&claves),
+        usos: Arc::clone(&usos),
+    };
+    let herramientas = puerto_mcp::Herramientas::new()
+        .herramienta(
+            "ver_catalogo",
+            puerto_mcp::Efecto::Leer,
+            &[],
+            crate::herramientas::ver_catalogo::VerCatalogo::construir(&pool),
+        )
+        .herramienta(
+            "publish_producto",
+            puerto_mcp::Efecto::Cambiar,
+            &[],
+            crate::herramientas::publish_producto::PublishProducto::construir(&pool),
+        )
+        .herramienta(
+            "pagar_mi_pedido",
+            puerto_mcp::Efecto::Cambiar,
+            &["admin"],
+            crate::herramientas::pagar_mi_pedido::PagarMiPedido::construir(&pool),
+        )
+        .herramienta(
+            "retirar_del_catalogo",
+            puerto_mcp::Efecto::Confirmar,
+            &["admin", "owner"],
+            crate::herramientas::retirar_del_catalogo::RetirarDelCatalogo::construir(&pool),
+        )
+        .herramienta(
+            "borrar_un_pedido",
+            puerto_mcp::Efecto::Confirmar,
+            &["admin"],
+            crate::herramientas::borrar_un_pedido::BorrarUnPedido::construir(&pool),
+        );
+
     let disponible = puerto_web::health::sondear(move || {
         let pool = pool.clone();
         async move { puerto_sqlx::ping(&pool).await }
     });
 
     // `app.rs` es del proyecto: el middleware y las rutas que se añadan allí envuelven todo esto.
-    Ok(crate::app::configurar(puerto_web::rutas(
-        servicio_openapi((
-            (api_producto, api_retirar_producto),
-            (api_pedido, api_pagar_pedido, api_reembolsar_pedido),
-            api_perfil,
-            (api_me, api_usuario),
-            api_auth,
-        )),
-        &config,
-        disponible,
-    ))
+    Ok(crate::app::configurar(
+        puerto_web::rutas(
+            servicio_openapi((
+                (api_producto, api_retirar_producto),
+                (api_pedido, api_pagar_pedido, api_reembolsar_pedido),
+                api_perfil,
+                (api_me, api_usuario),
+                (api_auth, api_claves),
+            )),
+            &config,
+            disponible,
+        )
+        .at("/api/mcp", puerto_mcp::servicio(herramientas, claves, usos)),
+    )
     // Lo que consulta cada `BearerAuth`.
     .data(autenticador))
 }
@@ -14622,12 +14821,19 @@ mod tests {
                 actualizar_perfil: Arc::new(MockActualizarPerfil::new()),
             }
         };
+        let api_claves = {
+            use puerto_nucleo::claves::dobles::{MockClavesPersonales, MockUsosHerramientas};
+            puerto_web::claves::ApiClaves {
+                claves: Arc::new(MockClavesPersonales::new()),
+                usos: Arc::new(MockUsosHerramientas::new()),
+            }
+        };
         let spec = servicio_openapi((
             (api_producto, api_retirar_producto),
             (api_pedido, api_pagar_pedido, api_reembolsar_pedido),
             api_perfil,
             (api_me, api_usuario),
-            api_auth,
+            (api_auth, api_claves),
         ))
         .spec();
 
@@ -14647,6 +14853,527 @@ mod tests {
         );
     }
 }
+
+=== presentacion/api/src/herramientas.rs ===
+//! Un módulo por cada `[[herramienta]]` de puerto.toml: los añade `puerto generar herramienta`.
+pub mod borrar_un_pedido;
+pub mod pagar_mi_pedido;
+pub mod publish_producto;
+pub mod retirar_del_catalogo;
+pub mod ver_catalogo;
+
+=== presentacion/api/src/herramientas/borrar_un_pedido.rs ===
+//! `borrar_un_pedido`: lo que un asistente (Claude Code, o cualquier cliente de MCP) puede hacer aquí en
+//! nombre de alguien, con una de sus claves personales. La escribe una vez `puerto generar
+//! herramienta`; desde entonces es tuya. Su efecto y sus casos de uso están en su
+//! `[[herramienta]]` de puerto.toml: si llamas a otro, añádelo a `usa` y ejecuta `puerto generar
+//! bootstrap`, que de ahí salen los roles que pide.
+//!
+//! Hace algo que no se deshace (`confirmar`): pide una clave que pueda hacer cambios, la persona dice
+//! que sí a `pregunta` cada vez, y queda apuntado con sus argumentos.
+//!
+//! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
+//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+
+use std::sync::Arc;
+
+use aplicacion_pedido::borrar_pedido;
+use aplicacion_pedido::obtener_pedido;
+use async_trait::async_trait;
+use puerto_mcp::Herramienta;
+use puerto_mcp::schemars::JsonSchema;
+use puerto_nucleo::Principal;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+pub struct BorrarUnPedido {
+    pub obtener_pedido: Arc<dyn obtener_pedido::ObtenerPedido>,
+    pub borrar_pedido: Arc<dyn borrar_pedido::BorrarPedido>,
+}
+
+impl BorrarUnPedido {
+    /// Lo llama `generado/bootstrap.rs` al arrancar, con su pool: saca sus casos de uso de `cableado`,
+    /// los mismos que sirve la API.
+    pub fn construir(pool: &PgPool) -> Self {
+        let pedido = cableado::pedido::construir(pool);
+        Self {
+            obtener_pedido: pedido.obtener_pedido,
+            borrar_pedido: pedido.borrar_pedido,
+        }
+    }
+}
+
+/// Lo que tiene que decir el modelo: el comentario de cada campo es lo que él lee de ese campo.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    // /// Unas palabras de su texto, como las diría la persona.
+    // pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for BorrarUnPedido {
+    /// Lo que lee el modelo para decidir si la usa: qué hace, cuándo sirve y qué contesta.
+    const DESCRIPCION: &'static str = "Todavía no hace nada: está por escribir.";
+    type Argumentos = Argumentos;
+
+    /// Lo que se le contesta al modelo; un `Err`, para que lo arregle o se lo diga a la persona.
+    /// `actor` es la persona de la clave: va en los `Params` de los casos de uso que lo piden, y cada uno
+    /// comprueba lo suyo.
+    async fn ejecutar(
+        &self,
+        _actor: &Principal,
+        _argumentos: Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+
+    /// Lo que se le pregunta a la persona antes de hacerlo: qué va a pasar y a qué, por su nombre. Un
+    /// `Err` va al modelo, y entonces no se pregunta nada.
+    async fn pregunta(
+        &self,
+        _actor: &Principal,
+        _argumentos: &Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    /// La herramienta sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn herramienta() -> BorrarUnPedido {
+        BorrarUnPedido {
+            obtener_pedido: Arc::new(obtener_pedido::dobles::MockObtenerPedido::new()),
+            borrar_pedido: Arc::new(borrar_pedido::dobles::MockBorrarPedido::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_esta_por_escribir_cuando_la_llaman() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+
+        // Actuar
+        let respuesta = herramienta().ejecutar(&actor, Argumentos {}).await;
+
+        // Comprobar
+        assert!(respuesta.is_err_and(|dice| dice.contains("por escribir")));
+    }
+}
+
+=== presentacion/api/src/herramientas/pagar_mi_pedido.rs ===
+//! `pagar_mi_pedido`: lo que un asistente (Claude Code, o cualquier cliente de MCP) puede hacer aquí en
+//! nombre de alguien, con una de sus claves personales. La escribe una vez `puerto generar
+//! herramienta`; desde entonces es tuya. Su efecto y sus casos de uso están en su
+//! `[[herramienta]]` de puerto.toml: si llamas a otro, añádelo a `usa` y ejecuta `puerto generar
+//! bootstrap`, que de ahí salen los roles que pide.
+//!
+//! Cambia algo que se puede deshacer (`cambiar`): pide una clave que pueda hacer cambios, y queda
+//! apuntado quién lo pidió, con qué argumentos y cómo acabó.
+//!
+//! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
+//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+
+use std::sync::Arc;
+
+use aplicacion_pedido::listar_pedidos;
+use aplicacion_pedido::pagar_pedido;
+use aplicacion_producto::obtener_producto;
+use async_trait::async_trait;
+use puerto_mcp::Herramienta;
+use puerto_mcp::schemars::JsonSchema;
+use puerto_nucleo::Principal;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+pub struct PagarMiPedido {
+    pub listar_pedidos: Arc<dyn listar_pedidos::ListarPedidos>,
+    pub pagar_pedido: Arc<dyn pagar_pedido::PagarPedido>,
+    pub obtener_producto: Arc<dyn obtener_producto::ObtenerProducto>,
+}
+
+impl PagarMiPedido {
+    /// Lo llama `generado/bootstrap.rs` al arrancar, con su pool: saca sus casos de uso de `cableado`,
+    /// los mismos que sirve la API.
+    pub fn construir(pool: &PgPool) -> Self {
+        let pedido = cableado::pedido::construir(pool);
+        let producto = cableado::producto::construir(pool);
+        Self {
+            listar_pedidos: pedido.listar_pedidos,
+            pagar_pedido: pedido.pagar_pedido,
+            obtener_producto: producto.obtener_producto,
+        }
+    }
+}
+
+/// Lo que tiene que decir el modelo: el comentario de cada campo es lo que él lee de ese campo.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    // /// Unas palabras de su texto, como las diría la persona.
+    // pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for PagarMiPedido {
+    /// Lo que lee el modelo para decidir si la usa: qué hace, cuándo sirve y qué contesta.
+    const DESCRIPCION: &'static str = "Todavía no hace nada: está por escribir.";
+    type Argumentos = Argumentos;
+
+    /// Lo que se le contesta al modelo; un `Err`, para que lo arregle o se lo diga a la persona.
+    /// `actor` es la persona de la clave: va en los `Params` de los casos de uso que lo piden, y cada uno
+    /// comprueba lo suyo.
+    ///
+    /// Una lista entera, sin paginar a mano:
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_pedidos.ejecutar(listar_pedidos::ParamsListarPedidos { pagina, … }))`.
+    async fn ejecutar(
+        &self,
+        _actor: &Principal,
+        _argumentos: Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    /// La herramienta sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn herramienta() -> PagarMiPedido {
+        PagarMiPedido {
+            listar_pedidos: Arc::new(listar_pedidos::dobles::MockListarPedidos::new()),
+            pagar_pedido: Arc::new(pagar_pedido::dobles::MockPagarPedido::new()),
+            obtener_producto: Arc::new(obtener_producto::dobles::MockObtenerProducto::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_esta_por_escribir_cuando_la_llaman() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+
+        // Actuar
+        let respuesta = herramienta().ejecutar(&actor, Argumentos {}).await;
+
+        // Comprobar
+        assert!(respuesta.is_err_and(|dice| dice.contains("por escribir")));
+    }
+}
+
+=== presentacion/api/src/herramientas/publish_producto.rs ===
+//! `publish_producto`: lo que un asistente (Claude Code, o cualquier cliente de MCP) puede hacer aquí en
+//! nombre de alguien, con una de sus claves personales. La escribe una vez `puerto generar
+//! herramienta`; desde entonces es tuya. Su efecto y sus casos de uso están en su
+//! `[[herramienta]]` de puerto.toml: si llamas a otro, añádelo a `usa` y ejecuta `puerto generar
+//! bootstrap`, que de ahí salen los roles que pide.
+//!
+//! Cambia algo que se puede deshacer (`cambiar`): pide una clave que pueda hacer cambios, y queda
+//! apuntado quién lo pidió, con qué argumentos y cómo acabó.
+//!
+//! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
+//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+
+use std::sync::Arc;
+
+use aplicacion_producto::publish_producto;
+use async_trait::async_trait;
+use puerto_mcp::Herramienta;
+use puerto_mcp::schemars::JsonSchema;
+use puerto_nucleo::Principal;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+pub struct PublishProducto {
+    pub publish_producto: Arc<dyn publish_producto::PublishProducto>,
+}
+
+impl PublishProducto {
+    /// Lo llama `generado/bootstrap.rs` al arrancar, con su pool: saca sus casos de uso de `cableado`,
+    /// los mismos que sirve la API.
+    pub fn construir(pool: &PgPool) -> Self {
+        let producto = cableado::producto::construir(pool);
+        Self {
+            publish_producto: producto.publish_producto,
+        }
+    }
+}
+
+/// Lo que tiene que decir el modelo: el comentario de cada campo es lo que él lee de ese campo.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    // /// Unas palabras de su texto, como las diría la persona.
+    // pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for PublishProducto {
+    /// Lo que lee el modelo para decidir si la usa: qué hace, cuándo sirve y qué contesta.
+    const DESCRIPCION: &'static str = "Todavía no hace nada: está por escribir.";
+    type Argumentos = Argumentos;
+
+    /// Lo que se le contesta al modelo; un `Err`, para que lo arregle o se lo diga a la persona.
+    /// `actor` es la persona de la clave: va en los `Params` de los casos de uso que lo piden, y cada uno
+    /// comprueba lo suyo.
+    async fn ejecutar(
+        &self,
+        _actor: &Principal,
+        _argumentos: Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    /// La herramienta sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn herramienta() -> PublishProducto {
+        PublishProducto {
+            publish_producto: Arc::new(publish_producto::dobles::MockPublishProducto::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_esta_por_escribir_cuando_la_llaman() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+
+        // Actuar
+        let respuesta = herramienta().ejecutar(&actor, Argumentos {}).await;
+
+        // Comprobar
+        assert!(respuesta.is_err_and(|dice| dice.contains("por escribir")));
+    }
+}
+
+=== presentacion/api/src/herramientas/retirar_del_catalogo.rs ===
+//! `retirar_del_catalogo`: lo que un asistente (Claude Code, o cualquier cliente de MCP) puede hacer aquí en
+//! nombre de alguien, con una de sus claves personales. La escribe una vez `puerto generar
+//! herramienta`; desde entonces es tuya. Su efecto y sus casos de uso están en su
+//! `[[herramienta]]` de puerto.toml: si llamas a otro, añádelo a `usa` y ejecuta `puerto generar
+//! bootstrap`, que de ahí salen los roles que pide.
+//!
+//! Hace algo que no se deshace (`confirmar`): pide una clave que pueda hacer cambios, la persona dice
+//! que sí a `pregunta` cada vez, y queda apuntado con sus argumentos.
+//!
+//! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
+//! UUID, y un error dice qué hacer a continuación. En los argumentos, nunca una contraseña.
+
+use std::sync::Arc;
+
+use aplicacion_producto::retirar_producto;
+use async_trait::async_trait;
+use puerto_mcp::Herramienta;
+use puerto_mcp::schemars::JsonSchema;
+use puerto_nucleo::Principal;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+pub struct RetirarDelCatalogo {
+    pub retirar_producto: Arc<dyn retirar_producto::RetirarProducto>,
+}
+
+impl RetirarDelCatalogo {
+    /// Lo llama `generado/bootstrap.rs` al arrancar, con su pool: saca sus casos de uso de `cableado`,
+    /// los mismos que sirve la API.
+    pub fn construir(pool: &PgPool) -> Self {
+        let producto = cableado::producto::construir(pool);
+        Self {
+            retirar_producto: producto.retirar_producto,
+        }
+    }
+}
+
+/// Lo que tiene que decir el modelo: el comentario de cada campo es lo que él lee de ese campo.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    // /// Unas palabras de su texto, como las diría la persona.
+    // pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for RetirarDelCatalogo {
+    /// Lo que lee el modelo para decidir si la usa: qué hace, cuándo sirve y qué contesta.
+    const DESCRIPCION: &'static str = "Todavía no hace nada: está por escribir.";
+    type Argumentos = Argumentos;
+
+    /// Lo que se le contesta al modelo; un `Err`, para que lo arregle o se lo diga a la persona.
+    /// `actor` es la persona de la clave: va en los `Params` de los casos de uso que lo piden, y cada uno
+    /// comprueba lo suyo.
+    async fn ejecutar(
+        &self,
+        _actor: &Principal,
+        _argumentos: Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+
+    /// Lo que se le pregunta a la persona antes de hacerlo: qué va a pasar y a qué, por su nombre. Un
+    /// `Err` va al modelo, y entonces no se pregunta nada.
+    async fn pregunta(
+        &self,
+        _actor: &Principal,
+        _argumentos: &Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    /// La herramienta sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn herramienta() -> RetirarDelCatalogo {
+        RetirarDelCatalogo {
+            retirar_producto: Arc::new(retirar_producto::dobles::MockRetirarProducto::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_esta_por_escribir_cuando_la_llaman() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+
+        // Actuar
+        let respuesta = herramienta().ejecutar(&actor, Argumentos {}).await;
+
+        // Comprobar
+        assert!(respuesta.is_err_and(|dice| dice.contains("por escribir")));
+    }
+}
+
+=== presentacion/api/src/herramientas/ver_catalogo.rs ===
+//! `ver_catalogo`: lo que un asistente (Claude Code, o cualquier cliente de MCP) puede hacer aquí en
+//! nombre de alguien, con una de sus claves personales. La escribe una vez `puerto generar
+//! herramienta`; desde entonces es tuya. Su efecto y sus casos de uso están en su
+//! `[[herramienta]]` de puerto.toml: si llamas a otro, añádelo a `usa` y ejecuta `puerto generar
+//! bootstrap`, que de ahí salen los roles que pide.
+//!
+//! Solo lee (`leer`): la llama cualquier clave, y no queda apuntado.
+//!
+//! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
+//! UUID, y un error dice qué hacer a continuación.
+
+use std::sync::Arc;
+
+use aplicacion_producto::listar_productos;
+use async_trait::async_trait;
+use puerto_mcp::Herramienta;
+use puerto_mcp::schemars::JsonSchema;
+use puerto_nucleo::Principal;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+pub struct VerCatalogo {
+    pub listar_productos: Arc<dyn listar_productos::ListarProductos>,
+}
+
+impl VerCatalogo {
+    /// Lo llama `generado/bootstrap.rs` al arrancar, con su pool: saca sus casos de uso de `cableado`,
+    /// los mismos que sirve la API.
+    pub fn construir(pool: &PgPool) -> Self {
+        let producto = cableado::producto::construir(pool);
+        Self {
+            listar_productos: producto.listar_productos,
+        }
+    }
+}
+
+/// Lo que tiene que decir el modelo: el comentario de cada campo es lo que él lee de ese campo.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    // /// Unas palabras de su texto, como las diría la persona.
+    // pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for VerCatalogo {
+    /// Lo que lee el modelo para decidir si la usa: qué hace, cuándo sirve y qué contesta.
+    const DESCRIPCION: &'static str = "Todavía no hace nada: está por escribir.";
+    type Argumentos = Argumentos;
+
+    /// Lo que se le contesta al modelo; un `Err`, para que lo arregle o se lo diga a la persona.
+    /// `actor` es la persona de la clave: va en los `Params` de los casos de uso que lo piden, y cada uno
+    /// comprueba lo suyo.
+    ///
+    /// Una lista entera, sin paginar a mano:
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_productos.ejecutar(listar_productos::ParamsListarProductos { pagina, … }))`.
+    async fn ejecutar(
+        &self,
+        _actor: &Principal,
+        _argumentos: Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    /// La herramienta sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn herramienta() -> VerCatalogo {
+        VerCatalogo {
+            listar_productos: Arc::new(listar_productos::dobles::MockListarProductos::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_esta_por_escribir_cuando_la_llaman() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+
+        // Actuar
+        let respuesta = herramienta().ejecutar(&actor, Argumentos {}).await;
+
+        // Comprobar
+        assert!(respuesta.is_err_and(|dice| dice.contains("por escribir")));
+    }
+}
+
+=== presentacion/api/src/lib.rs ===
+//! La API: la arranca `main.rs`. El cableado se genera (`generado/bootstrap.rs`); tu middleware y
+//! tus rutas van en `app.rs`.
+
+mod app;
+pub mod generado {
+    pub mod bootstrap;
+}
+pub mod herramientas;
 
 === presentacion/api/tests/recorridos.rs ===
 //! Recorridos: lo que hace una persona, por la API entera. Las rutas, la autenticación, los casos
@@ -15242,6 +15969,38 @@ nombre = "restablecer_contrasena"
 
 [[correo]]
 nombre = "verificar_email"
+
+[[herramienta]]
+nombre = "ver_catalogo"
+efecto = "leer"
+usa = ["listar_productos"]
+
+[[herramienta]]
+nombre = "publish_producto"
+efecto = "cambiar"
+usa = ["publish_producto"]
+
+[[herramienta]]
+nombre = "pagar_mi_pedido"
+efecto = "cambiar"
+usa = [
+    "listar_pedidos",
+    "pagar_pedido",
+    "obtener_producto",
+]
+
+[[herramienta]]
+nombre = "retirar_del_catalogo"
+efecto = "confirmar"
+usa = ["retirar_producto"]
+
+[[herramienta]]
+nombre = "borrar_un_pedido"
+efecto = "confirmar"
+usa = [
+    "obtener_pedido",
+    "borrar_pedido",
+]
 
 === web/AGENTS.md ===
 # Frontend (`web/`) — instrucciones para agentes

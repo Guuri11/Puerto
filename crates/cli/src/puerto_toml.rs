@@ -34,6 +34,51 @@ pub struct PuertoConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[serde(rename = "tarea_programada")]
     pub scheduled: Vec<ScheduledTask>,
+    /// What an assistant can do with the app, at `/api/mcp` (ADR-0044) — `--auth local` projects.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "herramienta")]
+    pub tool: Vec<Tool>,
+}
+
+/// One `[[herramienta]]`: `presentacion/api/src/herramientas/<name>.rs`.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+pub struct Tool {
+    /// snake_case, unique: the module, and the name the model calls it by.
+    #[serde(rename = "nombre")]
+    pub name: String,
+    #[serde(rename = "efecto")]
+    pub effect: Effect,
+    /// The use cases it calls. Kept, unlike a consumer's: the roles it asks for come from them.
+    #[serde(default, rename = "usa")]
+    pub uses: Vec<String>,
+}
+
+/// What a tool does to the data, and so what `puerto-mcp` asks of whoever uses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, clap::ValueEnum)]
+pub enum Effect {
+    #[serde(rename = "leer")]
+    #[value(name = "leer", help = "solo lee; vale cualquier clave")]
+    Read,
+    #[serde(rename = "cambiar")]
+    #[value(
+        name = "cambiar",
+        help = "cambia algo que se puede deshacer; pide una clave que pueda hacer cambios, y queda apuntado"
+    )]
+    Change,
+    #[serde(rename = "confirmar")]
+    #[value(
+        name = "confirmar",
+        help = "hace algo que no se deshace (borrar, pagar, enviar); además, la persona dice que sí cada vez"
+    )]
+    Confirm,
+}
+
+impl std::fmt::Display for Effect {
+    /// Its name in puerto.toml, which is the one clap gives it.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let value = clap::ValueEnum::to_possible_value(self);
+        f.write_str(value.as_ref().map_or("", |v| v.get_name()))
+    }
 }
 
 /// One `[[tarea_programada]]`: `presentacion/worker/src/tareas_programadas/<name>.rs`, run at `cron`.
@@ -873,6 +918,13 @@ pub fn add_scheduled_task(
         return Err(format!("la tarea programada '{}' ya está declarada", task.name).into());
     }
     config.scheduled.push(task);
+    write(base, &config)
+}
+
+/// Append a tool. Its generator already checked the name is free.
+pub fn add_tool(base: &Path, tool: Tool) -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = read(base)?;
+    config.tool.push(tool);
     write(base, &config)
 }
 

@@ -458,6 +458,29 @@ enum GenerateAction {
         #[arg(value_name = "CAMPOS", raw = true)]
         fields: Vec<String>,
     },
+    /// Añade una herramienta: algo que Claude Code, o cualquier cliente de MCP, puede hacer en la app en
+    /// nombre de alguien, con una de sus claves personales. Su fichero, su test y su entrada en
+    /// /api/mcp, con los roles de las rutas de sus casos de uso. La primera trae las claves: su migración
+    /// y /api/claves (proyectos con --auth local)
+    #[command(name = "herramienta")]
+    Tool {
+        /// Nombre de la herramienta en snake_case, una tarea entera (p. ej. completar_tarea)
+        #[arg(value_name = "NOMBRE")]
+        name: String,
+        /// Los casos de uso a los que llama, separados por comas (p. ej.
+        /// listar_mis_tareas,actualizar_tarea). Se guardan: de ellos salen los roles que pide
+        #[arg(
+            value_name = "CASOS_DE_USO",
+            long = "usa",
+            value_delimiter = ',',
+            required = true
+        )]
+        uses: Vec<String>,
+        /// Lo que hace con los datos. Sin decirlo: leer si todos son obtener_* o listar_*, confirmar si
+        /// alguno es borrar_*, y si no, cambiar
+        #[arg(value_name = "EFECTO", long = "efecto")]
+        effect: Option<crate::puerto_toml::Effect>,
+    },
     /// Solo la capa de dominio de una entidad nueva (empezar por el dominio)
     #[command(name = "dominio", after_long_help = fields_help!())]
     Domain {
@@ -1030,6 +1053,9 @@ fn run_generate(
             fields,
         } => commands::list::require_puerto_project(cwd)
             .and_then(|_| scaffold::run_generate_mail_on(&name, &fields, &on, to.as_deref(), cwd))
+            .map(|()| format_after_generation(cwd)),
+        GenerateAction::Tool { name, uses, effect } => commands::list::require_puerto_project(cwd)
+            .and_then(|_| scaffold::run_generate_tool(&name, &uses, effect, cwd))
             .map(|()| format_after_generation(cwd)),
         GenerateAction::Bootstrap { allow_missing } => commands::list::require_puerto_project(cwd)
             .and_then(|_| scaffold::run_bootstrap_command(cwd, allow_missing))

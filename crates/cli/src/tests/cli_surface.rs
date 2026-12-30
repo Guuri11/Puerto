@@ -94,6 +94,7 @@ fn generate_lists_its_commands_in_the_order_they_are_used() {
             "notificaciones",
             "notificacion",
             "correo",
+            "herramienta",
             "dominio",
             "aplicacion",
             "repositorio",

@@ -17,6 +17,7 @@ pub use crate::generators::scaffold::{
     run_value_object,
 };
 pub use crate::generators::scheduled::run_generate_scheduled_task;
+pub use crate::generators::tools::run_generate_tool;
 pub use crate::generators::transition::run_generate_transition;
 #[cfg(test)]
 pub use crate::generators::use_case::run_use_case;

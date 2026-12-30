@@ -541,6 +541,9 @@ pub fn report(cwd: &Path) -> Result<Report, Box<dyn std::error::Error>> {
     }
     errors.extend(crate::generators::consistency::missing_scheduled_task_files(cwd, &config));
 
+    // Tools (ADR-0044): the API serves each one, with the roles of the use cases it names.
+    errors.extend(crate::generators::consistency::broken_tools(cwd, &config));
+
     // Mails (ADR-0020): two modules and a template folder each; `on` is worker wiring.
     let mut seen_mails: Vec<&str> = vec![];
     for mail in &config.mail {

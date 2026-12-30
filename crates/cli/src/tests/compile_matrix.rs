@@ -58,6 +58,8 @@ pub(super) struct Scenario<'a> {
     /// Scheduled tasks added after the mails (`puerto generar tarea-programada`, Fase 40): `(name,
     /// --cron, --zona, --usa)`.
     pub(super) scheduled: &'a [ScheduledTask<'a>],
+    /// `puerto generar herramienta`, after every entity: `(name, --usa, --efecto)`.
+    pub(super) tools: &'a [Tool<'a>],
     /// `puerto nuevo --portada --ruta-app <path>`: the portada at `/`, the app under the path.
     pub(super) portada: Option<&'a str>,
     /// Blocks installed last, with `--forzar` (`puerto generar web-bloque`, ADR-0028).
@@ -84,6 +86,8 @@ pub(super) type Mail<'a> = (&'a str, &'a [&'a str], &'a [&'a str], Option<&'a st
 pub(super) type Notification<'a> = (&'a str, &'a [&'a str], &'a str);
 
 pub(super) type ScheduledTask<'a> = (&'a str, &'a str, Option<&'a str>, &'a [&'a str]);
+
+pub(super) type Tool<'a> = (&'a str, &'a [&'a str], Option<puerto_toml::Effect>);
 
 // The scenarios, shared with the snapshot tests (`generated_output.rs`): one proves the output
 // compiles, the other that it did not change.
@@ -289,6 +293,7 @@ pub(super) const EVERY_TYPE: Scenario = Scenario {
         "portada/producto",
     ],
     left_out: &[("Voto", &["actualizar", "borrar"]), ("Ajuste", &["crear"])],
+    tools: &[],
 };
 
 /// Phase 18 (ADR-0022): references — required, optional, two to one target, a chain
@@ -365,6 +370,7 @@ pub(super) const REFERENCES: Scenario = Scenario {
     scheduled: &[],
     blocks: &[],
     left_out: &[("Comentario", &["actualizar"]), ("Nota", &["borrar"])],
+    tools: &[],
 };
 
 pub(super) const REFERENCES_DB: Scenario = Scenario {
@@ -494,6 +500,7 @@ pub(super) const POSTGRES_EVERY_TYPE: Scenario = Scenario {
     )],
     blocks: &[],
     left_out: &[],
+    tools: &[],
 };
 
 const EVENTS_PRODUCTO: (&str, &[&str]) = (
@@ -546,6 +553,7 @@ pub(super) const EVENTS_DB: Scenario = Scenario {
     scheduled: &[],
     blocks: &[],
     left_out: &[],
+    tools: &[],
 };
 
 /// [`EVENTS_DB`] in an auth project (Phase 16.4): the unit-of-work writes take the caller too,
@@ -772,6 +780,7 @@ pub(super) const MAIL: Scenario = Scenario {
     scheduled: &[],
     blocks: &[],
     left_out: &[],
+    tools: &[],
 };
 
 /// Fase 38: one file and a list of them.
@@ -810,6 +819,7 @@ pub(super) const FILES: Scenario = Scenario {
     scheduled: &[],
     blocks: &[],
     left_out: &[],
+    tools: &[],
 };
 
 const AUTH_PRODUCTO: (&str, &[&str]) = (
@@ -887,6 +897,7 @@ pub(super) const AUTH_OIDC: Scenario = Scenario {
     scheduled: &[],
     blocks: &[],
     left_out: &[],
+    tools: &[],
 };
 
 /// Phase 20.6: what canasta has — references on a web slice of an auth project. The detail screen
@@ -1065,6 +1076,7 @@ pub(super) const REFERENCES_AUTH: Scenario = Scenario {
         ("AjusteEquipo", &["crear", "borrar"]),
         ("Anuncio", &["crear", "actualizar", "borrar"]),
     ],
+    tools: &[],
 };
 
 /// [`AUTH_OIDC`] with a database: `PgUserRepository` over runtime-checked queries (no query cache
@@ -1305,6 +1317,27 @@ pub(super) const AUTH_LOCAL: Scenario = Scenario {
     // 43.1: `actualizar_perfil` and `logout` are also use cases of `usuario`.
     entities: &[AUTH_PRODUCTO, AUTH_PEDIDO, ("Perfil", &["apodo:String"])],
     use_cases: &[("Producto", "publish_producto"), ("Perfil", "logout")],
+    // Fase 53: one of each effect. A public list, a tool named as its use case, two use cases of two
+    // contexts, two roles, and a deletion only `admin` reaches.
+    tools: &[
+        ("ver_catalogo", &["listar_productos"], None),
+        ("publish_producto", &["publish_producto"], None),
+        (
+            "pagar_mi_pedido",
+            &["listar_pedidos", "pagar_pedido", "obtener_producto"],
+            None,
+        ),
+        (
+            "retirar_del_catalogo",
+            &["retirar_producto"],
+            Some(puerto_toml::Effect::Confirm),
+        ),
+        (
+            "borrar_un_pedido",
+            &["obtener_pedido", "borrar_pedido"],
+            None,
+        ),
+    ],
     ..AUTH_OIDC_DB
 };
 
@@ -1347,6 +1380,7 @@ pub(super) const WEB_BLOCKS_LOCAL: Scenario = Scenario {
     transitions: &[],
     access: &[],
     shapes: &[],
+    tools: &[],
     ..AUTH_LOCAL
 };
 
@@ -1526,6 +1560,12 @@ pub(super) fn apply_scenario(scenario: &Scenario, output: &Path) {
     for (name, cron, zone, uses) in scenario.scheduled {
         let uses: Vec<String> = uses.iter().map(|u| u.to_string()).collect();
         scaffold::run_generate_scheduled_task(name, cron, *zone, &uses, output).unwrap();
+        format();
+    }
+
+    for (name, uses, effect) in scenario.tools {
+        let uses: Vec<String> = uses.iter().map(|u| u.to_string()).collect();
+        scaffold::run_generate_tool(name, &uses, *effect, output).unwrap();
         format();
     }
 
@@ -1932,6 +1972,7 @@ pub(super) const ADDED_FIELDS: Scenario = Scenario {
     scheduled: &[],
     blocks: &[],
     left_out: &[("Aviso", &["crear", "actualizar", "borrar"])],
+    tools: &[],
 };
 
 /// `Lote` in Postgres, and `Almacen` for the optional reference `generar campo` adds.

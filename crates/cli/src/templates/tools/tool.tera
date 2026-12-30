@@ -1,0 +1,127 @@
+//! `{{ name }}`: lo que un asistente (Claude Code, o cualquier cliente de MCP) puede hacer aquí en
+//! nombre de alguien, con una de sus claves personales. La escribe una vez `puerto generar
+//! herramienta`; desde entonces es tuya. Su efecto y sus casos de uso están en su
+//! `[[herramienta]]` de puerto.toml: si llamas a otro, añádelo a `usa` y ejecuta `puerto generar
+//! bootstrap`, que de ahí salen los roles que pide.
+//!
+{% if effect == "leer" -%}
+//! Solo lee (`leer`): la llama cualquier clave, y no queda apuntado.
+{% elif effect == "cambiar" -%}
+//! Cambia algo que se puede deshacer (`cambiar`): pide una clave que pueda hacer cambios, y queda
+//! apuntado quién lo pidió, con qué argumentos y cómo acabó.
+{% else -%}
+//! Hace algo que no se deshace (`confirmar`): pide una clave que pueda hacer cambios, la persona dice
+//! que sí a `pregunta` cada vez, y queda apuntado con sus argumentos.
+{% endif -%}
+//!
+//! Una buena herramienta es una tarea entera de las que se piden con una frase, no un caso de uso
+//! suelto: busca por lo que diría la persona («la de llamar a Ana»), no por un id. Contesta corto y sin
+//! UUID, y un error dice qué hacer a continuación.{% if effect != "leer" %} En los argumentos, nunca una contraseña.{% endif %}
+
+use std::sync::Arc;
+
+{% for u in uses -%}
+use {{ u.aplicacion }}::{{ u.uc }};
+{% endfor -%}
+use async_trait::async_trait;
+use puerto_mcp::Herramienta;
+use puerto_mcp::schemars::JsonSchema;
+use puerto_nucleo::Principal;
+use serde::Deserialize;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+pub struct {{ pascal }} {
+{%- for u in uses %}
+    pub {{ u.uc }}: Arc<dyn {{ u.uc }}::{{ u.uc_pascal }}>,
+{%- endfor %}
+}
+
+impl {{ pascal }} {
+    /// Lo llama `generado/bootstrap.rs` al arrancar, con su pool: saca sus casos de uso de `cableado`,
+    /// los mismos que sirve la API.
+    pub fn construir(pool: &PgPool) -> Self {
+{%- for c in contexts %}
+        let {{ c.0 }} = cableado::{{ c.0 }}::construir({% if c.1 %}pool{% endif %});
+{%- endfor %}
+        Self {
+{%- for u in uses %}
+            {{ u.uc }}: {{ u.entity_snake }}.{{ u.uc }},
+{%- endfor %}
+        }
+    }
+}
+
+/// Lo que tiene que decir el modelo: el comentario de cada campo es lo que él lee de ese campo.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "puerto_mcp::schemars")]
+pub struct Argumentos {
+    // /// Unas palabras de su texto, como las diría la persona.
+    // pub texto: String,
+}
+
+#[async_trait]
+impl Herramienta for {{ pascal }} {
+    /// Lo que lee el modelo para decidir si la usa: qué hace, cuándo sirve y qué contesta.
+    const DESCRIPCION: &'static str = "Todavía no hace nada: está por escribir.";
+    type Argumentos = Argumentos;
+
+    /// Lo que se le contesta al modelo; un `Err`, para que lo arregle o se lo diga a la persona.
+{%- if actor %}
+    /// `actor` es la persona de la clave: va en los `Params` de los casos de uso que lo piden, y cada uno
+    /// comprueba lo suyo.
+{%- endif %}
+{%- if list %}
+    ///
+    /// Una lista entera, sin paginar a mano:
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.{{ list.uc }}.ejecutar({{ list.uc }}::Params{{ list.uc_pascal }} { pagina, … }))`.
+{%- endif %}
+    async fn ejecutar(
+        &self,
+        _actor: &Principal,
+        _argumentos: Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+{%- if effect == "confirmar" %}
+
+    /// Lo que se le pregunta a la persona antes de hacerlo: qué va a pasar y a qué, por su nombre. Un
+    /// `Err` va al modelo, y entonces no se pregunta nada.
+    async fn pregunta(
+        &self,
+        _actor: &Principal,
+        _argumentos: &Argumentos,
+    ) -> Result<String, String> {
+        Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())
+    }
+{%- endif %}
+}
+
+#[cfg(test)]
+mod tests {
+    use puerto_nucleo::auth::dobles::MadrePrincipal;
+
+    use super::*;
+
+    /// La herramienta sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn herramienta() -> {{ pascal }} {
+        {{ pascal }} {
+{%- for u in uses %}
+            {{ u.uc }}: Arc::new({{ u.uc }}::dobles::Mock{{ u.uc_pascal }}::new()),
+{%- endfor %}
+        }
+    }
+
+    #[tokio::test]
+    async fn deberia_decir_que_esta_por_escribir_cuando_la_llaman() {
+        // Preparar
+        let actor = MadrePrincipal::aleatorio();
+
+        // Actuar
+        let respuesta = herramienta().ejecutar(&actor, Argumentos {}).await;
+
+        // Comprobar
+        assert!(respuesta.is_err_and(|dice| dice.contains("por escribir")));
+    }
+}

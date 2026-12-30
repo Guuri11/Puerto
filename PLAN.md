@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** en curso; 53.0 hecha. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
+**Estado:** en curso; 53.0–53.3 hechas. Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento
@@ -7021,7 +7021,7 @@ el rol, tampoco; si apuntar falla, `ejecutar` no se llama; una confirmación con
 un «no» queda `rechazado`; un cliente 2025-06-18 lista y llama, y en una de `confirmar` recibe el texto. Contra Postgres: dos confirmaciones a la vez
 del mismo uso ejecutan una.
 
-### 53.3 — Lo generado: `puerto generar herramienta`
+### ✅ 53.3 — Lo generado: `puerto generar herramienta`
 
 `puerto generar herramienta <nombre> --usa <caso_de_uso>,… [--efecto leer|cambiar|confirmar]`:
 

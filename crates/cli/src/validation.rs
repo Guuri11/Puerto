@@ -327,6 +327,22 @@ pub fn validate_scheduled_task_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A `[[herramienta]]` name is a module of the API and what the model calls it by.
+pub fn validate_tool_name(name: &str) -> Result<(), String> {
+    if !is_valid_field_name(name) {
+        return Err(format!(
+            "nombre de herramienta inválido '{name}'. Va en snake_case (minúsculas, dígitos y \
+             guiones bajos, y empieza por una minúscula), p. ej. 'completar_tarea'"
+        ));
+    }
+    if RUST_KEYWORDS.contains(&name) {
+        return Err(format!(
+            "la herramienta '{name}' es una palabra clave de Rust. Elige otro nombre"
+        ));
+    }
+    Ok(())
+}
+
 /// The cron of a `[[tarea_programada]]`, with the options `puerto_eventos::Programacion::new` parses
 /// it with: 5 fields, no seconds, no year.
 pub fn validate_cron(cron: &str) -> Result<(), String> {

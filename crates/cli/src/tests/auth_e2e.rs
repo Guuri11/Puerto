@@ -220,7 +220,6 @@ fn keycloak_oidc_project_refuses_without_token_or_role_and_provisions_each_calle
 
 const LOCAL_PROJECT: &str = "e2e-auth-local";
 
-/// The `"<field>":"<value>"` of a JSON body.
 /// Pedido's list and detail are `admin`'s (27.8), and each Pedido is its buyer's (27.18): a caller
 /// without the role is refused the list, creates one — owned by its own `id_usuario`, which the
 /// OIDC provisioning sets too — and finds it in `/mis_pedidos`.
@@ -245,6 +244,133 @@ fn assert_own_orders(port: u16, token: &str) {
     assert_eq!(status, 200, "its owner reads it without the role: {body}");
 }
 
+/// Fase 53: `ver_catalogo` as its author would write it; the other tools stay as generated.
+fn write_catalogue_tool(output: &Path) {
+    let path = output.join("presentacion/api/src/herramientas/ver_catalogo.rs");
+    let src = fs::read_to_string(&path).unwrap();
+    let unwritten =
+        r#"Err("Esta herramienta está por escribir: díselo a la persona y no insistas.".into())"#;
+    assert!(src.contains(unwritten), "{src}");
+    let written = r#"let params = listar_productos::ParamsListarProductos { pagina: Default::default() };
+        let pagina = self.listar_productos.ejecutar(params).await.map_err(|e| e.to_string())?;
+        Ok(format!("{} productos", pagina.total))"#;
+    fs::write(&path, src.replacen(unwritten, written, 1)).unwrap();
+}
+
+/// One call to `/api/mcp`: the status and the JSON-RPC answer.
+fn mcp(port: u16, token: &str, method: &str, params: serde_json::Value) -> (u16, String) {
+    let request =
+        serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let out = Command::new("curl")
+        .args([
+            "-sS",
+            "-w",
+            "\n%{http_code}",
+            "-H",
+            "Content-Type: application/json",
+        ])
+        .args(["-H", "Accept: application/json, text/event-stream"])
+        .args(["-H", "MCP-Protocol-Version: 2025-06-18"])
+        .args(["-H", &format!("Authorization: Bearer {token}")])
+        .args(["-d", &request.to_string()])
+        .arg(format!("http://localhost:{port}/api/mcp"))
+        .output()
+        .expect("curl not found");
+    let answer = String::from_utf8_lossy(&out.stdout).to_string();
+    let (body, status) = answer.rsplit_once('\n').expect("no status");
+    (status.parse().unwrap(), body.to_string())
+}
+
+/// Fase 53, with `token` a session of someone without roles: a personal key opens the tools and
+/// nothing else, each key and each role reaches its own, what they change is on record, and a
+/// revoked key is out.
+fn assert_personal_keys(port: u16, token: &str) {
+    let create = |changes: bool| {
+        let request = format!(r#"{{"nombre":"Portátil","puedeCambiar":{changes},"dias":30}}"#);
+        let (status, body) = http_as(port, "POST", "/api/claves", &request, Some(token)).unwrap();
+        assert_eq!(status, 201, "{body}");
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        (
+            json["clave"]["id"].as_str().unwrap().to_string(),
+            field(&body, "token"),
+        )
+    };
+    let ((_, reads), (id, changes)) = (create(false), create(true));
+
+    let (status, body) = http_as(port, "GET", "/api/me", "", Some(&changes)).unwrap();
+    assert_eq!(status, 401, "a key is not a session: {body}");
+    let (status, body) = mcp(port, token, "tools/list", serde_json::json!({}));
+    assert_eq!(status, 401, "nor a session a key: {body}");
+
+    // The ones that ask for `admin` or `owner` are not there: they hold no role.
+    let tools = |key: &str| -> Vec<String> {
+        let (status, body) = mcp(port, key, "tools/list", serde_json::json!({}));
+        assert_eq!(status, 200, "{body}");
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let tools = json["result"]["tools"].as_array().unwrap();
+        tools
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(tools(&reads), ["ver_catalogo"]);
+    assert_eq!(tools(&changes), ["publish_producto", "ver_catalogo"]);
+
+    let call = |tool: &str| {
+        mcp(
+            port,
+            &changes,
+            "tools/call",
+            serde_json::json!({ "name": tool, "arguments": {} }),
+        )
+    };
+    let (status, body) = call("ver_catalogo");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("0 productos"), "{body}");
+    let (_, body) = call("publish_producto");
+    assert!(body.contains("está por escribir"), "{body}");
+    let (_, body) = call("borrar_un_pedido");
+    assert!(
+        !body.contains("está por escribir"),
+        "it needs `admin`: {body}"
+    );
+
+    // Only what changes something is recorded.
+    let (status, body) = http_as(port, "GET", "/api/claves/usos", "", Some(token)).unwrap();
+    assert_eq!(status, 200, "{body}");
+    let uses: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let recorded: Vec<_> = uses["elementos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| {
+            (
+                u["herramienta"].as_str().unwrap(),
+                u["resultado"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert!(recorded.contains(&("publish_producto", "error")), "{body}");
+    assert!(
+        !recorded.iter().any(|(tool, _)| *tool == "ver_catalogo"),
+        "{body}"
+    );
+
+    let (status, body) = http_as(
+        port,
+        "DELETE",
+        &format!("/api/claves/{id}"),
+        "",
+        Some(token),
+    )
+    .unwrap();
+    assert_eq!(status, 204, "{body}");
+    let (status, body) = mcp(port, &changes, "tools/list", serde_json::json!({}));
+    assert_eq!(status, 401, "a revoked key: {body}");
+    assert_eq!(tools(&reads), ["ver_catalogo"], "the other one still works");
+}
+
+/// The `"<field>":"<value>"` of a JSON body.
 fn field(body: &str, name: &str) -> String {
     let json: serde_json::Value =
         serde_json::from_str(body).unwrap_or_else(|_| panic!("not JSON: {body}"));
@@ -310,7 +436,7 @@ fn postgres_local_auth_project_registers_signs_in_and_revokes_on_logout() {
         LOCAL_PROJECT,
         "puerto_matrix_auth_local_e2e",
         &[],
-        |_| {},
+        write_catalogue_tool,
     ) else {
         eprintln!("PUERTO_TEST_DATABASE_URL not set — skipping (run `make test/db`)");
         return;
@@ -423,6 +549,8 @@ fn postgres_local_auth_project_registers_signs_in_and_revokes_on_logout() {
     let (status, body) = http_as(port, "PUT", "/api/auth/perfil", profile, Some(&token)).unwrap();
     assert_eq!(status, 200, "{body}");
     assert_eq!(field(&body, "nombre"), "Ada Lovelace");
+
+    assert_personal_keys(port, &token);
 
     // Logout revokes the token it was called with.
     let (status, body) = http_as(port, "POST", "/api/auth/logout", "", Some(&token)).unwrap();

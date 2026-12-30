@@ -266,7 +266,10 @@ pub fn cableado_use_cases(c: &str) -> String {
 }
 
 pub const API_MANIFEST: &str = "presentacion/api/Cargo.toml";
+pub const API_LIB: &str = "presentacion/api/src/lib.rs";
 pub const BOOTSTRAP_RS: &str = "presentacion/api/src/generado/bootstrap.rs";
+/// The modules of the tools of an assistant (ADR-0044).
+pub const TOOLS_RS: &str = "presentacion/api/src/herramientas.rs";
 /// The tests over the whole API (48.5): the user's, written once by `puerto nuevo`.
 pub const JOURNEYS_RS: &str = "presentacion/api/tests/recorridos.rs";
 
@@ -278,6 +281,11 @@ pub const WORKER_GENERATED_DIR: &str = "presentacion/worker/src/generado";
 pub const REGISTRY_RS: &str = "presentacion/worker/src/generado/registro.rs";
 pub const CONSUMERS_RS: &str = "presentacion/worker/src/consumidores.rs";
 pub const SCHEDULED_TASKS_RS: &str = "presentacion/worker/src/tareas_programadas.rs";
+
+/// The file of the `[[herramienta]]` `name` (ADR-0044).
+pub fn tool(name: &str) -> String {
+    format!("presentacion/api/src/herramientas/{name}.rs")
+}
 
 /// The file of the `[[tarea_programada]]` `name` (ADR-0036).
 pub fn scheduled_task(name: &str) -> String {

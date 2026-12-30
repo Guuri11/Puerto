@@ -135,6 +135,7 @@ mod server_fields;
 mod simulate;
 mod startup_errors;
 mod taskfile;
+mod tools;
 mod transitions;
 mod tui;
 mod typed_fields;
