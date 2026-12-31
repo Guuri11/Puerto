@@ -6908,7 +6908,7 @@ campo que sea una lista de compuestos, hasta que lo pida otra app; el Dockerfile
 
 ## Fase 53 — Las herramientas: la app, también desde un asistente (MCP)
 
-**Estado:** en curso; hecha salvo publicarla (la release de la 53.6). Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
+**Estado:** publicada como v0.39.0 (2026-12-31). Sergio aprobó el diseño el 2026-12-30 y confirmó los cuatro puntos de abajo el mismo día.
 
 Quien usa Claude Code, Claude o ChatGPT quiere pedirles cosas de su app («¿qué ideas tengo?», «da por hecha la de comprar pan»). Hoy cada
 proyecto lo escribe a mano: Radagast tiene 30 herramientas para su asistente y, para que Claude Code lea las ideas, un script, un emparejamiento

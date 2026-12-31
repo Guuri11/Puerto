@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-31
+
 La app, también desde un asistente (PLAN Fase 53, ADR-0044): Claude Code, o cualquier cliente de MCP, usa lo que tú le
 ofrezcas, en nombre de cada persona. Un proyecto sin herramientas se genera igual que con la 0.38.
 

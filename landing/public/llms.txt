@@ -20,7 +20,7 @@ Se instala con `cargo install puerto --locked`. El HTTP es poem con poem-openapi
 - [Tareas programadas](https://puerto-rs.vercel.app/docs/guides/scheduled-tasks/): `puerto generar tarea-programada`, un cron en el worker, una réplica por disparo.
 - [Autenticación](https://puerto-rs.vercel.app/docs/guides/auth/): OIDC (Auth0, Keycloak) o cuentas locales con su ciclo (restablecer, verificar), roles por ruta.
 - [En vivo y notificaciones](https://puerto-rs.vercel.app/docs/guides/live/): pantallas que se recargan solas (SSE), avisos a una persona, la bandeja y `puerto generar notificacion`.
-- [Herramientas para un asistente](https://puerto-rs.vercel.app/docs/guides/tools/): `puerto generar herramienta`, un servidor MCP en `/api/mcp` con claves personales y confirmación de lo que no se deshace. Llega en la 0.39.
+- [Herramientas para un asistente](https://puerto-rs.vercel.app/docs/guides/tools/): `puerto generar herramienta`, un servidor MCP en `/api/mcp` con claves personales y confirmación de lo que no se deshace.
 - [El frontend web](https://puerto-rs.vercel.app/docs/guides/web/): React + daisyUI sobre Bun, tipado desde OpenAPI.
 - [Bloques](https://puerto-rs.vercel.app/bloques/): otras variantes de las pantallas, una portada con sus secciones y temas, cada una con su comando (`puerto generar web-bloque`) y su código.
 - [Trabajar con agentes](https://puerto-rs.vercel.app/docs/guides/agents/): AGENTS.md, la respuesta del compilador, los niveles de revisión.
