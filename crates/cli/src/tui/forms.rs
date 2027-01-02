@@ -65,19 +65,24 @@ fn makes_sense(name: &str, config: &PuertoConfig) -> bool {
 /// The commands that make a new entity: their name starts empty, not on the selected one.
 pub const CREATE_AN_ENTITY: [&str; 2] = ["scaffold", "dominio"];
 
-/// Every `generar` command that makes sense in the project `config` describes, then `validar` and
-/// `listar`.
+/// `generar --simular`, an option of every `generar` command.
+pub const SIMULATE: &str = "--simular";
+
+/// Every `generar` command that makes sense in the project `config` describes, then the ones about
+/// the project.
 pub fn generators(config: &PuertoConfig) -> Vec<Generator> {
     let cli = crate::Cli::command();
-    let generate = cli
-        .find_subcommand("generar")
+    let generate = cli.find_subcommand("generar").into_iter().flat_map(|all| {
+        all.get_subcommands()
+            .filter(|c| makes_sense(c.get_name(), config))
+            .map(|c| generator(&["generar", c.get_name()], c, all.get_arguments()))
+    });
+    let top = ["deshacer", "actualizar", "validar", "listar"]
         .into_iter()
-        .flat_map(Command::get_subcommands)
-        .filter(|c| makes_sense(c.get_name(), config))
-        .map(|c| generator(&["generar", c.get_name()], c));
-    let top = ["validar", "listar"]
-        .into_iter()
-        .filter_map(|name| cli.find_subcommand(name).map(|c| generator(&[name], c)));
+        .filter_map(|name| {
+            cli.find_subcommand(name)
+                .map(|c| generator(&[name], c, std::iter::empty()))
+        });
     generate.chain(top).collect()
 }
 
@@ -85,9 +90,15 @@ fn text(styled: Option<&clap::builder::StyledStr>) -> String {
     styled.map(ToString::to_string).unwrap_or_default()
 }
 
-fn generator(command: &[&str], cmd: &Command) -> Generator {
+/// `inherited`: the arguments of the command it hangs from, which it takes too (`global`).
+fn generator<'a>(
+    command: &[&str],
+    cmd: &'a Command,
+    inherited: impl Iterator<Item = &'a Arg>,
+) -> Generator {
     let mut inputs: Vec<Input> = cmd
         .get_arguments()
+        .chain(inherited.filter(|arg| arg.is_global_set()))
         .filter(|arg| !matches!(arg.get_id().as_str(), "help" | "version"))
         .filter_map(input)
         .collect();
@@ -186,6 +197,14 @@ impl Form {
         if let Some(ticked) = self.ticked.get_mut(at) {
             *ticked = !*ticked;
         }
+    }
+
+    /// Whether the switch `label` is ticked.
+    pub fn is_ticked(&self, label: &str) -> bool {
+        let inputs = self.generator.inputs.iter();
+        inputs
+            .zip(&self.ticked)
+            .any(|(i, on)| *on && i.label == label)
     }
 
     /// The next of its suggestions (the previous one with `back`), wrapping.

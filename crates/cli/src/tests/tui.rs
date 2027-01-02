@@ -195,7 +195,11 @@ fn a_composite_value_object_shows_its_parts_not_its_name_twice() {
 }
 
 fn rendered(app: &App) -> String {
-    let backend = ratatui::backend::TestBackend::new(120, 40);
+    rendered_at(app, 120, 40)
+}
+
+fn rendered_at(app: &App, width: u16, height: u16) -> String {
+    let backend = ratatui::backend::TestBackend::new(width, height);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal
         .draw(|frame| crate::tui::view::render(frame, app))
@@ -305,6 +309,8 @@ fn the_generators_on_offer_follow_the_project() {
         "transicion",
         "objeto-valor",
         "bootstrap",
+        "deshacer",
+        "actualizar",
         "validar",
     ] {
         assert!(plain.iter().any(|n| n == always), "{always}: {plain:?}");
@@ -751,4 +757,117 @@ fn ctrl_c_while_a_command_runs_stops_it_and_not_the_tui() {
         .unwrap();
 
     assert_eq!(child.signal(), Some(SIGINT), "the child stops as always");
+}
+
+// ── 54.4: what a person found using it ──────────────────────────────────────
+
+/// `puerto generar scaffold` open, with `name` written.
+fn scaffolding(name: &str) -> App {
+    let mut app = App::new(shop());
+    app.handle(key(KeyCode::Char('3')));
+    app.handle(key(KeyCode::Enter));
+    type_text(&mut app, name);
+    app
+}
+
+/// `scaffold` has more options than a terminal has lines: the command was under the edge.
+#[test]
+fn the_command_a_form_runs_is_on_screen_in_a_small_terminal() {
+    let screen = rendered_at(&scaffolding("Factura"), 80, 24);
+
+    assert!(
+        screen.contains("puerto generar scaffold Factura"),
+        "{screen}"
+    );
+    assert!(screen.contains("▸ <NOMBRE>"), "{screen}");
+    assert!(screen.contains("Qué hace"), "{screen}");
+}
+
+#[test]
+fn a_command_that_fails_leaves_its_form_as_it_was() {
+    let nowhere = std::path::Path::new("/no/existe");
+    let mut failed = scaffolding("factura");
+    failed.reload(nowhere, false, "✗ puerto generar scaffold factura".into());
+    let mut done = scaffolding("Factura");
+    done.reload(nowhere, true, "✓ puerto generar scaffold Factura".into());
+
+    assert_eq!(failed.form.unwrap().values[0], "factura");
+    assert!(done.form.is_none());
+}
+
+/// Simulated, it has not been run yet: untick it and it is.
+#[test]
+fn a_simulated_command_keeps_its_form_to_run_it_for_real() {
+    let mut app = scaffolding("Factura");
+    let form = app.form.as_mut().unwrap();
+    let simulate = input(&form.generator, "--simular");
+    form.toggle(simulate);
+    let args = form.args().unwrap();
+    app.reload(std::path::Path::new("/no/existe"), true, "✓".into());
+
+    assert_eq!(args, ["generar", "scaffold", "Factura", "--simular"]);
+    assert!(app.form.is_some());
+}
+
+/// The canvas drops a label that starts outside it: with many contexts in a row, the first one.
+#[test]
+fn the_map_names_every_context_of_a_crowded_row() {
+    let names = [
+        "Conversacion",
+        "Recordatorio",
+        "Ubicacion",
+        "Presupuesto",
+        "Calendario",
+    ];
+    let app = {
+        let mut app = App::new(config(names.iter().map(|n| entity(n, vec![])).collect()));
+        app.handle(key(KeyCode::Char('2')));
+        app
+    };
+
+    let screen = rendered_at(&app, 60, 24);
+
+    // The selected one, drawn in the map and not only in the box under it.
+    let map = screen.split(" Conversacion (").next().unwrap();
+    assert!(map.contains("Conversacion"), "{screen}");
+}
+
+#[test]
+fn the_footer_only_offers_enter_where_it_does_something() {
+    let mut app = App::new(shop());
+    let contexts = rendered(&app);
+    app.handle(key(KeyCode::Char('3')));
+    let generate = rendered(&app);
+
+    assert!(!contexts.contains("Intro abrir"), "{contexts}");
+    assert!(generate.contains("Intro abrir"), "{generate}");
+}
+
+#[test]
+fn the_result_of_a_command_goes_with_the_next_key() {
+    let mut app = App::new(shop());
+    app.status = "✓ puerto validar".into();
+
+    app.handle(key(KeyCode::Down));
+
+    assert_eq!(app.status, "");
+}
+
+#[test]
+fn the_detail_of_an_entity_shows_the_tools_that_use_it() {
+    let mut config = shop();
+    config.tool = vec![crate::puerto_toml::Tool {
+        name: "buscar_clientes".into(),
+        effect: crate::puerto_toml::Effect::Read,
+        uses: vec!["listar_clientes".into()],
+    }];
+    let mut app = App::new(config);
+
+    let client = rendered(&app);
+    app.handle(key(KeyCode::Down));
+    let order = rendered(&app);
+
+    assert!(client.contains("buscar_clientes"), "{client}");
+    assert!(client.contains("leer · listar_clientes"), "{client}");
+    assert!(!order.contains("buscar_clientes"), "{order}");
 }

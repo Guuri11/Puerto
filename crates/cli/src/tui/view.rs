@@ -56,8 +56,10 @@ pub fn render(frame: &mut Frame, app: &App) {
         "1-5 / Tab pestaña · ↑↓ elegir · Intro ejecutar · / escribir · q salir"
     } else if app.tab == Tab::Manual {
         "1-5 / Tab pestaña · ↑↓ comando · RePág AvPág desplazar · q salir"
-    } else {
+    } else if app.tab == Tab::Generate {
         "1-5 / Tab pestaña · ↑↓ elegir · Intro abrir · q salir"
+    } else {
+        "1-5 / Tab pestaña · ↑↓ elegir · q salir"
     };
     let status = if app.status.is_empty() {
         Line::from(keys.dark_gray())
@@ -279,6 +281,21 @@ fn detail(app: &App, entity: &Entity) -> Vec<Line<'static>> {
             lines.push(row(&event, vec![format!("→ {}", who.join(", ")).green()]));
         }
     }
+    // A tool calls the use cases of a single entity (ADR-0044).
+    let tools: Vec<_> = app
+        .config
+        .tool
+        .iter()
+        .filter(|tool| tool.uses.iter().any(|uc| entity.use_cases.contains(uc)))
+        .collect();
+    if !tools.is_empty() {
+        lines.push(Line::default());
+        lines.push(heading("Herramientas"));
+        for tool in tools {
+            let does = format!("{} · {}", tool.effect, tool.uses.join(", "));
+            lines.push(row(&tool.name, vec![does.dark_gray()]));
+        }
+    }
     lines
 }
 
@@ -320,12 +337,13 @@ fn relations(frame: &mut Frame, app: &App, area: Rect) {
                 ctx.draw(&Segment::new(x1, y1, x2, y2, color));
             }
             ctx.layer();
-            for (node, (x, y)) in map.nodes.iter().zip(&positions) {
-                let index = map.nodes.iter().position(|n| n.name == node.name);
-                let self_ref =
-                    index.is_some_and(|i| map.edges.iter().any(|e| e.from == i && e.to == i));
+            // The selected one last: in a crowded row, over its neighbours.
+            let last = (0..map.nodes.len()).filter(|n| *n == selected);
+            for index in (0..map.nodes.len()).filter(|n| *n != selected).chain(last) {
+                let (node, (x, y)) = (&map.nodes[index], positions[index]);
+                let self_ref = map.edges.iter().any(|e| e.from == index && e.to == index);
                 let label = format!(" {}{} ", node.name, if self_ref { " ↺" } else { "" });
-                let style = if index == Some(selected) {
+                let style = if index == selected {
                     SELECTED.bg(Color::Black)
                 } else if node.declared {
                     Style::new().bg(Color::Black)
@@ -333,7 +351,9 @@ fn relations(frame: &mut Frame, app: &App, area: Rect) {
                     Style::new().fg(Color::DarkGray).bg(Color::Black)
                 };
                 let width = label.chars().count() as f64 * cell;
-                ctx.print(x - width / 2.0, *y, Line::from(Span::styled(label, style)));
+                // The canvas drops a label that starts outside it.
+                let left = (x - width / 2.0).min(100.0 - width).max(0.0);
+                ctx.print(left, y, Line::from(Span::styled(label, style)));
             }
         });
     frame.render_widget(canvas, canvas_area);
@@ -420,8 +440,12 @@ fn generate(frame: &mut Frame, app: &App, area: Rect) {
         );
         return;
     };
-    let [inputs_area, help_area] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(8)]).areas(right);
+    let [inputs_area, command_area, help_area] = Layout::vertical([
+        Constraint::Min(4),
+        Constraint::Length(5),
+        Constraint::Max(8),
+    ])
+    .areas(right);
     let mut lines = vec![
         Line::from(generator.about.clone().dark_gray()),
         Line::default(),
@@ -450,11 +474,16 @@ fn generate(frame: &mut Frame, app: &App, area: Rect) {
             line
         });
     }
-    lines.push(Line::default());
-    lines.push(match form.args() {
-        Ok(args) => Line::from(format!("› {}", forms::command_line(&args)).green()),
-        Err(missing) => Line::from(format!("› {missing}").dark_gray()),
-    });
+    let command = match form.args() {
+        Ok(args) => forms::command_line(&args).green(),
+        Err(missing) => missing.dark_gray(),
+    };
+    frame.render_widget(
+        Paragraph::new(command)
+            .block(Block::bordered().title(" Comando "))
+            .wrap(Wrap { trim: false }),
+        command_area,
+    );
     // Keep the focused input on screen: the about line, the blank one, then one per input.
     let visible = inputs_area.height.saturating_sub(2);
     let focus_line = form.focus as u16 + 2;

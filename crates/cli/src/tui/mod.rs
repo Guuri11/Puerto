@@ -87,6 +87,8 @@ impl App {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return Action::Quit;
         }
+        // Read already; what this key leaves, if anything, comes after.
+        self.status.clear();
         if self.form.is_some() {
             return self.handle_form(key);
         }
@@ -146,7 +148,6 @@ impl App {
             }
         }
         self.form = Some(form);
-        self.status.clear();
     }
 
     /// The tasks the command line leaves.
@@ -272,8 +273,12 @@ impl App {
     }
 
     /// After a command: `puerto.toml` again (it may have new entities), the selections kept in
-    /// range and the form closed.
-    fn reload(&mut self, base: &Path, status: String) {
+    /// range and the form closed — unless it still has work: it failed, or only simulated.
+    pub fn reload(&mut self, base: &Path, ok: bool, status: String) {
+        let form = self
+            .form
+            .take()
+            .filter(|form| !ok || form.is_ticked(forms::SIMULATE));
         if let Ok(config) = crate::puerto_toml::read(base) {
             let (tab, entity, generator, page) = (self.tab, self.entity, self.generator, self.page);
             *self = Self::new(config);
@@ -285,7 +290,7 @@ impl App {
         // A generator may add tasks (the database's, the mail's).
         self.tasks = tasks::load(base);
         self.task = self.task.min(self.shown_tasks().len().saturating_sub(1));
-        self.form = None;
+        self.form = form;
         self.status = status;
     }
 }
@@ -326,9 +331,9 @@ pub fn run(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
                 Action::Quit => return Ok(()),
                 Action::Run(args) => {
                     ratatui::restore();
-                    let status = run_command(base, &args);
+                    let (ok, status) = run_command(base, &args);
                     terminal = ratatui::init();
-                    app.reload(base, status);
+                    app.reload(base, ok, status);
                 }
                 Action::Task(args) => {
                     let bin = app.tasks.as_ref().map_or("task".into(), |t| t.bin.clone());
@@ -337,9 +342,9 @@ pub fn run(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
                         .chain(args.iter().cloned())
                         .collect::<Vec<_>>()
                         .join(" ");
-                    let status = run_in_terminal(base, &bin, &args, &line);
+                    let (ok, status) = run_in_terminal(base, &bin, &args, &line);
                     terminal = ratatui::init();
-                    app.reload(base, status);
+                    app.reload(base, ok, status);
                 }
             }
         }
@@ -349,22 +354,22 @@ pub fn run(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// `puerto <args>` in `base` with the terminal to itself (its output and its questions, as
-/// always), then back on Enter. The status line it leaves.
-fn run_command(base: &Path, args: &[String]) -> String {
+/// always), then back on Enter. Whether it went well, and the status line it leaves.
+fn run_command(base: &Path, args: &[String]) -> (bool, String) {
     match std::env::current_exe() {
         Ok(exe) => run_in_terminal(base, exe, args, &forms::command_line(args)),
-        Err(e) => format!("✗ no se pudo ejecutar puerto: {e}"),
+        Err(e) => (false, format!("✗ no se pudo ejecutar puerto: {e}")),
     }
 }
 
 /// `program <args>` in `base` with the terminal to itself, `line` being how it reads; then back on
-/// Enter. The status line it leaves.
+/// Enter. Whether it went well, and the status line it leaves.
 fn run_in_terminal(
     base: &Path,
     program: impl AsRef<std::ffi::OsStr>,
     args: &[String],
     line: &str,
-) -> String {
+) -> (bool, String) {
     println!("$ {line}\n");
     let status = std::process::Command::new(program)
         .args(args)
@@ -373,11 +378,14 @@ fn run_in_terminal(
     println!("\nIntro para volver a puerto");
     let _ = std::io::stdin().read_line(&mut String::new());
     match status {
-        Ok(status) if status.success() => format!("✓ {line}"),
-        Ok(status) => format!(
-            "✗ {line} (salió con {})",
-            status.code().map_or("una señal".into(), |c| c.to_string())
+        Ok(status) if status.success() => (true, format!("✓ {line}")),
+        Ok(status) => (
+            false,
+            format!(
+                "✗ {line} (salió con {})",
+                status.code().map_or("una señal".into(), |c| c.to_string())
+            ),
         ),
-        Err(e) => format!("✗ no se pudo ejecutar {line}: {e}"),
+        Err(e) => (false, format!("✗ no se pudo ejecutar {line}: {e}")),
     }
 }
