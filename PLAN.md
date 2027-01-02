@@ -7173,8 +7173,10 @@ Escenarios: un proyecto nuevo no tiene `.zed/` ni `.vscode/`; sin `--ide`, un er
 
 **En la release:** la guía de migración dice que `puerto generar snippets` pide `--ide`.
 
-**Pendiente de Sergio:** quitar los snippets que repiten lo que escribe un generador (`domain-model`, `persistence-repo`…). Son de antes del
-bloqueo optimista (ADR-0042): un repositorio escrito con ellos pisa los cambios de otro sin avisar.
+**Fuera los que escribían el fichero entero de una entidad** (decidido por Sergio el 2027-01-02): `domain-model`, `domain-errors`,
+`repository-trait`, `object-mother`, `inmemory-repo`, `persistence-entity`, `persistence-repo`, `sqlx-repo-test-module`, `poem-dto`,
+`poem-error-mapper` y `poem-api-struct`. Repetían `generar scaffold` y eran de antes del bloqueo optimista (ADR-0042): un repositorio escrito con
+ellos pisaba los cambios de otro sin avisar. Quedan los trozos que van dentro de un fichero; sus tests los prueban sobre una entidad generada.
 
 ### ✅ 54.6 — Una tarea o un consumidor pueden llamarse como el caso de uso que usan
 

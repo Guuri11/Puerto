@@ -107,8 +107,7 @@ fn snippets_import_the_runtime_types_from_puerto_nucleo() {
     );
     assert!(!snippets.contains("shared::pagination"));
     assert!(!snippets.contains("shared::repository_error"));
-    assert!(snippets.contains("use puerto_nucleo::ErrorRepositorio;"));
-    assert!(snippets.contains("use puerto_nucleo::{Pagina, PeticionPagina, ErrorRepositorio};"));
+    assert!(snippets.contains("puerto_nucleo::ErrorRepositorio::"));
 }
 
 // ── The rendered requirement and the version check ────────────────────────

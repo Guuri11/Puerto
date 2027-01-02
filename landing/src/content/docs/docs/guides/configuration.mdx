@@ -116,7 +116,8 @@ el clippy nuevo ([ADR-0009](/docs/decisions/adr/0009-generated-projects-pin-thei
 
 ## Snippets del IDE
 
-Un proyecto nace sin snippets. Los de tu editor los escribe un comando:
+Los de tu editor los escribe un comando. Hasta la 0.39, `puerto nuevo` dejaba en el proyecto los de los
+dos editores; bórralos si no los usas.
 
 ```bash
 puerto generar snippets --ide vscode   # .vscode/puerto*.code-snippets
@@ -132,15 +133,11 @@ puerto generar snippets --ide zed      # .zed/snippets/
   require("luasnip.loaders.from_vscode").load_standalone({ path = ".vscode/puerto.code-snippets" })
   ```
 
-Siguen las mismas formas que el generador: `domain-model`, `repository-trait`, `app-use-case`,
-`uow-write`, `poem-endpoint-action`, `poem-response-enum`, `poem-route-test`, `consumer-arm`,
-`object-mother`, `sqlx-test`, `vo-enum` y más para Rust; `migration-create-table`,
+Son trozos para dentro de un fichero que ya existe: `app-use-case`, `uow-write`,
+`poem-endpoint-action`, `poem-response-enum`, `poem-route-test`, `consumer-arm`, `sqlx-test`,
+`vo-enum` y más para Rust; `migration-create-table`,
 `migration-unique-index` y `sql-soft-delete` para SQL; `web-container`, `web-container-test`,
 `web-form-field` y `web-route` para el frontend. Los prefijos están en inglés; lo que escriben sigue
 los nombres en castellano del proyecto (`deberia_…_cuando_…`, `// Preparar`, `ejecutar`…).
 
-<Aside type="tip">
-Para una entidad entera usa `puerto generar`, no los snippets: el generador añade lo que ellos no
-llevan, como el aviso cuando dos personas cambian lo mismo a la vez
-([ADR-0042](/docs/decisions/adr/0042-el-bloqueo-optimista/)).
-</Aside>
+Una entidad entera la escribe [`puerto generar scaffold`](/docs/guides/entities/), no un snippet.

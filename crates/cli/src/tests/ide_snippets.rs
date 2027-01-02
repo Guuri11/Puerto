@@ -177,10 +177,10 @@ fn snippets_json_contains_vo_prefixes() {
 
 // ── Snippets compose into code that compiles ──────────────────────────────
 //
-// The IDE snippets are hand-written templates of what the generator writes. Nothing tied them to
-// it, so they drifted: `NaiveDateTime` where projects use `DateTime<Utc>`, DTOs without camelCase,
-// repositories that swallowed errors, a Mother with another API, an unused `Arc` import. These
-// tests expand the snippets the way an IDE does and build a whole entity from them alone.
+// The IDE snippets are hand-written pieces that go into files the generator writes. Nothing tied them
+// to it, so they drifted: DTOs without camelCase, an unused `Arc` import. These tests expand the
+// snippets the way an IDE does and add them to a scaffolded entity. The ones that wrote a whole file
+// of an entity are gone (54.5): they repeated the generator, without its optimistic locking.
 
 /// The snippets of `json`, by prefix: `prefix → body` (lines joined).
 fn snippet_bodies(json: &str) -> std::collections::HashMap<String, String> {
@@ -239,7 +239,7 @@ fn expand_snippet(body: &str, values: &[(&str, &str)]) -> String {
     out + "\n"
 }
 
-/// Placeholder values for an entity `Aparato` with a use case `create_aparato`.
+/// Placeholder values for an entity `Aparato` and its `crear_aparato`.
 const GADGET: &[(&str, &str)] = &[
     ("entidad", "aparato"),
     ("Entidad", "Aparato"),
@@ -253,45 +253,46 @@ fn expand(snippets: &std::collections::HashMap<String, String>, prefix: &str) ->
     expand_snippet(&snippets[prefix], GADGET)
 }
 
-/// Writes the domain, application and REST crates of `Aparato` from snippets alone, plus its
-/// manifest entry. Their `Cargo.toml` and `lib.rs` are Puerto's (`crates::finish`): a snippet is
-/// code, not a manifest. The repository is the caller's: in-memory or Postgres, then
-/// [`finish_aparato`].
-fn compose_aparato_from_snippets(output: &Path, db: bool) {
+/// Adds to the scaffolded `Aparato` what a person writes in it, from snippets: value objects with
+/// their test, a use case of its own, its request and its responses, a test of the error mapping, and
+/// two endpoints in place of the generated ones.
+fn add_snippets_to_aparato(output: &Path) {
+    use crate::generators::layout::{Layer, Place};
     let s = snippet_bodies(crate::snippets::SNIPPETS_JSON);
+    let context = |rel: &str| format!("contextos/aparato/{rel}");
     let write = |rel: &str, content: String| {
-        let path = output.join("contextos/aparato").join(rel);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, content).unwrap();
+        fs::write(output.join(context(rel)), content).unwrap();
+    };
+    let append = |rel: &str, content: &str| {
+        let src = fs::read_to_string(output.join(context(rel))).unwrap();
+        write(rel, format!("{src}\n{content}"));
     };
 
-    // Domain. The value objects need their `Invalid*` variants — the step a user does by hand.
-    write(
-        "dominio/src/errores.rs",
-        expand(&s, "domain-errors").replace(
-            "    Desconocido,\n",
-            "    Desconocido,\n    #[error(\"aparato.label_invalido\")]\n    LabelInvalido,\n    #[error(\"aparato.weight_invalido\")]\n    WeightInvalido,\n    #[error(\"aparato.status_invalido\")]\n    StatusInvalido,\n",
-        ),
+    // Domain. The value objects need their `…Invalido` variants — the step a user does by hand.
+    replace_in(
+        output,
+        &context("dominio/src/errores.rs"),
+        "    Desconocido,\n",
+        "    Desconocido,\n    #[error(\"aparato.label_invalido\")]\n    LabelInvalido,\n    #[error(\"aparato.weight_invalido\")]\n    WeightInvalido,\n    #[error(\"aparato.status_invalido\")]\n    StatusInvalido,\n",
     );
     // The test skeleton, filled in the way its tab stops invite.
     let filled_test = expand(&s, "should-do-test")
         .replace(
             "// Actuar",
-            "// Actuar\n    let resultado = Aparato::new(PropsAparato { nombre: \"Lamp\".into() });",
+            "// Actuar\n    let resultado = Label::new(\" Lamp \".into());",
         )
-        .replace("// Comprobar", "// Comprobar\n    assert!(resultado.is_ok());");
-    let model_tests = expand(&s, "cfg-test").replace(
+        .replace(
+            "// Comprobar",
+            "// Comprobar\n    assert_eq!(resultado.unwrap().valor(), \"Lamp\");",
+        );
+    let tests = expand(&s, "cfg-test").replace(
         "    use super::*;\n",
         &format!("    use super::*;\n{filled_test}"),
     );
     write(
-        "dominio/src/modelo.rs",
-        format!("{}\n{model_tests}", expand(&s, "domain-model")),
-    );
-    write(
         "dominio/src/valores.rs",
         format!(
-            "use crate::errores::ErrorAparato;\n\n{}\n{}\n{}",
+            "use crate::errores::ErrorAparato;\n\n{}\n{}\n{}\n{tests}",
             expand_snippet(
                 &s["vo-string"],
                 &[("Nombre", "Label"), ("Entidad", "Aparato")]
@@ -311,68 +312,73 @@ fn compose_aparato_from_snippets(output: &Path, db: bool) {
             ),
         ),
     );
-    write("dominio/src/repositorio.rs", expand(&s, "repository-trait"));
-    write("dominio/src/pruebas/madres.rs", expand(&s, "object-mother"));
 
-    // Application: the contract, the use case, its happy-path test and the error-path test — one
-    // file, as Puerto writes it.
-    let use_case = expand(&s, "app-use-case");
-    let error_test = expand(&s, "app-use-case-error-test");
+    // Application: what `generar caso-de-uso` leaves to write — the contract, the use case, its
+    // happy-path test and the error-path test, in one file.
+    scaffold::run_use_case("Aparato", "registrar_aparato", output).unwrap();
+    let registrar = &[
+        ("entidad", "aparato"),
+        ("Entidad", "Aparato"),
+        ("accion", "registrar_aparato"),
+        ("Accion", "Registrar"),
+    ];
+    let use_case = expand_snippet(&s["app-use-case"], registrar);
+    let error_test = expand_snippet(&s["app-use-case-error-test"], registrar);
     let close = use_case.rfind("}\n").unwrap();
     write(
-        "aplicacion/src/crear_aparato.rs",
+        "aplicacion/src/registrar_aparato.rs",
         crate::generators::merge::merge_use_case(
-            &expand(&s, "domain-use-case"),
+            &expand_snippet(&s["domain-use-case"], registrar),
             &format!("{}\n{error_test}}}\n", &use_case[..close]),
         ),
     );
 
     // REST.
-    write(
+    append(
         "rest/src/dto.rs",
-        format!(
-            "{}\n{}",
-            expand(&s, "poem-dto"),
-            expand(&s, "poem-request-dto")
-        ),
-    );
-    write("rest/src/respuestas.rs", expand(&s, "poem-response-enum"));
-    let mapper_test = expand_snippet(
-        &s["poem-error-mapper-test"],
-        &[("Entidad", "Aparato"), ("entidad", "aparato")],
+        &expand_snippet(&s["poem-request-dto"], registrar),
     );
     write(
+        "rest/src/respuestas.rs",
+        expand_snippet(&s["poem-response-enum"], registrar),
+    );
+    replace_in(
+        output,
+        &context("rest/src/errores.rs"),
+        "        ErrorAparato::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,\n",
+        "        ErrorAparato::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,\n        ErrorAparato::LabelInvalido | ErrorAparato::WeightInvalido | ErrorAparato::StatusInvalido => StatusCode::UNPROCESSABLE_ENTITY,\n",
+    );
+    append(
         "rest/src/errores.rs",
-        format!(
-            "{}\n#[cfg(test)]\nmod tests {{\n    use super::*;\n\n{mapper_test}}}\n",
-            expand(&s, "poem-error-mapper").replace(
-                "        ErrorAparato::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,\n",
-                "        ErrorAparato::Desconocido => StatusCode::INTERNAL_SERVER_ERROR,\n        ErrorAparato::LabelInvalido | ErrorAparato::WeightInvalido | ErrorAparato::StatusInvalido => StatusCode::UNPROCESSABLE_ENTITY,\n",
-            )
+        &format!(
+            "#[cfg(test)]\nmod tests_propios {{\n    use super::*;\n\n{}}}\n",
+            expand(&s, "poem-error-mapper-test")
         ),
     );
-    write("rest/src/rutas.rs", expand(&s, "poem-api-struct"));
-
-    puerto_toml::add_entity(output, "Aparato", vec!["crear_aparato".into()], db, vec![]).unwrap();
-}
-
-/// Aparato's crates — its infrastructure written by the caller — declared, then the wiring.
-fn finish_aparato(output: &Path, db: bool) {
-    use crate::generators::layout::Layer;
-    let deps = crate::generators::crates::ContextDeps {
-        db,
-        ..Default::default()
+    let routes_path = output.join(context("rest/src/rutas.rs"));
+    let replace_method = |src: &str, doc: &str, snippet: &str| {
+        let start = src.find(doc).unwrap();
+        let end = start + src[start..].find("\n    }\n").unwrap() + "\n    }\n".len();
+        let method = indent(&expand(&s, snippet), 1);
+        format!("{}{}{}", &src[..start], method.trim_start(), &src[end..])
     };
-    for layer in Layer::ALL {
+    let routes = fs::read_to_string(&routes_path).unwrap();
+    let routes = replace_method(&routes, "/// Obtiene: Aparato por id", "poem-endpoint-get");
+    let routes = replace_method(&routes, "/// Crea: Aparato", "poem-endpoint");
+    fs::write(&routes_path, routes).unwrap();
+
+    // `valores.rs` and `respuestas.rs`, in the `lib.rs` of their crates.
+    for layer in [Layer::Domain, Layer::Rest] {
         crate::generators::crates::finish(
             output,
-            &crate::generators::layout::Place::root("aparato"),
+            &Place::root("aparato"),
             layer,
-            &deps,
+            &crate::generators::crates::ContextDeps::default(),
         )
         .unwrap();
     }
-    crate::generators::bootstrap::regenerate_bootstrap(output).unwrap();
+    // Snippets are expanded by an editor, which formats on save (or `task format:fix`).
+    crate::generators::format::format_project(output).unwrap();
 }
 
 #[test]
@@ -408,64 +414,24 @@ fn snippet_expansion_resolves_tab_stops_like_an_ide() {
 
 #[test]
 #[ignore = "slow: compiles and tests a generated project"]
-fn snippets_compose_an_entity_that_compiles_lints_and_passes_its_tests() {
+fn snippets_added_to_an_entity_compile_lint_and_pass_their_tests() {
     let dir = scenario_workspace("snippets_inmemory");
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
     let output = generate_project("compile-snippets", &dir).unwrap();
     scaffold::apply_no_demo(&output).unwrap();
-    // A scaffolded entity to drop the standalone endpoint snippets into.
-    scaffold::run_scaffold("Artilugio", &output, &[], OverwritePolicy::Ask).unwrap();
+    scaffold::run_scaffold("Aparato", &output, &[], OverwritePolicy::Ask).unwrap();
 
-    let s = snippet_bodies(crate::snippets::SNIPPETS_JSON);
-    compose_aparato_from_snippets(&output, false);
-    let infra = output.join("contextos/aparato/infraestructura/src");
-    fs::create_dir_all(&infra).unwrap();
-    fs::write(infra.join("repositorio.rs"), expand(&s, "inmemory-repo")).unwrap();
-    finish_aparato(&output, false);
+    add_snippets_to_aparato(&output);
 
-    // The standalone endpoints replace the generated ones in Artilugio's rutas.rs.
-    let routes_path = output.join("contextos/artilugio/rest/src/rutas.rs");
-    let routes = fs::read_to_string(&routes_path).unwrap();
-    let artilugio = &[
-        ("entidad", "artilugio"),
-        ("Entidad", "Artilugio"),
-        ("accion", "crear_artilugio"),
-        ("Accion", "Crear"),
-        ("descripcion", "Create a Artilugio"),
-    ];
-    let replace_method = |src: &str, doc: &str, snippet: &str| {
-        let start = src.find(doc).unwrap();
-        let end = start + src[start..].find("\n    }\n").unwrap() + "\n    }\n".len();
-        let indented: String = expand_snippet(snippet, artilugio)
-            .lines()
-            .map(|l| {
-                if l.is_empty() {
-                    "\n".to_string()
-                } else {
-                    format!("    {l}\n")
-                }
-            })
-            .collect();
-        format!("{}{}{}", &src[..start], indented.trim_start(), &src[end..])
-    };
-    let routes = replace_method(
-        &routes,
-        "/// Obtiene: Artilugio por id",
-        &s["poem-endpoint-get"],
-    );
-    let routes = replace_method(&routes, "/// Crea: Artilugio", &s["poem-endpoint"]);
-    fs::write(&routes_path, routes).unwrap();
-
-    // Snippets are expanded by an editor, which formats on save (or `task format:fix`).
-    crate::generators::format::format_project(&output).unwrap();
     assert_generated_project_is_clean(&output, "snippets_inmemory", &[]);
     cleanup(&dir);
 }
 
+/// The generated repository and its tests, on the table the migration snippets write.
 #[test]
 #[ignore = "slow: needs Postgres — run via `make test/db`"]
-fn postgres_snippets_compose_a_repository_that_passes_its_integration_tests() {
+fn postgres_snippets_write_the_table_the_generated_repository_reads() {
     let Some(server) = test_database_server() else {
         eprintln!("PUERTO_TEST_DATABASE_URL not set — skipping (run `make test/db`)");
         return;
@@ -475,26 +441,19 @@ fn postgres_snippets_compose_a_repository_that_passes_its_integration_tests() {
     fs::create_dir_all(&dir).unwrap();
     let output = generate_project("compile-snippets-pg", &dir).unwrap();
     crate::generators::project::apply_db_to_new_project(&output).unwrap();
+    let name = puerto_toml::parse_field_arg("nombre:String!").unwrap();
+    scaffold::run_scaffold("Aparato", &output, &[name], OverwritePolicy::Ask).unwrap();
 
     let s = snippet_bodies(crate::snippets::SNIPPETS_JSON);
     let sql = snippet_bodies(crate::snippets::SQL_SNIPPETS_JSON);
-    compose_aparato_from_snippets(&output, true);
-    let infra = output.join("contextos/aparato/infraestructura/src");
-    fs::create_dir_all(&infra).unwrap();
-    fs::write(infra.join("fila.rs"), expand(&s, "persistence-entity")).unwrap();
-    fs::write(
-        infra.join("repositorio.rs"),
-        format!(
-            "{}\n{}",
-            expand(&s, "persistence-repo"),
-            expand(&s, "sqlx-repo-test-module")
-        ),
-    )
-    .unwrap();
-    finish_aparato(&output, true);
     let table = &[("entidades", "aparatos"), ("columna", "nombre")];
+    let migration = fs::read_dir(output.join("migraciones"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().contains("crear_tabla_aparato"))
+        .unwrap();
     fs::write(
-        output.join("migraciones/20260101000000_create_aparatos.sql"),
+        migration,
         format!(
             "{}\n{}",
             expand_snippet(&sql["migration-create-table"], table),
@@ -502,6 +461,24 @@ fn postgres_snippets_compose_a_repository_that_passes_its_integration_tests() {
         ),
     )
     .unwrap();
+    let integration_test = expand(&s, "sqlx-test")
+        .replace(
+            "// Actuar",
+            "// Actuar\n    let resultado = repositorio.buscar_por_id(IdAparato::generar()).await;",
+        )
+        .replace(
+            "// Comprobar",
+            "// Comprobar\n    assert!(resultado.unwrap().is_none());",
+        );
+    replace_in(
+        &output,
+        "contextos/aparato/infraestructura/src/repositorio.rs",
+        "mod pruebas_integracion {\n    use super::*;\n",
+        &format!(
+            "mod pruebas_integracion {{\n    use super::*;\n\n{}\n",
+            indent(&integration_test, 1)
+        ),
+    );
 
     let database_url = format!("{server}/puerto_snippets");
     for args in [

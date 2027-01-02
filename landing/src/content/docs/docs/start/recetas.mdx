@@ -155,7 +155,7 @@ Más: [Consumidores](/docs/guides/events/#consumidores).
 
 ```bash
 puerto generar caso-de-uso Pedido caducar_pedidos --interno
-puerto generar tarea-programada caducar_pedidos --cron "0 9 * * *" --zona Europe/Madrid --usa caducar_pedidos
+puerto generar tarea-programada revisar_pedidos --cron "0 9 * * *" --zona Europe/Madrid --usa caducar_pedidos
 ```
 
 `--interno` es una operación sin ruta: solo la llama el worker.
