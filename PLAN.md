@@ -7121,8 +7121,8 @@ Un proyecto solo trae `AGENTS.md`, que habla al agente. Quien clona el repositor
 
 - `template/README.md`, con el nombre del proyecto (`cargo-generate.toml`): qué hace falta, cómo se arranca, los comandos del día a día, dónde
   está cada cosa, qué se edita y qué no, y el enlace a la documentación. Corto: lo que explica `AGENTS.md` o la web no se repite.
-- Lo que depende del proyecto va entre marcas, como las de web (`<!-- web -->`): `<!-- db -->` y `<!-- sin-db -->`. Un proyecto sin base de
-  datos no lee nada de migraciones.
+- Lo que depende del proyecto va entre marcas, como las de web (`<!-- web -->`): `<!-- db -->`. Un proyecto sin base de datos no lee nada
+  de migraciones.
 - `puerto nuevo` termina diciendo dónde está la documentación.
 
 Escenarios: cada sabor de proyecto lleva su README sin marcas, con su nombre y solo con tareas que su Taskfile tiene.

@@ -1,7 +1,7 @@
 // Fase 54: the commands a person reads — the READMEs, the template's and the site's recipes — are
 // the ones that exist. Nothing compiled them: the READMEs still said `make run` five minors after
 // the generated projects moved to Task.
-use super::taskfile::{project, read};
+use super::taskfile::{flavours, project, read};
 use super::*;
 use crate::commands::new::NewOptions;
 use crate::tui::forms::split_words;
@@ -106,5 +106,45 @@ fn the_docs_only_name_commands_that_exist() {
         let make: Vec<_> = commands.iter().filter(|c| c.starts_with("make ")).collect();
         assert!(make.is_empty(), "{document}: {make:?}");
         assert_tasks_exist(&taskfiles, &commands, &document);
+    }
+}
+
+/// The `code` spans of `markdown`.
+fn code_spans(markdown: &str) -> Vec<String> {
+    let text = markdown.split("```").step_by(2);
+    text.flat_map(|t| t.split('`').skip(1).step_by(2))
+        .map(String::from)
+        .collect()
+}
+
+/// 54.2: whoever clones a project had only `AGENTS.md`. Its README names it, and only what it has: a
+/// task of another flavour, or a marker left behind, is the first thing they would trip over.
+#[test]
+fn every_project_has_a_readme_with_only_what_it_has() {
+    for (name, options) in flavours() {
+        let (dir, output) = project(&format!("{name}_readme"), options);
+        let readme = read(&output, "README.md");
+        let config = puerto_toml::read(&output).unwrap();
+
+        assert!(
+            readme.starts_with(&format!("# {}\n", config.project.name)),
+            "{readme}"
+        );
+        assert!(
+            !readme.contains("<!--") && !readme.contains("{{"),
+            "{readme}"
+        );
+        assert_eq!(readme.contains("task sqlx:"), config.project.db, "{name}");
+        assert_eq!(readme.contains("`web/`"), config.project.web, "{name}");
+
+        let mut all = commands(&readme);
+        all.extend(code_spans(&readme));
+        for command in all.iter().filter(|c| c.starts_with("puerto ")) {
+            if !is_usage(command) {
+                parse(command, "README.md");
+            }
+        }
+        assert_tasks_exist(&[read(&output, "Taskfile.yml")], &all, name);
+        cleanup(&dir);
     }
 }

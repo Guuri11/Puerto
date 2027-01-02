@@ -872,6 +872,9 @@ fn run(command: Commands) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 println!("Añade una entidad con: puerto generar scaffold <Nombre>");
+                println!(
+                    "Y para lo demás:       README.md y https://puerto-rs.vercel.app/docs/start/recetas/"
+                );
                 use crate::generators::ports;
                 for warning in ports::taken(&path, ports::PROJECT_PORTS) {
                     eprintln!("{warning}");

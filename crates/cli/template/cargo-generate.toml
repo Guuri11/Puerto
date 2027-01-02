@@ -2,6 +2,7 @@
 cargo_generate_version = ">=0.23.0"
 # Only process substitution in these files; all other files are copied verbatim
 include = [
+    "README.md",
     "presentacion/api/Cargo.toml",
     "puerto.toml",
     "web/index.html",

@@ -649,7 +649,7 @@ pub fn apply_no_demo(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
 pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     ignore_not_found(fs::remove_dir_all(base.join("web")))?;
 
-    write_web_blocks(base, false)?;
+    write_project_blocks(base, false)?;
 
     let mut config = crate::puerto_toml::read(base)?;
     config.project.web = false;
@@ -660,15 +660,11 @@ pub fn apply_no_web(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The markers around the lines that only hold with `web/`, or only without it. In a YAML or nix
-/// file they are a comment (`# <!-- web -->`).
-const WEB_BLOCK_START: &str = "<!-- web -->";
-const WEB_BLOCK_END: &str = "<!-- /web -->";
-const NO_WEB_BLOCK_START: &str = "<!-- sin-web -->";
-const NO_WEB_BLOCK_END: &str = "<!-- /sin-web -->";
-
-/// The project files with those blocks.
-const WEB_BLOCK_FILES: [&str; 5] = [
+/// The project files with lines that only hold in some projects, between markers: `<!-- web -->` …
+/// `<!-- /web -->`, `<!-- sin-web -->`, and the same with `db`. In a YAML or nix file they are a
+/// comment (`# <!-- web -->`), and a block never holds another.
+const BLOCK_FILES: [&str; 6] = [
+    "README.md",
     "AGENTS.md",
     "Taskfile.yml",
     "devenv.nix",
@@ -676,16 +672,17 @@ const WEB_BLOCK_FILES: [&str; 5] = [
     ".claude/skills/verify/SKILL.md",
 ];
 
-/// `text` with the blocks that hold in a project with `web/`, or in one without it, and the marker
-/// lines gone.
-fn web_blocks(text: &str, web: bool) -> String {
+/// `text` with the blocks that hold in a project with `web/` and a database, or without them, and
+/// the marker lines gone.
+fn project_blocks(text: &str, web: bool, db: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut keep = true;
     for line in text.split_inclusive('\n') {
         match line.trim().trim_start_matches('#').trim_start() {
-            WEB_BLOCK_START => keep = web,
-            NO_WEB_BLOCK_START => keep = !web,
-            WEB_BLOCK_END | NO_WEB_BLOCK_END => keep = true,
+            "<!-- web -->" => keep = web,
+            "<!-- sin-web -->" => keep = !web,
+            "<!-- db -->" => keep = db,
+            "<!-- /web -->" | "<!-- /sin-web -->" | "<!-- /db -->" => keep = true,
             _ if !keep => {}
             _ => out.push_str(line),
         }
@@ -693,18 +690,19 @@ fn web_blocks(text: &str, web: bool) -> String {
     out
 }
 
-/// [`web_blocks`] over the [`WEB_BLOCK_FILES`].
-fn write_web_blocks(base: &Path, web: bool) -> Result<(), Box<dyn std::error::Error>> {
-    for file in WEB_BLOCK_FILES {
+/// [`project_blocks`] over the [`BLOCK_FILES`].
+fn write_project_blocks(base: &Path, web: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let db = crate::puerto_toml::read(base)?.project.db;
+    for file in BLOCK_FILES {
         let path = base.join(file);
-        fs::write(&path, web_blocks(&fs::read_to_string(&path)?, web))?;
+        fs::write(&path, project_blocks(&fs::read_to_string(&path)?, web, db))?;
     }
     Ok(())
 }
 
 /// Keeps the web-only blocks of a project with `web/`, without their markers.
 pub fn keep_web_blocks(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    write_web_blocks(base, true)
+    write_project_blocks(base, true)
 }
 
 /// `puerto nuevo --portada` (ADR-0028): `[proyecto] portada` and `ruta_app`, the welcome portada
@@ -750,12 +748,12 @@ mod tests {
     #[test]
     fn should_drop_web_blocks_and_their_markers_when_there_is_no_web() {
         let markdown = "a\n<!-- web -->\nw\n<!-- /web -->\nb\n";
-        assert_eq!(super::web_blocks(markdown, false), "a\nb\n");
+        assert_eq!(super::project_blocks(markdown, false, false), "a\nb\n");
     }
 
     #[test]
     fn should_keep_web_blocks_without_their_markers_when_there_is_web() {
         let markdown = "a\n<!-- web -->\nw\n<!-- /web -->\nb\n";
-        assert_eq!(super::web_blocks(markdown, true), "a\nw\nb\n");
+        assert_eq!(super::project_blocks(markdown, true, false), "a\nw\nb\n");
     }
 }
