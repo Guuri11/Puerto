@@ -1,5 +1,57 @@
 ## [Unreleased]
 
+## [0.40.0] - 2027-01-02
+
+Puerto, también para una persona sola, sin un agente (PLAN Fase 54). El código generado es el mismo que con la 0.39, salvo el
+de un consumidor o una tarea programada con `--usa`; los crates del runtime no cambian.
+
+### Added
+
+- **«[¿Qué quieres hacer?](https://puerto-rs.vercel.app/docs/start/recetas/)»** (PLAN Fase 54.3), una guía por necesidad: de
+  guardar algo nuevo a deshacer un error, con el comando y lo que te queda por escribir. Un test ejecuta sus comandos.
+- **Cada proyecto nuevo trae un `README.md`** (PLAN Fase 54.2): cómo se arranca, el día a día, dónde está cada cosa y qué no se
+  edita. Solo habla de lo que el proyecto tiene.
+- **La TUI ofrece `deshacer`, `actualizar` y la casilla `--simular`** (PLAN Fase 54.4), y enseña las herramientas de cada
+  entidad. Tras simular, el formulario sigue abierto para lanzarlo de verdad.
+
+### Fixed
+
+- **Un consumidor o una tarea programada con el nombre de un caso de uso que usa no compilaba** (PLAN Fase 54.6):
+  `puerto generar tarea-programada caducar_pedidos --usa caducar_pedidos`.
+- **La TUI**: el comando que va a lanzar se ve siempre, también en una terminal de 24 líneas; si falla, no se pierde lo
+  escrito; y el mapa ya no se deja el nombre de una entidad en una fila llena.
+- Los README mandaban ejecutar `make` en un proyecto generado, que usa `task` desde la 0.31.
+- Los snippets de Rust y SQL para VS Code salían en todos los lenguajes. Y las instrucciones para cargarlos en Zed y en nvim con
+  LuaSnip no funcionaban.
+
+### Breaking
+
+- **`puerto generar snippets` pide el editor** (PLAN Fase 54.5): `--ide zed` o `--ide vscode`. Sin él escribía los de los dos.
+- **`puerto nuevo` ya no escribe snippets.**
+- **Ya no están los 11 snippets que escribían el fichero entero de una entidad**: `domain-model`, `domain-errors`,
+  `repository-trait`, `object-mother`, `inmemory-repo`, `persistence-entity`, `persistence-repo`, `sqlx-repo-test-module`,
+  `poem-dto`, `poem-error-mapper` y `poem-api-struct`. Eso lo escribe `puerto generar scaffold`; ellos eran de antes del bloqueo
+  optimista (ADR-0042), y un repositorio escrito con ellos pisaba los cambios de otro sin avisar.
+
+### Migration Guide
+
+Un proyecto de la 0.39 no tiene que cambiar nada para compilar:
+
+1. Sube los crates del runtime a la 0.40 en el `[workspace.dependencies]` del `Cargo.toml` raíz y ejecuta `puerto generar
+   bootstrap`.
+2. **Los snippets.** Los que dejó `puerto nuevo` están en `.zed/snippets/` y en `.vscode/puerto*.code-snippets`: bórralos si no los
+   usas. Para tener los de ahora, `puerto generar snippets --ide vscode` (o `zed`).
+3. **Si escribiste un repositorio con `inmemory-repo` o `persistence-repo`**, no tiene el bloqueo optimista: añádeselo con
+   `puerto generar bloqueo-optimista <Entidad>`. En el repositorio y en los errores te dejará marcas de conflicto que resolver a
+   mano.
+4. **El README**, si lo quieres: de un proyecto nuevo generado al lado, `README.md`.
+5. **Las instrucciones del agente.** De ese mismo proyecto, `.claude/skills/generar-con-puerto/`.
+6. `task comprobar`.
+
+### Release
+
+- Ningún crate nuevo. Mismo orden que la 0.39.0.
+
 ## [0.39.0] - 2026-12-31
 
 La app, también desde un asistente (PLAN Fase 53, ADR-0044): Claude Code, o cualquier cliente de MCP, usa lo que tú le

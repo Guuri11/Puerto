@@ -7100,7 +7100,7 @@ publicarlo; la primera vez va a mano, después de los crates que usa y antes que
 
 ## Fase 54 — Puerto, también para una persona sola
 
-**Estado:** hecha (2027-01-02), sin publicar. Pedido por Sergio: ¿está Puerto preparado para que lo use una persona, sin IA? Se probó como lo haría ella:
+**Estado:** hecha (2027-01-02), publicada en la 0.40.0. Pedido por Sergio: ¿está Puerto preparado para que lo use una persona, sin IA? Se probó como lo haría ella:
 el README, un proyecto recién creado, la TUI en una terminal de verdad y los snippets en su editor. Generar y arrancar funciona; lo que falla
 es lo que lee una persona antes de saberse los comandos.
 
