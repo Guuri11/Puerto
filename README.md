@@ -123,13 +123,18 @@ Además, cada entidad generada trae de serie:
 # Instala Puerto (--locked: compila con las versiones de dependencias probadas)
 cargo install puerto --locked
 
-# Crea un proyecto
-puerto nuevo --nombre mi-app
+# Crea un proyecto en memoria; pregunta lo demás, e Intro vale en todo
+puerto nuevo --nombre mi-app --sin-db
 
 # Entra y arráncalo
 cd mi-app
-make run
+devenv shell     # las herramientas del proyecto: Task, Bun… (o `direnv allow`, una vez)
+task run
 ```
+
+Sin devenv, instala tú [Task](https://taskfile.dev) y, para el frontend, [Bun](https://bun.sh); Task
+se llama `go-task` en Arch y Fedora. Con `--db` hace falta también Docker: `puerto nuevo` dice los
+pasos al terminar. `task`, a secas, lista las tareas del proyecto.
 
 Abre `http://localhost:8080` para ver la Swagger UI, o llama a la API directamente:
 
@@ -147,8 +152,8 @@ generado de los mismos códigos que `errores.rs`), y la página de una lista va 
 especificación OpenAPI es el contrato entre las dos mitades:
 
 ```bash
-make web/sync                    # tras un scaffold o un cambio de DTO: exporta la especificación, regenera los tipos de la web
-make web/install && make web/dev # http://localhost:5173, con /api redirigido a :8080
+task web:sync   # tras un scaffold o un cambio de DTO: exporta la especificación, regenera los tipos de la web
+task web:dev    # http://localhost:5173, con /api redirigido a :8080; instala el frontend si hace falta
 ```
 
 `puerto generar web <Nombre>` escribe solo las pantallas, para una entidad que ya está en
@@ -241,7 +246,7 @@ puerto nuevo --nombre tienda --db --eventos db   # o --eventos kafka
 puerto generar scaffold Producto -- nombre:String sku:String!
 puerto generar evento Producto producto_publicado
 puerto generar consumidor avisar_producto_nuevo --tras producto_creado,producto_publicado
-make worker                                      # saca los eventos del outbox y ejecuta los consumidores (:8081)
+task worker                                      # saca los eventos del outbox y ejecuta los consumidores (:8081)
 ```
 
 Cada entidad CRUD recibe un `eventos.rs` generado (`EventoProducto::Creado(SnapshotProducto)`, …)
@@ -250,7 +255,7 @@ compila. Un segundo binario, `presentacion/worker/`, saca los eventos del outbox
 consumidores: cada uno es un `ManejadorEvento`, construido una vez con el pool de la base de datos
 (`construir(pool)`, donde toma los casos de uso a los que llama), que responde `Ack`, `Reintentar`
 (se vuelve a entregar con espera) o `Descartar`; nada se retira sin una fila en `descartados`
-(`make eventos/descartados`). La entrega es al menos una vez, así que los consumidores tienen que
+(`task eventos:descartados`). La entrega es al menos una vez, así que los consumidores tienen que
 ser idempotentes. El transporte `db` no necesita broker. Con Kafka (`--eventos kafka`), el worker
 publica cada evento en el topic de su agregado, con el id del agregado como clave, y cada
 consumidor es un grupo de consumidores; `docker-compose.yml` arranca Redpanda para desarrollo.
@@ -267,14 +272,14 @@ tres ficheros de plantilla; se escriben una vez y desde entonces son tuyos
 ```bash
 puerto generar correo bienvenida -- nombre:String plan:opt:String       # cualquier proyecto
 puerto generar correo bienvenida --tras cliente_creado --para email     # proyectos con eventos: lo envía el worker
-make correo/ui                                                          # Mailpit: cada correo enviado en desarrollo
+task correo:ui                                                          # Mailpit: cada correo enviado en desarrollo
 ```
 
 `contextos/correo/dominio/src/bienvenida.rs` tiene `CorreoBienvenida` y el puerto
 `EnviadorCorreoBienvenida`; `contextos/correo/infraestructura/src/bienvenida.rs` renderiza
 `contextos/correo/infraestructura/plantillas/bienvenida/{asunto.txt, cuerpo.html, cuerpo.txt}`
 (minijinja, estricto) y envía por SMTP. Sus tests renderizan cada plantilla, así que una errata
-hace fallar `make test`. Con `--tras`, `presentacion/worker/src/consumidores/correo_bienvenida.rs`
+hace fallar `task test`. Con `--tras`, `presentacion/worker/src/consumidores/correo_bienvenida.rs`
 construye el correo con el snapshot del evento y lo envía una vez por evento: una fila de
 `correos_enviados` por evento evita que una reentrega lo vuelva a enviar, un 5xx se descarta, y un
 4xx o un servidor caído se reintentan. En desarrollo, Mailpit (`docker-compose.yml`) recoge todos

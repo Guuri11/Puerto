@@ -105,6 +105,7 @@ mod composite_value_objects;
 mod contexts;
 mod conventions;
 mod diagnostics;
+mod docs_commands;
 mod domain_events;
 mod en_vivo;
 mod extension;

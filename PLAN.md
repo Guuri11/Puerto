@@ -7097,3 +7097,78 @@ publicarlo; la primera vez va a mano, después de los crates que usa y antes que
 - Un límite de usos por clave: obligatorio cuando el modelo lo pague la app.
 - Elegir herramientas clave a clave; guardar propuestas para aprobarlas más tarde (`leido_en` no ve lo que cambió entre medias); escribir el cuerpo de
   una herramienta de un solo caso de uso; recursos y prompts de MCP, MCP Apps, WebMCP y RAG.
+
+## Fase 54 — Puerto, también para una persona sola
+
+**Estado:** en curso (2027-01-02). Pedido por Sergio: ¿está Puerto preparado para que lo use una persona, sin IA? Se probó como lo haría ella:
+el README, un proyecto recién creado, la TUI en una terminal de verdad y los snippets en su editor. Generar y arrancar funciona; lo que falla
+es lo que lee una persona antes de saberse los comandos.
+
+### 54.1 — Los README dicen comandos que existen
+
+El README del repositorio y el de crates.io mandan ejecutar `make run`, `make web/sync`, `make worker`… en un proyecto generado. Desde la
+Fase 34 no hay Makefile: el primer comando tras `puerto nuevo` falla.
+
+- `README.md` y `crates/cli/README.md` usan `task`. Los `make` de la tabla final son los de este repositorio y se quedan.
+- Un test lee los bloques `bash` de los dos: cada línea `puerto …` tiene que aceptarla la definición de clap, sus campos tras `--` tienen que
+  poder leerse, y cada `task <tarea>` tiene que existir en el Taskfile de un proyecto con todo.
+
+Escenarios: una opción que ya no existe, una tarea renombrada y un `make` en un proyecto generado hacen fallar el test.
+
+### 54.2 — Cada proyecto trae un `README.md`
+
+Un proyecto solo trae `AGENTS.md`, que habla al agente. Quien clona el repositorio no tiene por dónde empezar.
+
+- `template/README.md`, con el nombre del proyecto (`cargo-generate.toml`): qué hace falta, cómo se arranca, los comandos del día a día, dónde
+  está cada cosa, qué se edita y qué no, y el enlace a la documentación. Corto: lo que explica `AGENTS.md` o la web no se repite.
+- Lo que depende del proyecto va entre marcas, como las de web (`<!-- web -->`): `<!-- db -->` y `<!-- sin-db -->`. Un proyecto sin base de
+  datos no lee nada de migraciones.
+- `puerto nuevo` termina diciendo dónde está la documentación.
+
+Escenarios: cada sabor de proyecto lleva su README sin marcas, con su nombre y solo con tareas que su Taskfile tiene.
+
+### 54.3 — «¿Qué quieres hacer?»: una guía por necesidad en la web
+
+Sergio pidió una chuleta o un playbook como los de gov.uk, con la duda de si se quedaría viejo. Una chuleta con las opciones ya existe, y no
+puede quedarse vieja porque sale de clap (`--help`, el Manual de la TUI, la referencia de la web). Lo que falta es lo contrario: entrar por la
+necesidad («quiero que un pedido se pueda cancelar») y salir con el comando.
+
+- Una sola página, `docs/start/recetas` («¿Qué quieres hacer?»). Cada receta: un título que es la necesidad, el comando, lo que queda por
+  escribir a mano y el enlace a su guía. No explica opciones: eso lo hace la guía.
+- **Para que no se quede vieja, un test la ejecuta.** Crea el proyecto de la primera receta y lanza en orden cada `puerto …` de la página sobre
+  él; al final, `puerto validar` no da errores. Si cambia un comando, falla `make test` y no quien la lea.
+
+### 54.4 — La TUI, al día
+
+Probada en una terminal (80×24, 100×30, 120×40), con un proyecto con todo, uno vacío y Radagast. Lo que falla:
+
+- El comando que va a ejecutar no se ve en `scaffold`: queda por debajo del borde en una terminal de 30 líneas. Pasa a un recuadro propio, fijo.
+- Un comando que falla cierra el formulario y pierde lo escrito. Si falla, el formulario sigue como estaba.
+- El mapa no dibuja una entidad cuyo nombre empezaría fuera del borde (en Radagast, `Conversacion`, la elegida).
+- «Intro abrir» sale en Contextos y Relaciones, donde Intro no hace nada.
+- El resultado del último comando tapa las teclas hasta que se abre un formulario. Se va con la siguiente tecla.
+- No ofrece `deshacer` ni `actualizar` (37.6, 37.7), ni la casilla `--simular` (37.5) en los generadores.
+- No enseña las herramientas (Fase 53): van en el detalle de la entidad cuyos casos de uso usan.
+
+### 54.5 — Los snippets, solo los de tu editor
+
+`puerto nuevo` escribía los de Zed y los de VS Code en cada proyecto. Un editor es de quien programa, no del proyecto; y dos de las tres formas
+de cargarlos que decía la CLI no funcionan:
+
+- **Zed no lee `.zed/snippets/` de un proyecto**, solo `~/.config/zed/snippets/` (`SnippetProvider::new` sin directorios, en la 1.30.2 y en
+  `main`).
+- **LuaSnip** pide un `package.json` para `lazy_load({ paths })`; un `.code-snippets` suelto se carga con `load_standalone({ path })`.
+- **VS Code** los carga, pero los de Rust y SQL no llevaban `scope` y salían en cualquier lenguaje.
+
+Cambia:
+
+- `puerto nuevo` no escribe ninguno. `puerto generar snippets --ide zed|vscode` pide el editor (**incompatible**: sin `--ide` ya no escribe los
+  dos) y clap valida el valor, así que la TUI lo ofrece con `←`/`→`.
+- Cada snippet de `.vscode/` lleva su `scope`: `rust`, `sql` o `typescriptreact`.
+- Lo que imprime dice la verdad: en Zed, que hay que copiarlos a `~/.config/zed/snippets/` y unirlos si ya hay un `rust.json`; en nvim, el
+  `load_standalone`.
+
+Escenarios: un proyecto nuevo no tiene `.zed/` ni `.vscode/`; sin `--ide`, un error que dice los valores; cada snippet de VS Code con `scope`.
+
+**Pendiente de Sergio:** quitar los snippets que repiten lo que escribe un generador (`domain-model`, `persistence-repo`…). Son de antes del
+bloqueo optimista (ADR-0042): un repositorio escrito con ellos pisa los cambios de otro sin avisar.

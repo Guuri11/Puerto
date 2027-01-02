@@ -22,21 +22,29 @@ puerto nuevo                                  # interactivo: nombre, base de dat
 puerto nuevo --nombre mi-app --db             # sin preguntas, con SQLx/Postgres
 cd mi-app
 puerto generar scaffold Producto -- titulo:String precio:i64 sku:String!
-make run                                      # http://localhost:8080: Swagger UI
+devenv shell                                  # las herramientas del proyecto (o `direnv allow`, una vez)
+task sqlx:migrate && task sqlx:prepare        # el esquema, en la base de datos
+task run                                      # http://localhost:8080: Swagger UI
 ```
 
 ## Comandos
 
 ```bash
 puerto generar scaffold <Nombre> [--forzar] -- <campos>    # una entidad en todas las capas
+puerto generar campo <Entidad> -- <campos>                 # campos nuevos, sin pisar lo que escribiste
 puerto generar caso-de-uso <Entidad> <accion>              # un caso de uso más (snake_case)
+puerto generar transicion <Entidad> <verbo>                # un cambio de estado, con su ruta
 puerto generar objeto-valor <Nombre> <tipo>                # un objeto valor compartido
 puerto generar dominio|aplicacion|repositorio|presentacion <Nombre>   # una capa cada vez
 puerto generar migracion <nombre>                          # migración SQL (proyectos --db)
 puerto generar bootstrap                                   # vuelve a cablear desde puerto.toml
 puerto generar snippets [--ide zed|vscode]                 # snippets del IDE
 puerto validar                                             # comprueba puerto.toml contra el código
+puerto deshacer                                            # revierte el último `puerto generar`
+puerto                                                     # dentro de un proyecto: la TUI
 ```
+
+Todos, con sus opciones: `puerto generar --help`.
 
 Sintaxis de los campos: `nombre:String`, `precio:i64!` (único), `nota:opt:String`,
 `etiquetas:vec:String`, `nombre:Nombre:String` (objeto valor), `estado:Estado:enum:Activo/Archivado`,
@@ -57,7 +65,7 @@ Sintaxis de los campos: `nombre:String`, `precio:i64!` (único), `nota:opt:Strin
   validación es `422`
 - Logs con `tracing`; una toolchain fijada (`rust-toolchain.toml`), edition 2024
 - Instrucciones `AGENTS.md` + `CLAUDE.md` para agentes
-- Un `make lint` (clippy `-D warnings`) que pasa de serie
+- Un `task lint` (clippy `-D warnings`) que pasa de serie
 
 ## Licencia
 
