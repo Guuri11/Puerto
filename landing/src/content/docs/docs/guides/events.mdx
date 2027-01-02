@@ -274,10 +274,10 @@ ErrorRepositorio::Duplicado)` falla en el paso que nombres; una escritura rechaz
 
    ```rust title="presentacion/worker/src/consumidores/control_aforo.rs (fragmento)"
    pub struct ControlAforo {
-       pub obtener_concierto: Arc<dyn ObtenerConcierto>,
-       pub agotar_concierto: Arc<dyn AgotarConcierto>,
-       pub listar_entradas: Arc<dyn ListarEntradas>,
-       pub anular_entrada: Arc<dyn AnularEntrada>,
+       pub obtener_concierto: Arc<dyn obtener_concierto::ObtenerConcierto>,
+       pub agotar_concierto: Arc<dyn agotar_concierto::AgotarConcierto>,
+       pub listar_entradas: Arc<dyn listar_entradas::ListarEntradas>,
+       pub anular_entrada: Arc<dyn anular_entrada::AnularEntrada>,
    }
 
    impl ControlAforo {
@@ -304,7 +304,7 @@ ErrorRepositorio::Duplicado)` falla en el paso que nombres; una escritura rechaz
 
    ```rust
    let entradas = puerto_nucleo::todas_las_paginas(|pagina| {
-       self.listar_entradas.ejecutar(ParamsListarEntradas {
+       self.listar_entradas.ejecutar(listar_entradas::ParamsListarEntradas {
            actor: Principal::sistema("control_aforo"),
            pagina,
            concierto_id: Some(concierto_id),

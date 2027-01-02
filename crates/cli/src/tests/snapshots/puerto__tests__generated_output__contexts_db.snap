@@ -26680,8 +26680,8 @@ mod tests {
 
 use std::sync::Arc;
 
-use aplicacion_pedido::linea_pedido::obtener_linea_pedido::ObtenerLineaPedido;
-use aplicacion_ventas::factura::listar_facturas::ListarFacturas;
+use aplicacion_pedido::linea_pedido::obtener_linea_pedido;
+use aplicacion_ventas::factura::listar_facturas;
 use async_trait::async_trait;
 use dominio_pedido::eventos::{PEDIDO_CREADO, SnapshotPedido};
 use dominio_pedido::linea_pedido::eventos::{LINEA_PEDIDO_SERVIDA, SnapshotLineaPedido};
@@ -26697,8 +26697,8 @@ use sqlx::PgPool;
 // Quita el `allow` cuando `manejar` los llame: hasta entonces nadie los lee.
 #[allow(dead_code)]
 pub struct PrepararEnvio {
-    pub obtener_linea_pedido: Arc<dyn ObtenerLineaPedido>,
-    pub listar_facturas: Arc<dyn ListarFacturas>,
+    pub obtener_linea_pedido: Arc<dyn obtener_linea_pedido::ObtenerLineaPedido>,
+    pub listar_facturas: Arc<dyn listar_facturas::ListarFacturas>,
     /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
     pub procesados: Arc<dyn EventosProcesados>,
 }
@@ -26709,7 +26709,7 @@ impl PrepararEnvio {
     /// Un caso de uso protegido pide un `actor`; aquí no hay petición ni usuario, así que es
     /// `puerto_nucleo::auth::Principal::sistema("preparar_envio")`.
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_facturas.ejecutar(ParamsListarFacturas { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_facturas.ejecutar(listar_facturas::ParamsListarFacturas { pagina, … }))`.
     pub fn construir(pool: &PgPool) -> Self {
         let linea_pedido = cableado::linea_pedido::construir(pool);
         let factura = cableado::factura::construir(pool);
@@ -26779,8 +26779,6 @@ impl ManejadorEvento for PrepararEnvio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aplicacion_pedido::linea_pedido::obtener_linea_pedido::dobles::MockObtenerLineaPedido;
-    use aplicacion_ventas::factura::listar_facturas::dobles::MockListarFacturas;
     use dominio_pedido::linea_pedido::eventos::EventoLineaPedido;
     use dominio_pedido::linea_pedido::pruebas::madres::MadreLineaPedido;
     use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
@@ -26789,8 +26787,10 @@ mod tests {
     /// prepare hace fallar el test.
     fn consumidor() -> PrepararEnvio {
         PrepararEnvio {
-            obtener_linea_pedido: Arc::new(MockObtenerLineaPedido::new()),
-            listar_facturas: Arc::new(MockListarFacturas::new()),
+            obtener_linea_pedido: Arc::new(
+                obtener_linea_pedido::dobles::MockObtenerLineaPedido::new(),
+            ),
+            listar_facturas: Arc::new(listar_facturas::dobles::MockListarFacturas::new()),
             procesados: Arc::new(EventosProcesadosEnMemoria::new()),
         }
     }
@@ -27062,8 +27062,8 @@ mod tests {
 use std::error::Error;
 use std::sync::Arc;
 
-use aplicacion_pedido::linea_pedido::listar_lineas_pedido::ListarLineasPedido;
-use aplicacion_ventas::factura::listar_facturas::ListarFacturas;
+use aplicacion_pedido::linea_pedido::listar_lineas_pedido;
+use aplicacion_ventas::factura::listar_facturas;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use puerto_nucleo::programadas::TareaProgramada;
@@ -27073,8 +27073,8 @@ use sqlx::PgPool;
 // Quita el `allow` cuando `ejecutar` los llame: hasta entonces nadie los lee.
 #[allow(dead_code)]
 pub struct ReclamarFacturas {
-    pub listar_facturas: Arc<dyn ListarFacturas>,
-    pub listar_lineas_pedido: Arc<dyn ListarLineasPedido>,
+    pub listar_facturas: Arc<dyn listar_facturas::ListarFacturas>,
+    pub listar_lineas_pedido: Arc<dyn listar_lineas_pedido::ListarLineasPedido>,
 }
 
 impl ReclamarFacturas {
@@ -27083,7 +27083,7 @@ impl ReclamarFacturas {
     /// Un caso de uso protegido pide un `actor`; aquí no hay petición ni usuario, así que es
     /// `puerto_nucleo::auth::Principal::sistema("reclamar_facturas")`.
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_facturas.ejecutar(ParamsListarFacturas { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_facturas.ejecutar(listar_facturas::ParamsListarFacturas { pagina, … }))`.
     pub fn construir(pool: &PgPool) -> Self {
         let factura = cableado::factura::construir(pool);
         let linea_pedido = cableado::linea_pedido::construir(pool);
@@ -27109,8 +27109,6 @@ impl TareaProgramada for ReclamarFacturas {
 
 #[cfg(test)]
 mod tests {
-    use aplicacion_pedido::linea_pedido::listar_lineas_pedido::dobles::MockListarLineasPedido;
-    use aplicacion_ventas::factura::listar_facturas::dobles::MockListarFacturas;
     use chrono::TimeZone;
 
     use super::*;
@@ -27119,8 +27117,10 @@ mod tests {
     async fn deberia_terminar_bien_cuando_llega_su_hora() {
         // Preparar
         let tarea = ReclamarFacturas {
-            listar_facturas: Arc::new(MockListarFacturas::new()),
-            listar_lineas_pedido: Arc::new(MockListarLineasPedido::new()),
+            listar_facturas: Arc::new(listar_facturas::dobles::MockListarFacturas::new()),
+            listar_lineas_pedido: Arc::new(
+                listar_lineas_pedido::dobles::MockListarLineasPedido::new(),
+            ),
         };
         let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();
 

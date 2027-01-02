@@ -5862,6 +5862,7 @@ pub mod comun;
 pub mod correo_price_alert;
 pub mod correo_producto_live;
 pub mod notify_new_producto;
+pub mod obtener_producto;
 
 === presentacion/worker/src/consumidores/auditar_producto.rs ===
 //! `auditar_producto`: reacciona a `producto_borrado`. Lo escribe una vez
@@ -6384,8 +6385,8 @@ mod tests {
 
 use std::sync::Arc;
 
-use aplicacion_producto::listar_productos::ListarProductos;
-use aplicacion_producto::obtener_producto::ObtenerProducto;
+use aplicacion_producto::listar_productos;
+use aplicacion_producto::obtener_producto;
 use async_trait::async_trait;
 use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED, SnapshotProducto};
 use puerto_eventos::procesar_una_vez;
@@ -6399,8 +6400,8 @@ use sqlx::PgPool;
 // Quita el `allow` cuando `manejar` los llame: hasta entonces nadie los lee.
 #[allow(dead_code)]
 pub struct NotifyNewProducto {
-    pub obtener_producto: Arc<dyn ObtenerProducto>,
-    pub listar_productos: Arc<dyn ListarProductos>,
+    pub obtener_producto: Arc<dyn obtener_producto::ObtenerProducto>,
+    pub listar_productos: Arc<dyn listar_productos::ListarProductos>,
     /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
     pub procesados: Arc<dyn EventosProcesados>,
 }
@@ -6409,7 +6410,7 @@ impl NotifyNewProducto {
     /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool: saca sus casos de uso de
     /// `cableado`, que los construye como la API.
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_productos.ejecutar(ParamsListarProductos { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_productos.ejecutar(listar_productos::ParamsListarProductos { pagina, … }))`.
     pub fn construir(pool: &PgPool) -> Self {
         let producto = cableado::producto::construir(pool);
         Self {
@@ -6463,8 +6464,6 @@ impl ManejadorEvento for NotifyNewProducto {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aplicacion_producto::listar_productos::dobles::MockListarProductos;
-    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
     use dominio_producto::eventos::EventoProducto;
     use dominio_producto::pruebas::madres::MadreProducto;
     use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
@@ -6473,8 +6472,8 @@ mod tests {
     /// prepare hace fallar el test.
     fn consumidor() -> NotifyNewProducto {
         NotifyNewProducto {
-            obtener_producto: Arc::new(MockObtenerProducto::new()),
-            listar_productos: Arc::new(MockListarProductos::new()),
+            obtener_producto: Arc::new(obtener_producto::dobles::MockObtenerProducto::new()),
+            listar_productos: Arc::new(listar_productos::dobles::MockListarProductos::new()),
             procesados: Arc::new(EventosProcesadosEnMemoria::new()),
         }
     }
@@ -6553,6 +6552,167 @@ mod tests {
     }
 }
 
+=== presentacion/worker/src/consumidores/obtener_producto.rs ===
+//! `obtener_producto`: reacciona a `producto_creado`. Lo escribe una vez
+//! `puerto generar consumidor`; desde entonces es tuyo.
+//!
+//! La entrega es al menos una vez: el mismo evento (el mismo `evento.id`) puede llegar dos veces,
+//! tras una caída, un timeout o un redespliegue. Lo que escribe va dentro de
+//! `procesar_una_vez`, que lo hace una sola vez por evento (`eventos_procesados`): solo se repetiría
+//! si el worker cae justo entre la escritura y su marca.
+//!
+//! `Ack` cuando termina; `Reintentar` para un fallo que puede pasar (el worker vuelve a entregarlo
+//! con una espera creciente y después lo descarta); `ResultadoManejo::descartar(…)` para uno que no
+//! pasará nunca.
+
+use std::sync::Arc;
+
+use aplicacion_producto::obtener_producto;
+use async_trait::async_trait;
+use dominio_producto::eventos::{PRODUCTO_CREADO, SnapshotProducto};
+use puerto_eventos::procesar_una_vez;
+use puerto_nucleo::eventos::{
+    EventosProcesados, MOTIVO_PAYLOAD_INVALIDO, ManejadorEvento, ResultadoManejo, SobreEvento,
+};
+use puerto_sqlx::eventos::EventosProcesadosPostgres;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+// Quita el `allow` cuando `manejar` los llame: hasta entonces nadie los lee.
+#[allow(dead_code)]
+pub struct ObtenerProducto {
+    pub obtener_producto: Arc<dyn obtener_producto::ObtenerProducto>,
+    /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
+    pub procesados: Arc<dyn EventosProcesados>,
+}
+
+impl ObtenerProducto {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool: saca sus casos de uso de
+    /// `cableado`, que los construye como la API.
+    pub fn construir(pool: &PgPool) -> Self {
+        let producto = cableado::producto::construir(pool);
+        Self {
+            obtener_producto: producto.obtener_producto,
+            procesados: Arc::new(EventosProcesadosPostgres::new(pool.clone())),
+        }
+    }
+}
+
+#[async_trait]
+impl ManejadorEvento for ObtenerProducto {
+    async fn manejar(&self, evento: &SobreEvento) -> ResultadoManejo {
+        match evento.tipo_evento.as_str() {
+            PRODUCTO_CREADO => match evento.decodificar::<SnapshotProducto>() {
+                Ok(producto) => {
+                    procesar_una_vez(&*self.procesados, "obtener_producto", evento.id, async {
+                        // Lo que escribe, aquí: con `Ack`, el evento queda procesado.
+                        tracing::info!(
+                            id_evento = %evento.id,
+                            id_producto = %producto.id,
+                            "obtener_producto: producto_creado"
+                        );
+                        ResultadoManejo::Ack
+                    })
+                    .await
+                }
+                Err(err) => ResultadoManejo::descartar(MOTIVO_PAYLOAD_INVALIDO, err.detalle),
+            },
+            // Sin suscripción (puerto.toml `[[consumidor]] eventos`): nada que hacer.
+            _ => ResultadoManejo::Ack,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dominio_producto::eventos::EventoProducto;
+    use dominio_producto::pruebas::madres::MadreProducto;
+    use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
+
+    /// El consumidor sobre dobles sin expectativas: un caso de uso al que llame sin que el test lo
+    /// prepare hace fallar el test.
+    fn consumidor() -> ObtenerProducto {
+        ObtenerProducto {
+            obtener_producto: Arc::new(obtener_producto::dobles::MockObtenerProducto::new()),
+            procesados: Arc::new(EventosProcesadosEnMemoria::new()),
+        }
+    }
+
+    fn producto_creado() -> SobreEvento {
+        let snapshot = SnapshotProducto::from_entidad(&MadreProducto::aleatorio());
+        SobreEvento::new(&EventoProducto::Creado(snapshot))
+    }
+
+    #[tokio::test]
+    async fn deberia_hacer_ack_cuando_el_evento_producto_creado_es_valido() {
+        // Preparar
+        let evento = producto_creado();
+
+        // Actuar
+        let resultado = consumidor().manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
+    }
+
+    #[tokio::test]
+    async fn deberia_hacer_ack_otra_vez_cuando_el_mismo_evento_llega_dos_veces() {
+        // Preparar
+        let evento = producto_creado();
+
+        // Actuar
+        let primero = consumidor().manejar(&evento).await;
+        let segundo = consumidor().manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(
+            (primero, segundo),
+            (ResultadoManejo::Ack, ResultadoManejo::Ack)
+        );
+    }
+
+    #[tokio::test]
+    async fn no_deberia_llamar_a_sus_casos_de_uso_cuando_el_evento_ya_se_proceso() {
+        // Preparar: sus dobles no esperan nada, así que una llamada haría fallar el test
+        let evento = producto_creado();
+        let consumidor = consumidor();
+        consumidor
+            .procesados
+            .marcar_procesado("obtener_producto", evento.id)
+            .await
+            .unwrap();
+
+        // Actuar
+        let resultado = consumidor.manejar(&evento).await;
+
+        // Comprobar
+        assert_eq!(resultado, ResultadoManejo::Ack);
+    }
+
+    #[tokio::test]
+    async fn deberia_descartar_cuando_el_payload_esta_mal_formado() {
+        // Preparar
+        let mut evento = producto_creado();
+        evento.payload = serde_json::json!({ "unexpected": true });
+
+        // Actuar
+        let resultado = consumidor().manejar(&evento).await;
+
+        // Comprobar
+        assert!(
+            matches!(
+                resultado,
+                ResultadoManejo::Descartar {
+                    motivo: MOTIVO_PAYLOAD_INVALIDO,
+                    ..
+                }
+            ),
+            "{resultado:?}"
+        );
+    }
+}
+
 === presentacion/worker/src/generado.rs ===
 pub mod registro;
 
@@ -6576,8 +6736,10 @@ use crate::consumidores::auditar_producto::AuditarProducto;
 use crate::consumidores::correo_price_alert::EnviarCorreoPriceAlert;
 use crate::consumidores::correo_producto_live::EnviarCorreoProductoLive;
 use crate::consumidores::notify_new_producto::NotifyNewProducto;
+use crate::consumidores::obtener_producto::ObtenerProducto;
 use crate::tareas_programadas::cerrar_dia::CerrarDia;
 use crate::tareas_programadas::limpiar_registros::LimpiarRegistros;
+use crate::tareas_programadas::listar_productos::ListarProductos;
 use crate::tareas_programadas::resumen_semanal::ResumenSemanal;
 
 /// El relay y un consumidor por cada `[[consumidor]]`, sobre el transporte `kafka`: el relay
@@ -6642,6 +6804,18 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
         .consumidor(
             SuscripcionKafka::new(
                 &kafka,
+                "obtener_producto",
+                &["producto"],
+                &[PRODUCTO_CREADO],
+                descartados.clone(),
+            )
+            .map_err(|e| format!("no se puede suscribir obtener_producto a Kafka: {e}"))?,
+            ObtenerProducto::construir(&pool),
+            descartados.clone(),
+        )
+        .consumidor(
+            SuscripcionKafka::new(
+                &kafka,
                 "correo_producto_live",
                 &["producto"],
                 &[PRODUCTO_CREADO, PRODUCTO_PUBLISHED],
@@ -6674,6 +6848,13 @@ pub async fn construir_worker(config: ConfigWorker) -> Result<Bucles, String> {
             Programacion::new("0 3 * * *", None)
                 .map_err(|e| format!("la tarea programada limpiar_registros: {e}"))?,
             LimpiarRegistros::construir(&pool),
+            ejecuciones.clone(),
+        )
+        .tarea_programada(
+            "listar_productos",
+            Programacion::new("0 6 * * *", None)
+                .map_err(|e| format!("la tarea programada listar_productos: {e}"))?,
+            ListarProductos::construir(&pool),
             ejecuciones.clone(),
         )
         .tarea_programada(
@@ -6713,6 +6894,7 @@ async fn main() -> Result<(), puerto_eventos::Error> {
 //! Un módulo por cada `[[tarea_programada]]` de puerto.toml: los añade `puerto generar tarea-programada`.
 pub mod cerrar_dia;
 pub mod limpiar_registros;
+pub mod listar_productos;
 pub mod resumen_semanal;
 
 === presentacion/worker/src/tareas_programadas/cerrar_dia.rs ===
@@ -6838,6 +7020,80 @@ mod tests {
     }
 }
 
+=== presentacion/worker/src/tareas_programadas/listar_productos.rs ===
+//! `listar_productos`: se ejecuta `0 6 * * *` (UTC). Lo escribe una vez
+//! `puerto generar tarea-programada`; desde entonces es tuyo. Para cambiar la hora, edita su
+//! `[[tarea_programada]]` en puerto.toml y ejecuta `puerto generar bootstrap`.
+//!
+//! Cada disparo lo ejecuta una sola réplica del worker (`ejecuciones_programadas`). Un disparo
+//! perdido con el worker parado no se recupera, y uno que falla no se reintenta: corre el
+//! siguiente, a su hora. Dos réplicas pueden solaparse si una ejecución dura más que el intervalo
+//! entre disparos: hazla idempotente.
+
+use std::error::Error;
+use std::sync::Arc;
+
+use aplicacion_producto::listar_productos;
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use puerto_nucleo::programadas::TareaProgramada;
+use sqlx::PgPool;
+
+/// Los casos de uso a los que llama, como puertos: los tests le dan un doble a cada uno.
+// Quita el `allow` cuando `ejecutar` los llame: hasta entonces nadie los lee.
+#[allow(dead_code)]
+pub struct ListarProductos {
+    pub listar_productos: Arc<dyn listar_productos::ListarProductos>,
+}
+
+impl ListarProductos {
+    /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool: saca sus casos de uso de
+    /// `cableado`, que los construye como la API.
+    /// Una lista entera, sin paginar a mano:
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_productos.ejecutar(listar_productos::ParamsListarProductos { pagina, … }))`.
+    pub fn construir(pool: &PgPool) -> Self {
+        let producto = cableado::producto::construir(pool);
+        Self {
+            listar_productos: producto.listar_productos,
+        }
+    }
+}
+
+#[async_trait]
+impl TareaProgramada for ListarProductos {
+    /// `programada_para` es la hora del disparo, no la de ahora. Un `?` sobre el error de un caso de
+    /// uso vale: queda en el log y en `ejecuciones_programadas`.
+    async fn ejecutar(
+        &self,
+        programada_para: DateTime<Utc>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        tracing::info!(%programada_para, "listar_productos: todavía no hace nada");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn deberia_terminar_bien_cuando_llega_su_hora() {
+        // Preparar
+        let tarea = ListarProductos {
+            listar_productos: Arc::new(listar_productos::dobles::MockListarProductos::new()),
+        };
+        let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();
+
+        // Actuar
+        let resultado = tarea.ejecutar(programada_para).await;
+
+        // Comprobar
+        assert!(resultado.is_ok());
+    }
+}
+
 === presentacion/worker/src/tareas_programadas/resumen_semanal.rs ===
 //! `resumen_semanal`: se ejecuta `0 9 * * 1` (Europe/Madrid). Lo escribe una vez
 //! `puerto generar tarea-programada`; desde entonces es tuyo. Para cambiar la hora, edita su
@@ -6851,7 +7107,7 @@ mod tests {
 use std::error::Error;
 use std::sync::Arc;
 
-use aplicacion_producto::obtener_producto::ObtenerProducto;
+use aplicacion_producto::obtener_producto;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use puerto_nucleo::programadas::TareaProgramada;
@@ -6861,7 +7117,7 @@ use sqlx::PgPool;
 // Quita el `allow` cuando `ejecutar` los llame: hasta entonces nadie los lee.
 #[allow(dead_code)]
 pub struct ResumenSemanal {
-    pub obtener_producto: Arc<dyn ObtenerProducto>,
+    pub obtener_producto: Arc<dyn obtener_producto::ObtenerProducto>,
 }
 
 impl ResumenSemanal {
@@ -6890,7 +7146,6 @@ impl TareaProgramada for ResumenSemanal {
 
 #[cfg(test)]
 mod tests {
-    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
     use chrono::TimeZone;
 
     use super::*;
@@ -6899,7 +7154,7 @@ mod tests {
     async fn deberia_terminar_bien_cuando_llega_su_hora() {
         // Preparar
         let tarea = ResumenSemanal {
-            obtener_producto: Arc::new(MockObtenerProducto::new()),
+            obtener_producto: Arc::new(obtener_producto::dobles::MockObtenerProducto::new()),
         };
         let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();
 
@@ -7008,6 +7263,10 @@ eventos = [
 nombre = "auditar_producto"
 eventos = ["producto_borrado"]
 
+[[consumidor]]
+nombre = "obtener_producto"
+eventos = ["producto_creado"]
+
 [[correo]]
 nombre = "producto_live"
 tras = [
@@ -7025,6 +7284,10 @@ nombre = "digest"
 [[tarea_programada]]
 nombre = "limpiar_registros"
 cron = "0 3 * * *"
+
+[[tarea_programada]]
+nombre = "listar_productos"
+cron = "0 6 * * *"
 
 [[tarea_programada]]
 nombre = "resumen_semanal"

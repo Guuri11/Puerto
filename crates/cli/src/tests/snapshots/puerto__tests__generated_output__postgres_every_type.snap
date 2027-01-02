@@ -20124,7 +20124,7 @@ pub mod limpiar_registros;
 use std::error::Error;
 use std::sync::Arc;
 
-use aplicacion_recordatorio::listar_recordatorios::ListarRecordatorios;
+use aplicacion_recordatorio::listar_recordatorios;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use puerto_nucleo::programadas::TareaProgramada;
@@ -20134,14 +20134,14 @@ use sqlx::PgPool;
 // Quita el `allow` cuando `ejecutar` los llame: hasta entonces nadie los lee.
 #[allow(dead_code)]
 pub struct AvisarVencidos {
-    pub listar_recordatorios: Arc<dyn ListarRecordatorios>,
+    pub listar_recordatorios: Arc<dyn listar_recordatorios::ListarRecordatorios>,
 }
 
 impl AvisarVencidos {
     /// Lo llama `generado/registro.rs` al arrancar el worker, con su pool: saca sus casos de uso de
     /// `cableado`, que los construye como la API.
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_recordatorios.ejecutar(ParamsListarRecordatorios { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_recordatorios.ejecutar(listar_recordatorios::ParamsListarRecordatorios { pagina, … }))`.
     pub fn construir(pool: &PgPool) -> Self {
         let recordatorio = cableado::recordatorio::construir(pool);
         Self {
@@ -20165,7 +20165,6 @@ impl TareaProgramada for AvisarVencidos {
 
 #[cfg(test)]
 mod tests {
-    use aplicacion_recordatorio::listar_recordatorios::dobles::MockListarRecordatorios;
     use chrono::TimeZone;
 
     use super::*;
@@ -20174,7 +20173,9 @@ mod tests {
     async fn deberia_terminar_bien_cuando_llega_su_hora() {
         // Preparar
         let tarea = AvisarVencidos {
-            listar_recordatorios: Arc::new(MockListarRecordatorios::new()),
+            listar_recordatorios: Arc::new(
+                listar_recordatorios::dobles::MockListarRecordatorios::new(),
+            ),
         };
         let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();
 

@@ -12,7 +12,7 @@ use std::error::Error;
 {% endif %}
 use async_trait::async_trait;
 {% for u in uses -%}
-use {{ u.aplicacion }}::{{ u.uc }}::{{ u.uc_pascal }};
+use {{ u.aplicacion }}::{{ u.uc }};
 {% endfor -%}
 use chrono::{DateTime, Utc};
 use puerto_nucleo::programadas::TareaProgramada;
@@ -23,7 +23,7 @@ use sqlx::PgPool;
 #[allow(dead_code)]
 pub struct {{ pascal }} {
 {%- for u in uses %}
-    pub {{ u.uc }}: Arc<dyn {{ u.uc_pascal }}>,
+    pub {{ u.uc }}: Arc<dyn {{ u.uc }}::{{ u.uc_pascal }}>,
 {%- endfor %}
 }
 
@@ -36,7 +36,7 @@ impl {{ pascal }} {
 {%- endif %}
 {%- if list %}
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.{{ list.uc }}.ejecutar(Params{{ list.uc_pascal }} { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.{{ list.uc }}.ejecutar({{ list.uc }}::Params{{ list.uc_pascal }} { pagina, … }))`.
 {%- endif %}
     pub fn construir(pool: &PgPool) -> Self {
 {%- for c in contexts %}
@@ -78,9 +78,6 @@ impl TareaProgramada for {{ pascal }} {
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-{%- for u in uses %}
-    use {{ u.aplicacion }}::{{ u.uc }}::dobles::Mock{{ u.uc_pascal }};
-{%- endfor %}
 
     use super::*;
 
@@ -89,7 +86,7 @@ mod tests {
         // Preparar
         let tarea = {{ pascal }}{% if uses %} {
 {%- for u in uses %}
-            {{ u.uc }}: Arc::new(Mock{{ u.uc_pascal }}::new()),
+            {{ u.uc }}: Arc::new({{ u.uc }}::dobles::Mock{{ u.uc_pascal }}::new()),
 {%- endfor %}
         }{% endif %};
         let programada_para = Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap();

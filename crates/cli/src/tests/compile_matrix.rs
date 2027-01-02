@@ -699,8 +699,16 @@ pub(super) const KAFKA_ALL: Scenario = Scenario {
             &["obtener_producto", "listar_productos"],
         ),
         ("auditar_producto", &["producto_borrado"], &[]),
+        // 54.6: a consumer named as the use case it calls, and a task below: their structs and the
+        // traits share the name.
+        (
+            "obtener_producto",
+            &["producto_creado"],
+            &["obtener_producto"],
+        ),
     ],
     scheduled: &[
+        ("listar_productos", "0 6 * * *", None, &["listar_productos"]),
         (
             "resumen_semanal",
             "0 9 * * 1",

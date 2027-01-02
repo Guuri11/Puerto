@@ -7172,3 +7172,14 @@ Escenarios: un proyecto nuevo no tiene `.zed/` ni `.vscode/`; sin `--ide`, un er
 
 **Pendiente de Sergio:** quitar los snippets que repiten lo que escribe un generador (`domain-model`, `persistence-repo`…). Son de antes del
 bloqueo optimista (ADR-0042): un repositorio escrito con ellos pisa los cambios de otro sin avisar.
+
+### 54.6 — Una tarea o un consumidor pueden llamarse como el caso de uso que usan
+
+Lo encontró la página de 54.3 al compilar lo que generan sus recetas: `generar tarea-programada caducar_pedidos --usa caducar_pedidos` escribía
+un `struct CaducarPedidos` junto a un `use …::CaducarPedidos`, y el worker no compilaba (`puerto validar` lo daba por bueno). Con un consumidor,
+igual. Es el nombre que sale solo.
+
+- Las dos plantillas importan el módulo del caso de uso (`Arc<dyn caducar_pedidos::CaducarPedidos>`), como ya hacían las herramientas (Fase 53).
+  Los ficheros ya escritos no cambian: son del usuario.
+
+Escenario: `kafka_all` lleva un consumidor y una tarea con el nombre de su caso de uso; su proyecto compila.

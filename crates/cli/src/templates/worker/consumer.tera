@@ -15,7 +15,7 @@
 
 {% endif %}use async_trait::async_trait;
 {% for u in uses -%}
-use {{ u.aplicacion }}::{{ u.uc }}::{{ u.uc_pascal }};
+use {{ u.aplicacion }}::{{ u.uc }};
 {% endfor -%}
 {% for import in imports -%}
 use {{ import }};
@@ -30,7 +30,7 @@ use {{ import }};
 #[allow(dead_code)]
 pub struct {{ pascal }} {
 {%- for u in uses %}
-    pub {{ u.uc }}: Arc<dyn {{ u.uc_pascal }}>,
+    pub {{ u.uc }}: Arc<dyn {{ u.uc }}::{{ u.uc_pascal }}>,
 {%- endfor %}
     /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
     pub procesados: Arc<dyn EventosProcesados>,
@@ -45,7 +45,7 @@ impl {{ pascal }} {
 {%- endif %}
 {%- if list %}
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.{{ list.uc }}.ejecutar(Params{{ list.uc_pascal }} { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.{{ list.uc }}.ejecutar({{ list.uc }}::Params{{ list.uc_pascal }} { pagina, … }))`.
 {%- endif %}
     pub fn construir(pool: &PgPool) -> Self {
 {%- for c in contexts %}
@@ -116,9 +116,6 @@ mod tests {
     use super::*;
     use {{ first.dominio }}::eventos::Evento{{ first.entity_pascal }};
     use {{ first.dominio }}::pruebas::madres::Madre{{ first.entity_pascal }};
-{%- for u in uses %}
-    use {{ u.aplicacion }}::{{ u.uc }}::dobles::Mock{{ u.uc_pascal }};
-{%- endfor %}
 {%- if uses %}
     use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
 {%- endif %}
@@ -129,7 +126,7 @@ mod tests {
     fn consumidor() -> {{ pascal }} {
         {{ pascal }} {
 {%- for u in uses %}
-            {{ u.uc }}: Arc::new(Mock{{ u.uc_pascal }}::new()),
+            {{ u.uc }}: Arc::new({{ u.uc }}::dobles::Mock{{ u.uc_pascal }}::new()),
 {%- endfor %}
             procesados: Arc::new(EventosProcesadosEnMemoria::new()),
         }

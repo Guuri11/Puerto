@@ -14480,8 +14480,8 @@ mod tests {
 
 use std::sync::Arc;
 
-use aplicacion_producto::listar_productos::ListarProductos;
-use aplicacion_producto::obtener_producto::ObtenerProducto;
+use aplicacion_producto::listar_productos;
+use aplicacion_producto::obtener_producto;
 use async_trait::async_trait;
 use dominio_producto::eventos::{PRODUCTO_CREADO, PRODUCTO_PUBLISHED, SnapshotProducto};
 use puerto_eventos::procesar_una_vez;
@@ -14495,8 +14495,8 @@ use sqlx::PgPool;
 // Quita el `allow` cuando `manejar` los llame: hasta entonces nadie los lee.
 #[allow(dead_code)]
 pub struct NotifyNewProducto {
-    pub obtener_producto: Arc<dyn ObtenerProducto>,
-    pub listar_productos: Arc<dyn ListarProductos>,
+    pub obtener_producto: Arc<dyn obtener_producto::ObtenerProducto>,
+    pub listar_productos: Arc<dyn listar_productos::ListarProductos>,
     /// Los eventos que ya procesó (`eventos_procesados`): una reentrega no repite lo que escribe.
     pub procesados: Arc<dyn EventosProcesados>,
 }
@@ -14507,7 +14507,7 @@ impl NotifyNewProducto {
     /// Un caso de uso protegido pide un `actor`; aquí no hay petición ni usuario, así que es
     /// `puerto_nucleo::auth::Principal::sistema("notify_new_producto")`.
     /// Una lista entera, sin paginar a mano:
-    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_productos.ejecutar(ParamsListarProductos { pagina, … }))`.
+    /// `puerto_nucleo::todas_las_paginas(|pagina| self.listar_productos.ejecutar(listar_productos::ParamsListarProductos { pagina, … }))`.
     pub fn construir(pool: &PgPool) -> Self {
         let producto = cableado::producto::construir(pool);
         Self {
@@ -14561,8 +14561,6 @@ impl ManejadorEvento for NotifyNewProducto {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aplicacion_producto::listar_productos::dobles::MockListarProductos;
-    use aplicacion_producto::obtener_producto::dobles::MockObtenerProducto;
     use dominio_producto::eventos::EventoProducto;
     use dominio_producto::pruebas::madres::MadreProducto;
     use puerto_nucleo::eventos::procesados::dobles::EventosProcesadosEnMemoria;
@@ -14571,8 +14569,8 @@ mod tests {
     /// prepare hace fallar el test.
     fn consumidor() -> NotifyNewProducto {
         NotifyNewProducto {
-            obtener_producto: Arc::new(MockObtenerProducto::new()),
-            listar_productos: Arc::new(MockListarProductos::new()),
+            obtener_producto: Arc::new(obtener_producto::dobles::MockObtenerProducto::new()),
+            listar_productos: Arc::new(listar_productos::dobles::MockListarProductos::new()),
             procesados: Arc::new(EventosProcesadosEnMemoria::new()),
         }
     }
