@@ -168,7 +168,7 @@ puerto generar migracion <nombre>                                               
 puerto generar bloqueo-optimista <Entidad>   # `leido_en` y `Conflicto` (ADR-0042) en una entidad de antes de la 0.37
 puerto generar ciclo-cuenta [--forzar]   # el ciclo de la cuenta local en un proyecto de antes de la 0.34
 puerto generar bootstrap [--permitir-faltantes]   # regenera cableado y bootstrap.rs; se niega si hay deriva
-puerto generar snippets [--ide zed|vscode]
+puerto generar snippets --ide zed|vscode  # los de un editor; `puerto nuevo` no escribe ninguno
 puerto generar --simular <subcomando> …   # lo que cambiaría, sobre una copia del proyecto
 ```
 

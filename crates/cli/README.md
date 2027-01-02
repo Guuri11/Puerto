@@ -38,7 +38,7 @@ puerto generar objeto-valor <Nombre> <tipo>                # un objeto valor com
 puerto generar dominio|aplicacion|repositorio|presentacion <Nombre>   # una capa cada vez
 puerto generar migracion <nombre>                          # migración SQL (proyectos --db)
 puerto generar bootstrap                                   # vuelve a cablear desde puerto.toml
-puerto generar snippets [--ide zed|vscode]                 # snippets del IDE
+puerto generar snippets --ide vscode                       # snippets de tu editor (o zed)
 puerto validar                                             # comprueba puerto.toml contra el código
 puerto deshacer                                            # revierte el último `puerto generar`
 puerto                                                     # dentro de un proyecto: la TUI

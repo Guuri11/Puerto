@@ -2,8 +2,7 @@ use std::{fs, path::Path};
 
 // ── Snippet JSON ──────────────────────────────────────────────────────────────
 //
-// Same content written to both .zed/snippets/rust.json and
-// .vscode/puerto.code-snippets — Zed and VS Code share the TextMate format.
+// Zed and VS Code share the TextMate format: what changes is the file, and the `scope` VS Code wants.
 //
 // Escape notes inside the JSON body strings:
 //   \"  → literal double-quote (JSON escape)
@@ -1301,64 +1300,61 @@ fn write_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
     fs::write(path, content)
 }
 
-/// Write snippet files for the given IDE(s) into `base`.
-/// `ide = None` → writes both Zed and VS Code files.
-pub fn apply(base: &Path, ide: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    let write_zed = ide.is_none_or(|i| i == "zed");
-    let write_vscode = ide.is_none_or(|i| i == "vscode");
+/// The editors there are snippets for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Ide {
+    Zed,
+    Vscode,
+}
+
+/// `puerto generar snippets --ide <ide>`
+pub fn run(base: &Path, ide: Ide) -> Result<(), Box<dyn std::error::Error>> {
     let web = base.join("web").is_dir();
-
-    if write_zed {
-        write_file(&base.join(".zed/snippets/rust.json"), SNIPPETS_JSON)?;
-        write_file(&base.join(".zed/snippets/sql.json"), SQL_SNIPPETS_JSON)?;
-        println!(
-            "✓ .zed/snippets/rust.json + sql.json  (Zed: los carga solo desde la raíz del proyecto)"
-        );
-        if web {
-            write_file(&base.join(".zed/snippets/tsx.json"), WEB_TSX_SNIPPETS_JSON)?;
-            println!("✓ .zed/snippets/tsx.json  (el frontend de web/)");
+    match ide {
+        Ide::Zed => {
+            let dir = base.join(".zed/snippets");
+            write_file(&dir.join("rust.json"), SNIPPETS_JSON)?;
+            write_file(&dir.join("sql.json"), SQL_SNIPPETS_JSON)?;
+            if web {
+                write_file(&dir.join("tsx.json"), WEB_TSX_SNIPPETS_JSON)?;
+            }
+            // It does not read a project's (`SnippetProvider::new` with no directories, 1.30).
+            println!(
+                "✓ .zed/snippets/\n  Zed solo lee los de ~/.config/zed/snippets/: cópialos ahí. Si ya \
+                 tienes un rust.json, añade estos al tuyo en vez de pisarlo."
+            );
         }
-    }
-    if write_vscode {
-        write_file(&base.join(".vscode/puerto.code-snippets"), SNIPPETS_JSON)?;
-        write_file(
-            &base.join(".vscode/puerto.sql.code-snippets"),
-            SQL_SNIPPETS_JSON,
-        )?;
-        println!(
-            "✓ .vscode/puerto.code-snippets + puerto.sql.code-snippets  (VS Code: los carga solo)"
-        );
-        if web {
+        Ide::Vscode => {
+            let dir = base.join(".vscode");
             write_file(
-                &base.join(".vscode/puerto.ts.code-snippets"),
-                &vscode_web_snippets()?,
+                &dir.join("puerto.code-snippets"),
+                &scoped(SNIPPETS_JSON, "rust")?,
             )?;
-            println!("✓ .vscode/puerto.ts.code-snippets  (el frontend de web/)");
+            write_file(
+                &dir.join("puerto.sql.code-snippets"),
+                &scoped(SQL_SNIPPETS_JSON, "sql")?,
+            )?;
+            if web {
+                write_file(
+                    &dir.join("puerto.ts.code-snippets"),
+                    &scoped(WEB_TSX_SNIPPETS_JSON, "typescriptreact")?,
+                )?;
+            }
+            println!(
+                "✓ .vscode/puerto*.code-snippets  (VS Code los carga solo)\n  En nvim con LuaSnip, uno \
+                 por fichero: require(\"luasnip.loaders.from_vscode\").load_standalone({{ path = \
+                 \".vscode/puerto.code-snippets\" }})"
+            );
         }
-        println!(
-            "  nvim+LuaSnip: require(\"luasnip.loaders.from_vscode\").lazy_load({{ paths = {{ \"./.vscode\" }} }})"
-        );
     }
-
     Ok(())
 }
 
-/// The frontend snippets in one VS Code file, scoped to the language Zed files them under.
-fn vscode_web_snippets() -> Result<String, serde_json::Error> {
-    let mut all: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(WEB_TSX_SNIPPETS_JSON)?;
+/// `snippets`, each only for `language`: in a `.code-snippets`, one without `scope` is for all.
+fn scoped(snippets: &str, language: &str) -> Result<String, serde_json::Error> {
+    let mut all: serde_json::Map<String, serde_json::Value> = serde_json::from_str(snippets)?;
     for snippet in all.values_mut() {
-        snippet["scope"] = "typescriptreact".into();
+        snippet["scope"] = language.into();
     }
     Ok(serde_json::to_string_pretty(&all)? + "\n")
-}
-
-/// `puerto generar snippets [--ide <ide>]`
-pub fn run(base: &Path, ide: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(i) = ide
-        && !matches!(i, "zed" | "vscode")
-    {
-        return Err(format!("IDE desconocido '{i}': valen zed, vscode").into());
-    }
-    apply(base, ide)
 }

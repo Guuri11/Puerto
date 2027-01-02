@@ -1,32 +1,71 @@
 use super::*;
+use crate::snippets::Ide;
 
 // ── Phase 6: IDE snippets ─────────────────────────────────────────────────
 
+/// 54.5: an editor belongs to whoever writes the code, not to the project.
 #[test]
-fn new_project_creates_zed_snippet_file() {
-    let dir = temp_dir("snippets_zed_new");
+fn a_new_project_has_no_snippets_of_any_editor() {
+    let dir = temp_dir("snippets_new");
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
+    let new = <crate::Cli as clap::Parser>::parse_from([
+        "puerto",
+        "nuevo",
+        "--nombre",
+        "snip-test",
+        "--sin-db",
+        "--sin-portada",
+        "--destino",
+        dir.to_str().unwrap(),
+    ]);
 
-    let output = new_project_non_interactive(Some("snip-test".into()), false, &dir).unwrap();
-    snippets::apply(&output, None).unwrap();
+    crate::run(new.command.unwrap()).unwrap();
 
-    assert!(output.join(".zed/snippets/rust.json").exists());
-
+    assert!(dir.join("snip-test/puerto.toml").exists());
+    assert!(!dir.join("snip-test/.zed").exists());
+    assert!(!dir.join("snip-test/.vscode").exists());
     cleanup(&dir);
 }
 
+/// 54.5: the editor has to be said, and the error says which ones there are.
 #[test]
-fn new_project_creates_vscode_snippet_file() {
-    let dir = temp_dir("snippets_vscode_new");
+fn generate_snippets_asks_which_editor() {
+    let parse = |args: &[&str]| {
+        <crate::Cli as clap::Parser>::try_parse_from(
+            ["puerto", "generar", "snippets"].iter().chain(args),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+
+    for args in [&[][..], &["--ide", "neovim"]] {
+        let error = parse(args).unwrap_err();
+        assert!(error.contains("zed") && error.contains("vscode"), "{error}");
+    }
+    assert!(parse(&["--ide", "zed"]).is_ok());
+}
+
+/// 54.5: without a `scope`, VS Code offers a Rust snippet in every language.
+#[test]
+fn every_vscode_snippet_says_its_language() {
+    let dir = temp_dir("snippets_scope");
     cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(dir.join("web")).unwrap();
 
-    let output = new_project_non_interactive(Some("snip-test".into()), false, &dir).unwrap();
-    snippets::apply(&output, None).unwrap();
+    snippets::run(&dir, Ide::Vscode).unwrap();
 
-    assert!(output.join(".vscode/puerto.code-snippets").exists());
-
+    for (file, scope) in [
+        ("puerto.code-snippets", "rust"),
+        ("puerto.sql.code-snippets", "sql"),
+        ("puerto.ts.code-snippets", "typescriptreact"),
+    ] {
+        let json = fs::read_to_string(dir.join(".vscode").join(file)).unwrap();
+        let all: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&json).unwrap();
+        for (name, snippet) in all {
+            assert_eq!(snippet["scope"], scope, "{file}: {name}");
+        }
+    }
     cleanup(&dir);
 }
 
@@ -36,7 +75,8 @@ fn snippet_files_contain_valid_json() {
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    snippets::apply(&dir, None).unwrap();
+    snippets::run(&dir, Ide::Zed).unwrap();
+    snippets::run(&dir, Ide::Vscode).unwrap();
 
     let zed = fs::read_to_string(dir.join(".zed/snippets/rust.json")).unwrap();
     assert!(
@@ -71,7 +111,7 @@ fn generate_snippets_ide_zed_creates_only_zed_file() {
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    snippets::run(&dir, Some("zed")).unwrap();
+    snippets::run(&dir, Ide::Zed).unwrap();
 
     assert!(dir.join(".zed/snippets/rust.json").exists());
     assert!(!dir.join(".vscode/puerto.code-snippets").exists());
@@ -85,7 +125,7 @@ fn generate_snippets_ide_vscode_creates_only_vscode_file() {
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    snippets::run(&dir, Some("vscode")).unwrap();
+    snippets::run(&dir, Ide::Vscode).unwrap();
 
     assert!(!dir.join(".zed/snippets/rust.json").exists());
     assert!(dir.join(".vscode/puerto.code-snippets").exists());
@@ -99,24 +139,13 @@ fn generate_snippets_is_idempotent() {
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    snippets::run(&dir, None).unwrap();
-    snippets::run(&dir, None).unwrap();
+    for _ in 0..2 {
+        snippets::run(&dir, Ide::Zed).unwrap();
+        snippets::run(&dir, Ide::Vscode).unwrap();
+    }
 
     assert!(dir.join(".zed/snippets/rust.json").exists());
     assert!(dir.join(".vscode/puerto.code-snippets").exists());
-
-    cleanup(&dir);
-}
-
-#[test]
-fn generate_snippets_unknown_ide_returns_error() {
-    let dir = temp_dir("snippets_unknown_ide");
-    cleanup(&dir);
-    fs::create_dir_all(&dir).unwrap();
-
-    let result = snippets::run(&dir, Some("neovim"));
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("IDE desconocido"));
 
     cleanup(&dir);
 }
@@ -692,7 +721,8 @@ fn web_projects_get_the_frontend_snippets() {
     cleanup(&dir);
     fs::create_dir_all(&dir).unwrap();
     let web = new_project_non_interactive(Some("snip-web".into()), false, &dir).unwrap();
-    snippets::apply(&web, None).unwrap();
+    snippets::run(&web, Ide::Zed).unwrap();
+    snippets::run(&web, Ide::Vscode).unwrap();
 
     for file in [".zed/snippets/tsx.json", ".vscode/puerto.ts.code-snippets"] {
         let json = fs::read_to_string(web.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -722,7 +752,8 @@ fn projects_without_web_get_no_frontend_snippets() {
     fs::create_dir_all(&dir).unwrap();
     let output = new_project_non_interactive(Some("snip-no-web".into()), false, &dir).unwrap();
     scaffold::apply_no_web(&output).unwrap();
-    snippets::apply(&output, None).unwrap();
+    snippets::run(&output, Ide::Zed).unwrap();
+    snippets::run(&output, Ide::Vscode).unwrap();
 
     assert!(!output.join(".zed/snippets/tsx.json").exists());
     assert!(!output.join(".vscode/puerto.ts.code-snippets").exists());

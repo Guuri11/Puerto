@@ -116,12 +116,21 @@ el clippy nuevo ([ADR-0009](/docs/decisions/adr/0009-generated-projects-pin-thei
 
 ## Snippets del IDE
 
-`puerto nuevo` escribe snippets para Zed (`.zed/snippets/`, que carga solo) y VS Code
-(`.vscode/*.code-snippets`). Neovim con LuaSnip puede cargar los de VS Code:
+Un proyecto nace sin snippets. Los de tu editor los escribe un comando:
 
-```lua
-require("luasnip.loaders.from_vscode").lazy_load({ paths = { "./.vscode" } })
+```bash
+puerto generar snippets --ide vscode   # .vscode/puerto*.code-snippets
+puerto generar snippets --ide zed      # .zed/snippets/
 ```
+
+- **VS Code** los carga solo.
+- **Zed** solo lee los de `~/.config/zed/snippets/`. Cópialos ahí; si ya tienes un `rust.json`, añade
+  estos al tuyo en vez de pisarlo.
+- **Neovim con LuaSnip** carga los de VS Code, uno por fichero:
+
+  ```lua
+  require("luasnip.loaders.from_vscode").load_standalone({ path = ".vscode/puerto.code-snippets" })
+  ```
 
 Siguen las mismas formas que el generador: `domain-model`, `repository-trait`, `app-use-case`,
 `uow-write`, `poem-endpoint-action`, `poem-response-enum`, `poem-route-test`, `consumer-arm`,
@@ -129,9 +138,9 @@ Siguen las mismas formas que el generador: `domain-model`, `repository-trait`, `
 `migration-unique-index` y `sql-soft-delete` para SQL; `web-container`, `web-container-test`,
 `web-form-field` y `web-route` para el frontend. Los prefijos están en inglés; lo que escriben sigue
 los nombres en castellano del proyecto (`deberia_…_cuando_…`, `// Preparar`, `ejecutar`…).
-Reescríbelos con `puerto generar snippets [--ide zed|vscode]`.
 
 <Aside type="tip">
-Los snippets tienen tests en la batería de Puerto: se construye una entidad solo con ellos y se
-pasa por clippy y por los tests, así que un snippet no se puede quedar atrás del generador.
+Para una entidad entera usa `puerto generar`, no los snippets: el generador añade lo que ellos no
+llevan, como el aviso cuando dos personas cambian lo mismo a la vez
+([ADR-0042](/docs/decisions/adr/0042-el-bloqueo-optimista/)).
 </Aside>

@@ -620,11 +620,11 @@ enum GenerateAction {
         #[arg(long = "permitir-faltantes")]
         allow_missing: bool,
     },
-    /// Escribe los snippets del IDE (.zed/snippets/rust.json, .vscode/puerto.code-snippets)
+    /// Escribe los snippets de tu editor (.zed/snippets/ o .vscode/puerto*.code-snippets)
     Snippets {
-        /// El IDE: zed o vscode (por defecto, los dos)
-        #[arg(value_name = "IDE", long)]
-        ide: Option<String>,
+        /// Tu editor. Los de vscode los carga también nvim, con LuaSnip
+        #[arg(value_name = "zed|vscode", long, hide_possible_values = true)]
+        ide: snippets::Ide,
     },
 }
 
@@ -1065,8 +1065,9 @@ fn run_generate(
             .map(|()| format_after_generation(cwd)),
         GenerateAction::Migration { name } => commands::list::require_puerto_project(cwd)
             .and_then(|_| scaffold::run_generate_migration(&name, cwd)),
-        GenerateAction::Snippets { ide } => commands::list::require_puerto_project(cwd)
-            .and_then(|_| snippets::run(cwd, ide.as_deref())),
+        GenerateAction::Snippets { ide } => {
+            commands::list::require_puerto_project(cwd).and_then(|_| snippets::run(cwd, ide))
+        }
         GenerateAction::Domain {
             name,
             unique,

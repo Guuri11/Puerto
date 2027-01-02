@@ -260,7 +260,6 @@ pub fn new_project(
     // After auth: the script's helpers depend on it (27.21).
     crate::generators::project::write_seed_script(&output, resolved_auth.as_deref())?;
     crate::generators::project::write_journeys(&output)?;
-    crate::snippets::apply(&output, None)?;
 
     Ok(output)
 }
