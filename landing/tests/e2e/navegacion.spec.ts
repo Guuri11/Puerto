@@ -16,6 +16,7 @@ const PAGINAS = [
   { ruta: '/docs/', h1: 'Qué es Puerto' },
   { ruta: '/docs/start/installation/', h1: 'Instalación' },
   { ruta: '/docs/start/quick-start/', h1: 'Inicio rápido' },
+  { ruta: '/docs/start/recetas/', h1: '¿Qué quieres hacer?' },
   { ruta: '/docs/start/anatomy/', h1: 'Anatomía de un proyecto' },
   { ruta: '/docs/start/architecture/', h1: 'La arquitectura' },
   { ruta: '/docs/guides/entities/', h1: 'Entidades y campos' },

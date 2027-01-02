@@ -8,6 +8,7 @@ Se instala con `cargo install puerto --locked`. El HTTP es poem con poem-openapi
 
 - [Qué es Puerto](https://puerto-rs.vercel.app/docs/): las dos mitades (generador y runtime) y los tres principios.
 - [Inicio rápido](https://puerto-rs.vercel.app/docs/start/quick-start/): de un directorio vacío a una API CRUD con pantallas.
+- [¿Qué quieres hacer?](https://puerto-rs.vercel.app/docs/start/recetas/): el comando para cada necesidad, de guardar algo nuevo a deshacer un error.
 - [La arquitectura](https://puerto-rs.vercel.app/docs/start/architecture/): la regla de dependencias, una petición de punta a punta y lo que impone el compilador.
 
 ## Guías

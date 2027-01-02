@@ -71,6 +71,7 @@ export default defineConfig({
             { label: 'Qué es Puerto', slug: 'docs' },
             { label: 'Instalación', slug: 'docs/start/installation' },
             { label: 'Inicio rápido', slug: 'docs/start/quick-start' },
+            { label: '¿Qué quieres hacer?', slug: 'docs/start/recetas' },
             { label: 'Anatomía de un proyecto', slug: 'docs/start/anatomy' },
             { label: 'La arquitectura', slug: 'docs/start/architecture' },
           ],

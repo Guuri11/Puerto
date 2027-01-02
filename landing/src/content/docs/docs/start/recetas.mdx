@@ -1,0 +1,275 @@
+---
+title: ¿Qué quieres hacer?
+description: "Encuentra el comando de Puerto por lo que necesitas: guardar algo nuevo, cancelar un pedido, avisar a alguien, cambiar el aspecto o deshacer un error."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Busca lo que necesitas y copia el comando. Debajo está lo que te queda por escribir a ti y la guía
+que lo explica entero.
+
+El ejemplo es una tienda con clientes, productos y pedidos. Cambia los nombres por los tuyos. Si es
+tu primera vez, empieza por el [inicio rápido](/docs/start/quick-start/).
+
+Los comandos, en la carpeta del proyecto. `puerto`, a secas, los ofrece todos en formularios.
+
+## Empezar una aplicación
+
+```bash
+puerto nuevo --nombre tienda --db --eventos db --auth local \
+  --sin-demo --sin-portada
+```
+
+Esta guarda los datos (`--db`), reacciona a lo que pasa (`--eventos`) y tiene cuentas de usuario
+(`--auth`). Sin opciones, `puerto nuevo` te pregunta.
+
+Elígelo ahora: ningún comando añade después la base de datos, los eventos ni las cuentas.
+
+Más: [Instalación](/docs/start/installation/).
+
+## Guardar cosas
+
+### Guardar algo nuevo
+
+```bash
+puerto generar scaffold Cliente -- nombre:String email:Email:email
+```
+
+Tienes la API y las pantallas para crear, ver, cambiar y borrar clientes.
+
+Más: [Entidades y campos](/docs/guides/entities/), [todos los tipos](/docs/reference/field-types/).
+
+### Que lo vea cualquiera y solo lo cambie un administrador
+
+```bash
+puerto generar scaffold Producto \
+  --publico listar_productos,obtener_producto \
+  --rol crear_producto=admin,actualizar_producto=admin,borrar_producto=admin \
+  -- nombre:String codigo:String! precio:Precio:dinero
+```
+
+El `!` de `codigo` impide que se repita. Para hacer administrador a alguien que ya tiene cuenta:
+
+```bash
+task auth:conceder EMAIL=ada@example.com ROL=admin
+```
+
+Más: [Protegido por defecto](/docs/guides/auth/#protegido-por-defecto).
+
+### Que cada uno vea solo lo suyo
+
+```bash
+puerto generar scaffold Pedido --propietario comprador_id \
+  --por-defecto estado=Pendiente --generado estado \
+  -- comprador_id:Uuid producto_id:ref:Producto estado:Estado:enum:Pendiente/Enviado/Cancelado
+```
+
+`comprador_id` lo pone el servidor con quien ha entrado. `producto_id:ref:Producto` une el pedido con
+su producto. `estado` empieza en `Pendiente`, y nadie lo cambia desde el formulario.
+
+Más: [El propietario de una fila](/docs/guides/auth/#el-propietario-de-una-fila),
+[Referenciar otra entidad](/docs/guides/entities/#referenciar-otra-entidad).
+
+### Añadir un dato a algo que ya existe
+
+```bash
+puerto generar campo Producto -- descripcion:opt:String foto:fichero
+```
+
+Lo que has escrito se conserva. Si tu cambio y el nuevo caen en la misma línea, el fichero queda con
+marcas de conflicto, como en git.
+
+Más: [Añadir un campo más tarde](/docs/guides/entities/#añadir-un-campo-más-tarde).
+
+## Reglas y operaciones
+
+### Impedir que se guarde algo mal
+
+No hay comando: es tu regla. Escríbela en `validar`, en
+`contextos/producto/dominio/src/modelo.rs`. Vale al crear y al cambiar.
+
+Más: [Las reglas van en el modelo](/docs/guides/entities/#las-reglas-van-en-el-modelo).
+
+### Cancelar, publicar, enviar: un cambio de estado
+
+```bash
+puerto generar transicion Pedido cancelar
+puerto generar transicion Pedido enviar --evento pedido_enviado --rol admin --solo-rol
+```
+
+Tienes la ruta y el botón. Después, tú:
+
+1. Di cuándo se puede, en `puede_cancelar` (`contextos/pedido/dominio/src/cancelar.rs`).
+2. Di qué cambia, en `cancelar`, en el mismo fichero.
+3. Quita el `#[ignore]` de sus tests.
+
+Más: [Un cambio de estado, de punta a punta](/docs/guides/use-cases/#un-cambio-de-estado-de-punta-a-punta).
+
+### Cualquier otra operación
+
+```bash
+puerto generar caso-de-uso Producto rebajar_producto
+```
+
+Después, tú: qué recibe, qué hace (donde dice `todo!()`), su test y su ruta.
+
+Más: [Casos de uso](/docs/guides/use-cases/).
+
+## Que pasen cosas solas
+
+Lo hace el worker, un segundo programa. Arráncalo con `task worker`.
+
+### Enviar un correo cuando pasa algo
+
+```bash
+puerto generar correo bienvenida --tras cliente_creado --para email
+```
+
+Después, tú: el texto, en `contextos/correo/infraestructura/plantillas/bienvenida/`. En desarrollo los
+correos no salen de tu máquina; `task correo:ui` dice dónde verlos.
+
+Más: [Correo](/docs/guides/mail/).
+
+### Avisar a alguien dentro de la aplicación
+
+```bash
+puerto generar notificacion pedido_en_camino --tras pedido_enviado --para comprador_id
+```
+
+La primera añade la campana de la cabecera.
+
+Más: [La bandeja de notificaciones](/docs/guides/live/#la-bandeja-de-notificaciones).
+
+### Hacer otra cosa cuando pasa algo
+
+```bash
+puerto generar consumidor descontar_existencias --tras pedido_enviado
+```
+
+Después, tú: qué hace. Puede recibir dos veces el mismo evento, así que hacerlo dos veces tiene que
+dar lo mismo que una.
+
+Más: [Consumidores](/docs/guides/events/#consumidores).
+
+### Hacer algo todos los días a una hora
+
+```bash
+puerto generar caso-de-uso Pedido caducar_pedidos --interno
+puerto generar tarea-programada caducar_pedidos --cron "0 9 * * *" --zona Europe/Madrid --usa caducar_pedidos
+```
+
+`--interno` es una operación sin ruta: solo la llama el worker.
+
+Más: [Tareas programadas](/docs/guides/scheduled-tasks/).
+
+## Las pantallas
+
+### Cambiar el nombre, los colores o el logo
+
+No hay comando: son tres ficheros tuyos, `web/src/marca/marca.ts`, `web/src/marca/tema.css` y
+`web/public/logo.svg`.
+
+### Cambiar el aspecto de una pantalla
+
+```bash
+puerto generar web-bloque
+puerto generar web-bloque marco/superior
+```
+
+Sin nombre, la lista. Con nombre, instala ese.
+
+Más: [el escaparate](/bloques/), con cada uno pintado.
+
+### Que la web vea un cambio de la API
+
+```bash
+task web:sync
+```
+
+Tras generar algo, o tras cambiar una ruta o lo que responde.
+
+Más: [El frontend web](/docs/guides/web/).
+
+## Un asistente
+
+### Que Claude u otro asistente use tu aplicación
+
+```bash
+puerto generar herramienta mis_pedidos --usa listar_pedidos
+```
+
+Cada persona crea su clave en `/perfil/claves`.
+
+Más: [Herramientas para un asistente](/docs/guides/tools/).
+
+## Arreglar o cambiar de idea
+
+### Ver qué haría un comando, sin escribir nada
+
+```bash
+puerto generar --simular scaffold Factura -- total:Total:dinero
+```
+
+### Deshacer lo último que generaste
+
+```bash
+puerto deshacer
+```
+
+Lo que escribiste después se conserva. Otra vez, deshace el anterior. La base de datos no se toca: si
+ya aplicaste la migración, `task db:reiniciar` la empieza de cero y borra sus datos.
+
+### Cambiar el nombre de un campo, o quitarlo
+
+No hay un comando que respete lo que has escrito. Haz antes un commit y vuelve a generar la entidad con
+los campos que quieres:
+
+```bash
+puerto generar scaffold Cliente --forzar -- nombre_completo:String email:Email:email
+puerto generar migracion renombrar_nombre_de_clientes
+```
+
+Después, tú:
+
+1. Escribe el `ALTER TABLE` en la migración nueva.
+2. Mira `git diff` y recupera lo tuyo: `--forzar` reescribe todos los ficheros de la entidad.
+3. Ejecuta `task sqlx:migrate` y `task comprobar`. Si otro sitio usaba el nombre viejo (un correo, un
+   consumidor), el compilador te dice cuál.
+
+### Quitar una entidad
+
+No hay comando. Primero, que ninguna otra la nombre: ni una referencia, ni un consumidor, ni un correo.
+Después, con `Pedido`:
+
+1. Borra `contextos/pedido/`, `presentacion/cableado/src/pedido/`, `web/src/contextos/pedido/` y
+   `web/src/pruebas/pedido.ts`.
+2. Quita su `[[entidad]]` de `puerto.toml`, con sus campos.
+3. Quita las líneas de `dominio_pedido`, `aplicacion_pedido`, `infra_pedido` y `rest_pedido` de
+   `Cargo.toml` y de `presentacion/api/Cargo.toml`.
+4. Crea una migración con su `DROP TABLE`.
+5. Ejecuta `puerto generar bootstrap`, `task web:sync` y `task comprobar`.
+
+## Antes de subirlo
+
+```bash
+puerto validar
+task comprobar
+```
+
+`puerto validar` mira que `puerto.toml` y el código digan lo mismo. `task comprobar` lo incluye, y
+además pasa el formato, el lint y todos los tests.
+
+## Subir a una versión nueva de Puerto
+
+```bash
+puerto actualizar
+```
+
+No cambia nada: dice los pasos, versión a versión.
+
+Más: [Actualizar un proyecto](/docs/guides/upgrading/).
+
+<Aside type="note" title="Esta página se prueba">
+Los tests de Puerto crean la tienda y ejecutan sus comandos de generar en el orden en que los lees aquí.
+Si uno deja de funcionar, no se publica la versión.
+</Aside>

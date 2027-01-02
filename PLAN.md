@@ -7100,11 +7100,11 @@ publicarlo; la primera vez va a mano, después de los crates que usa y antes que
 
 ## Fase 54 — Puerto, también para una persona sola
 
-**Estado:** en curso (2027-01-02). Pedido por Sergio: ¿está Puerto preparado para que lo use una persona, sin IA? Se probó como lo haría ella:
+**Estado:** hecha (2027-01-02), sin publicar. Pedido por Sergio: ¿está Puerto preparado para que lo use una persona, sin IA? Se probó como lo haría ella:
 el README, un proyecto recién creado, la TUI en una terminal de verdad y los snippets en su editor. Generar y arrancar funciona; lo que falla
 es lo que lee una persona antes de saberse los comandos.
 
-### 54.1 — Los README dicen comandos que existen
+### ✅ 54.1 — Los README dicen comandos que existen
 
 El README del repositorio y el de crates.io mandan ejecutar `make run`, `make web/sync`, `make worker`… en un proyecto generado. Desde la
 Fase 34 no hay Makefile: el primer comando tras `puerto nuevo` falla.
@@ -7115,7 +7115,7 @@ Fase 34 no hay Makefile: el primer comando tras `puerto nuevo` falla.
 
 Escenarios: una opción que ya no existe, una tarea renombrada y un `make` en un proyecto generado hacen fallar el test.
 
-### 54.2 — Cada proyecto trae un `README.md`
+### ✅ 54.2 — Cada proyecto trae un `README.md`
 
 Un proyecto solo trae `AGENTS.md`, que habla al agente. Quien clona el repositorio no tiene por dónde empezar.
 
@@ -7127,7 +7127,7 @@ Un proyecto solo trae `AGENTS.md`, que habla al agente. Quien clona el repositor
 
 Escenarios: cada sabor de proyecto lleva su README sin marcas, con su nombre y solo con tareas que su Taskfile tiene.
 
-### 54.3 — «¿Qué quieres hacer?»: una guía por necesidad en la web
+### ✅ 54.3 — «¿Qué quieres hacer?»: una guía por necesidad en la web
 
 Sergio pidió una chuleta o un playbook como los de gov.uk, con la duda de si se quedaría viejo. Una chuleta con las opciones ya existe, y no
 puede quedarse vieja porque sale de clap (`--help`, el Manual de la TUI, la referencia de la web). Lo que falta es lo contrario: entrar por la
@@ -7136,9 +7136,10 @@ necesidad («quiero que un pedido se pueda cancelar») y salir con el comando.
 - Una sola página, `docs/start/recetas` («¿Qué quieres hacer?»). Cada receta: un título que es la necesidad, el comando, lo que queda por
   escribir a mano y el enlace a su guía. No explica opciones: eso lo hace la guía.
 - **Para que no se quede vieja, un test la ejecuta.** Crea el proyecto de la primera receta y lanza en orden cada `puerto …` de la página sobre
-  él; al final, `puerto validar` no da errores. Si cambia un comando, falla `make test` y no quien la lea.
+  él; la última, `puerto validar`. Si cambia un comando, falla `make test` y no quien la lea. No compila lo que escriben: eso se hizo una vez, a
+  mano, con Postgres (`task comprobar` tras todas las recetas, tras renombrar un campo y tras quitar una entidad), y de ahí salió 54.6.
 
-### 54.4 — La TUI, al día
+### ✅ 54.4 — La TUI, al día
 
 Probada en una terminal (80×24, 100×30, 120×40), con un proyecto con todo, uno vacío y Radagast. Lo que falla:
 
@@ -7150,7 +7151,7 @@ Probada en una terminal (80×24, 100×30, 120×40), con un proyecto con todo, un
 - No ofrece `deshacer` ni `actualizar` (37.6, 37.7), ni la casilla `--simular` (37.5) en los generadores.
 - No enseña las herramientas (Fase 53): van en el detalle de la entidad cuyos casos de uso usan.
 
-### 54.5 — Los snippets, solo los de tu editor
+### ✅ 54.5 — Los snippets, solo los de tu editor
 
 `puerto nuevo` escribía los de Zed y los de VS Code en cada proyecto. Un editor es de quien programa, no del proyecto; y dos de las tres formas
 de cargarlos que decía la CLI no funcionan:
@@ -7170,10 +7171,12 @@ Cambia:
 
 Escenarios: un proyecto nuevo no tiene `.zed/` ni `.vscode/`; sin `--ide`, un error que dice los valores; cada snippet de VS Code con `scope`.
 
+**En la release:** la guía de migración dice que `puerto generar snippets` pide `--ide`.
+
 **Pendiente de Sergio:** quitar los snippets que repiten lo que escribe un generador (`domain-model`, `persistence-repo`…). Son de antes del
 bloqueo optimista (ADR-0042): un repositorio escrito con ellos pisa los cambios de otro sin avisar.
 
-### 54.6 — Una tarea o un consumidor pueden llamarse como el caso de uso que usan
+### ✅ 54.6 — Una tarea o un consumidor pueden llamarse como el caso de uso que usan
 
 Lo encontró la página de 54.3 al compilar lo que generan sus recetas: `generar tarea-programada caducar_pedidos --usa caducar_pedidos` escribía
 un `struct CaducarPedidos` junto a un `use …::CaducarPedidos`, y el worker no compilaba (`puerto validar` lo daba por bueno). Con un consumidor,

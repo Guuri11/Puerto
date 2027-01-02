@@ -148,3 +148,38 @@ fn every_project_has_a_readme_with_only_what_it_has() {
         cleanup(&dir);
     }
 }
+
+const RECIPES: &str = "landing/src/content/docs/docs/start/recetas.mdx";
+
+/// 54.3: the recipes, run in the order they are read, on the project of the first one. A command that
+/// parses can still be refused — by a name another recipe changed, by what the project lacks.
+#[test]
+fn the_recipes_work_one_after_the_other() {
+    let dir = temp_dir("docs_recetas");
+    cleanup(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut recipes = commands(&repo(RECIPES))
+        .into_iter()
+        .filter(|c| c.starts_with("puerto "));
+
+    let new = recipes.next().unwrap();
+    let new = parse(&format!("{new} --destino {}", dir.display()), RECIPES);
+    crate::run(new.unwrap().command.unwrap()).unwrap();
+    let output = dir.join("tienda");
+
+    for recipe in recipes {
+        let result = match parse(&recipe, RECIPES).unwrap().command.unwrap() {
+            // It runs the CLI as a child process: `simulate.rs` has its tests.
+            crate::Commands::Generate { simulate: true, .. } => Ok(()),
+            crate::Commands::Generate { action, .. } => {
+                crate::history::record(&output, &recipe, || crate::run_generate(*action, &output))
+            }
+            crate::Commands::Undo { force } => crate::history::undo(&output, force).map(|_| ()),
+            crate::Commands::Validate { .. } => validate::run_validate(&output),
+            crate::Commands::Update => crate::commands::update::run_update(&output),
+            _ => panic!("{recipe}: this test does not know how to run it"),
+        };
+        result.unwrap_or_else(|e| panic!("{recipe}: {e}"));
+    }
+    cleanup(&dir);
+}
